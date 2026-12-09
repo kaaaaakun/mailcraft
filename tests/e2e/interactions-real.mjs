@@ -189,18 +189,23 @@ const order2 = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.mc
 // ---------------------------------------------------------------- B3 links never navigate
 for (const mode of ['edit', 'preview']) {
   const { p, ctx } = await fresh();
-  if (mode === 'preview') await p.locator('.mc-tb-text').click();
+  // preview (1-5): links inside the sandboxed preview iframe (the canvas is covered by the dialog then)
+  if (mode === 'preview') { await p.locator('.mc-tb-text').click(); await p.waitForSelector('.mc-pv iframe'); await tickle(p); }
   let popups = 0, navs = 0;
   ctx.on('page', () => popups++);
   p.on('framenavigated', () => navs++);
-  const a = p.locator('.mc-canvas a').first();
+  const a = mode === 'preview' ? p.frameLocator('.mc-pv iframe').locator('a').first() : p.locator('.mc-canvas a').first();
   await a.scrollIntoViewIfNeeded();
-  await a.click(); await tickle(p);
+  await a.click(); await tickle(p); await p.waitForTimeout(200);
+  const plainPopups = popups;
   await a.click({ button: 'middle' }); await tickle(p);
   await a.click({ modifiers: ['Control'] }); await tickle(p);
   await a.click({ modifiers: ['Shift'] }); await tickle(p);
   await p.waitForTimeout(300);
-  check(`B3 ${mode}: no new tab / navigation from canvas links`, popups === 0 && navs === 0 && ctx.pages().length === 1, { popups, navs });
+  if (mode === 'edit') check(`B3 ${mode}: no new tab / navigation from canvas links`, popups === 0 && navs === 0 && ctx.pages().length === 1, { popups, navs });
+  // preview: a plain click neither navigates the frame nor opens anything. Middle / Ctrl / Shift-click are the browser's own
+  // "open in new tab / window" (user-initiated, outside the sandbox's popup rule): allowed, but never navigate the editor.
+  else check(`B3 ${mode}: plain click opens nothing; no click navigates the editor or the preview frame`, plainPopups === 0 && navs === 0, { plainPopups, popups, navs });
   await ctx.close();
 }
 {
@@ -298,11 +303,12 @@ for (const mode of ['light', 'dark']) {
   await ctx.close();
 }
 
-// ---------------------------------------------------------------- B4 Exit preview hover contrast
+// ---------------------------------------------------------------- B4 preview button hover contrast
+// (1-5: Preview now opens a dialog, so there is no pressed "Exit preview" state; the check runs on the dialog's pressed device button)
 {
   const { p, ctx } = await fresh();
-  const btn = p.locator('.mc-tb-text');
-  await btn.click(); await tickle(p);
+  await p.locator('.mc-tb-text').click(); await p.waitForSelector('.mc-pv'); await tickle(p);
+  const btn = p.locator('.mc-pv [data-device][aria-pressed="true"]');
   await p.mouse.move(0, 0);
   await shot(p, 'b4-exit-preview-normal');
   await btn.hover(); await tickle(p); await p.waitForTimeout(250);
@@ -310,7 +316,7 @@ for (const mode of ['light', 'dark']) {
     const cs = getComputedStyle(e);
     // parse rgb()/color(srgb ...) incl. alpha and composite over the toolbar background
     const parse = (c) => { const m = c.match(/[\d.]+/g).map(Number); const srgb = c.startsWith('color('); const k = srgb ? 255 : 1; return { r: m[0] * k, g: m[1] * k, b: m[2] * k, a: m.length > 3 ? m[3] : 1 }; };
-    const under = parse(getComputedStyle(e.closest('.mc-toolbar')).backgroundColor);
+    const under = parse(getComputedStyle(e.closest('.mc-toolbar, .mc-pv-bar')).backgroundColor);
     const fg = parse(cs.color); const raw = parse(cs.backgroundColor);
     const bgc = { r: raw.r * raw.a + under.r * (1 - raw.a), g: raw.g * raw.a + under.g * (1 - raw.a), b: raw.b * raw.a + under.b * (1 - raw.a) };
     const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };

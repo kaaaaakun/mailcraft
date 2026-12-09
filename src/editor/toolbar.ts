@@ -2,8 +2,11 @@ import { h } from './dom.js';
 import { icon, type IconName } from './icons.js';
 import type { EditorCtx } from './context.js';
 
-/** Top bar: undo / redo, desktop / mobile device switch, preview toggle. Re-rendered with the canvas. */
-export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void }) {
+/**
+ * Top bar: undo / redo, desktop / mobile switch of the *editing* canvas, and Preview, which opens the iframe preview dialog
+ * of the exported HTML (preview.ts). Re-rendered with the canvas.
+ */
+export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void; openPreview(): void }) {
   const { store, state, t } = ctx;
   const { toolbar } = ctx.dom;
   let undoBtn: HTMLButtonElement;
@@ -23,8 +26,9 @@ export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void }) {
       b.classList.toggle('on', state.device === d);
       return b;
     };
-    const previewBtn = tbBtn('eye', t(state.preview ? 'exitPreview' : 'preview'), () => { state.preview = !state.preview; deps.renderAll(); }, t(state.preview ? 'exitPreview' : 'preview'));
-    previewBtn.classList.toggle('on', state.preview);
+    const previewBtn = tbBtn('eye', t('preview'), () => deps.openPreview(), t('preview'));
+    previewBtn.dataset.action = 'preview';
+    previewBtn.setAttribute('aria-haspopup', 'dialog');
     toolbar.replaceChildren(
       h('div', { class: 'mc-tb-group' }, undoBtn, redoBtn),
       h('div', { class: 'mc-tb-group mc-seg-tb' }, dev('desktop'), dev('mobile')),
