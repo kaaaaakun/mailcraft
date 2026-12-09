@@ -1,7 +1,7 @@
 import { esc } from '../safe.js';
 import type { Design, Row } from '../types.js';
 import { renderNormalizedBlock } from './blocks/index.js';
-import { backdrops, classAttr, darkDefaults, isDarkBg, rowBackdrop, type DarkSink } from './dark.js';
+import { backdrops, classAttr, darkDefaults, inherits, isDarkBg, rowBackdrop, type DarkSink } from './dark.js';
 import { MSO_FONT_CLASS, msoOnly } from './mso.js';
 import { paddingCss, pct } from './shared.js';
 
@@ -38,7 +38,8 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
   const content = backdrops(d.body).contentDark;
   const rowBg = rowBackdrop(row, content, true);
   const own = isDarkBg(rowBg) !== isDarkBg(content) ? darkDefaults(d.body, rowBg) : null;
-  const bgAttr = classAttr(dark.add({ backgroundColor: row.dark?.backgroundColor, color: own?.text, link: own?.link })) + (row.backgroundColor ? ` bgcolor="${esc(row.backgroundColor)}"` : '');
+  const need = own ? inherits([row]) : null;
+  const bgAttr = classAttr(dark.add({ backgroundColor: row.dark?.backgroundColor, color: need?.text ? own!.text : '', link: need?.link ? own!.link : '' })) + (row.backgroundColor ? ` bgcolor="${esc(row.backgroundColor)}"` : '');
   const bgCss = row.backgroundColor ? `background-color:${esc(row.backgroundColor)};` : '';
 
   if (!row.stackOnMobile) {

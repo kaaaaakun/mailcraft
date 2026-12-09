@@ -115,3 +115,43 @@ describe('dark-mode defaults for uncolored Custom HTML (issue #23)', () => {
     expect(uncolored(d).map((i) => i.params)).toEqual([{ fg: '#333333', bg: '#111111', ratio: 1.49 }]);
   });
 });
+
+describe('dark-mode defaults only where something inherits them (issue #59)', () => {
+  const block = <T extends Block['type']>(type: T, o: Partial<Extract<Block, { type: T }>> = {}) => ({ ...(createBlock(type) as Extract<Block, { type: T }>), ...o });
+  const rowOf = (blocks: Block[], dark?: string, bg = '') => ({ ...createRow(), backgroundColor: bg, ...(dark ? { dark: { backgroundColor: dark } } : {}), columns: [{ ...createRow().columns[0], blocks }] });
+  // prefers-color-scheme rules only (the [data-ogsc] twins mirror them)
+  const colorRules = (html: string) => html.match(/(?<!\] )(?:\.mc-dk\d+\{color:[^}]*\}|\.mc-dk\d+ a\{[^}]*\}|\.mc-wrap a\{color:#8ab4f8;\})/g) ?? [];
+
+  it('a dark row of colored blocks (text / heading / button, links with a color) gets no text / link defaults', () => {
+    const d = createDesign();
+    // the review's example: forced "light dark", no body.dark, a red hero row
+    d.rows = [rowOf([block('heading'), block('text', { html: '<p>Sale <a href="https://e.com" style="color:#fff">now</a></p>' }), block('button')], undefined, '#be123c')];
+    const html = renderHtml(d, { colorScheme: 'light dark' });
+    expect(colorRules(html)).toEqual([]);
+    // the same with dark content and a light row
+    const e = createDesign();
+    e.body.dark = { contentBackgroundColor: '#111111' };
+    e.rows = [rowOf([block('heading'), block('text')], '#eeeeee')];
+    expect(colorRules(renderHtml(e))).toEqual([]);
+  });
+
+  it('a link without a color in rich text: link defaults only; Custom HTML: text + link', () => {
+    const d = createDesign();
+    d.rows = [rowOf([block('text', { html: '<p>See <a href="https://e.com">this</a></p>' })], undefined, '#be123c')];
+    let rules = colorRules(renderHtml(d, { colorScheme: 'light dark' }));
+    expect(rules).toEqual(['.mc-dk0 a{color:#8ab4f8;}']);
+    d.rows = [rowOf([block('html', { html: '<p>Hi</p>' })], undefined, '#be123c')];
+    rules = colorRules(renderHtml(d, { colorScheme: 'light dark' }));
+    expect(rules).toEqual(['.mc-dk0{color:#ffffff !important;}', '.mc-dk0 a{color:#8ab4f8;}']);
+    expect(darkView(renderHtml(d, { colorScheme: 'light dark' }), 'Hi').text).toBe('#ffffff');
+  });
+
+  it('wrapper: no defaults without Custom HTML or uncolored links anywhere (output as before #54)', () => {
+    const d = createDesign();
+    d.body.dark = { contentBackgroundColor: '#111111' };
+    d.rows = [rowOf([block('text', { html: '<p><a href="https://e.com" style="color:inherit">x</a></p>' })])];
+    const html = renderHtml(d);
+    expect(colorRules(html)).toEqual([]);
+    expect(html).toMatch(/class="mc-wrap" style="color:#000000;"/);
+  });
+});

@@ -45,6 +45,21 @@ export const rowBackdrop = (row: Row, base: RGBA, dark: boolean): RGBA => {
  */
 export const darkDefaults = (b: BodySettings, bg: RGB) => (isDarkBg(bg) ? { text: b.dark?.color || DARK_TEXT, link: DARK_LINK } : { text: LIGHT_TEXT, link: LIGHT_LINK });
 
+/**
+ * What in these rows inherits the default colors (issue #59): only Custom HTML has text without its own color (text /
+ * heading / button blocks always carry one); links without an inline color can also sit in rich text. Defaults are
+ * emitted only where something inherits them, so a dark row of colored blocks costs no extra CSS.
+ */
+export function inherits(rows: Row[]): { text: boolean; link: boolean } {
+  let text = false;
+  let link = false;
+  for (const r of rows) for (const c of r.columns) for (const b of c.blocks) {
+    if (b.type === 'html') text = link = true;
+    else if (b.type === 'text' && [...b.html.matchAll(/<a\b([^>]*)>/gi)].some((m) => !/style\s*=\s*["'](?:[^"']*[;\s])?color\s*:/i.test(m[1]))) link = true;
+  }
+  return { text, link };
+}
+
 export interface DarkDecl {
   color?: string;
   backgroundColor?: string;
