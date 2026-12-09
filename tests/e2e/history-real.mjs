@@ -73,7 +73,7 @@ await p.focus('[data-block-type=spacer]'); await p.keyboard.press('Enter');
 await p.focus('[data-action=history]');
 await p.keyboard.press('Enter');
 check('keyboard: Enter opens, focus on the current step', await p.isVisible('.mc-history') && (await p.evaluate(() => document.activeElement?.getAttribute('aria-selected'))) === 'true');
-check('aria-expanded true', (await attr(p, '[data-action=history]', 'aria-expanded')) === 'true');
+check('aria-expanded true, aria-haspopup dialog', (await attr(p, '[data-action=history]', 'aria-expanded')) === 'true' && (await attr(p, '[data-action=history]', 'aria-haspopup')) === 'dialog');
 await p.keyboard.press('ArrowDown');
 await p.keyboard.press('Enter');
 check('keyboard: ArrowDown + Enter undoes one step', (await attr(p, '[data-action=redo]', 'aria-label')) === 'Redo: Add spacer');
@@ -83,9 +83,24 @@ check('keyboard: Home + Space redoes', (await attr(p, '[data-action=undo]', 'ari
 await p.keyboard.press('End'); await p.keyboard.press('Enter');
 check('keyboard: End + Enter = back to start', await p.$eval('[data-action=undo]', (e) => e.disabled));
 await p.keyboard.press('Control+Shift+z');
-check('Ctrl+Shift+Z inside the popover redoes and the list follows', (await p.$eval('.mc-history [aria-selected=true]', (e) => e.dataset.index)) === '1');
+check('Ctrl+Shift+Z inside the popover redoes and the list follows', (await p.$eval('.mc-history [aria-current=step]', (e) => e.dataset.index)) === '1');
 await p.keyboard.press('Escape');
 check('Escape closes and returns focus to the History button', !(await p.isVisible('.mc-history')) && (await p.evaluate(() => document.activeElement?.dataset.action)) === 'history');
+// Tab out of the popover: closes it and continues with the next toolbar control (never leaves the editor)
+await p.keyboard.press('Enter');
+await p.keyboard.press('Tab');
+const after = await p.evaluate(() => ({ inside: !!document.activeElement?.closest('.mc-root'), tb: !!document.activeElement?.closest('.mc-toolbar'), act: document.activeElement?.dataset.action ?? document.activeElement?.getAttribute('aria-label') }));
+check('Tab closes the popover and moves on inside the toolbar', !(await p.isVisible('.mc-history')) && after.inside && after.tb && after.act !== 'history', JSON.stringify(after));
+await p.focus('[data-action=history]'); await p.keyboard.press('Enter');
+await p.keyboard.press('Shift+Tab');
+check('Shift+Tab closes and goes back to Redo', !(await p.isVisible('.mc-history')) && (await p.evaluate(() => document.activeElement?.dataset.action)) === 'redo');
+// `?` from the popover: help opens, popover closes, Esc returns to the History button
+await p.focus('[data-action=history]'); await p.keyboard.press('Enter');
+await p.keyboard.press('?');
+await p.waitForTimeout(50);
+check('? opens help and closes the popover', !(await p.isVisible('.mc-history')) && await p.isVisible('[data-mc-shortcuts]'));
+await p.keyboard.press('Escape');
+check('closing help returns to the History button', (await p.evaluate(() => document.activeElement?.dataset.action)) === 'history');
 await p.context().close();
 
 // ---------- 3 100-step cap through the UI ----------

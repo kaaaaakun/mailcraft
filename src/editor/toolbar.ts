@@ -57,8 +57,8 @@ export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void; openPre
     set(redoBtn, store.canRedo, t('redo'), 'redoWith', store.redoLabel, 'Ctrl+Shift+Z');
     if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = store.getHistory().entries.length === 0;
   }
-  store.subscribeHistory(syncHistory);
+  const unsubscribe = store.subscribeHistory(syncHistory);
 
-  return { render, syncHistory };
+  return { render, syncHistory, destroy: unsubscribe };
 }
 export type Toolbar = ReturnType<typeof createToolbar>;

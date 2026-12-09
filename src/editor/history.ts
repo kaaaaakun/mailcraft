@@ -149,7 +149,7 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
   function button(): HTMLElement {
     const label = t('historyTitle');
     const b = h('button', {
-      type: 'button', class: 'mc-tb-btn', title: label, 'aria-label': label, 'data-action': 'history', 'aria-haspopup': 'listbox', 'aria-expanded': String(!!pop),
+      type: 'button', class: 'mc-tb-btn', title: label, 'aria-label': label, 'data-action': 'history', 'aria-haspopup': 'dialog', 'aria-expanded': String(!!pop),
       'on:click': () => (pop ? close(false) : open()),
     });
     b.innerHTML = CLOCK; // static, trusted markup
@@ -161,7 +161,16 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
     if (pop) return;
     pop = h('div', {
       class: 'mc-history', role: 'dialog', 'aria-label': t('historyTitle'),
-      'on:keydown': (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); } },
+      'on:keydown': (e: KeyboardEvent) => {
+        if (e.isComposing) return;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+        // Tab / Shift+Tab: close and continue the tab order from the History button (never out of the editor)
+        else if (e.key === 'Tab') close();
+        // `?` opens the shortcuts help (keyboard.ts, on the document): hand focus to the button first so the help returns there,
+        // and close after this event has been dispatched. Not a microtask: browsers run those between listeners, which would
+        // detach the event target before the document listener sees it (and the help would not open).
+        else if (e.key === '?') { btnEl()?.focus(); setTimeout(() => close(false), 0); }
+      },
     });
     root.append(pop);
     focusIndex = store.getHistory().index;
@@ -212,9 +221,9 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
       const time = h('span', { class: 'mc-history-time' });
       time.textContent = i === 0 ? '' : fmtTime(hs.entries[i - 1].time);
       const state = h('span', { class: 'mc-vh' });
-      state.textContent = current ? ` (${t('historyCurrent')})` : undone ? ` (${t('historyUndone')})` : '';
+      state.textContent = undone ? ` (${t('historyUndone')})` : ''; // the current step is conveyed by aria-current
       rows.push(h('li', {
-        role: 'option', class: 'mc-history-item' + (current ? ' current' : '') + (undone ? ' undone' : ''), 'aria-selected': String(current),
+        role: 'option', class: 'mc-history-item' + (current ? ' current' : '') + (undone ? ' undone' : ''), 'aria-selected': 'false', ...(current ? { 'aria-current': 'step' } : {}),
         tabindex: '-1', 'data-index': String(i), 'on:click': () => jump(i),
       }, label, state, time));
     }
@@ -222,15 +231,16 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
     const hint = h('p', { class: 'mc-history-hint' });
     hint.textContent = hs.entries.length ? t('historyHint') : t('historyEmpty');
     pop.replaceChildren(title, list, hint);
-    const opt = list.querySelector<HTMLElement>(`[data-index="${focusIndex}"]`) ?? list.querySelector<HTMLElement>('[aria-selected=true]');
-    if (opt) opt.tabIndex = 0;
+    const opt = list.querySelector<HTMLElement>(`[data-index="${focusIndex}"]`) ?? list.querySelector<HTMLElement>('[aria-current=step]');
+    if (opt) { opt.tabIndex = 0; opt.setAttribute('aria-selected', 'true'); }
   }
 
   function focusOption(i: number) {
     const list = pop?.querySelector('.mc-history-list');
     const opt = list?.querySelector<HTMLElement>(`[data-index="${i}"]`);
     if (!list || !opt) return;
-    list.querySelectorAll<HTMLElement>('[role=option]').forEach((o) => { o.tabIndex = o === opt ? 0 : -1; });
+    // listbox selection follows focus (the focused step is what Enter jumps to); the current position is aria-current="step"
+    list.querySelectorAll<HTMLElement>('[role=option]').forEach((o) => { o.tabIndex = o === opt ? 0 : -1; o.setAttribute('aria-selected', String(o === opt)); });
     focusIndex = i;
     opt.focus({ preventScroll: true });
     opt.scrollIntoView?.({ block: 'nearest' });
@@ -255,7 +265,6 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
     else if (e.key === 'Home') go(max);
     else if (e.key === 'End') go(0);
     else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); jump(i); }
-    else if (e.key === 'Tab') close(false);
   }
 
   /** Keep an open popover in sync (undo / redo / new steps while it is open). */
@@ -268,6 +277,16 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
     if (had) focusOption(focusIndex);
   });
 
-  return { button, open, close, history, isOpen: () => !!pop, destroy: () => { close(false); unsubscribe(); } };
+  /** Re-render an open popover (after `setLocale`: labels and times are formatted in the UI language). */
+  function refresh() {
+    if (!pop) return;
+    const had = pop.contains(document.activeElement);
+    pop.setAttribute('aria-label', t('historyTitle'));
+    renderList();
+    place();
+    if (had) focusOption(focusIndex);
+  }
+
+  return { button, open, close, refresh, history, isOpen: () => !!pop, destroy: () => { close(false); unsubscribe(); } };
 }
 export type History = ReturnType<typeof createHistory>;

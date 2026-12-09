@@ -204,11 +204,14 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       root.lang = ctx.i18n.locale;
       renderAll();
       preview.refresh();
+      // labels are translated on output: refresh an open history popover and tell hosts (onHistoryChange / history:changed)
+      history.refresh();
+      options.onHistoryChange?.(history.history());
     },
     getLocale: () => ctx.i18n.locale,
     setLayout: (patch) => layout.setLayout(patch),
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

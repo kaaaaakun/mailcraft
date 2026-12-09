@@ -116,18 +116,24 @@ export class EditorStore {
     return { entries: [...this.past.map(strip), ...this.future.slice().reverse().map(strip)], index: this.past.length };
   }
 
-  private stepBack(): boolean {
-    const e = this.past.pop();
-    if (!e) return false;
-    this.future.push({ snap: JSON.stringify(this.design), label: e.label, time: e.time });
-    this.design = JSON.parse(e.snap);
-    return true;
-  }
-  private stepForward(): boolean {
-    const e = this.future.pop();
-    if (!e) return false;
-    this.past.push({ snap: JSON.stringify(this.design), label: e.label, time: e.time });
-    this.design = JSON.parse(e.snap);
+  /**
+   * Move `to` steps applied, any distance, with one stringify (the current design) and one parse (the target): the states in
+   * between are already snapshots in the entries and are only moved between `past` and `future`. Returns false if nothing moved.
+   */
+  private moveTo(to: number): boolean {
+    if (to === this.past.length) return false;
+    let snap = JSON.stringify(this.design);
+    while (this.past.length > to) { // undo: each popped entry's snapshot is the state before it; the state after it goes to redo
+      const e = this.past.pop()!;
+      this.future.push({ snap, label: e.label, time: e.time });
+      snap = e.snap;
+    }
+    while (this.past.length < to) { // redo: the reverse
+      const e = this.future.pop()!;
+      this.past.push({ snap, label: e.label, time: e.time });
+      snap = e.snap;
+    }
+    this.design = JSON.parse(snap);
     return true;
   }
   private settle() {
@@ -138,24 +144,23 @@ export class EditorStore {
   }
 
   undo(): void {
-    if (this.stepBack()) this.settle();
+    if (this.past.length && this.moveTo(this.past.length - 1)) this.settle();
   }
 
   redo(): void {
-    if (this.stepForward()) this.settle();
+    if (this.future.length && this.moveTo(this.past.length + 1)) this.settle();
   }
 
   /**
    * Go to history position `index` (0 = before every step, `getHistory().entries.length` = after the last) by repeated
-   * undo / redo, with a single change notification. Out-of-range values are clamped; the current position is a no-op.
+   * undo / redo, with a single change notification. Out-of-range values (incl. ±Infinity) are clamped and fractions truncated;
+   * NaN and the current position are a no-op.
    */
   goTo(index: number): void {
+    if (typeof index !== 'number' || Number.isNaN(index)) return;
     const total = this.past.length + this.future.length;
-    const to = Math.max(0, Math.min(total, Math.trunc(Number.isFinite(index) ? index : this.past.length)));
-    if (to === this.past.length) return;
-    while (this.past.length > to && this.stepBack());
-    while (this.past.length < to && this.stepForward());
-    this.settle();
+    const to = Math.max(0, Math.min(total, Math.trunc(index)));
+    if (this.moveTo(to)) this.settle();
   }
 
   private fixSelection() {

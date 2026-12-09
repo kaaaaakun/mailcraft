@@ -86,6 +86,17 @@ describe('EditorStore history', () => {
     expect(s.design.body.preheader).toBe('5');
     s.goTo(Number.NaN);
     expect(s.getHistory().index).toBe(5);
+    s.goTo(Number.NEGATIVE_INFINITY);
+    expect(s.getHistory().index).toBe(0);
+    s.goTo(Number.POSITIVE_INFINITY);
+    expect(s.getHistory().index).toBe(5);
+    expect(s.design.body.preheader).toBe('5');
+    // undo / redo after a long jump walk the same snapshots
+    s.goTo(0); s.redo(); s.redo();
+    expect(s.design.body.preheader).toBe('2');
+    s.undo();
+    expect(s.design.body.preheader).toBe('1');
+    s.goTo(5);
     // a new change drops the redo tail
     s.goTo(2);
     s.change((d) => { d.body.preheader = 'new'; }, { label: 'n' });
@@ -212,14 +223,18 @@ describe('history in the editor', () => {
     const opts = () => Array.from(el.querySelectorAll<HTMLElement>('.mc-history [role=option]'));
     expect(opts().map((o) => o.querySelector('.mc-history-label')!.textContent)).toEqual(['Add HTML', 'Add spacer', 'Add divider', 'Opened design']);
     expect(document.activeElement).toBe(opts()[0]); // the current step
-    expect(opts()[0].getAttribute('aria-selected')).toBe('true');
+    expect(opts()[0].getAttribute('aria-current')).toBe('step');
+    expect(opts()[0].getAttribute('aria-selected')).toBe('true'); // selection follows focus
+    expect(q('[data-action=history]').getAttribute('aria-haspopup')).toBe('dialog');
+    expect(opts()[0].textContent).not.toContain('current'); // no duplicate hidden "(current)" text
     key(document.activeElement!, 'ArrowDown');
     key(document.activeElement!, 'ArrowDown');
     expect(document.activeElement).toBe(opts()[2]);
     key(document.activeElement!, 'Enter');
     expect(ed.getHistory().index).toBe(1);
     expect(ed.getDesign().rows[1].columns[0].blocks.map((b) => b.type)).toEqual(['button', 'divider']);
-    expect(opts()[2].getAttribute('aria-selected')).toBe('true');
+    expect(opts()[2].getAttribute('aria-current')).toBe('step');
+    expect(opts().filter((o) => o.hasAttribute('aria-current'))).toHaveLength(1);
     expect(opts()[0].classList.contains('undone')).toBe(true);
     expect(document.activeElement).toBe(opts()[2]); // focus kept on the chosen step
     key(document.activeElement!, 'Home');
@@ -239,7 +254,7 @@ describe('history in the editor', () => {
     q('[data-action=history]').click();
     key(document.activeElement!, 'z', { ctrlKey: true });
     expect(ed.getHistory().index).toBe(0);
-    expect(el.querySelector('.mc-history [aria-selected=true]')!.getAttribute('data-index')).toBe('0');
+    expect(el.querySelector('.mc-history [aria-current=step]')!.getAttribute('data-index')).toBe('0');
     document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     expect(el.querySelector('.mc-history')).toBeNull();
   });
@@ -264,5 +279,51 @@ describe('embed SDK history passthrough (inline)', () => {
     expect((await inst.getHistory()).index).toBe(0);
     await expect(inst.goToHistory('x' as never)).rejects.toThrow();
     inst.destroy();
+  });
+});
+
+describe('history popover: review follow-ups', () => {
+  let el: HTMLElement;
+  let ed: EditorInstance;
+  const q = <T extends HTMLElement = HTMLElement>(s: string) => el.querySelector<T>(s)!;
+  beforeEach(() => { document.body.replaceChildren(); el = document.createElement('div'); document.body.append(el); });
+  afterEach(() => ed?.destroy());
+
+  it('Tab / Shift+Tab close the popover and continue from the History button (focus stays in the editor)', () => {
+    ed = createEditor(el, { design: design(), locale: 'en' });
+    q('[data-block-type="divider"]').click();
+    q('[data-action=history]').click();
+    key(document.activeElement!, 'Tab');
+    expect(el.querySelector('.mc-history')).toBeNull();
+    expect(document.activeElement).toBe(q('[data-action=history]'));
+    q('[data-action=history]').click();
+    key(document.activeElement!, 'Tab', { shiftKey: true });
+    expect(el.querySelector('.mc-history')).toBeNull();
+    expect(document.activeElement).toBe(q('[data-action=history]'));
+  });
+
+  it('`?` closes the popover and the shortcuts help returns focus to the History button', async () => {
+    ed = createEditor(el, { design: design(), locale: 'en' });
+    q('[data-block-type="divider"]').click();
+    q('[data-action=history]').click();
+    key(document.activeElement!, '?');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(el.querySelector('.mc-history')).toBeNull();
+    expect(document.querySelector('[data-mc-shortcuts]')).not.toBeNull();
+    key(document.activeElement!, 'Escape');
+    expect(document.activeElement).toBe(q('[data-action=history]'));
+  });
+
+  it('setLocale re-renders an open popover and reports translated history', () => {
+    const seen: string[] = [];
+    ed = createEditor(el, { design: design(), locale: 'en', onHistoryChange: (h) => seen.push(h.entries.map((e) => e.label).join()) });
+    q('[data-block-type="divider"]').click();
+    q('[data-action=history]').click();
+    expect(q('.mc-history .mc-history-label').textContent).toBe('Add divider');
+    ed.setLocale('ja');
+    expect(q('.mc-history .mc-history-label').textContent).toBe('区切り線を追加');
+    expect(q('.mc-history').getAttribute('aria-label')).toBe('履歴');
+    expect(seen).toEqual(['Add divider', '区切り線を追加']);
+    expect(document.activeElement?.closest('.mc-history')).not.toBeNull(); // focus kept in the popover
   });
 });
