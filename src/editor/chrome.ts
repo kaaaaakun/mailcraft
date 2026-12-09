@@ -3,7 +3,16 @@ import { icon, type IconName } from './icons.js';
 import type { Actions } from './actions.js';
 import type { EditorCtx, ItemKind } from './context.js';
 
-/** The floating toolbar ("chrome") of the selected block / row: its action buttons and collision-aware placement. */
+/** Secondary actions folded into the "…" menu when the toolbar is wider than its block / row (#43). */
+export const OVERFLOW_ACTS = ['select-parent', 'up', 'down', 'dup', 'del'] as const;
+const DOTS = '<svg class="mc-ico" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>';
+let menuSeq = 0;
+
+/**
+ * The floating toolbar ("chrome") of the selected block / row: its action buttons, collision-aware placement and, when the
+ * toolbar is wider than its block (narrow columns, phones), an overflow "…" menu (WAI-ARIA menu button) for the secondary
+ * actions. The drag handle, "…" and the inserter `+` stay visible.
+ */
 export function createChrome(ctx: EditorCtx, deps: { actions: Pick<Actions, 'selectParentRow' | 'moveItem' | 'duplicateItem' | 'deleteItem'> }) {
   const { state, t } = ctx;
   const { canvas, canvasWrap } = ctx.dom;
@@ -21,11 +30,157 @@ export function createChrome(ctx: EditorCtx, deps: { actions: Pick<Actions, 'sel
     ];
   }
 
+  // ---------------------------------------------------------------- overflow menu
+  let openMenu: { wrap: HTMLElement; btn: HTMLButtonElement; menu: HTMLElement } | null = null;
+  const menuItems = (menu: HTMLElement) => Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+
+  function closeMenu(focusButton = false) {
+    const m = openMenu;
+    if (!m) return;
+    openMenu = null;
+    m.menu.hidden = true;
+    m.btn.setAttribute('aria-expanded', 'false');
+    m.wrap.classList.remove('mc-more-open', 'mc-more-up', 'mc-more-left');
+    if (focusButton && m.btn.isConnected) m.btn.focus({ preventScroll: true });
+  }
+
+  function showMenu(wrap: HTMLElement, focus: 'first' | 'last' | null) {
+    const btn = wrap.querySelector<HTMLButtonElement>(':scope > .mc-more-btn')!;
+    const menu = wrap.querySelector<HTMLElement>(':scope > [role="menu"]')!;
+    if (openMenu && openMenu.menu !== menu) closeMenu();
+    openMenu = { wrap, btn, menu };
+    menu.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    wrap.classList.add('mc-more-open');
+    // Room below / above inside the visible canvas area, which on phones is also bounded by the sticky tool strip and the
+    // bottom sheet (#35). Open on the side with more room; if even that is too short, the menu scrolls.
+    wrap.classList.remove('mc-more-up');
+    menu.style.maxHeight = '';
+    const vis = visibleArea();
+    const br = btn.getBoundingClientRect();
+    const need = menu.getBoundingClientRect().height;
+    const below = vis.bottom - br.bottom - 6;
+    const above = br.top - vis.top - 6;
+    if (need > below && above > below) wrap.classList.add('mc-more-up');
+    const room = Math.max(below, above, 0);
+    if (need > room && room > 60) menu.style.maxHeight = `${Math.floor(room)}px`;
+    const w = canvasWrap.getBoundingClientRect();
+    wrap.classList.remove('mc-more-left');
+    const mm = menu.getBoundingClientRect();
+    if (mm.width && mm.left < Math.max(w.left, 0) + 2) wrap.classList.add('mc-more-left'); // narrow column at the left edge
+    const items = menuItems(menu);
+    if (focus) items[focus === 'first' ? 0 : items.length - 1]?.focus({ preventScroll: true });
+  }
+
+  /** The part of the canvas area that is actually visible (not under the sticky strip / bottom sheet on phones). */
+  function visibleArea() {
+    const w = canvasWrap.getBoundingClientRect();
+    let top = Math.max(w.top, 0);
+    let bottom = Math.min(w.bottom, window.innerHeight);
+    if (ctx.dom.root.hasAttribute('data-sheet')) {
+      const sb = ctx.dom.sidebar.getBoundingClientRect();
+      if (sb.height && getComputedStyle(ctx.dom.sidebar).position === 'sticky') top = Math.max(top, sb.bottom);
+      const pn = ctx.dom.panel.getBoundingClientRect();
+      if (pn.height && !ctx.dom.panel.hidden) bottom = Math.min(bottom, pn.top);
+    }
+    return { top, bottom };
+  }
+
+  /** Fold the secondary actions of one toolbar into a "…" menu (`on`), or put them back. Idempotent. */
+  function setOverflow(chrome: HTMLElement, on: boolean) {
+    const existing = chrome.querySelector<HTMLElement>(':scope > .mc-more');
+    if (on === !!existing) return;
+    if (!on && existing) {
+      if (openMenu?.wrap === existing) closeMenu();
+      for (const b of menuItems(existing.querySelector<HTMLElement>('[role="menu"]')!)) {
+        b.removeAttribute('role');
+        b.removeAttribute('tabindex');
+        b.querySelector(':scope > .mc-more-label')?.remove();
+        chrome.insertBefore(b, existing);
+      }
+      existing.remove();
+      chrome.classList.remove('mc-chrome-overflow');
+      return;
+    }
+    const items = OVERFLOW_ACTS.map((a) => chrome.querySelector<HTMLButtonElement>(`:scope > [data-act="${a}"]`)).filter((b): b is HTMLButtonElement => !!b);
+    if (!items.length) return;
+    const menuId = `mc-more-${++menuSeq}`;
+    const menu = h('div', { class: 'mc-more-menu', role: 'menu', id: menuId, hidden: true });
+    const btn = h('button', {
+      type: 'button', class: 'mc-more-btn', 'data-act': 'more', title: t('moreActions'), 'aria-label': t('moreActions'),
+      'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': menuId,
+    });
+    btn.innerHTML = DOTS; // static markup
+    const wrap = h('span', { class: 'mc-more' }, btn, menu);
+    for (const b of items) {
+      b.setAttribute('role', 'menuitem');
+      b.tabIndex = -1;
+      b.append(h('span', { class: 'mc-more-label' }, b.getAttribute('aria-label') ?? ''));
+      menu.append(b);
+    }
+    menu.setAttribute('aria-label', t('moreActions'));
+    // keep the inserter `+` the last child (it stays at the right end, see inserter.ts)
+    chrome.insertBefore(wrap, chrome.querySelector(':scope > [data-act="insert"]'));
+    chrome.classList.add('mc-chrome-overflow');
+
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (openMenu?.menu === menu) closeMenu(); else showMenu(wrap, e.detail === 0 ? 'first' : null); // keyboard "click" (Enter / Space) focuses the first item
+    });
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); showMenu(wrap, e.key === 'ArrowDown' ? 'first' : 'last'); }
+    });
+    menu.addEventListener('keydown', (e) => {
+      const list = menuItems(menu);
+      const i = list.indexOf(document.activeElement as HTMLButtonElement);
+      const go = (n: number) => { e.preventDefault(); list[(n + list.length) % list.length]?.focus({ preventScroll: true }); };
+      if (e.key === 'ArrowDown') go(i + 1);
+      else if (e.key === 'ArrowUp') go(i - 1);
+      else if (e.key === 'Home') go(0);
+      else if (e.key === 'End') go(list.length - 1);
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); } // (not the editor's staged Esc)
+      else if (e.key === 'Tab') closeMenu();
+    });
+    // Capture: runs before the item's own click handler (which stops propagation). Close first; the action then re-renders.
+    menu.addEventListener('click', (e) => {
+      const item = (e.target as HTMLElement).closest<HTMLElement>('[role="menuitem"]');
+      if (!item) return;
+      const owner = chrome.parentElement?.dataset.id;
+      closeMenu();
+      // keyboard users land back on "…" (actions that move focus elsewhere, e.g. delete, set their own target afterwards)
+      if (owner && e.detail === 0) state.focusOverride = `act|${owner}|more`;
+    }, true);
+  }
+
+  const onDocPointer = (e: Event) => { if (openMenu && !openMenu.wrap.contains(e.target as Node)) closeMenu(); };
+  document.addEventListener('pointerdown', onDocPointer, true);
+
+  // ---------------------------------------------------------------- placement
+  /** Line boxes of the text inside an element (images and other boxes don't count: covering their corner is fine). */
+  const lineRects = (el: Element | null) => {
+    const out: DOMRect[] = [];
+    if (!el) return out;
+    const doc = el.ownerDocument;
+    const walk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const r = doc.createRange();
+    if (typeof r.getClientRects !== 'function') return out; // (jsdom)
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!n.nodeValue?.trim()) continue;
+      r.selectNodeContents(n);
+      for (const q of Array.from(r.getClientRects())) if (q.width && q.height) out.push(q);
+    }
+    return out;
+  };
+  const hit = (a: DOMRect, q: DOMRect) => a.left < q.right - 1 && a.right > q.left + 1 && a.top < q.bottom - 1 && a.bottom > q.top + 1;
+
   /**
    * The floating toolbar sits above its block. When that would cover neighbouring content or be clipped by the scroll area,
-   * try below the block, then inside its top corner (which only ever covers the block's own content).
+   * try below the block, then inside its top corner. A toolbar wider than its block first folds its secondary actions into
+   * "…". If only the inside corner is left because neighbours are in the way above and below (narrow columns), the block's
+   * content is pushed down by the toolbar's height (editor-only spacing) so the toolbar never covers its own text.
    */
   function placeChrome() {
+    canvas.querySelectorAll<HTMLElement>('.mc-chrome-reserve').forEach((b) => { b.classList.remove('mc-chrome-reserve'); b.style.removeProperty('--mc-chrome-reserve'); });
     const el = canvas.querySelector<HTMLElement>('.mc-block.selected, .mc-row.selected');
     const chrome = el?.querySelector<HTMLElement>(':scope > .mc-chrome');
     if (!el || !chrome || state.preview) return;
@@ -33,21 +188,34 @@ export function createChrome(ctx: EditorCtx, deps: { actions: Pick<Actions, 'sel
     const r = el.getBoundingClientRect();
     if (!r.width && !r.height) return; // not laid out (hidden / jsdom)
     chrome.classList.toggle('mc-chrome-compact', r.width < 260); // narrow column: drop the label so the toolbar fits the block's width
-    const others = Array.from(canvas.querySelectorAll<HTMLElement>('.mc-block')).filter((o) => o !== el && !el.contains(o)).map((o) => o.getBoundingClientRect()).filter((q) => q.width);
-    const collides = () => {
-      const c = chrome.getBoundingClientRect();
-      const wrap = canvasWrap.getBoundingClientRect();
-      if (c.top < wrap.top + 1 || c.bottom > wrap.bottom - 1) return true;
-      return others.some((q) => c.left < q.right - 1 && c.right > q.left + 1 && c.top < q.bottom - 1 && c.bottom > q.top + 1);
-    };
-    if (!collides()) return;
-    for (const cls of ['mc-chrome-below', 'mc-chrome-in']) {
-      chrome.classList.remove('mc-chrome-in', 'mc-chrome-below');
-      chrome.classList.add(cls);
-      if (!collides()) return;
+    // Full (unfolded) width, measured once per rendered toolbar and label state: re-folding on every scroll would move the
+    // buttons around in the DOM and drop keyboard focus.
+    const key = chrome.classList.contains('mc-chrome-compact') ? 'fwCompact' : 'fwFull';
+    let full = Number(chrome.dataset[key]);
+    if (!full) {
+      setOverflow(chrome, false);
+      full = chrome.getBoundingClientRect().width;
+      chrome.dataset[key] = String(full);
     }
+    setOverflow(chrome, full > r.width + 1);
+    const others = Array.from(canvas.querySelectorAll<HTMLElement>('.mc-block')).filter((o) => o !== el && !el.contains(o)).map((o) => o.getBoundingClientRect()).filter((q) => q.width);
+    const wrapRect = () => canvasWrap.getBoundingClientRect();
+    const blocked = () => { const c = chrome.getBoundingClientRect(); return others.some((q) => hit(c, q)); };
+    const clipped = () => { const c = chrome.getBoundingClientRect(); const w = wrapRect(); return c.top < w.top + 1 || c.bottom > w.bottom - 1; };
+    if (!blocked() && !clipped()) return;
+    const aboveBlocked = blocked();
+    chrome.classList.add('mc-chrome-below');
+    if (!blocked() && !clipped()) return;
+    const belowBlocked = blocked();
     chrome.classList.remove('mc-chrome-below');
-    chrome.classList.add('mc-chrome-in'); // nothing fits: cover the block's own corner rather than a neighbour
+    chrome.classList.add('mc-chrome-in'); // cover the block's own corner rather than a neighbour
+    if (!(aboveBlocked && belowBlocked) || el.classList.contains('mc-row')) return;
+    const c = chrome.getBoundingClientRect();
+    const content = el.querySelector<HTMLElement>(':scope > .mc-block-content');
+    if (!content || !lineRects(content).some((q) => hit(c, q))) return;
+    // Squeezed between neighbours: make room inside the block (the export is unaffected).
+    const shift = Math.ceil(c.bottom - content.getBoundingClientRect().top + 2);
+    if (shift > 0) { el.style.setProperty('--mc-chrome-reserve', `${shift}px`); el.classList.add('mc-chrome-reserve'); }
   }
   let placeRaf = 0;
   const schedulePlace = () => { if (!placeRaf) placeRaf = requestAnimationFrame(() => { placeRaf = 0; placeChrome(); }); };
@@ -56,8 +224,9 @@ export function createChrome(ctx: EditorCtx, deps: { actions: Pick<Actions, 'sel
   function destroy() {
     cancelAnimationFrame(placeRaf);
     canvasWrap.removeEventListener('scroll', schedulePlace);
+    document.removeEventListener('pointerdown', onDocPointer, true);
   }
 
-  return { actionBtns, placeChrome, schedulePlace, destroy };
+  return { actionBtns, placeChrome, schedulePlace, setOverflow, closeMenu, destroy };
 }
 export type Chrome = ReturnType<typeof createChrome>;

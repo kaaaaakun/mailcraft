@@ -4,6 +4,7 @@ A source-available, embeddable **drag & drop email editor** — free for noncomm
 
 - 🧱 Rows → columns → blocks model (text, heading, image, button, divider, spacer, custom HTML)
 - 🖱️ Drag & drop from the palette, reorder blocks and rows, click-to-add (lands right after the selected block and scrolls into view)
+- 🧰 Selection toolbar that fits narrow columns: when it would be wider than the block (4-column rows, phones) the secondary actions fold into a "…" menu (keyboard and touch friendly), and it never covers text: if neighbours leave no room above or below, the block's content makes room for it in the editor (not in the export)
 - ➕ Insert in place: `+` on block edges (hover the edge), beside row edges, in the selected block's / row's toolbar, in empty columns and after the email open a searchable inserter (English / Japanese names, kana readings, typos; keyboard and touch friendly, bottom sheet on phones)
 - ✍️ Inline rich-text editing (bold / italic / underline / link / lists)
 - 📱 Real preview: the exported HTML in a sandboxed iframe (no scripts) with Desktop / Tablet 768 / Mobile 375 + rotate, simulated dark mode, inbox subject/preheader row and HTML size with a Gmail 102 KB clipping warning
@@ -519,6 +520,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `Tab` → `Enter` (on a selected block / row) | Reaches the `+` at the end of its floating toolbar (or the "Add block or row" button after the email) and opens the inserter. In the inserter: type to search, `Up`/`Down`/`Left`/`Right` choose (grid), `Enter` adds, `Tab` cycles search / tabs, `Esc` closes and returns focus to the `+`. The new block is selected, focused, scrolled into view and announced |
 | `Arrow keys`, `Home`, `End` (on a focused block or row) | Move the selection through rows and blocks in document order; focus follows |
 | `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
+| `Enter` / `Space` / `Down` / `Up` (on "…" of a narrow block's toolbar) | In narrow columns (toolbar wider than the block, e.g. 4-column rows or phones) the move / duplicate / delete / select-parent buttons fold into a "…" menu button. `Enter` / `Space` / `Down` open it on the first item, `Up` on the last; `Up`/`Down` (wrapping), `Home`/`End` move; `Enter` / `Space` run the item and return focus to "…"; `Esc` closes the menu (focus back on "…", the block stays selected); `Tab` or a click / tap outside closes it |
 | `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |
 | `Alt+Up` / `Alt+Down` | Move the selected block (within its column) or row up / down. Same focus rule as `Delete`; not while editing text or in form fields (there `Option+Up/Down` keeps its native caret movement) |
 | Sidebar tabs: `Left`/`Right` (or `Up`/`Down`), `Home`, `End` | Switch between Content, Rows and List view |

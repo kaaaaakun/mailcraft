@@ -184,6 +184,9 @@ export const ja: Messages = {
   duplicate: '複製',
   delete: '削除',
   selectParentRow: '親の行を選択',
+  // --- block toolbar overflow (#43) ---
+  moreActions: 'その他の操作',
+  // --- end block toolbar overflow ---
   selectRow: '行を選択',
   dragHandleLabel: 'ドラッグして移動(Alt+上 / Alt+下キーでも移動できます)',
   canvasLabel: 'メールのキャンバス',

@@ -187,6 +187,9 @@ export const en = {
   duplicate: 'Duplicate',
   delete: 'Delete',
   selectParentRow: 'Select parent row',
+  // --- block toolbar overflow (#43) ---
+  moreActions: 'More actions',
+  // --- end block toolbar overflow ---
   selectRow: 'Select row',
   dragHandleLabel: 'Drag to move (or press Alt+Up / Alt+Down)',
   canvasLabel: 'Email canvas',
