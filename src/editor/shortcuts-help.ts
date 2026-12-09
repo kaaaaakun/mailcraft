@@ -32,6 +32,15 @@ export const SHORTCUT_GROUPS: { title: MessageKey; items: Shortcut[] }[] = [
     { label: 'scEditText', combos: [['Enter']] },
     { label: 'scEscape', combos: [['Esc']] },
   ] },
+  // text editing (1-4, text-toolbar.ts)
+  { title: 'scGroupText', items: [
+    { label: 'bold', combos: [['Mod', 'B']] },
+    { label: 'italic', combos: [['Mod', 'I']] },
+    { label: 'underline', combos: [['Mod', 'U']] },
+    { label: 'link', combos: [['Mod', 'K']] },
+    { label: 'scTextToolbar', combos: [['Alt', 'F10']] },
+    { label: 'scLinkApplyCancel', combos: [['Enter'], ['Esc']] },
+  ] },
   { title: 'scGroupBlocks', items: [
     { label: 'scCopy', combos: [['Mod', 'C']] },
     { label: 'scCut', combos: [['Mod', 'X']] },
