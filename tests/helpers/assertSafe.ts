@@ -18,7 +18,7 @@ export function assertSafe(html: string, label = ''): Document {
   const body = html.replace(/<style>[\s\S]*?<\/style>/, '');
   for (const m of body.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?:"[^"]*"|'[^']*'|[^'">])*>/g)) {
     const name = m[2].toLowerCase();
-    if (VOID.has(name)) continue;
+    if (VOID.has(name) || m[0].endsWith('/>')) continue; // void, or XML-style self-closing (Outlook <o:AllowPNG/>, <w:anchorlock/>)
     open[name] = (open[name] ?? 0) + (m[1] ? -1 : 1);
   }
   for (const [k, v] of Object.entries(open)) expect(v, `unbalanced <${k}> ${where}`).toBe(0);
