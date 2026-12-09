@@ -107,3 +107,17 @@ button.mc-empty-col:focus-visible{outline:2px solid var(--mc-accent);outline-off
 .mc-ins-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 .mc-ins-pop:focus{outline:none}
 .mc-root.mc-ins-locked .mc-main,.mc-root.mc-ins-locked .mc-canvas-wrap{overflow:hidden}
+
+/* ---------- inline list (slash command, 1-2): driven from the text being typed, so no search box / tabs; one column ---------- */
+.mc-ins-pop.mc-ins-inline .mc-ins-head,.mc-ins-pop.mc-ins-inline .mc-ins-tabs{display:none}
+.mc-ins-pop.mc-ins-inline .mc-ins-body{padding:4px;max-height:calc(8 * 44px + 40px)} /* about 8 options visible, then it scrolls */
+.mc-ins-pop.mc-ins-inline .mc-ins-group{margin:6px 8px 2px}
+.mc-ins-list1{display:flex;flex-direction:column;gap:1px}
+.mc-ins-opt.mc-ins-opt-row{flex-direction:row;justify-content:flex-start;align-items:center;gap:10px;min-height:44px;padding:4px 8px;text-align:left}
+.mc-ins-opt-row .mc-ins-opt-ico{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid var(--mc-border);border-radius:6px;background:var(--mc-panel);color:var(--mc-icon)}
+.mc-ins-opt-row .mc-ins-opt-ico .mc-layout-prev{width:22px;height:12px}
+.mc-ins-opt-row.on .mc-ins-opt-ico,.mc-ins-opt-row:hover .mc-ins-opt-ico{color:var(--mc-accent);border-color:var(--mc-accent-line)}
+.mc-ins-opt-text{display:flex;flex-direction:column;min-width:0}
+.mc-ins-opt-row .mc-ins-opt-label{font-size:13px;font-weight:600}
+.mc-ins-opt-hint{font-size:11.5px;color:var(--mc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc-ins-opt-row.on .mc-ins-opt-hint{color:inherit;opacity:.8}

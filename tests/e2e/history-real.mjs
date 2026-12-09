@@ -121,6 +121,40 @@ check('390px: no page h-scroll', !(await p.evaluate(() => document.documentEleme
 await shot(p, '03-stacked-390-ja');
 await p.context().close();
 
+// ---------- 5 explicit labels (#41): repeated add, cut / paste, drag swap ----------
+p = await page({ width: 1400, height: 900 });
+const undoLabel = () => attr(p, '[data-action=undo]', 'aria-label');
+await p.click('[data-block-type=divider]');
+await p.click('[data-block-type=divider]'); // an identical default block right after the selected one
+check('repeated palette add -> "Add divider" (not Duplicate)', (await undoLabel()) === 'Undo: Add divider', await undoLabel());
+await p.focus('.mc-canvas .mc-block.selected');
+await p.keyboard.press('Control+x');
+check('Ctrl+X -> "Undo: Cut divider"', (await undoLabel()) === 'Undo: Cut divider', await undoLabel());
+await p.click('.mc-canvas .mc-block >> nth=0');
+await p.focus('.mc-canvas .mc-block.selected');
+await p.keyboard.press('Control+v');
+check('Ctrl+V -> "Undo: Paste divider"', (await undoLabel()) === 'Undo: Paste divider', await undoLabel());
+// real mouse drag: select the first block of a column, then drag its neighbour above it in the list view (the selection stays on the first)
+const pair = await p.$$eval('.mc-canvas .mc-col', (cols) => {
+  const c = cols.find((x) => x.querySelectorAll('.mc-block').length >= 2);
+  return c ? Array.from(c.querySelectorAll('.mc-block')).slice(0, 2).map((e) => ({ id: e.dataset.id, name: e.getAttribute('aria-label') })) : [];
+});
+check('sample has a column with two blocks', pair.length === 2, JSON.stringify(pair));
+if (pair.length === 2) {
+  await p.click(`.mc-canvas .mc-block[data-id="${pair[0].id}"]`);
+  await p.click('.mc-tab[data-tab=list]'); // drag in the list view: any row is draggable, selected or not
+  const [la, lz] = pair.map((x) => `.mc-lv [data-id="${x.id}"] > .mc-lv-line`);
+  await p.dragAndDrop(lz, la, { sourcePosition: { x: 40, y: 8 }, targetPosition: { x: 40, y: 2 } });
+  await p.waitForTimeout(150);
+  const order = await p.$$eval('.mc-canvas .mc-block', (els) => els.map((e) => e.dataset.id));
+  const swapped = order.indexOf(pair[1].id) < order.indexOf(pair[0].id);
+  const label = await undoLabel();
+  check('drag swap happened', swapped, JSON.stringify(pair));
+  check('drag swap names the dragged block', label === `Undo: Move ${pair[1].name.toLowerCase()}`, `${label} dragged=${pair[1].name} selected=${pair[0].name}`);
+}
+await shot(p, '04-explicit-labels');
+await p.context().close();
+
 await b.close();
 writeFileSync(`${OUT}/history-real.jsonl`, log.map((l) => JSON.stringify(l)).join('\n') + '\n');
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');

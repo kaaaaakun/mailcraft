@@ -1,6 +1,7 @@
 import { findBlock, moveBlock, moveRow } from '../core/ops.js';
 import type { Block, Design } from '../core/types.js';
 import { h } from './dom.js';
+import { itemLabel } from './history.js';
 import { icon, type IconName } from './icons.js';
 import { BLOCK_ICON, BLOCK_LABEL } from './panel.js';
 import type { Actions } from './actions.js';
@@ -422,11 +423,11 @@ export function createListView(ctx: EditorCtx, deps: {
     const name = actions.itemName(d.kind, d.id);
     activeId = d.id;
     if (plan.kind === 'row') {
-      store.change((x) => moveRow(x, d.id, plan.to));
+      store.change((x) => moveRow(x, d.id, plan.to), { label: itemLabel('histMove', 'row') });
       store.select({ kind: 'row', id: d.id });
       announce(t('annMoved', { name, n: store.design.rows.findIndex((r) => r.id === d.id) + 1, total: store.design.rows.length }));
     } else {
-      store.change((x) => { moveBlock(x, d.id, plan.colId, plan.index); });
+      store.change((x) => { moveBlock(x, d.id, plan.colId, plan.index); }, { label: itemLabel('histMove', 'block', findBlock(store.design, d.id)?.block.type) });
       store.select({ kind: 'block', id: d.id });
       announce(t('annMoved', { name, ...actions.positionOf(d.id) }));
     }

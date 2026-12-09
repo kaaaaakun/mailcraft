@@ -5,6 +5,7 @@ A source-available, embeddable **drag & drop email editor** — free for noncomm
 - 🧱 Rows → columns → blocks model (text, heading, image, button, divider, spacer, custom HTML)
 - 🖱️ Drag & drop from the palette, reorder blocks and rows, click-to-add (lands right after the selected block and scrolls into view)
 - ➕ Insert in place: `+` on block edges (hover the edge), beside row edges, in the selected block's / row's toolbar, in empty columns and after the email open a searchable inserter (English / Japanese names, kana readings, typos; keyboard and touch friendly, bottom sheet on phones)
+- ⌨️ Slash command: type `/` at the start of a line in a text block (or in an empty one) and keep typing to filter (`/ima`, `/がぞう`, `/2 col`); `Up`/`Down` + `Enter` or a click inserts. An empty block is replaced, otherwise the new block goes right after it. `Esc` keeps what you typed; IME composition never triggers it. Text blocks only (in headings `/` is always a character)
 - ✍️ Inline rich-text editing (bold / italic / underline / link / lists)
 - 📱 Real preview: the exported HTML in a sandboxed iframe (no scripts) with Desktop / Tablet 768 / Mobile 375 + rotate, simulated dark mode, inbox subject/preheader row and HTML size with a Gmail 102 KB clipping warning
 - ↩️ Undo / redo (Ctrl+Z / Ctrl+Shift+Z)
@@ -404,7 +405,8 @@ Contrast uses the same color parser and WCAG formula as the editor's `checkContr
 Eight ready-made, accessible designs (English and Japanese copy) to start from. They need no DOM and can be used on a
 server too. They live in a separate entry, `mailcraft/templates`, so apps that only render or embed the editor do not
 ship the template copy (`createSampleDesign()` stays in the main entry). Types resolve with every `moduleResolution`
-(`bundler`, `node16` / `nodenext`, and `node10` through `typesVersions`):
+(`bundler`, `node16` / `nodenext` from both ESM and CommonJS (`.d.cts` twins), and `node10` through `typesVersions`;
+checked with `npm run check:types`, i.e. arethetypeswrong on the packed tarball):
 
 ```js
 import { starterTemplates, createFromTemplate } from 'mailcraft/templates';
@@ -522,6 +524,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `?` (`Shift+/`, or however your layout types `?`, e.g. AltGr) | Open the keyboard shortcuts dialog (modal: the rest of the editor is `inert` while it is open; it stays within the viewport and scrolls) (keys shown as ⌘ / ⌥ / ⇧ on Apple devices, Ctrl / Alt / Shift elsewhere). Not while typing |
 | `Tab` | Moves into the canvas (one tab stop), then through the toolbar and panel |
 | `Tab` → `Enter` (on a selected block / row) | Reaches the `+` at the end of its floating toolbar (or the "Add block or row" button after the email) and opens the inserter. In the inserter: type to search, `Up`/`Down`/`Left`/`Right` choose (grid), `Enter` adds, `Tab` cycles search / tabs, `Esc` closes and returns focus to the `+`. The new block is selected, focused, scrolled into view and announced |
+| `/` (at the start of a line in a text block) | Opens the inserter as a list at the caret; what you type after `/` filters it. `Up`/`Down` choose, `Enter` inserts (replaces an empty block, else inserts after it), `Esc` / deleting the `/` / moving the caret away closes and keeps the text. One undo step ("Insert … with /"). The text stays the combobox (`aria-expanded`, `aria-activedescendant`) |
 | `Arrow keys`, `Home`, `End` (on a focused block or row) | Move the selection through rows and blocks in document order; focus follows |
 | `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
 | `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |
