@@ -307,12 +307,14 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `unsubscribe-missing` | warning | no link whose URL or text looks like an unsubscribe link (`{{unsubscribe_url}}`, `*\|UNSUB\|*`, "Unsubscribe", "配信停止", ...) |
 | `all-images` | warning | images but fewer than 50 visible characters |
 | `image-src-missing` | error | invalid / missing `src` (the image is dropped from the export) |
-| `image-alt-missing` / `image-link-alt-missing` | warning / error | no `alt` (linked image: the link has no accessible name) |
+| `image-alt-missing` / `image-link-alt-missing` | info / error | no `alt`: fine for a purely decorative image (`alt=""`), but a linked image then has no accessible name |
 | `image-data-url` / `image-too-large` | warning | base64 image (Gmail / Outlook.com do not show it) / embedded image > 50KB |
 | `image-insecure` / `link-insecure` | warning / info | `http://` image / link |
-| `link-empty` / `button-link-missing` | warning / error | link or button without a destination (`''`, `#`, or a URL the sanitizer removed) |
+| `link-empty` / `button-link-missing` | warning / error | link or button without a destination (`''`, `#`, or a URL the sanitizer removed, e.g. `javascript:`; the original href is in `params.href`) |
+| `link-unsupported` | warning (error on buttons) | href is another ESP's merge tag (`*\|UNSUB\|*`, `%%...%%`, `[unsubscribe]`, ...), removed on export: use `{{...}}` or a full URL |
+| `link-placeholder` | warning | link still points to `example.com` / `.net` / `.org` (the default button link), whatever the label |
 | `link-text-generic` | info | "click here", "こちら", ... |
-| `text-empty` / `default-text` | warning | empty heading / text / button label, or placeholder text left in (all built-in languages) |
+| `text-empty` / `default-text` | warning | empty heading / text / button label, or placeholder text left in (a fixed en / ja list of current and older defaults, Lorem ipsum, plus `options.placeholders`) |
 | `contrast-low` | warning (error < 2:1) | WCAG 2.x contrast of text / heading / button label against its background (4.5:1, 3:1 for large text) |
 | `font-small` | info (warning < 12px) | font size < 14px |
 | `dark-contrast-low` | warning | dark mode on: low contrast with the dark-mode colors |
@@ -321,9 +323,13 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 
 Options: `locale` (`'en'` / `'ja'`), `messages` (override templates by code, `{param}` placeholders), `subject`,
 `renderOptions` (the options you export with; size and dark-mode checks use them), `disable` (e.g.
-`{ 'unsubscribe-missing': true }` for transactional email). Issues are in document order, email-level issues first;
-`path` / `rowId` / `columnId` / `blockId` point at the element. Checks are heuristics: text colors inside rich text
-(`<span style="color">`) and remote image sizes are not checked.
+`{ 'unsubscribe-missing': true }` for transactional email), `placeholders` (your own sample texts). Issues are in
+document order, email-level issues first; `path` / `rowId` / `columnId` / `blockId` point at the element. Checks are
+heuristics: text colors inside rich text (`<span style="color">`) and remote image sizes are not checked.
+
+**`message` and `params` are plain text** and can contain user content verbatim (link text, URLs, `<`): show them with
+`textContent` (or escape them), never with `innerHTML`. String params are cut to 200 characters.
+Contrast uses the same color parser and WCAG formula as the editor's `checkContrast` (`src/core/color.ts`).
 
 ## Security notes
 

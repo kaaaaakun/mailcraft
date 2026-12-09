@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { AUDIT_CODES, auditDesign, countAuditIssues, type AuditIssue, type AuditOptions } from '../src/core/audit';
 import { AUDIT_MESSAGES } from '../src/core/audit-messages';
-import { contrastRatio, parseCssColor } from '../src/core/contrast';
+import { contrastRatio, parseColor, parseColorAlpha } from '../src/core/color';
+import * as editorColor from '../src/editor/color';
 import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
 import type { Block, Design } from '../src/core/types';
 import { HOSTILE } from './helpers/hostile';
@@ -19,8 +20,8 @@ function clean(): Design {
   d.body.preheader = 'Our autumn picks';
   const r = createRow([1]);
   const h = { ...(createBlock('heading') as Extract<Block, { type: 'heading' }>), text: 'Autumn picks' };
-  const t = { ...(createBlock('text') as Extract<Block, { type: 'text' }>), html: '<p>Hello, here are our favourite things this season. <a href="https://example.com/unsubscribe">Unsubscribe</a></p>' };
-  const b = { ...(createBlock('button') as Extract<Block, { type: 'button' }>), text: 'Shop the collection', href: 'https://example.com/shop' };
+  const t = { ...(createBlock('text') as Extract<Block, { type: 'text' }>), html: '<p>Hello, here are our favourite things this season. <a href="https://shop.test/unsubscribe">Unsubscribe</a></p>' };
+  const b = { ...(createBlock('button') as Extract<Block, { type: 'button' }>), text: 'Shop the collection', href: 'https://shop.test/shop' };
   r.columns[0].blocks.push(h, t, b);
   d.rows.push(r);
   return d;
@@ -31,7 +32,8 @@ const push = (d: Design, b: Block) => {
   d.rows[0].columns[0].blocks.push(b);
   return `rows[0].columns[0].blocks[${d.rows[0].columns[0].blocks.length - 1}]`;
 };
-const img = (o: Partial<Extract<Block, { type: 'image' }>>) => ({ ...(createBlock('image') as Extract<Block, { type: 'image' }>), src: 'https://example.com/a.png', alt: 'A', ...o });
+const text = (h: string) => ({ ...(createBlock('text') as Extract<Block, { type: 'text' }>), html: h });
+const img = (o: Partial<Extract<Block, { type: 'image' }>>) => ({ ...(createBlock('image') as Extract<Block, { type: 'image' }>), src: 'https://shop.test/a.png', alt: 'A', ...o });
 
 describe('auditDesign: golden summaries', () => {
   const cases: [string, Design, AuditOptions?][] = [
@@ -114,7 +116,7 @@ describe('auditDesign: checks', () => {
     const got = auditDesign(d).filter((i) => i.code.startsWith('image-')).map((i) => [i.code, i.severity]);
     expect(got).toEqual([
       ['image-src-missing', 'error'],
-      ['image-alt-missing', 'warning'],
+      ['image-alt-missing', 'info'],
       ['image-link-alt-missing', 'error'],
       ['image-data-url', 'warning'],
       ['image-too-large', 'warning'],
@@ -128,6 +130,7 @@ describe('auditDesign: checks', () => {
     const d = clean();
     block<'text'>(d, 1).html = '<p>Text long enough to count as a real paragraph here. <a href="#">top</a> <a href="javascript:x()">bad</a> <a href="http://e.com/a">plain http</a> <a href="https://e.com">click here</a> <a href="https://e.com/unsubscribe">Unsubscribe</a></p>';
     expect(codes(d)).toEqual(['link-empty', 'link-empty', 'link-insecure', 'link-text-generic']);
+    expect(auditDesign(d)[1].params.href).toBe('javascript:x()'); // the original href is shown
     block<'button'>(d, 2).href = 'http://e.com';
     expect(codes(d)).toContain('link-insecure');
     block<'button'>(d, 2).href = '';
@@ -197,7 +200,7 @@ describe('auditDesign: checks', () => {
     for (const lang of ['en', 'ja'] as const) for (const code of AUDIT_CODES) expect(AUDIT_MESSAGES[lang][code], `${lang}.${code}`).toBeTruthy();
     const all: AuditIssue[] = [];
     for (const n of ['blocks', 'buttons', 'images', 'multi-column', 'malformed', 'dark-mode', 'dark-partial']) for (const lang of ['en', 'ja']) all.push(...auditDesign(fx(n), { locale: lang }));
-    for (const i of all) expect(i.message, i.code).not.toMatch(/\{\w+\}/);
+    for (const i of all) expect(i.message, i.code).not.toMatch(/(?<!\{)\{\w+\}(?!\})/);
   });
 
   it('never throws on hostile / partial input', () => {
@@ -211,13 +214,107 @@ describe('auditDesign: checks', () => {
   });
 });
 
+describe('auditDesign: review fixes (#29)', () => {
+  it('core has no i18n dependency; known placeholders (old + new, en / ja) and custom ones', () => {
+    const d = clean();
+    const extra = text('<p>x</p>');
+    push(d, extra);
+    for (const t of ['Write something great here...', 'ここに文章を入力してください…', 'Lorem ipsum dolor sit amet']) {
+      extra.html = `<p>${t}</p>`;
+      expect(codes(d), t).toEqual(['default-text']);
+    }
+    extra.html = '<p>Our sample copy goes here</p>';
+    expect(codes(d)).toEqual([]);
+    expect(codes(d, { placeholders: ['Our sample copy goes here'] })).toEqual(['default-text']);
+    block<'heading'>(d, 0).text = '見出しを入力';
+    expect(codes(d)).toEqual(['default-text']);
+  });
+
+  it('"詳しく見る" is a placeholder only while the button link is unset', () => {
+    const d = clean();
+    block<'button'>(d, 2).text = '詳しく見る';
+    expect(codes(d)).toEqual([]);
+    block<'button'>(d, 2).href = 'https://example.com';
+    expect(codes(d)).toEqual(['default-text', 'link-placeholder']);
+  });
+
+  it('placeholder link https://example.com is flagged regardless of the label', () => {
+    const d = clean();
+    block<'button'>(d, 2).href = 'https://example.com';
+    expect(auditDesign(d).map((i) => [i.code, i.params.href])).toEqual([['link-placeholder', 'https://example.com']]);
+    block<'button'>(d, 2).href = 'https://www.example.org/x';
+    expect(codes(d)).toEqual(['link-placeholder']);
+    block<'button'>(d, 2).href = 'https://notexample.com';
+    expect(codes(d)).toEqual([]);
+  });
+
+  it('unsupported merge-tag hrefs: own code, the original href in the message', () => {
+    const d = clean();
+    block<'text'>(d, 1).html = '<p>Long enough paragraph of real text here. <a href="*|UNSUB|*">Unsubscribe</a></p>';
+    const [i] = auditDesign(d);
+    expect(i.code).toBe('link-unsupported');
+    expect(i.params.href).toBe('*|UNSUB|*');
+    expect(i.message).toContain('*|UNSUB|*');
+    block<'button'>(d, 2).href = '%%=RedirectTo(@url)=%%';
+    expect(auditDesign(d).map((x) => [x.code, x.params.href])).toContainEqual(['link-unsupported', '%%=RedirectTo(@url)=%%']);
+    expect(codes(d)).not.toContain('button-link-missing');
+  });
+
+  it('more unsubscribe wordings', () => {
+    const d = clean();
+    for (const t of ['メール配信を停止する', '配信を停止', '購読を解除', '配信設定の変更', 'Email preferences', 'Update your preferences', 'Manage subscription']) {
+      block<'text'>(d, 1).html = `<p>Long enough paragraph of real text here. <a href="https://shop.test/p">${t}</a></p>`;
+      expect(codes(d), t).not.toContain('unsubscribe-missing');
+    }
+  });
+
+  it('decorative images (alt="") are info, linked ones error', () => {
+    const d = clean();
+    push(d, img({ alt: '' }));
+    push(d, img({ alt: '', href: 'https://shop.test' }));
+    expect(auditDesign(d).map((i) => [i.code, i.severity])).toEqual([['image-alt-missing', 'info'], ['image-link-alt-missing', 'error']]);
+  });
+
+  it('messages and params are plain text: user content is verbatim (render with textContent), long params are cut', () => {
+    const d = clean();
+    block<'text'>(d, 1).html = '<p>Long enough paragraph of real text here. <a href="#">&lt;img src=x onerror=alert(1)&gt;</a> <a href="https://shop.test/unsubscribe">Unsubscribe</a></p>';
+    const [i] = auditDesign(d);
+    expect(i.message).toContain('<img src=x onerror=alert(1)>');
+    const el = document.createElement('div');
+    el.textContent = i.message; // the supported way to show it
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.textContent).toBe(i.message);
+    push(d, img({ src: 'javascript:' + 'x'.repeat(5000) }));
+    const big = auditDesign(d).find((x) => x.code === 'image-src-missing')!;
+    expect(String(big.params.src).length).toBeLessThanOrEqual(200);
+  });
+
+  it('templates only read own params (no prototype lookups); buttons at weight 600 use the 24px large-text rule', () => {
+    const d = clean();
+    block<'button'>(d, 2).href = '';
+    expect(auditDesign(d, { messages: { 'button-link-missing': '{constructor} {toString} {href}' } })[0].message).toBe('{constructor} {toString} —');
+    const e = clean();
+    block<'button'>(e, 2).backgroundColor = '#949494'; // 3.03:1 with white: fails for a 20px weight-600 label
+    block<'button'>(e, 2).fontSize = 20;
+    expect(codes(e)).toEqual(['contrast-low']);
+    block<'button'>(e, 2).fontSize = 24;
+    expect(codes(e)).toEqual([]);
+  });
+});
+
 describe('contrast helpers', () => {
   it('parses every color form the validator accepts and computes WCAG ratios', () => {
-    expect(contrastRatio(parseCssColor('#000')!, parseCssColor('white')!)).toBeCloseTo(21, 5);
-    expect(parseCssColor('rgb(255 0 0 / 50%)')).toEqual({ r: 255, g: 0, b: 0, a: 0.5 });
-    expect(parseCssColor('hsl(0.5turn, 50%, 50%)')!.g).toBeCloseTo(191.25, 1);
-    expect(parseCssColor('#11223380')!.a).toBeCloseTo(0.5, 2);
-    expect(parseCssColor('transparent')!.a).toBe(0);
-    expect(parseCssColor('var(--x)')).toBeNull();
+    expect(contrastRatio(parseColor('#000')!, parseColor('white')!)).toBeCloseTo(21, 5);
+    expect(parseColorAlpha('rgb(255 0 0 / 50%)')).toEqual({ r: 255, g: 0, b: 0, a: 0.5 });
+    expect(parseColorAlpha('hsl(0.5turn, 50%, 50%)')).toEqual({ r: 64, g: 191, b: 191, a: 1 });
+    expect(parseColorAlpha('#11223380')!.a).toBeCloseTo(0.5, 2);
+    expect(parseColorAlpha('transparent')!.a).toBe(0);
+    expect(parseColor('transparent')).toBeNull(); // the editor theme must not read it as black
+    expect(parseColorAlpha('var(--x)')).toBeNull();
+  });
+  it('is the same implementation the editor uses (one parser, one WCAG formula)', () => {
+    expect(editorColor.contrastRatio).toBe(contrastRatio);
+    expect(editorColor.parseColor).toBe(parseColor);
+    expect(contrastRatio('#777777', '#ffffff')).toBeCloseTo(4.48, 2);
   });
 });

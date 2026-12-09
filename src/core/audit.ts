@@ -8,7 +8,7 @@
  * issues first). Paths refer to `normalizeDesign(design)`, which is the design itself for any design the editor produced.
  */
 import { AUDIT_BLOCK_NAMES, AUDIT_MESSAGES, type AuditCode } from './audit-messages.js';
-import { contrastRatio, luminance, over, parseCssColor, toHex, type Rgba } from './contrast.js';
+import { contrastRatio, over, parseColorAlpha, relativeLuminance, toHex, type RGBA } from './color.js';
 import { createBlock } from './defaults.js';
 import { renderHtmlWithReport, GMAIL_CLIP_BYTES } from './render/report.js';
 import type { RenderOptions } from './render/shared.js';
@@ -16,7 +16,6 @@ import { safeImgSrc, safeUrl } from './safe.js';
 import { decodeAttrEntities, sanitizeHtml } from './sanitize-html.js';
 import type { Block, Design, Row } from './types.js';
 import { normalizeDesign } from './validate.js';
-import { locales } from '../i18n/index.js';
 
 export type { AuditCode } from './audit-messages.js';
 export { AUDIT_CODES } from './audit-messages.js';
@@ -26,14 +25,17 @@ export type AuditSeverity = 'error' | 'warning' | 'info';
 export interface AuditIssue {
   severity: AuditSeverity;
   code: AuditCode;
-  /** Localized, human-readable message. */
+  /**
+   * Localized, human-readable message. **Plain text**: it can contain user content verbatim (link text, URLs, `<`),
+   * so render it with `textContent` (or escape it), never with `innerHTML`.
+   */
   message: string;
   /** `''` (whole email), `'subject'`, `'body.preheader'`, `'rows[0]'` or `'rows[0].columns[1].blocks[2]'`. */
   path: string;
   rowId?: string;
   columnId?: string;
   blockId?: string;
-  /** Values interpolated into the message (for custom wording / UI). */
+  /** Values interpolated into the message (plain text as well; strings are cut to 200 characters). */
   params: Record<string, string | number>;
 }
 
@@ -49,8 +51,10 @@ export interface AuditOptions {
   subject?: string;
   /** The options you export with (`colorScheme`, `preheader`, `minify`, ...): size and dark-mode checks use them. */
   renderOptions?: RenderOptions;
-  /** Turn individual checks off, e.g. `{ 'unsubscribe-missing': false }` for transactional email. */
+  /** Turn individual checks off, e.g. `{ 'unsubscribe-missing': true }` for transactional email. */
   disable?: Partial<Record<AuditCode, boolean>>;
+  /** Extra placeholder texts to report as `default-text` (e.g. your own template's sample copy). Case-insensitive. */
+  placeholders?: readonly string[];
 }
 
 /** Thresholds used by the checks (exported for documentation / UI). */
@@ -76,12 +80,14 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'unsubscribe-missing': 'warning',
   'all-images': 'warning',
   'image-src-missing': 'error',
-  'image-alt-missing': 'warning',
+  'image-alt-missing': 'info', // alt="" is correct for decorative images; the schema cannot tell them apart
   'image-link-alt-missing': 'error',
   'image-data-url': 'warning',
   'image-too-large': 'warning',
   'image-insecure': 'warning',
   'link-empty': 'warning',
+  'link-unsupported': 'warning',
+  'link-placeholder': 'warning',
   'link-insecure': 'info',
   'link-text-generic': 'info',
   'button-link-missing': 'error',
@@ -94,43 +100,74 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'dark-ignored': 'info',
 };
 
-const UNSUB_HREF = /unsub|opt-?out|optout|remove-?me|\{\{\s*[^}]*unsubscribe|\*\|unsub\|\*|%%?unsubscribe|\[unsubscribe\]/i;
-const UNSUB_TEXT = /unsubscribe|opt[\s-]?out|manage (?:your )?(?:preferences|subscription)|配信停止|配信解除|登録解除|購読解除|購読の停止|メール配信の停止/i;
+const UNSUB_HREF = /unsub|opt-?out|optout|remove-?me|\{\{\s*[^}]*unsubscribe|\*\|unsub\|\*|%%?unsubscribe|\[unsubscribe\]|preferences|subscription/i;
+const UNSUB_TEXT = new RegExp(
+  [
+    'unsubscribe', 'opt[\\s-]?out', '(?:manage|update|change|edit) (?:your )?(?:email |mail |subscription |notification )?(?:preferences|subscriptions?|settings)',
+    'email preferences', 'subscription (?:preferences|settings)',
+    '配信(?:を)?停止', '配信(?:を)?解除', '登録(?:を)?解除', '購読(?:を)?解除', '購読(?:を|の)?停止', '配信設定', '受信設定', 'メール(?:の)?設定', '配信(?:を)?希望しない',
+  ].join('|'),
+  'i',
+);
+/** Placeholder domains (RFC 2606): the default button link is https://example.com. */
+const PLACEHOLDER_HOST = /^(?:https?:)?\/\/(?:[^/?#@]*\.)?example\.(?:com|net|org)(?:[:/?#]|$)/i;
+/** Merge-tag syntaxes of other ESPs (`*|UNSUB|*`, `%%...%%`, `[unsubscribe]`, `$x$`, `<%...%>`, `{%...%}`): removed from href on export. */
+const FOREIGN_MERGE_TAG = /^(?:\*\||%%|%[a-z_]|\[[a-z_]|\$[a-z_]|<%|\{%|\{\$)/i;
+const MAX_PARAM = 200;
+const cut = (v: string | number) => (typeof v === 'string' && v.length > MAX_PARAM ? `${v.slice(0, MAX_PARAM - 1)}…` : v);
 const GENERIC_LINK_TEXT = /^(?:click here|click|here|read more|more|learn more|link|this link|go|こちら|ここ|こちらをクリック|ここをクリック|詳しくはこちら|詳細はこちら|こちらから)$/i;
 
 const stripTags = (html: string) => decodeAttrEntities(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
 interface Anchor { href: string; rawHref: string | null; text: string }
-function anchors(sanitized: string): Anchor[] {
+const hrefOf = (attrs: string): string | null => {
+  const h = /\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(attrs);
+  return h ? decodeAttrEntities(h[1] ?? h[2] ?? h[3] ?? '') : null;
+};
+/**
+ * Links of a text / html block: the sanitized href (what is exported) plus the author's original href, so that a link
+ * the sanitizer removed (`*|UNSUB|*`, `%%...%%`, `javascript:`) can be reported with what was written.
+ */
+function anchors(raw: string, sanitized: string): Anchor[] {
+  const rawHrefs = [...raw.matchAll(/<a\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)].map((m) => hrefOf(m[1]));
   const out: Anchor[] = [];
-  for (const m of sanitized.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-    const h = /\shref="([^"]*)"/i.exec(m[1]);
-    const raw = h ? decodeAttrEntities(h[1]) : null;
-    out.push({ href: raw === null ? '' : safeUrl(raw), rawHref: raw, text: stripTags(m[2]) });
-  }
+  const list = [...sanitized.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+  list.forEach((m, i) => {
+    const href = hrefOf(m[1]);
+    const original = rawHrefs.length === list.length ? rawHrefs[i] : href;
+    out.push({ href: href === null ? '' : safeUrl(href), rawHref: original ?? href, text: stripTags(m[2]) });
+  });
   return out;
 }
 
-/** Placeholder texts of new blocks (core defaults + every built-in locale). */
-function placeholders(): Record<'text' | 'heading' | 'button' | 'html', Set<string>> {
-  const norm = (s: string) => s.replace(/(?:\.\.\.|…)$/, '').trim().toLowerCase();
-  const sets = { text: new Set<string>(), heading: new Set<string>(), button: new Set<string>(), html: new Set<string>() };
-  const t = createBlock('text') as Extract<Block, { type: 'text' }>;
-  sets.text.add(norm(stripTags(t.html)));
-  sets.heading.add(norm((createBlock('heading') as Extract<Block, { type: 'heading' }>).text));
-  sets.button.add(norm((createBlock('button') as Extract<Block, { type: 'button' }>).text));
-  sets.html.add(norm(stripTags((createBlock('html') as Extract<Block, { type: 'html' }>).html)));
-  for (const m of Object.values(locales)) {
-    if (m.defaultText) sets.text.add(norm(m.defaultText));
-    if (m.defaultHeading) sets.heading.add(norm(m.defaultHeading));
-    if (m.defaultButton) sets.button.add(norm(m.defaultButton));
+type TextKind = 'text' | 'heading' | 'button' | 'html';
+/**
+ * Placeholder texts of new blocks, current and older versions, en + ja. Kept in core on purpose (core does not depend
+ * on the editor's i18n dictionaries, whose defaults change). "Weak" entries are real-world phrases too (a "詳しく見る"
+ * button is common): they only count while the block's link is still missing or a placeholder.
+ */
+const PLACEHOLDERS: Record<TextKind, string[]> = {
+  text: ['Write something great here...', 'ここに文章を入力してください…', 'Write something...'],
+  heading: ['Your heading', '見出しを入力'],
+  button: ['Click me'],
+  html: ['Custom HTML'],
+};
+const WEAK_PLACEHOLDERS: Partial<Record<TextKind, string[]>> = { button: ['詳しく見る'] };
+const normText = (s: string) => s.replace(/(?:\.\.\.|…)$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+function placeholderSets(extra: readonly string[] | undefined) {
+  const sets = {} as Record<TextKind, Set<string>>;
+  for (const k of Object.keys(PLACEHOLDERS) as TextKind[]) {
+    const b = createBlock(k) as Block;
+    const core = 'text' in b ? b.text : 'html' in b ? stripTags(b.html) : '';
+    sets[k] = new Set([...PLACEHOLDERS[k], core, ...(Array.isArray(extra) ? extra.filter((x) => typeof x === 'string') : [])].map(normText).filter(Boolean));
   }
   return sets;
 }
-const isPlaceholder = (set: Set<string>, text: string) => set.has(text.replace(/(?:\.\.\.|…)$/, '').trim().toLowerCase());
+/** Lorem ipsum filler at the start of a text block. */
+const LOREM = /^lorem ipsum\b/;
 
 const SCHEMES = ['light', 'light dark', 'light only'] as const;
-const WHITE: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+const WHITE: RGBA = { r: 255, g: 255, b: 255, a: 1 };
 const round2 = (n: number) => Math.floor(n * 100) / 100;
 
 /** Run every check. Never throws: hostile / partial input is normalized first. */
@@ -142,8 +179,10 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const add = (code: AuditCode, path: string, params: Record<string, string | number> = {}, ids: Partial<Pick<AuditIssue, 'rowId' | 'columnId' | 'blockId'>> = {}, severity: AuditSeverity = SEVERITY[code]) => {
     if (opts.disable?.[code]) return;
     const tpl = opts.messages?.[code] ?? AUDIT_MESSAGES[lang][code];
-    const message = tpl.replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
-    issues.push({ severity, code, message, path, ...ids, params });
+    const p: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(params)) p[k] = cut(v);
+    const message = String(tpl).replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(p, k) ? String(p[k]) : m));
+    issues.push({ severity, code, message, path, ...ids, params: p });
   };
   const blockName = (t: string) => AUDIT_BLOCK_NAMES[lang][t] ?? t;
 
@@ -169,15 +208,23 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
     else if (bytes > AUDIT_LIMITS.nearClipBytes) add('size-near-clip', '', { kb, bytes });
   }
 
+  // sanitize each text / html block once (what the export would contain)
+  const clean = new Map<Block, { html: string; text: string; links: Anchor[] }>();
+  for (const b of blocks) {
+    if (b.type !== 'text' && b.type !== 'html') continue;
+    const html = sanitizeHtml(b.html, b.type === 'text' ? 'rich' : 'html');
+    clean.set(b, { html, text: stripTags(html), links: anchors(b.html, html) });
+  }
+
   // collect links / text for the document-level checks
   let visibleText = 0;
   let images = 0;
   let unsubscribe = false;
   for (const b of blocks) {
-    if (b.type === 'text' || b.type === 'html') {
-      const html = sanitizeHtml(b.html, b.type === 'text' ? 'rich' : 'html');
-      visibleText += stripTags(html).length;
-      for (const a of anchors(html)) if (UNSUB_HREF.test(a.rawHref ?? '') || UNSUB_TEXT.test(a.text)) unsubscribe = true;
+    const c = clean.get(b);
+    if (c) {
+      visibleText += c.text.length;
+      for (const a of c.links) if (UNSUB_HREF.test(a.rawHref ?? '') || UNSUB_TEXT.test(a.text)) unsubscribe = true;
     } else if (b.type === 'heading') visibleText += b.text.trim().length;
     else if (b.type === 'button') {
       visibleText += b.text.trim().length;
@@ -201,18 +248,18 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   }
 
   // ---- colors ---------------------------------------------------------------------------------------------------
-  const col = (c: string | undefined) => (c ? parseCssColor(c) : null);
+  const col = (c: string | undefined) => (c ? parseColorAlpha(c) : null);
   const pageLight = over(col(d.body.backgroundColor) ?? WHITE, WHITE);
   const contentLight = over(col(d.body.contentBackgroundColor) ?? WHITE, pageLight);
   const pageDark = over(col(d.body.dark?.backgroundColor) ?? pageLight, WHITE);
   const contentDark = d.body.dark?.contentBackgroundColor ? over(col(d.body.dark.contentBackgroundColor)!, pageDark) : contentLight;
-  const rowBg = (row: Row, dark: boolean): Rgba => {
+  const rowBg = (row: Row, dark: boolean): RGBA => {
     const base = dark ? contentDark : contentLight;
     const c = dark ? col(row.dark?.backgroundColor) ?? col(row.backgroundColor) : col(row.backgroundColor);
     return c ? over(c, base) : base;
   };
 
-  const checkContrast = (code: 'contrast-low' | 'dark-contrast-low', fg: Rgba | null, bg: Rgba, large: boolean, path: string, ids: Record<string, string>) => {
+  const checkContrast = (code: 'contrast-low' | 'dark-contrast-low', fg: RGBA | null, bg: RGBA, large: boolean, path: string, ids: Record<string, string>) => {
     if (!fg) return;
     const f = over(fg, bg);
     const ratio = contrastRatio(f, bg);
@@ -224,7 +271,11 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   };
 
   // ---- blocks ---------------------------------------------------------------------------------------------------
-  const ph = placeholders();
+  const ph = placeholderSets(opts.placeholders);
+  const isPlaceholder = (kind: TextKind, text: string, linkUnset = false) => {
+    const n = normText(text);
+    return ph[kind].has(n) || (kind === 'text' && LOREM.test(n)) || (linkUnset && (WEAK_PLACEHOLDERS[kind] ?? []).some((w) => normText(w) === n));
+  };
   d.rows.forEach((row, ri) => {
     row.columns.forEach((c, ci) => {
       c.blocks.forEach((b, bi) => {
@@ -237,7 +288,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
           if (size < AUDIT_LIMITS.minFontWarning) add('font-small', path, { size, min: AUDIT_LIMITS.minFontInfo }, ids, 'warning');
           else if (size < AUDIT_LIMITS.minFontInfo) add('font-small', path, { size, min: AUDIT_LIMITS.minFontInfo }, ids);
         };
-        const darkCheck = (fgLight: string, large: boolean, bgDarkOverride?: Rgba) => {
+        const darkCheck = (fgLight: string, large: boolean, bgDarkOverride?: RGBA) => {
           if (!darkOn) return;
           const fg = col(dark?.color) ?? col(fgLight);
           const bg = bgDarkOverride ?? bgD;
@@ -247,7 +298,10 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
         };
         const linkChecks = (list: Anchor[]) => {
           for (const a of list) {
-            if (!a.href || a.href === '#') add('link-empty', path, { href: a.rawHref || '—', text: a.text }, ids);
+            const raw = (a.rawHref ?? '').trim();
+            if (!a.href && FOREIGN_MERGE_TAG.test(raw)) add('link-unsupported', path, { href: raw, text: a.text }, ids);
+            else if (!a.href || a.href === '#') add('link-empty', path, { href: raw || '—', text: a.text }, ids);
+            else if (PLACEHOLDER_HOST.test(a.href)) add('link-placeholder', path, { href: a.href, text: a.text }, ids);
             else if (/^http:/i.test(a.href)) add('link-insecure', path, { href: a.href }, ids);
             if (GENERIC_LINK_TEXT.test(a.text)) add('link-text-generic', path, { text: a.text }, ids);
           }
@@ -255,11 +309,10 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
 
         switch (b.type) {
           case 'text': {
-            const html = sanitizeHtml(b.html, 'rich');
-            const text = stripTags(html);
+            const { text, links } = clean.get(b)!;
             if (!text) add('text-empty', path, { block: blockName('text') }, ids);
-            else if (isPlaceholder(ph.text, text)) add('default-text', path, { block: blockName('text'), text }, ids);
-            linkChecks(anchors(html));
+            else if (isPlaceholder('text', text)) add('default-text', path, { block: blockName('text'), text }, ids);
+            linkChecks(links);
             small(b.fontSize);
             checkContrast('contrast-low', col(b.color), bgL, b.fontSize >= 24, path, ids);
             darkCheck(b.color, b.fontSize >= 24);
@@ -268,7 +321,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
           case 'heading': {
             const text = b.text.trim();
             if (!text) add('text-empty', path, { block: blockName('heading') }, ids);
-            else if (isPlaceholder(ph.heading, text)) add('default-text', path, { block: blockName('heading'), text }, ids);
+            else if (isPlaceholder('heading', text)) add('default-text', path, { block: blockName('heading'), text }, ids);
             small(b.fontSize);
             const large = b.fontSize >= 19; // bold >= 14pt (18.66px) counts as large text (WCAG)
             checkContrast('contrast-low', col(b.color), bgL, large, path, ids);
@@ -277,15 +330,20 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
           }
           case 'button': {
             const text = b.text.trim();
-            if (!text) add('text-empty', path, { block: blockName('button') }, ids);
-            else if (isPlaceholder(ph.button, text)) add('default-text', path, { block: blockName('button'), text }, ids);
-            else if (GENERIC_LINK_TEXT.test(text)) add('link-text-generic', path, { text }, ids);
             const href = safeUrl(b.href);
-            if (!href || href === '#') add('button-link-missing', path, { href: b.href }, ids);
+            const raw = b.href.trim();
+            const linkUnset = !href || href === '#' || PLACEHOLDER_HOST.test(href);
+            if (!text) add('text-empty', path, { block: blockName('button') }, ids);
+            else if (isPlaceholder('button', text, linkUnset)) add('default-text', path, { block: blockName('button'), text }, ids);
+            else if (GENERIC_LINK_TEXT.test(text)) add('link-text-generic', path, { text }, ids);
+            if (!href && FOREIGN_MERGE_TAG.test(raw)) add('link-unsupported', path, { href: raw, text }, ids, 'error'); // the exported button has no link
+            else if (!href || href === '#') add('button-link-missing', path, { href: raw || '—' }, ids);
+            else if (PLACEHOLDER_HOST.test(href)) add('link-placeholder', path, { href, text }, ids);
             else if (/^http:/i.test(href)) add('link-insecure', path, { href }, ids);
             small(b.fontSize);
             const btnBgL = over(col(b.backgroundColor) ?? WHITE, bgL);
-            const large = b.fontSize >= 19;
+            // buttons are exported at font-weight:600, which WCAG does not count as bold: large text = 24px (18pt)
+            const large = b.fontSize >= 24;
             checkContrast('contrast-low', col(b.color), btnBgL, large, path, ids);
             if (darkOn) {
               const btnBgD = over(col(dark?.backgroundColor) ?? col(b.backgroundColor) ?? WHITE, bgD);
@@ -308,16 +366,17 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
               if (bytes > AUDIT_LIMITS.dataImageBytes) add('image-too-large', path, { kb: Math.ceil(bytes / 1024), bytes }, ids);
             } else if (/^http:/i.test(src)) add('image-insecure', path, { src }, ids);
             if (b.href.trim() === '#') add('link-empty', path, { href: '#', text: b.alt }, ids);
+            else if (!href && FOREIGN_MERGE_TAG.test(b.href.trim())) add('link-unsupported', path, { href: b.href.trim(), text: b.alt }, ids);
+            else if (linked && PLACEHOLDER_HOST.test(href)) add('link-placeholder', path, { href, text: b.alt }, ids);
             else if (linked && /^http:/i.test(href)) add('link-insecure', path, { href }, ids);
             break;
           }
           case 'html': {
-            const html = sanitizeHtml(b.html, 'html');
-            const text = stripTags(html);
-            if (isPlaceholder(ph.html, text)) add('default-text', path, { block: blockName('html'), text }, ids);
-            linkChecks(anchors(html));
+            const { html, text, links } = clean.get(b)!;
+            if (isPlaceholder('html', text)) add('default-text', path, { block: blockName('html'), text }, ids);
+            linkChecks(links);
             // In dark mode the exporter pins uncolored text to black (readable on light backgrounds only).
-            if (darkOn && text && !/(?:^|[;"\s])color\s*:/i.test(html) && luminance(bgD) < 0.18) add('dark-html-uncolored', path, { bg: toHex(bgD) }, ids);
+            if (darkOn && text && !/(?:^|[;"\s])color\s*:/i.test(html) && relativeLuminance(bgD) < 0.18) add('dark-html-uncolored', path, { bg: toHex(bgD) }, ids);
             break;
           }
           case 'divider':

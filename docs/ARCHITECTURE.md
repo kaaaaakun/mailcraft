@@ -48,7 +48,8 @@ Design
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
 | `src/core/sanitize-html.ts` | DOM 非依存の allow-list HTML サニタイザ `sanitizeHtml(html, 'rich' \| 'html')`。トークナイズして allow-list のタグ・属性・CSS だけを再シリアライズする。属性値の文字参照は HTML 仕様どおりに decode してから検証する(`&num=20` のような `;` なしの参照は decode しない)。`rich` は text ブロック用、`html` は Custom HTML ブロック用(table 等も保持)。html ブロックで除去されるもの(MSO 条件コメント、`<style>`、`class`/`id`、`cid:` や相対 URL、`*\|UNSUB\|*` 形式のマージタグ等)は README の Security notes を参照 |
 | `src/core/sanitize.ts` | `sanitizeRichText`(エディタ canvas 用の公開名)。中身は `sanitizeHtml` への委譲で DOM 非依存。canvas と export は同じ実装を通る |
-| `src/core/audit.ts` / `audit-messages.ts` / `contrast.ts` | `auditDesign`: 送信前チェック(alt 不足・空リンク・プリヘッダー・102KB・配信停止リンク・WCAG コントラスト・ダークモードの色など)。メッセージは en / ja。`contrast.ts` は DOM 非依存の色パースと WCAG コントラスト比 |
+| `src/core/audit.ts` / `audit-messages.ts` | `auditDesign`: 送信前チェック(alt 不足・空リンク・プリヘッダー・102KB・配信停止リンク・WCAG コントラスト・ダークモードの色など)。メッセージは en / ja(プレーンテキスト。UI は `textContent` で表示する)。初期文言の一覧は core 内に固定で持ち、i18n には依存しない |
+| `src/core/color.ts` | 色のパース(アルファ付き)と WCAG 2.x のコントラスト比。**唯一の実装**で、`auditDesign` とエディタの `editor/color.ts`(再 export)が共有する |
 | `src/core/validate.ts` | `validateDesign` / `normalizeDesign`。部分的・不正な JSON を既定値補完・clamp・allow-list で正規化する(throw しない)。`renderHtml` / `createEditor({design})` / `loadDesign` が通す |
 | `src/core/schema.ts` | `designJsonSchema`(JSON Schema draft 2020-12。範囲は `validate.ts` の `LIMITS` と共通) |
 | `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
@@ -70,7 +71,7 @@ Design
 | `src/editor/panel.ts` | プロパティパネル(アコーディオン式セクション) |
 | `src/editor/upload.ts` | 画像アップロードの検証(`IMAGE_TYPES`、`maxImageBytes` の解決、型/サイズチェック)。パネルと OS ドロップで共用 |
 | `src/editor/richtext.ts` | contenteditable が出す HTML の整形(`cleanRichHtml`)、貼り付けの正規化(`normalizePasted`)、キャレット位置の保存・復元。安全性は `sanitize.ts` 側 |
-| `src/editor/color.ts` | 色のパース・WCAG コントラスト・OKLCH 計算(ブランドカラー導出用の純関数) |
+| `src/editor/color.ts` | OKLCH 計算(ブランドカラー導出用の純関数)。色のパースと WCAG コントラストは `core/color.ts` を再 export |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
 | `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |

@@ -1,3 +1,5 @@
+warning link-placeholder       rows[1].columns[0].blocks[2]  The link still points to the placeholder address https://example.com.
+warning link-placeholder       rows[4].columns[1].blocks[1]  The link still points to the placeholder address https://example.com.
 warning link-empty             rows[5].columns[0].blocks[1]  The link "Unsubscribe" has no destination (href: #).
 info    font-small             rows[5].columns[0].blocks[1]  Font size 12px is hard to read on phones (use at least 14px).
 warning contrast-low           rows[5].columns[0].blocks[1]  Low contrast between text #9ca3af and background #ffffff (2.53:1, needs 4.5:1).
