@@ -65,6 +65,7 @@ Design
 | `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
 | `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボード / インサーターで共用。挿入は `insertBlockAt(type, at)` / `insertRowAt(ratios, at)`(`InsertAt` = 列内の位置 or 行間)に集約し、選択・必要時だけスクロール(`reveal`)・位置付きの読み上げまで行う。パレットのクリック追加は「選択中ブロックの直後 → 選択中の行の後 → 末尾」 |
 | `src/editor/toolbar.ts` | 上部バー(undo/redo — tooltip と aria-label に「元に戻す: ボタンを追加」—、履歴ボタン、編集キャンバスのデスクトップ/モバイル幅の切替、プレビューを開くボタン) |
+| `src/editor/checks.ts` | 送信前チェックの UI: キャンバス右下のバッジ、プレビューの「チェック」タブの一覧、問題箇所への移動、ライブ再計算(`auditDesign` を使用)。詳細は「送信前チェックの UI」 |
 | `src/editor/preview.ts` | プレビューダイアログ(1-5)。**書き出し HTML** を sandbox 付き iframe に表示。端末プリセット・回転・ダーク表示シミュレーション・受信箱の見え方・HTML サイズ(102KB 警告)。純関数(`buildPreviewDoc` / `htmlBytes` / `sizeLevel` / `inboxInfo`)は再利用可。詳細は「プレビュー」 |
 | `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs: コンテンツ / 行 / リスト表示)/ 追加タイル(ブロック・行レイアウト) |
 | `src/editor/list-view.ts` | リスト表示(行 → 列 → ブロックの WAI-ARIA tree)。名前は `DOMParser` の不活性文書で平文化して `textContent` で描画。キャンバスとの選択同期、キーボード操作、ツリー内 D&D(`core/ops` の `moveBlock` / `moveRow`、`actions.moveItem`) |
@@ -82,7 +83,7 @@ Design
 | `src/editor/color.ts` | OKLCH 計算(ブランドカラー導出用の純関数)。色のパースと WCAG コントラストは `core/color.ts` を再 export |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `history` / `bottom-sheet` / `inserter` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` / `inserter` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
 | `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
@@ -186,8 +187,33 @@ Design
 - **ダーク表示はシミュレーション** であることを UI(ボタンの「simulated」バッジと説明文)で明示する。実際の各メールソフトの挙動(Apple Mail はメールの CSS を尊重、Gmail / Outlook アプリは独自に反転、など)は再現しない。iframe 要素には `color-scheme: dark` も付ける。
 - **操作**: Esc / 閉じるボタンで閉じ、フォーカスは開いたボタンに戻る。ダイアログ外は `inert`、Tab は先頭と末尾の番兵で循環。ダイアログ内の keydown はエディタのショートカット(undo・Delete 等)に届かない。最後に選んだ端末・回転・ダークは `localStorage`(`mailcraft:preview`)に保存(使えなければそのエディタ内だけで記憶)。
 - 旧「キャンバスのプレビューモード」(`state.preview` / `.mc-previewing` / `.mc-preview`)はツールバーから使われなくなった。`canvas.ts`・`shell.css`・`canvas.css` の分岐は他 PR の所有範囲のため残置(`exitPreview` の文言は埋め込み SDK の `showPreview` が使用中)。整理は別 PR で。
-- **プレーンテキストのタブ** は `createPreview(ctx, { plainText })` の差し込み口だけ用意(2-3 で使う。未指定ならタブ自体を出さない)。
+- **タブ**: HTML / プレーンテキスト / チェック(WAI-ARIA tabs、←→ Home End で移動)。プレーンテキストは `renderPlainText(design, { width })` を `textContent` で表示し、1 行の幅(折り返さない / 60 / 72 / 78。既定 78)とコピー(Clipboard API、使えなければテキストを選択して `execCommand('copy')`)。幅と最後のタブは記憶する。チェックのタブは次節。
 - 既知の制限: iframe の中にフォーカスがあると Esc は届かない(sandbox で script 不可のため)。外部 `<link>` の Web フォントは読み込まない(代替フォントで表示)。プレビューは常に安全側(`trustedHtml` なし)の書き出しを表示する。埋め込み SDK の `showPreview()`(`src/embed/preview.ts`)は別実装のままで、上記の純関数への寄せは今後の課題。
+
+## 送信前チェックの UI (`checks.ts`)
+
+`auditDesign`(core)の結果をエディタに出す部分です。
+
+```
+ store の変更 ──(400ms debounce、design / ロケール / 件名が同じなら再計算しない)──▶ auditDesign(design, { locale, ...options.audit })
+        │                                                                              │
+        │                                                     ┌────────────────────────┼─────────────────────────┐
+        ▼                                                     ▼                        ▼                         ▼
+ editor.audit(opts) (同期、即時)                   キャンバス右下のバッジ        プレビューの「チェック」タブ     options.onAudit(issues)
+                                                (エラー / 警告の件数。クリックで   (重大度ごとのグループ、場所、
+                                                 チェックタブを開く)              メッセージ、直し方。クリックで ─▶ プレビューを閉じて
+                                                                                                              行 / ブロックを選択・スクロール・フォーカス
+                                                                                                              (プリヘッダーは全体設定の入力欄)
+```
+
+- メッセージ・`params` にはユーザーの内容(リンクの文言・URL)がそのまま入るので、**すべて `textContent` で描画**する(`innerHTML` は使わない。テストと e2e で `<img onerror>` が文字列のままであることを確認)。
+- 「直し方」の文言は i18n の `ckFix-<code>`(en / ja、全コード分。テストで網羅を確認)。
+- 件名はデザイン JSON に無いので、`audit.subject`(文字列か関数)を渡したときだけ確認する。渡されていなければタブにその旨を表示する。関数の場合は 1 秒ごとに値を見て、変わっていれば再計算する(デザインを編集しなくてもバッジと `onAudit` が追従する)。
+- `onAudit` の初回はエディタ作成直後の microtask で呼ぶ(`createEditor` が返った後なので、コールバック内でエディタのインスタンスを使える)。`editor.audit()` を引数なしで呼ぶと問い合わせとして働く(デザイン / 言語 / 件名が前回と同じならキャッシュを返し、保留中の変更があればその場で再計算してバッジを更新、結果が変わったときだけ `onAudit` を呼ぶ)。`onAudit` の中から呼んでも再帰しない(再入ガード)。引数付きは一回限りの結果を返すだけ(`undefined` の項目は「指定なし」扱い)。
+- 重大度の色はテーマ変数 `--mc-danger` / `--mc-warning` / `--mc-success`(と `-contrast` / `-ink` / `-soft` / `-line`)を使う。`theme.ts` がライト / ダーク / ブランドの背景ごとに導出し、`-ink` はパネルと `-soft` の両方に対して 4.5:1 以上、塗りの上の文字(`-contrast`)も 4.5:1 以上(unit テストと `checks-real` のダーク表示で確認)。通知(`notices.css`)とプレビューのサイズ表示も同じ変数に揃えた。
+- プリヘッダーの入力欄は `data-field="body.preheader"`(`panel.ts`)で探す(ラベル文言には依存しない)。
+- `audit: false` でバッジとタブを出さない(`audit()` と `onAudit` は使える)。ツールバー(`toolbar.ts`)には手を入れず、入口はバッジ(`.mc-center` に追加)とプレビュー内のタブ。
+- 埋め込み SDK: `audit(opts)` をメソッドの allow-list(`BACKEND_METHODS`)に追加。postMessage 越しの引数は `subject` / `locale` / `disable`(既知のコードの `true` のみ)/ `placeholders`(文字列のみ、件数・長さ制限)だけを通す。
 
 ## レイアウトの切替 (`layout.ts`)
 

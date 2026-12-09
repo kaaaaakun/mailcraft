@@ -210,7 +210,7 @@ export function renderPanel(ctx: PanelContext, view: 'props' | 'body'): HTMLElem
       colorField(ctx, t('fContentBackground'), body.contentBackgroundColor, (v) => setBody('contentBackgroundColor', v))),
     section(ctx, 'text', t('secText'),
       selectField(t('fFont'), fonts, body.fontFamily, (v) => setBody('fontFamily', v)),
-      textField(t('fPreheader'), body.preheader, (v) => setBody('preheader', v))),
+      textField(t('fPreheader'), body.preheader, (v) => setBody('preheader', v), false, { 'data-field': 'body.preheader' })),
   );
   return root;
 }

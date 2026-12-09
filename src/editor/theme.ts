@@ -129,7 +129,28 @@ const ALL_VARS = [
   '--mc-focus-ring', '--mc-secondary', '--mc-secondary-contrast', '--mc-secondary-soft', '--mc-secondary-line', '--mc-secondary-hover',
   '--mc-secondary-active', '--mc-secondary-ink', '--mc-icon', '--mc-icon-hover', '--mc-disabled-bg', '--mc-disabled-text',
   '--mc-bg', '--mc-panel', '--mc-border', '--mc-text', '--mc-muted', '--mc-font',
+  ...['danger', 'warning', 'success'].flatMap((k) => [`--mc-${k}`, `--mc-${k}-contrast`, `--mc-${k}-ink`, `--mc-${k}-soft`, `--mc-${k}-line`]),
 ];
+
+/** Base hues of the status colors (errors / warnings / success). The tokens are derived per theme so text stays >= 4.5:1. */
+export const STATUS_BASE = { danger: '#dc2626', warning: '#d97706', success: '#16a34a' } as const;
+
+/**
+ * Status tokens for one hue on a given panel:
+ *   `--mc-<k>`           solid fill (badges), `--mc-<k>-contrast` text on it (black / white, >= 4.5:1)
+ *   `--mc-<k>-soft`      tinted surface,      `--mc-<k>-ink`      text / icon color, >= 4.5:1 on both the panel and the soft surface
+ *   `--mc-<k>-line`      border
+ */
+function statusTokens(k: keyof typeof STATUS_BASE, panel: RGB, dark: boolean): Record<string, string> {
+  const base = parseColor(STATUS_BASE[k])!;
+  const soft = mix(panel, base, dark ? 0.16 : 0.09);
+  const ink = ensureContrast(ensureContrast(base, soft, 4.5), panel, 4.5);
+  const solid = dark ? ensureContrast(base, panel, 3) : base;
+  return {
+    [`--mc-${k}`]: hex(solid), [`--mc-${k}-contrast`]: onColor(solid).color,
+    [`--mc-${k}-ink`]: hex(ink), [`--mc-${k}-soft`]: hex(soft), [`--mc-${k}-line`]: hex(mix(panel, base, dark ? 0.5 : 0.4)),
+  };
+}
 
 const hex = (c: RGB) => toHex(c);
 
@@ -260,6 +281,7 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
     '--mc-text': text, '--mc-muted': muted, '--mc-font': fontFamily,
   };
   if (accentSoft) vars['--mc-accent-soft'] = accentSoft;
+  for (const k of Object.keys(STATUS_BASE) as (keyof typeof STATUS_BASE)[]) Object.assign(vars, statusTokens(k, panelRgb, dark));
   if ((customAccent || brandMode) && !passAccent) {
     const pc = bareAccent ? parseColor(bareAccent)! : primary;
     const d = onColor(pc).color === '#ffffff' ? -1 : 1;

@@ -19,6 +19,9 @@ import { createImageUpload } from './image-upload.js';
 import { createToolbar } from './toolbar.js';
 import { createHistory, inferLabel, type EditorHistory } from './history.js';
 import { createPreview } from './preview.js';
+import { createChecks, type EditorAuditOptions } from './checks.js';
+import { renderPlainText } from '../core/render/plaintext.js';
+import type { AuditIssue, AuditOptions } from '../core/audit.js';
 import { createChrome } from './chrome.js';
 import { createDnd } from './dnd.js';
 import { createPalette } from './palette.js';
@@ -54,6 +57,18 @@ export interface EditorOptions {
   onLayoutChange?: (mode: ResolvedLayout) => void;
   /** Show the status bar with the selection breadcrumb under the canvas (Body › Row 2 › Column 1 › Button). Default `true`. */
   statusBar?: boolean;
+  /**
+   * Pre-send checks (`auditDesign`) shown as a badge over the canvas and in the preview's Checks tab, re-run live while editing.
+   * Pass options (e.g. `{ subject: () => mySubjectInput.value, disable: { 'unsubscribe-missing': true } }`) or `false` to hide
+   * the badge and the tab (`audit()` keeps working). The locale follows the editor.
+   */
+  audit?: false | EditorAuditOptions;
+  /**
+   * Called with the latest issues after each run of the checks (debounced after edits; also when a function `audit.subject`
+   * changes, polled every second, and on `audit()` without overrides when that finds a pending change; only when the result changed; never re-entrantly, so calling `editor.audit()` inside it is safe), e.g. to gate your own "Send" button. The first call
+   * happens right after `createEditor` returns (microtask), so the callback can already use the editor instance.
+   */
+  onAudit?: (issues: AuditIssue[]) => void;
   /** Called when the undo history changes (new step, undo, redo, jump, `loadDesign`); not for keystrokes merged into one step. */
   onHistoryChange?: (history: EditorHistory) => void;
 }
@@ -82,6 +97,11 @@ export interface EditorInstance {
   getLayout(): MailcraftLayout;
   /** The arrangement currently in effect (`data-layout` on the root). */
   getResolvedLayout(): ResolvedLayout;
+  /**
+   * Run the pre-send checks now on the current design (synchronous). Uses the `audit` option and the editor locale;
+   * `opts` overrides them for this call (e.g. `{ subject: 'Autumn sale' }`). Messages are plain text: render with textContent.
+   */
+  audit(opts?: Partial<AuditOptions>): AuditIssue[];
   destroy(): void;
 }
 
@@ -126,7 +146,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
-  const preview = createPreview(ctx);
+  const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
+  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined });
   // Undo steps are labeled centrally from the change itself (history.ts), so no `store.change` call site needs a label.
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   const history = createHistory(ctx, { announce: notice.announce });
@@ -181,6 +202,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     // Outside withFocus: both keep focus on their own node / crumb across re-renders (any scope: text edits update names).
     sb.renderList(scope);
     if (options.statusBar !== false) status.render();
+    if (checks.enabled || options.onAudit) checks.schedule();
     preview.refresh(); // e.g. loadDesign() while the preview is open
     options.onChange?.(structuredClone(store.design));
   });
@@ -208,6 +230,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       ctx.i18n = createI18n(code, options.messages);
       root.lang = ctx.i18n.locale;
       renderAll();
+      if (checks.enabled || options.onAudit) checks.relocalize();
       preview.refresh();
       // labels are translated on output: refresh an open history popover and tell hosts (onHistoryChange / history:changed)
       history.refresh();
@@ -217,6 +240,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     setLayout: (patch) => layout.setLayout(patch),
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    // without overrides: the editor's own check run (refreshes the badge and calls onAudit); with overrides: a one-off result
+    audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run()),
+    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }
