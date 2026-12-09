@@ -58,7 +58,9 @@ All blocks accept `id` and `padding` (`{top,right,bottom,left}`, integers 0 to 2
 
 Optional dark-mode colors (all optional): `text.dark.color`, `heading.dark.color`, `button.dark.backgroundColor`,
 `button.dark.color`, `divider.dark.color`. If you set dark backgrounds (`body.dark`, `row.dark`), also set dark text colors
-on the blocks inside, otherwise dark text may end up on a dark background.
+on the blocks inside, otherwise dark text may end up on a dark background. Dark colors only take effect when
+`body.dark` has a background color (or the exporter is called with `colorScheme: 'light dark'`). `text.dark.color` does not
+change rich-text elements that carry their own inline `color` (e.g. `<a style="color:...">`).
 
 **Colors** must be `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()/rgba()/hsl()/hsla()`, `transparent`, or a basic
 CSS color name (black, white, red, green, blue, gray, ...). Anything else (including `var()`, `url()`, or text with `;`)

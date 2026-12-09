@@ -9,7 +9,7 @@ import { join } from 'node:path';
 const OUT = process.env.OUT ?? 'docs/images/export';
 const SRC = 'tests/golden/__output__';
 // Golden outputs to shoot (ONLY=a,b overrides). Every default entry must exist in tests/golden/__output__.
-const ONLY = (process.env.ONLY ?? 'sample-en,multi-column,buttons,images').split(',');
+const ONLY = (process.env.ONLY ?? 'sample-en,multi-column,buttons,images,dark-mode,dark-partial-forced').split(',');
 // 700 = desktop reading pane (wider than the 620px stacking breakpoint), 600 = breakpoint side, 375 = phone
 const WIDTHS = [700, 600, 375];
 mkdirSync(OUT, { recursive: true });

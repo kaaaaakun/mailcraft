@@ -226,7 +226,7 @@ currently only lists `title` / `trustedHtml`; from TypeScript use `renderHtml(ed
 | `lang` | `design.body.lang`, else `'en'` | `<html lang>` and the wrapper `lang` (BCP 47; invalid values fall back) |
 | `dir` | `design.body.dir`, else `'ltr'` | `'ltr'`, `'rtl'` or `'auto'` |
 | `preheader` | `design.body.preheader` | hidden inbox preview text (escaped) |
-| `colorScheme` | `'auto'` | `color-scheme` meta: `'auto'` = `'light dark'` if the design has `dark` colors, else `'light'`; or `'light'`, `'light dark'`, `'light only'` |
+| `colorScheme` | `'auto'` | `color-scheme` meta: `'auto'` = `'light dark'` if `body.dark` has a background color, else `'light'`; or `'light'`, `'light dark'`, `'light only'`. With `'light'` / `'light only'` no dark overrides are emitted |
 | `minify` | `false` | drop the renderer's own newlines / indentation (user content untouched) |
 | `headHtml` | none | extra markup appended to `<head>` verbatim (web-font `<link>`, ESP tags). **Trusted input only, not sanitized** |
 | `trustedHtml` | `false` | emit Custom HTML blocks verbatim (see Security notes) |
@@ -238,11 +238,24 @@ when the HTML is larger than `GMAIL_CLIP_BYTES` (102KB), above which Gmail clips
 
 Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, contentBackgroundColor}`,
 `row.dark.backgroundColor`, `text.dark.color`, `heading.dark.color`, `button.dark.{backgroundColor, color}`,
-`divider.dark.color`. They are exported as `!important` overrides in `@media (prefers-color-scheme: dark)` (Apple Mail,
-iOS Mail, Outlook for Mac / iOS / Android, ...) and `[data-ogsc]` / `[data-ogsb]` rules (Outlook.com / new Outlook), and the
-`color-scheme` meta becomes `light dark`. Gmail does not support `prefers-color-scheme` and applies its own color
-inversion. Without dark colors the output only declares `color-scheme: light`. The editor UI does not edit these fields yet
-(set them in the design JSON).
+`divider.dark.color`.
+
+- **When they apply.** Dark support is declared (`color-scheme: light dark`) when `body.dark` has a background color, or
+  when you pass `colorScheme: 'light dark'`. Otherwise (`'light'`, `'light only'`, or `'auto'` without a dark body
+  background) the output declares `color-scheme: light` and **no dark overrides are emitted** (row / block dark colors are
+  ignored), so the email keeps its designed colors.
+- **How.** `!important` overrides in `@media (prefers-color-scheme: dark)` (Apple Mail, iOS Mail, Outlook for Mac / iOS /
+  Android, ...), plus `[data-ogsc]` / `[data-ogsb]` rules aimed at Outlook.com / the new Outlook. The `data-ogsc` /
+  `data-ogsb` attributes are **undocumented Outlook.com behavior and not verified** by this project; treat that part as
+  best effort. Gmail does not support `prefers-color-scheme` and applies its own color inversion.
+- **Uncolored text.** When dark support is declared, clients switch their default text / link colors to light ones. The
+  exporter therefore pins the light defaults (`color:#000000` on the wrapper, `#0000ee` for links), so text without a
+  color (e.g. in Custom HTML) stays readable on light backgrounds. On a dark background, give such blocks a dark color.
+- **Limits.** `text.dark.color` / `heading.dark.color` set the color of the block element only. Elements inside rich text
+  that have their own inline color (`<a style="color:…">`, `<span style="color:…">`, e.g. an "Unsubscribe" link) keep
+  their light-mode color in dark mode. The VML button (Outlook for Windows) has no dark colors. The editor UI does not
+  edit these fields yet (set them in the design JSON). `editor.exportHtml()`'s TypeScript type still lists only
+  `title` / `trustedHtml` (other options pass through at runtime).
 
 ### Plain `<script>` tag (UMD)
 

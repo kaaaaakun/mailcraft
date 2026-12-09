@@ -198,15 +198,16 @@ Design
 ```
 <html lang dir xmlns:v xmlns:o>             ← lang/dir: オプション > design.body > en/ltr。VML / Office 名前空間
 <head>
-  meta color-scheme / supported-color-schemes ← dark 色があれば light dark、無ければ light
+  meta color-scheme / supported-color-schemes ← auto: body.dark に背景色があれば light dark、無ければ light
   <!--[if mso]> OfficeDocumentSettings: PixelsPerInch=96, AllowPNG    ← 高 DPI の Windows で画像が拡大されない
                 <style> mso-line-height-rule:exactly; font-family(-apple-system 等を除いた stack) <![endif]-->
   <style> :root{color-scheme} + リセット + @media (max-width: 幅+20px) { .mc-col / .mc-img を 100% に }
-          + (dark 色があれば) @media (prefers-color-scheme:dark){ .mc-dkN{…!important} } [data-ogsc]/[data-ogsb] … </style>
+          + (light dark のときだけ) .mc-wrap a{color:#0000ee} と @media (prefers-color-scheme:dark){ .mc-dkN{…!important} } [data-ogsc]/[data-ogsb] … </style>
   [headHtml オプション(信頼できる入力のみ・素通し)]
 <body>
   [プリヘッダー(非表示) + 埋め草文字 &zwnj;&#847;&nbsp;…]           ← 受信箱のプレビューに本文が混ざらない
   div role=article aria-roledescription=email aria-label=title lang dir ← スクリーンリーダー向け。<html> を捨てるクライアント対策で lang を再掲
+      (light dark のときは class=mc-wrap style=color:#000000 も付ける)
   table 100% (背景色)
    └ table.mc-container width=600 (本文背景)
       └ <tr> 行 ─┬ stackOnMobile=true  : hybrid 列(下図)
@@ -257,8 +258,10 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
                                                                [data-ogsb] .mc-dk0{…}  /  [data-ogsc] .mc-dk3{…}   ← Outlook.com
 ```
 
-- 対応: Apple Mail / iOS Mail / Outlook (Mac・iOS・Android) などは `prefers-color-scheme`、Outlook.com / 新 Outlook は `data-ogsc`(文字色)/ `data-ogsb`(背景)。Gmail は `prefers-color-scheme` 非対応で独自に色を反転する(制御不可)。
-- dark 色が 1 つも無いデザインは `color-scheme: light` を宣言するだけ。
+- 対応: Apple Mail / iOS Mail / Outlook (Mac・iOS・Android) などは `prefers-color-scheme`、Outlook.com / 新 Outlook は `data-ogsc`(文字色)/ `data-ogsb`(背景)。ただし `data-ogs*` は **非公式の挙動で、このプロジェクトでは未検証**。Gmail は `prefers-color-scheme` 非対応で独自に色を反転する(制御不可)。
+- **いつ有効になるか**: `colorScheme: 'auto'`(既定)では、`body.dark` に背景色があるときだけ `light dark` を宣言し、上書き CSS を出す。行やブロックだけに dark 色があっても `light` のまま(上書きは出さない)。`'light dark'` を指定すれば常に有効、`'light'` / `'light only'` では dark 色をすべて無視する。
+- **なぜ**: `light dark` を宣言すると、クライアントは既定の文字色・リンク色を明るい色に切り替える。本文の背景が白のままだと、色指定のない文字(Custom HTML など)が白地に白になる。そのため `light dark` のときはラッパーに light 用の既定色(文字 `#000000`、リンク `#0000ee`)を固定する(golden `dark-partial-forced`)。暗い背景の上に色指定のない文字を置く場合は、そのブロックに dark 色を付ける。
+- **限界**: `text.dark.color` は text ブロックの `<div>` にだけ効く。リッチテキスト内でインラインの色を持つ `<a>` / `<span>`(サンプルの Unsubscribe リンクなど)は、ダーク時もライトの色のまま。
 - 色は `normalizeDesign` で `isSafeColor` を通ったものだけ(`;{}<>` を含められない)、クラス名は連番の生成物なので `<style>` を抜けられない。
 - 背景だけ dark にして文字色を指定しないと「暗い背景に暗い文字」になりうる(golden の `dark-mode` の右列が例)。将来の送信前チェック(ロードマップ 2-4)で警告する想定。
 - エディタ UI からはまだ編集できない(デザイン JSON で指定する)。
