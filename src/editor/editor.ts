@@ -16,6 +16,9 @@ import { createActions } from './actions.js';
 import { createImageUpload } from './image-upload.js';
 import { createToolbar } from './toolbar.js';
 import { createPreview } from './preview.js';
+import { createChecks, type EditorAuditOptions } from './checks.js';
+import { renderPlainText } from '../core/render/plaintext.js';
+import type { AuditIssue, AuditOptions } from '../core/audit.js';
 import { createChrome } from './chrome.js';
 import { createDnd } from './dnd.js';
 import { createPalette } from './palette.js';
@@ -49,6 +52,14 @@ export interface EditorOptions {
   onLayoutChange?: (mode: ResolvedLayout) => void;
   /** Show the status bar with the selection breadcrumb under the canvas (Body › Row 2 › Column 1 › Button). Default `true`. */
   statusBar?: boolean;
+  /**
+   * Pre-send checks (`auditDesign`) shown as a badge over the canvas and in the preview's Checks tab, re-run live while editing.
+   * Pass options (e.g. `{ subject: () => mySubjectInput.value, disable: { 'unsubscribe-missing': true } }`) or `false` to hide
+   * the badge and the tab (`audit()` keeps working). The locale follows the editor.
+   */
+  audit?: false | EditorAuditOptions;
+  /** Called with the latest issues after each (debounced) run of the checks, e.g. to gate your own "Send" button. */
+  onAudit?: (issues: AuditIssue[]) => void;
 }
 
 export interface EditorInstance {
@@ -71,6 +82,11 @@ export interface EditorInstance {
   getLayout(): MailcraftLayout;
   /** The arrangement currently in effect (`data-layout` on the root). */
   getResolvedLayout(): ResolvedLayout;
+  /**
+   * Run the pre-send checks now on the current design (synchronous). Uses the `audit` option and the editor locale;
+   * `opts` overrides them for this call (e.g. `{ subject: 'Autumn sale' }`). Messages are plain text: render with textContent.
+   */
+  audit(opts?: Partial<AuditOptions>): AuditIssue[];
   destroy(): void;
 }
 
@@ -114,7 +130,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
-  const preview = createPreview(ctx);
+  const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
+  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined });
   const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open() });
   const chrome = createChrome(ctx, { actions });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
@@ -154,6 +171,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     // Outside withFocus: both keep focus on their own node / crumb across re-renders (any scope: text edits update names).
     sb.renderList(scope);
     if (options.statusBar !== false) status.render();
+    if (checks.enabled || options.onAudit) checks.schedule();
     preview.refresh(); // e.g. loadDesign() while the preview is open
     options.onChange?.(structuredClone(store.design));
   });
@@ -179,12 +197,14 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       ctx.i18n = createI18n(code, options.messages);
       root.lang = ctx.i18n.locale;
       renderAll();
+      if (checks.enabled || options.onAudit) checks.relocalize();
       preview.refresh();
     },
     getLocale: () => ctx.i18n.locale,
     setLayout: (patch) => layout.setLayout(patch),
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
-    destroy: () => { unsubscribe(); preview.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
+    audit: (opts) => checks.audit(opts ?? {}),
+    destroy: () => { unsubscribe(); checks.destroy(); preview.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

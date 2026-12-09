@@ -66,3 +66,20 @@
 .mc-pv-stage[data-dark="true"] .mc-pv-dims,.mc-pv-stage[data-dark="true"] .mc-pv-hint{color:#c7ccd6}
 .mc-pv-text{margin:0;width:min(680px,100%);padding:20px 24px;background:var(--mc-panel);border:1px solid var(--mc-border);border-radius:10px;white-space:pre-wrap;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;align-self:flex-start}
 @media (max-width:640px){.mc-pv-btn-label{display:none}.mc-pv-dark .mc-pv-sim{display:none}}
+/* tabs: issue count on the Checks tab */
+.mc-pv-tab{display:inline-flex;align-items:center;gap:6px}
+.mc-pv-tabcount{min-width:18px;height:18px;padding:0 5px;border-radius:9px;font-size:11px;font-weight:600;line-height:18px;text-align:center;color:#fff}
+.mc-pv-tabcount-error{background:#c62828}
+.mc-pv-tabcount-warning{background:#b26a00}
+/* plain-text tab */
+.mc-pv-textwrap{display:flex;flex-direction:column;gap:10px;width:min(760px,100%);margin:0 auto}
+.mc-pv-texttools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.mc-pv-wraplabel{display:inline-flex;align-items:center;gap:6px;color:var(--mc-muted);font-size:12px}
+.mc-pv-wrap{height:32px;padding:0 8px;border:1px solid var(--mc-border);border-radius:var(--mc-radius);background:var(--mc-panel);color:var(--mc-text);font:inherit}
+.mc-pv-wrap:focus-visible{outline:2px solid var(--mc-accent);outline-offset:1px}
+.mc-pv-copystate{font-size:12px;color:var(--mc-muted)}
+.mc-pv-copystate[data-ok="false"]{color:#a11b1b}
+.mc-pv-textnote{margin:0;text-align:left;max-width:none}
+/* lines are already wrapped by renderPlainText (CJK-aware): never re-wrap in the browser, scroll instead */
+.mc-pv-textwrap .mc-pv-text{width:100%;overflow-x:auto;white-space:pre}
+.mc-pv-checks{width:min(760px,100%);margin:0 auto}

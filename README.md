@@ -319,6 +319,21 @@ Guide (Japanese, with diagrams, the protocol and an Unlayer migration table): [d
 
 ## Pre-send checklist (audit)
 
+In the editor the checks run live: a badge in the bottom-right corner of the canvas shows the error / warning count and opens the **Checks** tab of the preview, where each issue (grouped by severity, with a "how to fix" hint) jumps to its row or block. The preview also has a **Plain text** tab (`renderPlainText`, line width 60 / 72 / 78 / no wrapping, copy button).
+
+```ts
+const editor = createEditor(el, {
+  audit: { subject: () => subjectInput.value, disable: { 'unsubscribe-missing': true } }, // or `false` to hide badge + tab
+  onAudit: (issues) => { sendButton.disabled = issues.some((i) => i.severity === 'error'); }, // after each (debounced) run
+});
+const issues = editor.audit();                 // run now (sync), editor locale + the options above
+const forSend = editor.audit({ subject: 'Autumn sale' }); // per-call overrides
+// embed SDK: const { issues, counts } = await mailcraft.audit({ subject: 'Autumn sale' });
+```
+
+Messages are plain text that can contain user content: render them with `textContent`, never `innerHTML`.
+
+
 `auditDesign(design, options)` returns a list of issues to fix before sending (DOM-free, works in Node):
 
 ```ts

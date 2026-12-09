@@ -158,6 +158,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `exportHtml(cb?, opts?)` / `exportHtml(opts?)` | `Promise<{ html, design, warnings }>` | `opts`: `title`, `trustedHtml` |
 | `undo()` / `redo()` | `Promise<void>` | |
 | `setLocale(code)` / `setTheme(partial)` / `setAppearance({ theme })` / `setLayout(partial)` / `getLayout()` | `Promise` | |
+| `audit({ subject?, locale?, disable?, placeholders? })` | `Promise<{ issues, counts }>` | 送信前チェック(`auditDesign`)を現在のデザインに実行。`exportHtml` の前に呼んでエラーがあれば止める、などに使う。メッセージはプレーンテキスト(`textContent` で表示)。postMessage 越しでは上記 4 項目だけが通る |
 | `showPreview('desktop' \| 'mobile' \| { device })` / `hidePreview()` | | 書き出し HTML を `sandbox=""` の iframe でオーバーレイ表示(スクリプト不可)。Esc で閉じる |
 | `on(ev, fn)` → `off()` / `off(ev, fn)` | | `addEventListener` / `removeEventListener` は別名 |
 | `registerCallback('image', fn)` / `unregisterCallback('image')` | | 下記 |
@@ -265,7 +266,7 @@ ASCII 版:
 
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
-| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` |
+| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `audit` |
 | Frame → Host (req) | `callback:image` |
 | Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` |
 

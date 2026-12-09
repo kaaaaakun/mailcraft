@@ -5,6 +5,7 @@
  */
 import type { Design } from '../core/types.js';
 import type { ValidationError } from '../core/validate.js';
+import type { AuditCode, AuditIssue, AuditSeverity } from '../core/audit.js';
 import type { Messages } from '../i18n/index.js';
 import type { MailcraftLayout, MailcraftLayoutInput, ResolvedLayout } from '../editor/layout.js';
 import type { MailcraftTheme } from '../editor/theme.js';
@@ -97,6 +98,22 @@ export interface ExportHtmlResult {
   warnings: ExportWarning[];
 }
 
+/** `audit()` options over the SDK (a serializable subset of `AuditOptions`). */
+export interface AuditCallOptions {
+  /** Subject line to check (omit to skip the subject checks). */
+  subject?: string;
+  /** Message language; defaults to the editor locale. */
+  locale?: string;
+  /** Turn checks off by code, e.g. `{ 'unsubscribe-missing': true }`. */
+  disable?: Partial<Record<AuditCode, boolean>>;
+  /** Extra placeholder texts to report as `default-text`. */
+  placeholders?: string[];
+}
+export interface AuditResult {
+  issues: AuditIssue[];
+  counts: Record<AuditSeverity, number>;
+}
+
 export interface LoadDesignResult {
   /** What `validateDesign` had to fix while loading (empty when the input was already valid). */
   warnings: ValidationError[];
@@ -158,6 +175,8 @@ export interface MailcraftInstance {
   setAppearance(appearance: MailcraftAppearance): Promise<void>;
   setLayout(layout: MailcraftLayoutInput): Promise<void>;
   getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
+  /** Run the pre-send checks (`auditDesign`) on the current design, e.g. before `exportHtml`. Messages are plain text. */
+  audit(opts?: AuditCallOptions): Promise<AuditResult>;
 
   /** Read-only rendering of the current HTML in an overlay over the editor (sandboxed iframe, no scripts). */
   showPreview(device?: PreviewDevice | { device?: PreviewDevice }): Promise<void>;
