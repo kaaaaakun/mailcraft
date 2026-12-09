@@ -159,6 +159,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `undo()` / `redo()` | `Promise<void>` | |
 | `getHistory()` / `goToHistory(index)` | `Promise` | undo 履歴(翻訳済みラベル・時刻、古い順)と適用済みの数 / 指定位置へ移動(0 = 読み込んだ時点) |
 | `setLocale(code)` / `setTheme(partial)` / `setAppearance({ theme })` / `setLayout(partial)` / `getLayout()` | `Promise` | |
+| `setMergeTags(mergeTags, syntax?)` | `Promise` | 差し込みタグの一覧を差し替え(デザインは変えない)。初期値は `mergeTags` / `mergeTagSyntax` オプション |
 | `audit({ subject?, locale?, disable?, placeholders? })` | `Promise<{ issues, counts }>` | 送信前チェック(`auditDesign`)を現在のデザインに実行。`exportHtml` の前に呼んでエラーがあれば止める、などに使う。メッセージはプレーンテキスト(`textContent` で表示)。postMessage 越しでは上記 4 項目だけが通る。`createEditor().audit()` は `AuditIssue[]` を返すが、SDK は `exportHtml`(エディタは文字列、SDK は `{ html, design, warnings }`)と同じく結果をオブジェクト `{ issues, counts }` で返す |
 | `showPreview('desktop' \| 'mobile' \| { device })` / `hidePreview()` | | 書き出し HTML を `sandbox=""` の iframe でオーバーレイ表示(スクリプト不可)。Esc で閉じる |
 | `on(ev, fn)` → `off()` / `off(ev, fn)` | | `addEventListener` / `removeEventListener` は別名 |
@@ -270,7 +271,7 @@ ASCII 版:
 
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
-| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` |
+| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setMergeTags` |
 | Frame → Host (req) | `callback:image` |
 | Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` `history:changed` |
 
@@ -306,7 +307,7 @@ ASCII 版:
 | `editor.addEventListener('design:loaded', fn)` | 同じ | `{ design, warnings }` |
 | `editor.registerCallback('image', (file, done) => …)` | 同じ | `file.attachments[0]` も同じ。Promise 返しも可 |
 | `registerCallback('selectImage')` / `'linkClick'` 等 | 未対応 | 要望があれば追加 |
-| `editor.setMergeTags([...])` / `mergeTags` | 未対応 | `{{merge_tag}}` は本文・URL で使用可。挿入 UI は今後 |
+| `editor.setMergeTags([...])` / `mergeTags` | 同じ(`setMergeTags(tags, syntax?)` / `mergeTags` + `mergeTagSyntax`) | Unlayer のオブジェクト形式(入れ子の `mergeTags`、`name` / `value` / `sample`)をそのまま渡せる。書式バーの `{ }`・`{{` 入力・パネルの `{ }` で挿入、キャンバスではチップ表示、プレビューでサンプル値。書き出しはタグ文字列のまま。リンク URL は `{{…}}` 形式のみ(`*\|X\|*` は書き出しで除去) |
 | `editor.setAppearance({ theme })` | 同じ | |
 | `editor.setLocale(code)` | 同じ | |
 | `editor.showPreview(device)` / `hidePreview()` | 同じ | |

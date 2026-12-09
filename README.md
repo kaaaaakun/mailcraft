@@ -7,6 +7,7 @@ A source-available, embeddable **drag & drop email editor** — free for noncomm
 - ➕ Insert in place: `+` on block edges (hover the edge), beside row edges, in the selected block's / row's toolbar, in empty columns and after the email open a searchable inserter (English / Japanese names, kana readings, typos; keyboard and touch friendly, bottom sheet on phones)
 - ⌨️ Slash command: type `/` at the start of a line in a text block (or in an empty one) and keep typing to filter (`/ima`, `/がぞう`, `/2 col`); `Up`/`Down` + `Enter` or a click inserts. An empty block is replaced, otherwise the new block goes right after it. `Esc` keeps what you typed; IME composition never triggers it. Text blocks only (in headings `/` is always a character)
 - ✍️ Inline rich-text editing (bold / italic / underline / link / lists)
+- 🏷️ Merge tags (personalization): pass `mergeTags` (Unlayer-compatible, nested groups, samples) and insert them from the text toolbar's `{ }`, by typing `{{`, or next to the button label / link URL / alt / preheader fields; they show as chips on the canvas, export as the plain tag text (`{{first_name}}`, `*|FNAME|*`, `%%x%%`), and the preview can show sample values
 - 📱 Real preview: the exported HTML in a sandboxed iframe (no scripts) with Desktop / Tablet 768 / Mobile 375 + rotate, simulated dark mode, inbox subject/preheader row and HTML size with a Gmail 102 KB clipping warning
 - ↩️ Undo / redo (Ctrl+Z / Ctrl+Shift+Z)
 - 🎨 Themeable editor chrome (CSS variables, light / dark presets) and 🌐 i18n (English and Japanese built in, bring your own)
@@ -76,6 +77,8 @@ interface EditorOptions {
   onLayoutChange?: (mode: 'wide' | 'compact' | 'stacked') => void;
   statusBar?: boolean;                           // false hides the selection breadcrumb under the canvas (default true)
   onHistoryChange?: (history: EditorHistory) => void; // new step / undo / redo / jump / load (not per keystroke)
+  mergeTags?: MergeTagsInput;                    // see Merge tags
+  mergeTagSyntax?: 'curly' | 'mailchimp' | 'percent' | { open: string; close: string }; // default 'curly' ({{x}})
 }
 
 interface EditorInstance {
@@ -93,6 +96,7 @@ interface EditorInstance {
   setLayout(layout: MailcraftLayoutInput): void;  // merge a partial layout, applied live
   getLayout(): MailcraftLayout;
   getResolvedLayout(): 'wide' | 'compact' | 'stacked';
+  setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): void; // replace the offered tags (design untouched)
   destroy(): void;
 }
 ```
@@ -566,6 +570,32 @@ Select a text or heading block, then select some of its text: a **floating toolb
 - **New text blocks start empty** and show a placeholder ("Type your text…" / 「テキストを入力…」). The placeholder is drawn by CSS from a `data-placeholder` attribute, so it never ends up in the design JSON or the exported HTML. Hosts that want an initial text can set `defaultText` **per locale** — every built-in dictionary (including `ja`) has it empty, and a locale's own value wins over `en`, so set it for each locale you use: `messages: { en: { defaultText: 'Write here…' }, ja: { defaultText: 'ここに入力…' } }`.
 - IME (Japanese etc.) composition is respected: the toolbar does not move or flicker while composing, and `Enter` confirms the candidate rather than submitting the link popover.
 - Everything the toolbar produces goes through `sanitizeRichText` before it is stored, like typing and pasting.
+
+## Merge tags
+
+Personalization placeholders such as `{{first_name}}`. Give the editor the list your ESP supports; the design and the export keep the **plain tag text**, so any ESP syntax works and designs without tags export exactly as before.
+
+```ts
+createEditor(el, {
+  mergeTags: [
+    { name: 'First name', value: '{{first_name}}', sample: 'Alex' },
+    { name: 'Order', mergeTags: [                       // nested groups
+      { name: 'Order number', value: '{{order_number}}', sample: '#10482' },
+      { name: 'Order page', value: '{{order_url}}' },
+    ] },
+  ],
+  // Unlayer's object form works too: { first_name: { name: 'First name', value: '{{first_name}}', sample: 'Alex' } }
+  // A tag without `value` gets `{{key}}` in the chosen syntax:
+  mergeTagSyntax: 'curly', // '{{x}}' (default) | 'mailchimp' '*|X|*' | 'percent' '%%x%%' | { open: '[[', close: ']]' }
+});
+editor.setMergeTags(otherList); // e.g. after switching audiences or languages
+```
+
+- **Insert**: the `{ }` button in the floating text toolbar (text and headings; `Alt+F10` → `End` reaches it), typing the opening delimiter (`{{`, also full-width `｛｛` from a Japanese IME) in a text or heading opens a picker at the caret that filters as you type (`Up`/`Down`, `Enter` / `Tab` insert, `Esc` closes and keeps what you typed), and a `{ }` button next to the button label, link URLs, image alt text, heading text and the preheader.
+- **Chips**: on the canvas a tag is a non-editable chip: one `Backspace` / `Delete` removes it, the arrow keys step over it, copy / paste keeps it (pasted text with tags becomes chips). Any token in the chosen syntax is shown as a chip, also ones not in your list.
+- **Preview**: the preview's "Sample values" toggle (on by default when any tag has a `sample`) shows the samples instead of the tags; the export, the size figure and the plain-text tab always keep the tags.
+- **Safety**: names, values and samples are only ever set as text / attributes through the DOM (never parsed as HTML); samples in the preview are escaped. URLs accept `{{…}}` tags (`safeUrl`); `*|X|*` / `%%x%%` in a link URL are still dropped by the exporter (reported by the `link-unsupported` check).
+- Helpers: `resolveMergeTags(list, syntax)` (flattened list), `mergeTagPattern(tags, syntax)`, `applyMergeTagSamples(html, tags)`.
 
 ## Email client compatibility
 
