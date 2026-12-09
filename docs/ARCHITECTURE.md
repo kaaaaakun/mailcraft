@@ -172,5 +172,5 @@ createSampleDesign('en'|'ja') ─┴─▶ renderHtml() ─▶ tests/golden/__ou
 ```
 
 - 出力を意図して変えたときは `npx vitest run tests/golden.test.ts -u` で更新し、`__output__/*.html` の差分を PR でレビューしてもらう。
-- 見た目の確認: `npm i --no-save playwright-core && node tests/e2e/export-shots.mjs` で `__output__` の HTML を Chromium で 600px / 375px 幅に描画し、`docs/images/export/*.png` に保存する(画像は `img.example.com` をローカルのプレースホルダ SVG に差し替えるのでネット不要)。
+- 見た目の確認: `npm i --no-save playwright-core && node tests/e2e/export-shots.mjs` で `__output__` の HTML を Chromium で 700px / 600px / 375px 幅に描画し、`docs/images/export/*.png` に保存する(画像は `img.example.com` をローカルのプレースホルダ SVG に差し替えるのでネット不要)。
 ブラウザでの D&D は Playwright(headless Chromium)で確認済み。
