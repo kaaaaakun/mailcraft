@@ -1,6 +1,6 @@
 /**
  * `mailcraft/react`: React bindings (the counterpart of Unlayer's `react-email-editor`). See README "React" and
- * docs/EMBEDDING.md §2.5.
+ * docs/EMBEDDING.md §2.2.1.
  *
  *   <MailcraftEditor ref={ref} design={initial} onChange={save} />      component
  *   const mc = useMailcraft({ design: initial }); <div ref={mc.containerRef} />   hook

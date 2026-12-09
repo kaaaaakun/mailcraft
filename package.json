@@ -75,6 +75,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check:types": "attw --pack . --entrypoints . ./templates ./react",
+    "check:react-ssr": "node scripts/react-ssr-smoke.mjs",
+    "build:examples": "vite build --config examples/react/vite.config.ts",
     "prepare": "npm run build:lib"
   },
   "peerDependencies": {

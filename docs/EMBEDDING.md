@@ -81,6 +81,34 @@ const { html, design: json, warnings } = await editor.exportHtml({ title: 'Newsl
 if (warnings.length) console.warn(warnings); // 例: data-image(base64 画像)、html-sanitized
 ```
 
+### 2.2.1 React(`mailcraft/react`)
+
+`react-email-editor` に相当するラッパーです。中身は 2.2 の `createMailcraft` なので、`mode="iframe"` でも同じ API で使えます。
+
+```tsx
+import { MailcraftEditor, type MailcraftEditorApi } from 'mailcraft/react';
+import 'mailcraft/style.css';
+
+const ref = useRef<MailcraftEditorApi>(null);
+<MailcraftEditor ref={ref} design={initial} onChange={(design) => save(design)} onReady={(api) => api.setLocale('ja')} />;
+const { html } = await ref.current!.exportHtml();
+```
+
+```
+ React                                  mailcraft/react                     mailcraft(コア)
+ ─────                                  ───────────────                     ──────────────
+ render ──▶ <div data-mailcraft-react>  (SSR ではここまで。window に触れない)
+ useEffect(mount) ─────────────────────▶ createMailcraft({ container, ... }) ─▶ createEditor / iframe
+ props: locale/theme/layout 変更 ──────▶ setLocale / setTheme / setLayout(再マウントなし)
+ props: mode / frameUrl / messages 変更 ▶ destroy → createMailcraft(作り直し)
+ props: design 変更 ───────────────────▶ onChange で返したものと同じなら無視、違えば loadDesign
+ SDK 'design:updated' ─────────────────▶ onChange(design, type) → onAudit(差分があれば)
+ useEffect(cleanup) ───────────────────▶ destroy()(StrictMode の 2 回マウントでも 1 つだけ残る)
+```
+
+- **非制御を推奨**: `design` は初期値として渡し、保存は `onChange` で行う。`onChange` の値を state 経由で `design` に戻しても、エコーは検出されて再読み込みしない。外部から別のデザインを入れたときだけ `loadDesign`(undo 履歴はリセット)。1 秒に 5 回を超えて再読み込みが続くと、開発時に警告を出す。
+- 詳細(props / ref メソッド / フック `useMailcraft`)は README の「React」を参照。サンプル: `examples/react`(`npm run build:examples`)。
+
 ### 2.3 iframe 分離
 
 **(a) エディタ用ページを別に置く(推奨・別オリジン可)** — 例: `examples/embed-frame.html`
@@ -326,6 +354,35 @@ ASCII 版:
 +   editor.addEventListener('design:updated', ({ design }) => save(design));
 +   editor.exportHtml((data) => send(data.html));
   </script>
+```
+
+
+### `react-email-editor` から `mailcraft/react` へ
+
+| react-email-editor | mailcraft/react | メモ |
+| --- | --- | --- |
+| `import EmailEditor, { EditorRef } from 'react-email-editor'` | `import { MailcraftEditor, type MailcraftEditorApi } from 'mailcraft/react'` + `import 'mailcraft/style.css'` | default export ではなく名前付き export |
+| `<EmailEditor ref={emailEditorRef} />` | `<MailcraftEditor ref={ref} />` | ref はラッパーの API そのもの(`ref.current.exportHtml(...)`) |
+| `emailEditorRef.current?.editor?.exportHtml((data) => …)` | `ref.current?.exportHtml((data) => …)` / `const data = await ref.current!.exportHtml()` | `.editor` を挟まなくてよい(`ref.current.editor` は SDK インスタンスとして残る)。コールバックと Promise のどちらも可 |
+| `editor.saveDesign((design) => …)` | 同じ / `await ref.current.getDesign()` | |
+| `editor.loadDesign(json)`(`onReady` 内で) | `design={json}` prop(初期値)または `ref.current.loadDesign(json)` | **デザイン JSON の形式は互換ではない** |
+| `onReady={(unlayer) => …}` / `onLoad` | `onReady={(api) => …}` / `onLoad` | 引数は ref と同じ API |
+| `editor.addEventListener('design:updated', …)` | `onChange={(design, type) => …}` | デバウンス済み(`updateDebounceMs`) |
+| `minHeight` / `style` | 同じ(`minHeight` 既定 500) | `className` も可 |
+| `options={{ locale, appearance, projectId, … }}` | 個別の props(`locale` / `appearance` / `theme` / `layout` …) | `projectId` / `displayMode` は受け取って無視 |
+| `options.mergeTags` / `tools` / `customJS` | 未対応 | 5 の表と同じ |
+| (なし) | `onAudit` / `onHistoryChange` / `mode="iframe"` / `useMailcraft()` | 送信前チェック、undo 履歴、分離、フック |
+
+```diff
+- import EmailEditor, { EditorRef } from 'react-email-editor';
++ import { MailcraftEditor, type MailcraftEditorApi } from 'mailcraft/react';
++ import 'mailcraft/style.css';
+- const emailEditorRef = useRef<EditorRef>(null);
+- const exportHtml = () => emailEditorRef.current?.editor?.exportHtml(({ html }) => send(html));
+- <EmailEditor ref={emailEditorRef} onReady={(unlayer) => unlayer.loadDesign(saved)} />
++ const ref = useRef<MailcraftEditorApi>(null);
++ const exportHtml = () => ref.current?.exportHtml(({ html }) => send(html));
++ <MailcraftEditor ref={ref} design={saved} onChange={save} />
 ```
 
 ---

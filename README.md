@@ -340,6 +340,34 @@ An adapter over `createEditor` with an API that feels familiar to Unlayer users:
 
 Guide (Japanese, with diagrams, the protocol and an Unlayer migration table): [docs/EMBEDDING.md](docs/EMBEDDING.md). Demo: `examples/embed.html`.
 
+### React (`mailcraft/react`)
+
+The counterpart of Unlayer's `react-email-editor`. `react` / `react-dom` (>= 18) are optional peer dependencies; apps that do not import `mailcraft/react` ship nothing of it, and the React entry imports the core from `mailcraft` instead of bundling a copy (~2.5 KB gzip).
+
+```tsx
+import { useRef } from 'react';
+import { MailcraftEditor, type MailcraftEditorApi } from 'mailcraft/react';
+import 'mailcraft/style.css';
+
+export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: Design) => void }) {
+  const editor = useRef<MailcraftEditorApi>(null);
+  return (
+    <>
+      <button onClick={() => editor.current?.exportHtml(({ html }) => send(html))}>Export</button>
+      <MailcraftEditor ref={editor} design={initial} onChange={onSave} locale="ja" style={{ height: '80vh' }} />
+    </>
+  );
+}
+```
+
+- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
+- **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it; calls after unmount reject with `MailcraftError('destroyed')`.
+- **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
+- **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
+- **Prop changes:** `locale` / `theme` / `appearance` / `layout` are applied in place; callbacks are always the latest; `mode`, the iframe URLs / origin, `messages`, `statusBar`, `maxImageBytes`, `updateDebounceMs` recreate the editor.
+- **StrictMode / SSR / Next.js:** each mount creates and its cleanup destroys its own instance (StrictMode's double mount leaves one editor). Nothing touches `window` at import or during render; on the server the component renders its empty container (`npm run check:react-ssr` checks the built ESM + CJS in plain Node). The built files start with `'use client'` for the App Router.
+- **Example:** `examples/react` (Vite + React, `npm run build:examples`). Migration table from `react-email-editor`: [docs/EMBEDDING.md §5](docs/EMBEDDING.md#5-unlayer-からの移行).
+
 ## Pre-send checklist (audit)
 
 In the editor the checks run live: a badge in the bottom-right corner of the canvas shows the error / warning count and opens the **Checks** tab of the preview, where each issue (grouped by severity, with a "how to fix" hint) jumps to its row or block. The preview also has a **Plain text** tab (`renderPlainText`, line width 60 / 72 / 78 / no wrapping, copy button).
