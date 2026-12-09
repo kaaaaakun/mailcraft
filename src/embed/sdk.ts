@@ -5,6 +5,7 @@
 import type { Design } from '../core/types.js';
 import { createBackend, type BackendMethod } from './backend.js';
 import { Emitter } from './emitter.js';
+import { assertDesignInput, MailcraftError } from './errors.js';
 import { createIframeTransport, type Transport } from './host.js';
 import { createPreviewOverlay } from './preview.js';
 import type {
@@ -17,7 +18,7 @@ const readAsDataUrl = (f: File) =>
 
 function pickSerializable(o: MailcraftSerializableOptions): MailcraftSerializableOptions {
   const out: MailcraftSerializableOptions = {};
-  for (const k of ['design', 'locale', 'messages', 'theme', 'appearance', 'layout', 'updateDebounceMs'] as const) {
+  for (const k of ['design', 'locale', 'messages', 'theme', 'appearance', 'layout', 'updateDebounceMs', 'maxImageBytes'] as const) {
     if (o[k] !== undefined) (out as Record<string, unknown>)[k] = o[k];
   }
   return out;
@@ -48,6 +49,7 @@ export function runImageCallback(fn: MailcraftCallbackMap['image'], file: File):
 export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   if (!opts || typeof opts !== 'object') throw new TypeError('mailcraft.init: options object required');
   if (opts.displayMode !== undefined && opts.displayMode !== 'email') throw new Error(`mailcraft: displayMode "${String(opts.displayMode)}" is not supported (only "email")`);
+  if (opts.design !== undefined) assertDesignInput(opts.design);
   const container = resolveContainer(opts);
   const events = new Emitter<MailcraftEventMap>();
   const callbacks: Partial<MailcraftCallbackMap> = {};
@@ -81,7 +83,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     const backend = createBackend(container, init, { emit, uploadImage });
     transport = {
       request: async (method, params = {}) => {
-        if (destroyed) throw new Error('mailcraft: instance destroyed');
+        if (destroyed) throw new MailcraftError('destroyed', 'mailcraft: instance destroyed');
         const h = backend.handlers[method as BackendMethod];
         if (!h) throw new Error(`unknown method ${method}`);
         return h(params);
@@ -90,6 +92,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     };
     // Deferred so that listeners registered right after `init()` still receive the events.
     ready = Promise.resolve().then(() => {
+      if (destroyed) throw new MailcraftError('destroyed', 'mailcraft: destroyed before the editor was ready');
       isReady = true;
       emit('editor:ready', {});
       if (backend.initial) emit('design:loaded', backend.initial);
