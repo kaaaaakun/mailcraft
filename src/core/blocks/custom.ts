@@ -29,8 +29,8 @@ import type { BlockRegistry, CompiledBlock, CustomAuditFinding, IconShape } from
 
 export type { BlockRegistry, CompiledBlock, CustomAuditFinding, IconShape } from './custom-types.js';
 
-/** A string, or one per language (`{ en: 'Countdown', ja: 'カウントダウン' }`). */
-export type LocalizedText = string | { readonly [lang: string]: string };
+import { pickText, type LocalizedText } from '../localize.js';
+export { pickText, type LocalizedText };
 
 /** Declared attribute. Values are coerced / clamped / allow-listed like the built-in blocks' fields. */
 export type AttributeSpec =
@@ -161,18 +161,6 @@ export interface DefineBlocksOptions {
 
 import { CUSTOM_TYPE_RE } from '../validate.js';
 export { CUSTOM_TYPE_RE };
-
-// ---- localized text ---------------------------------------------------------------------------------------------
-
-/** Exact locale (pt-BR) -> language (pt) -> en -> first one written. */
-export function pickText(v: LocalizedText | undefined, locale: string): string {
-  if (v === undefined || v === null) return '';
-  if (typeof v === 'string') return v;
-  const lang = locale.split('-')[0];
-  for (const k of [locale, lang, 'en']) if (typeof v[k] === 'string') return v[k];
-  const first = Object.values(v).find((x) => typeof x === 'string');
-  return first ?? '';
-}
 
 // ---- icons ------------------------------------------------------------------------------------------------------
 

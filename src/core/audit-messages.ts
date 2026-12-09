@@ -31,6 +31,8 @@ export const AUDIT_CODES = [
   'dark-contrast-low',
   'dark-html-uncolored',
   'dark-ignored',
+  'block-custom',
+  'block-unknown',
 ] as const;
 
 export type AuditCode = (typeof AUDIT_CODES)[number];
@@ -65,6 +67,8 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'dark-contrast-low': 'In dark mode, text {fg} on background {bg} has low contrast ({ratio}:1). Set a dark-mode color.',
     'dark-html-uncolored': 'Custom HTML without its own text color stays black in dark mode, on the dark background {bg}.',
     'dark-ignored': 'Dark-mode colors are set here but are not used: the body has no dark background (color scheme "{scheme}").',
+    'block-custom': '{name}: {message}',
+    'block-unknown': 'The block "{type}" comes from a plugin that is not loaded here; it is kept in the design but left out of the export.',
   },
   ja: {
     'empty-design': 'メールにまだ内容がありません。',
@@ -95,6 +99,8 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'dark-contrast-low': 'ダークモードで文字色 {fg} と背景 {bg} のコントラストが低くなります({ratio}:1)。ダーク用の色を設定してください。',
     'dark-html-uncolored': '文字色を指定していない Custom HTML は、ダークモードでも黒のまま暗い背景 {bg} の上に表示されます。',
     'dark-ignored': 'ダーク用の色が設定されていますが使われません。本文にダーク用の背景色がありません(color scheme「{scheme}」)。',
+    'block-custom': '{name}: {message}',
+    'block-unknown': 'ブロック「{type}」のプラグインが読み込まれていません。デザインには残りますが、書き出しには含まれません。',
   },
 };
 

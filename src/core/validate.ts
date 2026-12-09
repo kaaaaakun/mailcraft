@@ -22,8 +22,10 @@ export interface ValidationError { path: string; message: string }
 export interface ValidationResult { ok: boolean; errors: ValidationError[]; design?: Design }
 
 export { LIMITS, ALIGNS, newCtx };
-/** Registered block types (see core/blocks/registry.ts). */
+/** Built-in block types (see core/blocks/registry.ts). Fixed at load time: use `getBlockTypes(blocks)` to include custom blocks. */
 export const BLOCK_TYPES = blockTypes();
+/** Built-in block types followed by the custom ones of `blocks` (`defineBlocks`), in palette order. */
+export const getBlockTypes = (blocks?: { types(): string[] }): string[] => [...blockTypes(), ...(blocks?.types() ?? [])];
 
 const DEFAULT_FONT = FONT_FAMILIES['Sans-serif'];
 

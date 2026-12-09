@@ -14,7 +14,9 @@ import { renderHtmlWithReport, GMAIL_CLIP_BYTES } from './render/report.js';
 import type { RenderOptions } from './render/shared.js';
 import { safeImgSrc, safeUrl } from './safe.js';
 import { decodeAttrEntities, sanitizeHtml } from './sanitize-html.js';
-import type { Block, Design, Row } from './types.js';
+import type { Block, CustomBlock, Design, Row } from './types.js';
+import type { BlockRegistry } from './blocks/custom-types.js';
+import { pickText } from './localize.js';
 import { normalizeDesign } from './validate.js';
 
 export type { AuditCode } from './audit-messages.js';
@@ -55,6 +57,8 @@ export interface AuditOptions {
   disable?: Partial<Record<AuditCode, boolean>>;
   /** Extra placeholder texts to report as `default-text` (e.g. your own template's sample copy). Case-insensitive. */
   placeholders?: readonly string[];
+  /** Custom blocks (`defineBlocks`): their `audit` hooks run, and plugin blocks without a definition are reported. */
+  blocks?: BlockRegistry;
 }
 
 /** Thresholds used by the checks (exported for documentation / UI). */
@@ -98,6 +102,8 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'dark-contrast-low': 'warning',
   'dark-html-uncolored': 'warning',
   'dark-ignored': 'info',
+  'block-custom': 'warning', // the plugin's severity is used
+  'block-unknown': 'warning',
 };
 
 const UNSUB_HREF = /unsub|opt-?out|optout|remove-?me|\{\{\s*[^}]*unsubscribe|\*\|unsub\|\*|%%?unsubscribe|\[unsubscribe\]|preferences|subscription/i;
@@ -281,6 +287,12 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
       c.blocks.forEach((b, bi) => {
         const path = `rows[${ri}].columns[${ci}].blocks[${bi}]`;
         const ids = { rowId: row.id, columnId: c.id, blockId: b.id };
+        if (b.type.includes('/')) { // plugin block (Phase 3): its own hook, or "not loaded"
+          const def = opts.blocks?.get(b.type);
+          if (!def) add('block-unknown', path, { type: b.type }, ids);
+          else for (const f of def.audit(b as CustomBlock, lang)) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+          return;
+        }
         const bgL = rowBg(row, false);
         const bgD = rowBg(row, true);
         const dark = 'dark' in b ? (b.dark as { color?: string; backgroundColor?: string } | undefined) : undefined;
