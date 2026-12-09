@@ -1,6 +1,6 @@
 import { pad } from '../ids.js';
 import { MSO_FONT_CLASS } from '../render/mso.js';
-import { classAttr } from '../render/dark.js';
+import { classAttr, hasUncoloredLink } from '../render/dark.js';
 import { esc } from '../safe.js';
 import { sanitizeHtml } from '../sanitize-html.js';
 import type { TextBlock } from '../types.js';
@@ -19,6 +19,8 @@ export const textBlock = defineBlock<TextBlock>({
   render: (b, x) =>
     `<div${classAttr(MSO_FONT_CLASS, x?.dark.add({ color: b.dark?.color }))} style="font-size:${b.fontSize}px;line-height:${b.lineHeight};color:${esc(b.color)};text-align:${b.align};">${sanitizeHtml(b.html, 'rich')}</div>`,
   plainText: (b, env) => env.paras(b.html, 'rich'),
+  // The text has the block's color; links do not unless they carry one that survives sanitizing (var() / currentColor do not).
+  inheritsColor: (b) => ({ link: hasUncoloredLink(sanitizeHtml(b.html, 'rich')) }),
 });
 
 /** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */

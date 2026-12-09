@@ -15,6 +15,7 @@ export const spacerBlock = defineBlock<SpacerBlock>({
       ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="${b.height}" style="height:${b.height}px;font-size:0;line-height:${b.height}px;">&nbsp;</td></tr></table>`
       : `<div style="height:${b.height}px;line-height:${b.height}px;font-size:0;">&nbsp;</div>`,
   plainText: () => [],
+  inheritsColor: () => ({}),
 });
 
 /** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */

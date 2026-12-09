@@ -305,8 +305,14 @@ Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, conten
   background (dark colors composited over the page, as a client paints them): where the content area is actually dark
   (relative luminance < 0.18), uncolored text becomes `#ffffff` (or `body.dark.color`) and uncolored links `#8ab4f8`.
   A row on the other side (a light row in dark content, a dark row in a light card) gets its own defaults, so a light
-  card or row stays black-on-light. Links with their own inline color keep it. The `dark-html-uncolored` check uses the
-  same computation and reports Custom HTML whose inherited color has less than 4.5:1 (e.g. a too-dark `body.dark.color`).
+  card or row stays black-on-light. Links with their own inline color keep it. These defaults are emitted only where
+  something inherits them, as each block type declares (`inheritsColor` in its definition): text defaults for Custom
+  HTML and image alt text (what Outlook / Gmail show while images are blocked), link defaults for Custom HTML, linked
+  images with alt text and rich-text links without an inline color after sanitizing (`var()` / `currentColor` are
+  dropped, so such links count as uncolored). Text / heading / button / divider / spacer carry their own colors. So the
+  output only changes for designs that have a dark background somewhere in dark mode (body or a row, incl. a forced
+  `colorScheme: 'light dark'`) **and** such content there. The `dark-html-uncolored` check uses the same computation and reports
+  Custom HTML whose inherited color has less than 4.5:1 (e.g. a too-dark `body.dark.color`).
 - **Limits.** `text.dark.color` / `heading.dark.color` set the color of the block element only. Elements inside rich text
   that have their own inline color (`<a style="color:…">`, `<span style="color:…">`, e.g. an "Unsubscribe" link) keep
   their light-mode color in dark mode. The VML button (Outlook for Windows) has no dark colors. The editor UI does not

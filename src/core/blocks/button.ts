@@ -52,6 +52,7 @@ export const buttonBlock = defineBlock<ButtonBlock>({
     if (!label && !target) return [];
     return env.line([label ? `[${label}]` : '', target].filter(Boolean).join(' '));
   },
+  inheritsColor: () => ({}), // label and background carry their own colors (HTML and VML)
 });
 
 /** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */
