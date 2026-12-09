@@ -328,3 +328,100 @@ describe('history popover: review follow-ups', () => {
     expect(document.activeElement?.closest('.mc-history')).not.toBeNull(); // focus kept in the popover
   });
 });
+
+describe('explicit labels from callers (#41)', () => {
+  let el: HTMLElement;
+  let ed: EditorInstance;
+  const q = <T extends HTMLElement = HTMLElement>(s: string) => el.querySelector<T>(s)!;
+  const labels = () => ed.getHistory().entries.map((e) => e.label);
+  const last = () => labels().at(-1);
+  beforeEach(() => { document.body.replaceChildren(); el = document.createElement('div'); document.body.append(el); });
+  afterEach(() => ed?.destroy());
+  function clipEvent(target: EventTarget, type: 'copy' | 'cut' | 'paste', data: Record<string, string> = {}) {
+    const store = { ...data };
+    const e = new Event(type, { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+    e.clipboardData = { setData: (t: string, v: string) => { store[t] = v; }, getData: (t: string) => store[t] ?? '' };
+    target.dispatchEvent(e);
+    return store;
+  }
+  const fire = (target: Element, type: string, clientY = 0, extra: Record<string, unknown> = {}) => {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(e, { clientY, dataTransfer: { setData() {}, setDragImage() {}, effectAllowed: '', dropEffect: '', types: [] }, ...extra });
+    target.dispatchEvent(e);
+    return e;
+  };
+  const canvasBlock = (id: string) => q(`.mc-canvas .mc-block[data-id="${id}"]`);
+
+  it('cut is "Cut {type}" and paste is "Paste {type}" (not Delete / Add)', () => {
+    ed = createEditor(el, { design: design(), locale: 'en' });
+    canvasBlock('b1').click();
+    canvasBlock('b1').focus();
+    const data = clipEvent(canvasBlock('b1'), 'cut');
+    expect(last()).toBe('Cut button');
+    canvasBlock('h1').click();
+    canvasBlock('h1').focus();
+    clipEvent(canvasBlock('h1'), 'paste', data);
+    expect(last()).toBe('Paste button');
+    expect(q('[data-action=undo]').getAttribute('aria-label')).toBe('Undo: Paste button');
+    ed.setLocale('ja');
+    expect(labels().slice(-2)).toEqual(['ボタンを切り取り', 'ボタンを貼り付け']);
+  });
+
+  it('a repeated palette add of an identical default block is "Add", not "Duplicate"', () => {
+    ed = createEditor(el, { design: design(), locale: 'en' });
+    q('[data-block-type="divider"]').click();
+    q('[data-block-type="divider"]').click(); // lands right after the selected (identical) divider
+    expect(labels()).toEqual(['Add divider', 'Add divider']);
+    q('[data-tab="rows"]').click();
+    q('[data-row-layout="1:1"]').click();
+    expect(last()).toBe('Add row');
+  });
+
+  it('a drag swap of neighbours names the dragged block (selection is still the other one)', () => {
+    ed = createEditor(el, { design: design(), locale: 'en' });
+    canvasBlock('h1').click(); // the heading is selected...
+    const handle = canvasBlock('t1').querySelector('.mc-handle')!;
+    fire(handle, 'dragstart'); // ...but the text is dragged above it
+    fire(el.querySelectorAll('.mc-col')[0], 'dragover', -1); // top of the heading's column
+    fire(el.querySelectorAll('.mc-col')[0], 'drop', -1);
+    expect(ed.getDesign().rows[0].columns[0].blocks.map((b) => b.id)).toEqual(['t1', 'h1']);
+    expect(last()).toBe('Move text');
+  });
+
+  it('move / delete / duplicate from the block toolbar and keyboard name their item', () => {
+    ed = createEditor(el, { design: design(), locale: 'en' });
+    canvasBlock('t1').click();
+    canvasBlock('t1').focus();
+    const k = (key: string, o: KeyboardEventInit = {}) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...o }));
+    k('ArrowUp', { altKey: true });
+    expect(last()).toBe('Move text');
+    k('Delete');
+    expect(last()).toBe('Delete text');
+  });
+
+  it('an upload that finishes is "Upload image" (not "Change image")', async () => {
+    ed = createEditor(el, { design: design(), locale: 'en', imageUploader: async (f) => `https://cdn.test/${f.name}` });
+    const file = new File(['x'], 'photo.png', { type: 'image/png' });
+    const dt = { types: ['Files'], files: [file], dropEffect: '' };
+    fire(el.querySelectorAll('.mc-col')[0], 'dragover', -1, { dataTransfer: dt });
+    fire(el.querySelectorAll('.mc-col')[0], 'drop', -1, { dataTransfer: dt });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(labels()).toEqual(['Add image', 'Upload image']);
+  });
+
+  it('the `?` close timer never closes a popover reopened before it fires', async () => {
+    ed = createEditor(el, { design: design(), locale: 'en' });
+    q('[data-block-type="divider"]').click();
+    q('[data-action=history]').click();
+    const pop = q('.mc-history');
+    pop.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true }));
+    // close + reopen synchronously (e.g. synthetic events), before the timer runs
+    q('[data-action=history]').click();
+    expect(el.querySelector('.mc-history')).toBeNull();
+    q('[data-action=history]').click();
+    const reopened = el.querySelector('.mc-history');
+    expect(reopened).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(el.querySelector('.mc-history')).toBe(reopened);
+  });
+});

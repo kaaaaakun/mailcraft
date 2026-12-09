@@ -30,6 +30,9 @@ export const en = {
   histChangeTextStyle: 'Change text style',
   histChangeSize: 'Change size',
   histChangeLayout: 'Change column layout',
+  histPaste: 'Paste {name}',
+  histCut: 'Cut {name}',
+  histUploadImage: 'Upload image',
   // --- end history (1-3) ---
   desktop: 'Desktop',
   mobile: 'Mobile',

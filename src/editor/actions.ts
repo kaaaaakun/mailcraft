@@ -3,6 +3,8 @@ import { duplicateBlock, duplicateRow, findBlock, findColumn, insertBlock, inser
 import type { Block, BlockType, Design } from '../core/types.js';
 import { BLOCK_LABEL } from './panel.js';
 import { itemKey } from './focus.js';
+import type { HistoryLabel } from '../core/store.js';
+import { itemLabel } from './history.js';
 import type { EditorCtx, ItemKind } from './context.js';
 
 /**
@@ -12,8 +14,11 @@ import type { EditorCtx, ItemKind } from './context.js';
  */
 export type InsertAt = { kind: 'col'; colId: string; index: number } | { kind: 'row'; index: number };
 
-/** Options for an insertion. `focus`: move keyboard focus to the new item (inserter / keyboard); palette clicks keep it on the tile. */
-export interface InsertOptions { focus?: boolean }
+/**
+ * Options for an insertion. `focus`: move keyboard focus to the new item (inserter / keyboard); palette clicks keep it on the tile.
+ * `label`: the undo-history label (default "Add {type}" / "Add row"; e.g. the slash command may pass its own).
+ */
+export interface InsertOptions { focus?: boolean; label?: HistoryLabel }
 
 /**
  * Scroll `el` into view inside the editor only: the nearest scrollable ancestor below `root` (canvas area, or the stacked main pane).
@@ -104,13 +109,14 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
   /** Insert a new block at `at`, select it, scroll it into view and announce its position. */
   function insertBlockAt(type: BlockType, at: InsertAt, opts: InsertOptions = {}): Block {
     const block = createBlock(type, labels());
+    // explicit: a second default block next to an identical one would otherwise be inferred as "Duplicate"
     store.change((d) => {
       const where = resolveAt(d, at);
       if (where.kind === 'col' && insertBlock(d, where.colId, where.index, block)) return;
       const row = createRow([1]);
       row.columns[0].blocks.push(block);
       insertRow(d, where.kind === 'row' ? where.index : d.rows.length, row);
-    });
+    }, { label: opts.label ?? itemLabel('histAdd', 'block', type) });
     if (opts.focus) state.focusOverride = itemKey(block.id); // consumed by the re-render that the selection below triggers
     selectBlock(block);
     reveal(block.id);
@@ -127,7 +133,7 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
       if (where.kind === 'row') index = where.index;
       else { const c = findColumn(d, where.colId); if (c) index = d.rows.indexOf(c.row) + 1; }
       insertRow(d, index, row);
-    });
+    }, { label: opts.label ?? itemLabel('histAdd', 'row') });
     if (opts.focus) state.focusOverride = itemKey(row.id); // consumed by the re-render that the selection below triggers
     store.select({ kind: 'row', id: row.id });
     reveal(row.id);
@@ -149,22 +155,27 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     store.select({ kind: 'block', id: b.id });
   }
 
-  function deleteItem(kind: ItemKind, id: string) {
+  /** Label of an operation on an existing row / block (before it changes). */
+  const opLabel = (key: Parameters<typeof itemLabel>[0], kind: ItemKind, id: string) => itemLabel(key, kind, kind === 'block' ? findBlock(store.design, id)?.block.type : undefined);
+
+  /** `label`: e.g. "Cut button" from the clipboard (default "Delete {type}"). */
+  function deleteItem(kind: ItemKind, id: string, opts: { label?: HistoryLabel } = {}) {
     const name = itemName(kind, id);
+    const label = opts.label ?? opLabel('histDelete', kind, id);
     state.focusOverride = deps.neighborFocusKey(id);
-    if (kind === 'block') store.change((d) => { removeBlock(d, id); });
-    else store.change((d) => removeRow(d, id));
+    if (kind === 'block') store.change((d) => { removeBlock(d, id); }, { label });
+    else store.change((d) => removeRow(d, id), { label });
     store.select({ kind: 'body' });
     announce(t('annDeleted', { name }));
   }
   function duplicateItem(kind: ItemKind, id: string) {
     const name = itemName(kind, id);
-    store.change((d) => { if (kind === 'block') duplicateBlock(d, id); else duplicateRow(d, id); });
+    store.change((d) => { if (kind === 'block') duplicateBlock(d, id); else duplicateRow(d, id); }, { label: opLabel('histDuplicate', kind, id) });
     announce(t('annAdded', { name }));
   }
   function moveItem(kind: ItemKind, id: string, delta: -1 | 1) {
     const name = itemName(kind, id);
-    store.change((d) => { if (kind === 'block') shiftBlock(d, id, delta); else shiftRow(d, id, delta); });
+    store.change((d) => { if (kind === 'block') shiftBlock(d, id, delta); else shiftRow(d, id, delta); }, { label: opLabel('histMove', kind, id) });
     const loc = kind === 'block' ? findBlock(store.design, id) : null;
     const n = kind === 'block' ? (loc ? loc.index + 1 : 0) : store.design.rows.findIndex((r) => r.id === id) + 1;
     const total = kind === 'block' ? (loc ? loc.column.blocks.length : 0) : store.design.rows.length;

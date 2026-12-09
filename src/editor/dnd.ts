@@ -1,8 +1,9 @@
 import { createBlock, createRow } from '../core/defaults.js';
-import { insertBlock, insertRow, moveBlock, moveRow, removeBlock } from '../core/ops.js';
+import { findBlock, insertBlock, insertRow, moveBlock, moveRow, removeBlock } from '../core/ops.js';
 import type { Block, BlockType } from '../core/types.js';
 import { BLOCK_TYPES } from '../core/validate.js';
 import { h } from './dom.js';
+import { itemLabel } from './history.js';
 import { icon } from './icons.js';
 import { BLOCK_LABEL } from './panel.js';
 import { formatBytes, validateImageFile } from './upload.js';
@@ -81,13 +82,14 @@ export function createDnd(ctx: EditorCtx, deps: {
     if (target.type === 'col' && (p.kind === 'new-block' || p.kind === 'move-block')) {
       if (p.kind === 'new-block') {
         const blocks = newBlocks(p.type, files);
-        store.change((d) => { blocks.forEach((b, i) => insertBlock(d, target.colId, target.index + i, b)); });
+        store.change((d) => { blocks.forEach((b, i) => insertBlock(d, target.colId, target.index + i, b)); }, { label: itemLabel('histAdd', 'block', blocks[0].type) });
         selectBlock(blocks[blocks.length - 1]);
         announce(t('annAdded', { name: t(BLOCK_LABEL[blocks[0].type]) }));
         upload.uploadInto(blocks, files);
       } else {
         const name = itemName('block', p.id);
-        store.change((d) => { moveBlock(d, p.id, target.colId, target.index); });
+        // explicit: for a swap of neighbours the difference alone cannot tell which block was dragged
+        store.change((d) => { moveBlock(d, p.id, target.colId, target.index); }, { label: itemLabel('histMove', 'block', findBlock(store.design, p.id)?.block.type) });
         store.select({ kind: 'block', id: p.id });
         announce(t('annMoved', { name, ...positionOf(p.id) }));
       }
@@ -96,29 +98,30 @@ export function createDnd(ctx: EditorCtx, deps: {
       if (p.kind === 'new-block') {
         const blocks = newBlocks(p.type, files);
         row.columns[0].blocks.push(...blocks);
-        store.change((d) => insertRow(d, target.index, row));
+        store.change((d) => insertRow(d, target.index, row), { label: itemLabel('histAdd', 'block', blocks[0].type) });
         selectBlock(blocks[blocks.length - 1]);
         announce(t('annAdded', { name: t(BLOCK_LABEL[blocks[0].type]) }));
         upload.uploadInto(blocks, files);
       } else {
         const name = itemName('block', p.id);
+        const label = itemLabel('histMove', 'block', findBlock(store.design, p.id)?.block.type);
         store.change((d) => {
           const moved = removeBlock(d, p.id);
           if (!moved) return;
           row.columns[0].blocks.push(moved);
           insertRow(d, target.index, row);
-        });
+        }, { label });
         store.select({ kind: 'block', id: p.id });
         announce(t('annMoved', { name, ...positionOf(p.id) }));
       }
     } else if (target.type === 'row' && (p.kind === 'new-row' || p.kind === 'move-row')) {
       if (p.kind === 'new-row') {
         const row = createRow(p.ratios);
-        store.change((d) => insertRow(d, target.index, row));
+        store.change((d) => insertRow(d, target.index, row), { label: itemLabel('histAdd', 'row') });
         store.select({ kind: 'row', id: row.id });
         announce(t('annAdded', { name: t('rowName') }));
       } else {
-        store.change((d) => moveRow(d, p.id, target.index));
+        store.change((d) => moveRow(d, p.id, target.index), { label: itemLabel('histMove', 'row') });
         store.select({ kind: 'row', id: p.id });
         announce(t('annMoved', { name: t('rowName'), n: store.design.rows.findIndex((r) => r.id === p.id) + 1, total: store.design.rows.length }));
       }

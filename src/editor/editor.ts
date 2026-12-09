@@ -148,7 +148,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
   const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined });
-  // Undo steps are labeled centrally from the change itself (history.ts), so no `store.change` call site needs a label.
+  // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   const history = createHistory(ctx, { announce: notice.announce });
   const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history });
