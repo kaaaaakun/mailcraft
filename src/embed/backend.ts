@@ -7,16 +7,17 @@ import { darkTheme, defaultTheme, type MailcraftTheme } from '../editor/theme.js
 import { renderHtml } from '../core/render.js';
 import { sanitizeHtml } from '../core/sanitize-html.js';
 import { validateDesign, type ValidationError } from '../core/validate.js';
+import { AUDIT_CODES, countAuditIssues, type AuditCode, type AuditOptions } from '../core/audit.js';
 import type { Design } from '../core/types.js';
 import type { MailcraftLayoutInput } from '../editor/layout.js';
 import { debounce } from './emitter.js';
 import { assertDesignInput } from './errors.js';
-import type { DesignUpdateType, ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
+import type { AuditResult, DesignUpdateType, ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
 
 export const DEFAULT_UPDATE_DEBOUNCE_MS = 300;
 
 /** Request methods understood by the editor side. Anything else is rejected (also used to validate postMessage input). */
-export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory'] as const;
+export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit'] as const;
 export type BackendMethod = (typeof BACKEND_METHODS)[number];
 
 export interface BackendHooks {
@@ -130,6 +131,22 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     return { html: renderHtml(design, o), design, warnings: collectExportWarnings(design, o) };
   };
 
+  /** `audit` params arrive over postMessage: only plain, typed fields are passed on (no functions, no message templates). */
+  const audit = (p: Record<string, unknown>): AuditResult => {
+    const o: Partial<AuditOptions> = {};
+    // (a generous cap only against absurd payloads: any real subject keeps its length, so subject-long reports it correctly)
+    if (typeof p.subject === 'string') o.subject = p.subject.slice(0, 100_000);
+    if (typeof p.locale === 'string') o.locale = p.locale.slice(0, 35);
+    if (Array.isArray(p.placeholders)) o.placeholders = p.placeholders.slice(0, 100).filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 200));
+    if (isObj(p.disable)) {
+      const d: Partial<Record<AuditCode, boolean>> = {};
+      for (const code of AUDIT_CODES) if (p.disable[code] === true) d[code] = true;
+      o.disable = d;
+    }
+    const issues = editor.audit(o);
+    return { issues, counts: countAuditIssues(issues) };
+  };
+
   const str = (v: unknown, name: string): string => { if (typeof v !== 'string') throw new TypeError(`${name} must be a string`); return v; };
   const obj = (v: unknown, name: string): Record<string, unknown> => { if (!isObj(v)) throw new TypeError(`${name} must be an object`); return v; };
 
@@ -144,6 +161,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     setAppearance: (p) => { const t = appearanceToTheme(obj(p.appearance, 'appearance') as MailcraftAppearance); if (t) editor.setTheme(t); },
     setLayout: (p) => { editor.setLayout(obj(p.layout, 'layout') as MailcraftLayoutInput); },
     getLayout: () => ({ layout: editor.getLayout(), resolved: editor.getResolvedLayout() }),
+    audit: (p) => audit(isObj(p.opts) ? p.opts : {}),
     getHistory: () => editor.getHistory(),
     goToHistory: (p) => { if (typeof p.index !== 'number' || !Number.isFinite(p.index)) throw new TypeError('index must be a number'); editor.goToHistory(p.index); },
   };

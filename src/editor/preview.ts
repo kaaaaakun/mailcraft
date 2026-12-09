@@ -120,7 +120,7 @@ export function inboxInfo(design: Design, html: string): { subject: string; preh
 
 // ---------- the dialog ----------
 
-interface PreviewPrefs { device: PreviewDeviceId; landscape: boolean; dark: boolean }
+interface PreviewPrefs { device: PreviewDeviceId; landscape: boolean; dark: boolean; wrap: number }
 const STORE_KEY = 'mailcraft:preview';
 function loadPrefs(): Partial<PreviewPrefs> {
   try {
@@ -130,6 +130,7 @@ function loadPrefs(): Partial<PreviewPrefs> {
       device: typeof v.device === 'string' && Object.hasOwn(PREVIEW_DEVICES, v.device) ? (v.device as PreviewDeviceId) : undefined,
       landscape: typeof v.landscape === 'boolean' ? v.landscape : undefined,
       dark: typeof v.dark === 'boolean' ? v.dark : undefined,
+      wrap: (PLAIN_TEXT_WIDTHS as readonly unknown[]).includes(v.wrap) ? (v.wrap as number) : undefined,
     };
   } catch { return {}; } // storage blocked (sandboxed / privacy mode): remember for this editor only
 }
@@ -155,9 +156,15 @@ function ico(name: keyof typeof SVG, size = 17): HTMLElement {
 
 const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select, textarea, iframe, [tabindex]:not([tabindex="-1"])';
 
+export type PreviewTab = 'html' | 'text' | 'checks';
+/** Line widths offered for the plain-text view (0 = no wrapping). 78 is the RFC 5322 recommendation and the default. */
+export const PLAIN_TEXT_WIDTHS = [0, 60, 72, 78] as const;
+
 export interface PreviewDeps {
-  /** Slot for the Plain text tab (ROADMAP 2-3). Without it only the HTML view exists and no tab list is shown. */
-  plainText?: (design: Design) => string;
+  /** The Plain text tab (ROADMAP 2-3; the editor passes `renderPlainText`). Without it the tab is not shown. */
+  plainText?: (design: Design, opts: { width: number }) => string;
+  /** The Checks tab (checks.ts). Without it the tab is not shown. */
+  checks?: { renderList(onPick: () => void): HTMLElement; counts(): { error: number; warning: number; info: number } };
 }
 
 /**
@@ -172,8 +179,10 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
     device: saved.device ?? (state.device === 'mobile' ? 'mobile' : 'desktop'),
     landscape: saved.landscape ?? false,
     dark: saved.dark ?? false,
+    wrap: saved.wrap ?? 78,
   };
-  let tab: 'html' | 'text' = 'html';
+  let tab: PreviewTab = 'html';
+  const hasTab = (k: PreviewTab) => k === 'html' || (k === 'text' ? !!deps.plainText : !!deps.checks);
   let el: HTMLElement | null = null;
   let opener: HTMLElement | null = null;
   let inerted: HTMLElement[] = [];
@@ -220,12 +229,29 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
     const close = h('button', { type: 'button', class: 'mc-pv-btn mc-pv-close', 'data-action': 'close', title: `${t('pvClose')} (Esc)`, 'aria-label': t('pvClose'), 'on:click': () => closeDialog() },
       ico('close'), h('kbd', { class: 'mc-pv-kbd', 'aria-hidden': 'true' }, 'Esc'));
 
-    const tabs = deps.plainText
-      ? h('div', { class: 'mc-pv-tabs', role: 'tablist', 'aria-label': t('preview') },
-        ...(['html', 'text'] as const).map((k) => h('button', {
-          type: 'button', role: 'tab', class: 'mc-pv-tab', 'data-tab': k, 'aria-selected': String(tab === k), 'aria-controls': `${id}-panel`,
-          'on:click': () => { tab = k; rerender('[data-tab="' + k + '"]'); },
-        }, t(k === 'html' ? 'pvTabHtml' : 'pvTabText'))))
+    const tabKeys = (['html', 'text', 'checks'] as const).filter(hasTab);
+    const tabLabel = (k: PreviewTab) => {
+      if (k === 'html') return [t('pvTabHtml')];
+      if (k === 'text') return [t('pvTabText')];
+      const c = deps.checks!.counts();
+      const n = c.error + c.warning;
+      return [t('pvTabChecks'), n ? h('span', { class: `mc-pv-tabcount mc-pv-tabcount-${c.error ? 'error' : 'warning'}` }, String(n)) : null];
+    };
+    const selectTab = (k: PreviewTab) => { tab = k; rerender(`[data-tab="${k}"]`); };
+    const tabs = tabKeys.length > 1
+      ? h('div', {
+        class: 'mc-pv-tabs', role: 'tablist', 'aria-label': t('preview'),
+        // WAI-ARIA tabs: arrows / Home / End move between tabs (automatic activation)
+        'on:keydown': (e: KeyboardEvent) => {
+          const i = tabKeys.indexOf(tab);
+          const to = e.key === 'ArrowRight' ? tabKeys[(i + 1) % tabKeys.length] : e.key === 'ArrowLeft' ? tabKeys[(i - 1 + tabKeys.length) % tabKeys.length]
+            : e.key === 'Home' ? tabKeys[0] : e.key === 'End' ? tabKeys[tabKeys.length - 1] : null;
+          if (to) { e.preventDefault(); selectTab(to); }
+        },
+      }, ...tabKeys.map((k) => h('button', {
+        type: 'button', role: 'tab', class: 'mc-pv-tab', 'data-tab': k, id: `${id}-tab-${k}`, 'aria-selected': String(tab === k), 'aria-controls': `${id}-panel`,
+        tabindex: tab === k ? '0' : '-1', 'on:click': () => selectTab(k),
+      }, ...tabLabel(k))))
       : null;
 
     const bar = h('div', { class: 'mc-pv-bar' },
@@ -242,8 +268,10 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
       : null;
 
     let stageBody: HTMLElement;
-    if (tab === 'text' && deps.plainText) {
-      stageBody = h('pre', { class: 'mc-pv-text', tabindex: '0' }, deps.plainText(store.design));
+    if (tab === 'checks' && deps.checks) {
+      stageBody = h('div', { class: 'mc-pv-checks' }, deps.checks.renderList(() => closeDialog(false)));
+    } else if (tab === 'text' && deps.plainText) {
+      stageBody = buildText(deps.plainText);
     } else {
       const frame = h('iframe', {
         class: 'mc-pv-frame',
@@ -271,7 +299,7 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
       const dims = h('div', { class: 'mc-pv-dims' }, size.height ? t('pvDims', { width: size.width, height: size.height }) : t('pvDimsAuto', { width: size.width }));
       stageBody = h('div', { class: 'mc-pv-col', 'data-device': prefs.device, style: `--mc-pv-min:${size.width}px` }, inbox, hint, device, dims);
     }
-    const stage = h('div', { class: 'mc-pv-stage', id: `${id}-panel`, ...(tabs ? { role: 'tabpanel' } : {}), 'data-dark': String(dark) }, stageBody);
+    const stage = h('div', { class: 'mc-pv-stage', id: `${id}-panel`, ...(tabs ? { role: 'tabpanel', 'aria-labelledby': `${id}-tab-${tab}` } : {}), 'data-tab': tab, 'data-dark': String(tab === 'html' && dark) }, stageBody);
 
     const sentinel = (where: 'start' | 'end') => h('span', { class: 'mc-pv-sentinel', tabindex: '0', 'data-sentinel': where, 'aria-hidden': 'true',
       'on:focus': () => { const list = focusables(); (where === 'start' ? list[list.length - 1] : list[0])?.focus(); } });
@@ -282,6 +310,41 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
       // the editor's block clipboard (document-level copy / cut / paste) never acts behind the dialog
       'on:copy': stop, 'on:cut': stop, 'on:paste': stop,
     }, sentinel('start'), bar, note, stage, sentinel('end'));
+  }
+
+  /** Plain-text tab: line width, copy, and the text itself (always set with textContent). */
+  function buildText(plainText: NonNullable<PreviewDeps['plainText']>): HTMLElement {
+    const text = plainText(store.design, { width: prefs.wrap });
+    const status = h('span', { class: 'mc-pv-copystate', role: 'status', 'aria-live': 'polite' });
+    const select = h('select', {
+      class: 'mc-pv-wrap', 'data-action': 'wrap', 'aria-label': t('pvWrap'),
+      'on:change': (e: Event) => update({ wrap: Number((e.target as HTMLSelectElement).value) }, '[data-action="wrap"]'),
+    }, ...PLAIN_TEXT_WIDTHS.map((w) => h('option', { value: String(w), ...(w === prefs.wrap ? { selected: true } : {}) }, w ? t('pvWrapCols', { n: w }) : t('pvWrapOff'))));
+    const pre = h('pre', { class: 'mc-pv-text', tabindex: '0', 'data-wrap': String(prefs.wrap) });
+    pre.textContent = text;
+    const copy = h('button', {
+      type: 'button', class: 'mc-pv-btn', 'data-action': 'copy',
+      'on:click': async () => {
+        let ok = false;
+        try { await navigator.clipboard.writeText(text); ok = true; } catch {
+          // fallback (no permission / insecure context): select the text so the user can copy it
+          const r = document.createRange();
+          r.selectNodeContents(pre);
+          const sel = getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(r);
+          try { ok = document.execCommand?.('copy') ?? false; } catch { ok = false; }
+        }
+        status.textContent = ok ? t('pvCopied') : t('pvCopyFailed');
+        status.dataset.ok = String(ok);
+      },
+    }, t('pvCopy'));
+    return h('div', { class: 'mc-pv-textwrap' },
+      h('div', { class: 'mc-pv-texttools' },
+        h('label', { class: 'mc-pv-wraplabel' }, h('span', {}, t('pvWrap')), select),
+        copy, status),
+      h('p', { class: 'mc-pv-hint mc-pv-textnote' }, t('pvTextNote')),
+      pre);
   }
 
   function focusables(): HTMLElement[] {
@@ -333,8 +396,11 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
     rerender(focusSel);
   }
 
-  function open() {
-    if (el) { rerender(); return; }
+  /** Open (or switch) the dialog, optionally on a given tab (ignored when that tab is not available). */
+  function open(which?: PreviewTab) {
+    if (which && hasTab(which)) tab = which;
+    if (!hasTab(tab)) tab = 'html';
+    if (el) { rerender(which ? `[data-tab="${which}"]` : undefined); return; }
     const a = document.activeElement as HTMLElement | null;
     opener = a && a !== document.body ? a : null;
     el = build();
@@ -343,10 +409,11 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
     root.append(el);
     root.classList.add('mc-pv-open');
     document.addEventListener('focusin', onFocusIn, true);
-    (el.querySelector<HTMLElement>('[data-device][aria-pressed="true"]') ?? el.querySelector<HTMLElement>('[data-action="close"]'))?.focus({ preventScroll: true });
+    (el.querySelector<HTMLElement>(tab === 'html' ? '[data-device][aria-pressed="true"]' : `[data-tab="${tab}"]`) ?? el.querySelector<HTMLElement>('[data-action="close"]'))?.focus({ preventScroll: true });
   }
 
-  function closeDialog() {
+  /** `restoreFocus: false` when the caller moves focus itself (a Checks item jumping to its block). */
+  function closeDialog(restoreFocus = true) {
     if (!el) return;
     document.removeEventListener('focusin', onFocusIn, true);
     for (const c of inerted) c.inert = false;
@@ -357,12 +424,13 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
     // The toolbar is re-rendered with the canvas, so the original button may have been replaced: fall back to its successor.
     const back = opener?.isConnected ? opener : ctx.dom.toolbar.querySelector<HTMLElement>('[data-action="preview"]');
     opener = null;
-    (back ?? root).focus({ preventScroll: true });
+    if (restoreFocus) (back ?? root).focus({ preventScroll: true });
   }
 
   return {
     open,
-    close: closeDialog,
+    close: () => closeDialog(),
+    get tab() { return tab; },
     get isOpen() { return el !== null; },
     /** Re-render with the current design / locale (no-op when closed). */
     refresh: () => { if (el) rerender(); },

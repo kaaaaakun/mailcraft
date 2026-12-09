@@ -232,11 +232,10 @@ describe('preview dialog (editor)', () => {
     expect(q('.mc-row.selected')).not.toBeNull(); // Escape closed the dialog only; it did not also deselect
   });
 
-  it('is localized, follows setLocale and loadDesign while open, and has no plain-text tab without a provider', () => {
+  it('is localized and follows setLocale and loadDesign while open', () => {
     mount(createSampleDesign(), 'ja');
     openBtn().click();
     expect(q('.mc-pv [data-device="tablet"]')!.textContent).toContain(locales.ja.tablet);
-    expect(q('.mc-pv [role="tablist"]')).toBeNull();
     ed.setLocale('en');
     expect(q('.mc-pv [data-device="tablet"]')!.textContent).toContain(en.tablet);
     const d = createSampleDesign();

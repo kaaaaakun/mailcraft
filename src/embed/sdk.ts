@@ -10,7 +10,7 @@ import { createIframeTransport, type Transport } from './host.js';
 import { createPreviewOverlay } from './preview.js';
 import type {
   ExportHtmlOptions, ExportHtmlResult, LoadDesignResult, MailcraftCallbackMap, MailcraftEventMap, MailcraftIframeOptions,
-  MailcraftInitOptions, MailcraftInstance, MailcraftSerializableOptions, PreviewDevice,
+  AuditResult, MailcraftInitOptions, MailcraftInstance, MailcraftSerializableOptions, PreviewDevice,
 } from './types.js';
 
 const readAsDataUrl = (f: File) =>
@@ -131,6 +131,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     setAppearance: (appearance) => call<void>('setAppearance', { appearance }),
     setLayout: (layout) => call<void>('setLayout', { layout }),
     getLayout: () => call('getLayout'),
+    audit: (o) => call<AuditResult>('audit', { opts: o ? { subject: o.subject, locale: o.locale, disable: o.disable, placeholders: o.placeholders } : {} }),
 
     showPreview: async (arg) => {
       const device: PreviewDevice = (typeof arg === 'string' ? arg : arg?.device) === 'mobile' ? 'mobile' : 'desktop';
