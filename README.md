@@ -261,7 +261,8 @@ or small kana) and URLs / merge tags are never split.
 Content hidden in the HTML version (`display:none`, `opacity:0`, `max-height:0`, e.g. preheader padding or
 "mobile only" duplicates) and invisible filler characters (`&zwnj;`, `&#847;`, soft hyphens) are left out. List items
 keep their bullet / number (`<ol start>` / `type` are honored) even when they contain paragraphs, and table cells stay on
-one line. Conversion is linear in the input size, so large designs are safe to convert on a server.
+one line. Conversion is linear in the input size (no backtracking-prone patterns; grapheme segmentation only for
+tokens that contain combining characters, emoji or flags), so large designs are safe to convert on a server.
 
 ### Export options
 
@@ -537,7 +538,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 
 **Block / row clipboard.** Copy writes a versioned JSON envelope to the system clipboard as `text/plain`: `{"mailcraft":1,"kind":"block"|"row","data":<Block|Row>}`. Pasting treats the clipboard as untrusted input: texts over 16 MB are refused, the item goes through `validateDesign` (unknown block types are rejected, values are clamped / allow-listed), text and Custom HTML markup are sanitized again at paste time (so even `exportHtml({ trustedHtml: true })` never ships script from someone else's clipboard), and every id is regenerated. Note that this re-sanitizing is lossy for a Custom HTML block that relies on `trustedHtml`: whatever the `html` profile removes (Outlook `<!--[if mso]>` comments, `<style>`, `class` / `id`, …) is gone from the pasted copy. `Ctrl/Cmd+D` (and the toolbar's Duplicate) copies the block verbatim within the same editor, so use it to duplicate such blocks. Malformed data, unknown types, a newer envelope version or oversized input show an error notice and change nothing; ordinary text is ignored (screen readers hear "Nothing to paste"). The native `copy` / `cut` / `paste` events are used first (no permission prompt); when a browser fires none (e.g. Safari with nothing selected), the async Clipboard API is tried, and when that is unavailable or denied an in-memory clipboard shared by the editors on the page is used.
 
-Moves, additions, deletions, copies and pastes are announced through an `aria-live` region (localized). Image uploads accept PNG, JPEG, GIF and WebP up to `maxImageBytes` (default 5 MB, checked before `imageUploader` runs); rejections and uploader errors (including a returned URL that is not a safe image source, e.g. `javascript:` or an SVG data URL) are shown inline in the properties panel for panel uploads, and as an editor notice (`role="alert"`, closes after 8 s or via its × button) for files dropped from the OS.
+Moves, additions, deletions, copies and pastes are announced through an `aria-live` region (localized). Image uploads accept PNG, JPEG, GIF and WebP up to `maxImageBytes` (default 5 MB, checked before `imageUploader` runs; the type check uses the browser-reported MIME type, or the extension when it is empty, not the file contents, so your upload server should verify the magic bytes); rejections and uploader errors (including a returned URL that is not a safe image source, e.g. `javascript:` or an SVG data URL) are shown inline in the properties panel for panel uploads, and as an editor notice (`role="alert"`, closes after 8 s or via its × button) for files dropped from the OS.
 
 ### List view and breadcrumb
 
