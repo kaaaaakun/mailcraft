@@ -203,9 +203,13 @@ function normalizeRow(raw: unknown, c: Ctx, path: string): Row | null {
 
 function fLang(c: Ctx, o: Obj): { lang?: string; dir?: (typeof DIRS)[number] } {
   const out: { lang?: string; dir?: (typeof DIRS)[number] } = {};
-  if (o.lang !== undefined && o.lang !== '') {
-    if (typeof o.lang === 'string' && LANG_RE.test(o.lang.trim())) out.lang = o.lang.trim();
-    else err(c, 'body.lang', 'invalid language tag (BCP 47, e.g. "en", "ja", "pt-BR"); ignored');
+  // Same rule as the JSON Schema (`LANG_RE`); the normalizer additionally trims, but reports it.
+  if (o.lang !== undefined) {
+    const v = typeof o.lang === 'string' ? o.lang.trim() : '';
+    if (LANG_RE.test(v)) {
+      out.lang = v;
+      if (v !== o.lang) err(c, 'body.lang', 'surrounding whitespace removed');
+    } else err(c, 'body.lang', 'invalid language tag (BCP 47, e.g. "en", "ja", "pt-BR"); ignored');
   }
   if (o.dir !== undefined) {
     if ((DIRS as readonly unknown[]).includes(o.dir)) out.dir = o.dir as (typeof DIRS)[number];

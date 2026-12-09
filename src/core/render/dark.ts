@@ -26,13 +26,15 @@ export interface DarkSink {
   css(nl: string): string;
 }
 
-export function createDarkSink(): DarkSink {
+/** `enabled: false` (color scheme "light" / "light only") registers nothing: no classes, no CSS. */
+export function createDarkSink(enabled = true): DarkSink {
   const media: string[] = [];
   const ogsb: string[] = [];
   const ogsc: string[] = [];
   let n = 0;
   return {
     add(d) {
+      if (!enabled) return '';
       const ok = (v: string | undefined): v is string => !!v && isSafeColor(v);
       const decls: string[] = [];
       if (ok(d.color)) decls.push(`color:${d.color} !important;`);

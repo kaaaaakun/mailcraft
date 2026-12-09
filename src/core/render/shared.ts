@@ -11,8 +11,10 @@ export interface RenderOptions {
   /** Overrides `design.body.preheader` (hidden inbox preview text). */
   preheader?: string;
   /**
-   * `color-scheme` / `supported-color-schemes` meta. "auto" (default): "light dark" when the design has any `dark`
-   * colors, otherwise "light" (the client should keep the designed colors). "light only" asks clients not to recolor.
+   * `color-scheme` / `supported-color-schemes` meta.
+   * - "auto" (default): "light dark" when `design.body.dark` has a background color, otherwise "light".
+   * - "light dark": dark overrides are emitted and the light-mode default text / link colors are pinned on the wrapper.
+   * - "light" / "light only": no dark overrides are emitted at all (block / row `dark` colors are ignored).
    */
   colorScheme?: 'auto' | 'light' | 'light dark' | 'light only';
   /** Remove the newlines / indentation the renderer adds between its own tags (user content is not touched). Default false. */

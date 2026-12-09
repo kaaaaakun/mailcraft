@@ -48,12 +48,45 @@ describe('dark mode (2-5)', () => {
   it('button / divider dark colors', () => {
     const b = createBlock('button') as Extract<Block, { type: 'button' }>;
     b.dark = { backgroundColor: '#8ab4ff', color: '#000000' };
-    const html = renderHtml(withBlock(b));
+    const html = renderHtml(withBlock(b), { colorScheme: 'light dark' });
     expect(html).toContain('<td class="mc-dk0" align="center" bgcolor=');
     expect(html).toContain('<a class="mc-dk1" href=');
     const dv = createBlock('divider') as Extract<Block, { type: 'divider' }>;
     dv.dark = { color: '#333333' };
-    expect(renderHtml(withBlock(dv))).toContain('.mc-dk0{border-color:#333333 !important;}');
+    expect(renderHtml(withBlock(dv), { colorScheme: 'light dark' })).toContain('.mc-dk0{border-color:#333333 !important;}');
+  });
+
+  it('auto: block-level dark colors alone do not declare dark support (uncolored text would turn white on white)', () => {
+    const b = createBlock('button') as Extract<Block, { type: 'button' }>;
+    b.dark = { backgroundColor: '#8ab4ff' };
+    const html = renderHtml(withBlock(b));
+    expect(html).toContain('<meta name="color-scheme" content="light">');
+    expect(html).not.toContain('prefers-color-scheme');
+    expect(html).not.toContain('mc-dk');
+    expect(html).not.toContain('mc-wrap');
+  });
+
+  it('declaring "light dark" pins the light default text and link colors on the wrapper', () => {
+    const d = createDesign();
+    d.body.dark = { contentBackgroundColor: '#111111' };
+    for (const html of [renderHtml(d), renderHtml(createDesign(), { colorScheme: 'light dark' })]) {
+      expect(html).toContain('<meta name="color-scheme" content="light dark">');
+      expect(html).toMatch(/<div role="article"[^>]* class="mc-wrap" style="color:#000000;">/);
+      expect(html).toContain('.mc-wrap a{color:#0000ee;}');
+    }
+  });
+
+  it('"light" / "light only" suppress every dark override, even with body dark colors', () => {
+    const d = createSampleDesign();
+    d.body.dark = { backgroundColor: '#000000', contentBackgroundColor: '#111111' };
+    d.rows[1].dark = { backgroundColor: '#0f1a33' };
+    for (const colorScheme of ['light', 'light only'] as const) {
+      const html = renderHtml(d, { colorScheme });
+      expect(html).toContain(`<meta name="color-scheme" content="${colorScheme}">`);
+      expect(html).not.toContain('prefers-color-scheme');
+      expect(html).not.toContain('data-ogs');
+      expect(html).not.toContain('mc-dk');
+    }
   });
 
   it('normalizer keeps valid dark colors, drops invalid ones, and leaves designs without them unchanged', () => {
@@ -100,6 +133,11 @@ describe('export options (2-6)', () => {
   it('design lang / dir are validated by the normalizer', () => {
     const r = validateDesign({ rows: [], body: { lang: 'en"x', dir: 'sideways' } });
     expect(r.errors.map((e) => e.path)).toEqual(['body.lang', 'body.dir']);
+    // same acceptance rule as the JSON Schema: '' is invalid, padded values are trimmed but reported
+    expect(validateDesign({ rows: [], body: { lang: '' } }).errors.map((e) => e.path)).toEqual(['body.lang']);
+    const padded = validateDesign({ rows: [], body: { lang: ' ja ' } });
+    expect(padded.errors.map((e) => e.message)).toEqual(['surrounding whitespace removed']);
+    expect(padded.design!.body.lang).toBe('ja');
     expect(r.design!.body.lang).toBeUndefined();
     expect(normalizeDesign({ rows: [], body: { lang: 'ar', dir: 'rtl' } }).body).toMatchObject({ lang: 'ar', dir: 'rtl' });
   });

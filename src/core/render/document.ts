@@ -13,6 +13,9 @@ import type { RenderOptions } from './shared.js';
 const PREHEADER_FILLER = '&zwnj;&#847;&nbsp;'.repeat(40);
 const DIRS = ['ltr', 'rtl', 'auto'] as const;
 const SCHEMES = ['light', 'light dark', 'light only'] as const;
+/** Light-mode defaults pinned on the wrapper when dark support is declared (same as the browsers' defaults). */
+const LIGHT_TEXT = '#000000';
+const LIGHT_LINK = '#0000ee';
 
 /**
  * Design JSON → table-based, inline-styled, responsive email HTML.
@@ -28,13 +31,19 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
   const title = esc(typeof opts.title === 'string' ? opts.title : '');
   const preheader = typeof opts.preheader === 'string' ? opts.preheader : d.body.preheader;
 
+  // "auto": declare dark support only when the page / content background has a dark color. Declaring `light dark`
+  // makes clients switch the UA default text / link colors to light ones, which is only readable on a dark background.
+  const bodyDark = !!(d.body.dark?.backgroundColor || d.body.dark?.contentBackgroundColor);
+  const scheme = (SCHEMES as readonly unknown[]).includes(opts.colorScheme) ? (opts.colorScheme as string) : bodyDark ? 'light dark' : 'light';
+  const darkOn = scheme === 'light dark';
+
   // Rows first: they register their dark-mode overrides in `dark`, which the <head> needs.
-  const dark = createDarkSink();
+  // With "light" / "light only" the overrides are not emitted at all (the email keeps its designed colors).
+  const dark = createDarkSink(darkOn);
   const bodyCls = dark.add({ backgroundColor: d.body.dark?.backgroundColor });
   const contentCls = dark.add({ backgroundColor: d.body.dark?.contentBackgroundColor });
   const rows = d.rows.map((r) => renderRow(r, d, trusted, dark)).join(nl);
 
-  const scheme = (SCHEMES as readonly unknown[]).includes(opts.colorScheme) ? (opts.colorScheme as string) : dark.size ? 'light dark' : 'light';
   const ind = nl ? '  ' : '';
   const css = [
     `:root{color-scheme:${scheme};supported-color-schemes:${scheme};}`,
@@ -47,6 +56,9 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
     `${ind}.mc-col{display:block !important;width:100% !important;max-width:100% !important;}`,
     `${ind}.mc-img{max-width:100% !important;}`,
     `}`,
+    // With `light dark` declared, clients turn the UA default text / link colors light. Pin the light-mode defaults so
+    // text and links without their own color (e.g. in Custom HTML) do not become white on a white background.
+    ...(darkOn ? [`.mc-wrap a{color:${LIGHT_LINK};}`] : []),
   ]
     .map((r) => ind + r)
     .join(nl);
@@ -78,7 +90,7 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
     `<body${classAttr(bodyCls)} style="margin:0;padding:0;background-color:${bg};">`,
     ...(pre ? [pre] : []),
     // role=article + aria-roledescription: screen readers announce "email"; lang/dir repeated because some clients drop <html>.
-    `<div role="article" aria-roledescription="email"${title ? ` aria-label="${title}"` : ''} lang="${esc(lang)}" dir="${dir}">`,
+    `<div role="article" aria-roledescription="email"${title ? ` aria-label="${title}"` : ''} lang="${esc(lang)}" dir="${dir}"${darkOn ? ` class="mc-wrap" style="color:${LIGHT_TEXT};"` : ''}>`,
     `<table role="presentation"${classAttr(bodyCls)} width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${bg}" style="background-color:${bg};"><tr><td align="center">`,
     `<table role="presentation"${classAttr('mc-container', contentCls)} width="${w}" cellpadding="0" cellspacing="0" border="0" bgcolor="${cbg}" style="width:${w}px;max-width:100%;background-color:${cbg};">`,
     rows,

@@ -34,6 +34,8 @@ const cases: Case[] = [
   ...Object.keys(fixtures)
     .sort()
     .map((f) => ({ name: f.replace(/^.*\/|\.json$/g, ''), design: structuredClone(fixtures[f]) })),
+  // Block-level dark colors + uncolored Custom HTML, with dark support forced on: text / links must stay readable.
+  { name: 'dark-partial-forced', design: structuredClone(fixtures['./golden/fixtures/dark-partial.json']), opts: { colorScheme: 'light dark' } },
   // The html block of `blocks.json` (class, <style>, MSO comment) emitted verbatim.
   { name: 'blocks-trusted-html', design: structuredClone(fixtures['./golden/fixtures/blocks.json']), opts: { trustedHtml: true } },
 ];
