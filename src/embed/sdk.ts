@@ -1,0 +1,165 @@
+/**
+ * Unlayer-style embed SDK: `mailcraft.init({ id | container, ... })` / `createMailcraft(...)`.
+ * A thin adapter over `createEditor` (inline) or over the postMessage protocol (iframe). See docs/EMBEDDING.md.
+ */
+import type { Design } from '../core/types.js';
+import { createBackend, type BackendMethod } from './backend.js';
+import { Emitter } from './emitter.js';
+import { createIframeTransport, type Transport } from './host.js';
+import { createPreviewOverlay } from './preview.js';
+import type {
+  ExportHtmlOptions, ExportHtmlResult, LoadDesignResult, MailcraftCallbackMap, MailcraftEventMap, MailcraftIframeOptions,
+  MailcraftInitOptions, MailcraftInstance, MailcraftSerializableOptions, PreviewDevice,
+} from './types.js';
+
+const readAsDataUrl = (f: File) =>
+  new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
+
+function pickSerializable(o: MailcraftSerializableOptions): MailcraftSerializableOptions {
+  const out: MailcraftSerializableOptions = {};
+  for (const k of ['design', 'locale', 'messages', 'theme', 'appearance', 'layout', 'updateDebounceMs'] as const) {
+    if (o[k] !== undefined) (out as Record<string, unknown>)[k] = o[k];
+  }
+  return out;
+}
+
+function resolveContainer(opts: MailcraftInitOptions): HTMLElement {
+  if (opts.container) return opts.container;
+  const id = typeof opts.id === 'string' ? opts.id.replace(/^#/, '') : '';
+  const el = id ? document.getElementById(id) : null;
+  if (!el) throw new Error(`mailcraft: container ${id ? `#${id}` : ''} not found (pass \`id\` or \`container\`)`);
+  return el;
+}
+
+/** Run an Unlayer-style or promise-style image callback and normalize its result to a URL. */
+export function runImageCallback(fn: MailcraftCallbackMap['image'], file: File): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const accept = (v: unknown) => {
+      const url = typeof v === 'string' ? v : (typeof v === 'object' && v !== null && typeof (v as { url?: unknown }).url === 'string' ? (v as { url: string }).url : '');
+      if (url) resolve(url); else reject(new Error('image callback returned no url'));
+    };
+    try {
+      const ret = fn({ file, attachments: [file] }, (r) => { if (r && (r.progress === undefined || r.progress >= 100)) accept(r); });
+      if (ret !== undefined && ret !== null) Promise.resolve(ret).then(accept, reject);
+    } catch (e) { reject(e); }
+  });
+}
+
+export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
+  if (!opts || typeof opts !== 'object') throw new TypeError('mailcraft.init: options object required');
+  if (opts.displayMode !== undefined && opts.displayMode !== 'email') throw new Error(`mailcraft: displayMode "${String(opts.displayMode)}" is not supported (only "email")`);
+  const container = resolveContainer(opts);
+  const events = new Emitter<MailcraftEventMap>();
+  const callbacks: Partial<MailcraftCallbackMap> = {};
+  const preview = createPreviewOverlay(container);
+  const init = pickSerializable(opts);
+  let locale = init.locale;
+  let isReady = false;
+  let destroyed = false;
+
+  const uploadImage = (file: File): Promise<string> => {
+    if (callbacks.image) return runImageCallback(callbacks.image, file);
+    if (opts.imageUploader) return opts.imageUploader(file);
+    return readAsDataUrl(file);
+  };
+  const emit = <K extends keyof MailcraftEventMap>(e: K, d: MailcraftEventMap[K]) => { if (!destroyed) events.emit(e, d); };
+
+  let transport: Transport;
+  let iframe: HTMLIFrameElement | null = null;
+  let ready: Promise<void>;
+  if (opts.isolation === 'iframe') {
+    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage });
+    transport = t;
+    iframe = t.iframe;
+    ready = t.ready.then((r) => {
+      isReady = true;
+      emit('editor:ready', {});
+      const initial = r && typeof r === 'object' ? r.initial : null;
+      if (initial) emit('design:loaded', initial);
+    });
+  } else {
+    const backend = createBackend(container, init, { emit, uploadImage });
+    transport = {
+      request: async (method, params = {}) => {
+        if (destroyed) throw new Error('mailcraft: instance destroyed');
+        const h = backend.handlers[method as BackendMethod];
+        if (!h) throw new Error(`unknown method ${method}`);
+        return h(params);
+      },
+      destroy: () => backend.destroy(),
+    };
+    // Deferred so that listeners registered right after `init()` still receive the events.
+    ready = Promise.resolve().then(() => {
+      isReady = true;
+      emit('editor:ready', {});
+      if (backend.initial) emit('design:loaded', backend.initial);
+    });
+  }
+  ready.catch((e: unknown) => emit('error', { message: e instanceof Error ? e.message : String(e) }));
+
+  const call = <T>(method: string, params?: Record<string, unknown>) => transport.request(method, params) as Promise<T>;
+
+  const instance: MailcraftInstance = {
+    ready,
+    isolation: opts.isolation === 'iframe' ? 'iframe' : 'none',
+    iframe,
+
+    loadDesign: (design) => call<LoadDesignResult>('loadDesign', { design }),
+    saveDesign: async (cb) => {
+      const d = await call<Design>('saveDesign');
+      cb?.(d);
+      return d;
+    },
+    exportHtml: (async (a?: ((d: ExportHtmlResult) => void) | ExportHtmlOptions, b?: ExportHtmlOptions) => {
+      const cb = typeof a === 'function' ? a : undefined;
+      const o = (typeof a === 'function' ? b : a) ?? {};
+      const result = await call<ExportHtmlResult>('exportHtml', { opts: { title: o.title, trustedHtml: o.trustedHtml } });
+      emit('html:exported', result);
+      cb?.(result);
+      return result;
+    }) as MailcraftInstance['exportHtml'],
+    undo: () => call<void>('undo'),
+    redo: () => call<void>('redo'),
+
+    setLocale: async (code) => { await call('setLocale', { locale: code }); locale = code; },
+    setTheme: (theme) => call<void>('setTheme', { theme }),
+    setAppearance: (appearance) => call<void>('setAppearance', { appearance }),
+    setLayout: (layout) => call<void>('setLayout', { layout }),
+    getLayout: () => call('getLayout'),
+
+    showPreview: async (arg) => {
+      const device: PreviewDevice = (typeof arg === 'string' ? arg : arg?.device) === 'mobile' ? 'mobile' : 'desktop';
+      const { html } = await call<ExportHtmlResult>('exportHtml', { opts: {} });
+      if (!destroyed) preview.show(html, device, locale, opts.messages);
+    },
+    hidePreview: () => preview.hide(),
+
+    on: (event, fn) => {
+      const off = events.on(event, fn);
+      if (event === 'editor:ready' && isReady) queueMicrotask(() => { if (!destroyed) (fn as (d: object) => void)({}); });
+      return off;
+    },
+    off: (event, fn) => events.off(event, fn),
+    addEventListener: (event, fn) => { instance.on(event, fn); },
+    removeEventListener: (event, fn) => events.off(event, fn),
+
+    registerCallback: (name, fn) => {
+      if (name !== 'image') throw new Error(`mailcraft: unsupported callback "${String(name)}"`);
+      if (typeof fn !== 'function') throw new TypeError('mailcraft: callback must be a function');
+      callbacks[name] = fn;
+    },
+    unregisterCallback: (name) => { delete callbacks[name]; },
+
+    destroy: () => {
+      if (destroyed) return;
+      destroyed = true;
+      preview.destroy();
+      transport.destroy();
+      events.clear();
+    },
+  };
+  return instance;
+}
+
+/** Unlayer-style alias: `mailcraft.init({ id: 'editor', ... })`. Unlike Unlayer it returns the instance (no global singleton). */
+export const init = createMailcraft;

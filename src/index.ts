@@ -15,3 +15,5 @@ export { createDesign, createSampleDesign, createBlock, createRow } from './core
 export type * from './core/types.js';
 export { defaultLayout } from './editor/layout.js';
 export type { MailcraftLayout, MailcraftLayoutInput, LayoutMode, ResolvedLayout } from './editor/layout.js';
+export { mailcraft, createMailcraft, init, startFrame } from './embed/index.js';
+export type * from './embed/index.js';

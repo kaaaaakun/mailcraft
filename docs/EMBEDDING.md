@@ -1,0 +1,302 @@
+# 🧩 埋め込みガイド(Embed SDK)
+
+Mailcraft を「Unlayer のように」自分のアプリへ埋め込むための SDK(`src/embed/`)の解説です。
+Unlayer の `unlayer.init()` / `editor.exportHtml(cb)` に慣れた人がそのまま書けることと、Promise・型付きで素直に使えることの両立を目指しています。
+
+> 低レベル API の `createEditor()`(README「Usage」)はそのまま使えます。SDK はその上に載る薄いアダプターです。
+
+---
+
+## 1. 全体像
+
+```
+ ┌──────────────────────── ホストアプリ (あなたのページ) ─────────────────────────┐
+ │                                                                              │
+ │   your code ──init / loadDesign / exportHtml──▶ ┌────────────────────────┐   │
+ │             ◀──── events (design:updated …) ─── │ MailcraftInstance (SDK) │   │
+ │                                                 └───────────┬────────────┘   │
+ │                                     isolation: 'none'      │  isolation: 'iframe'
+ │                              ┌──────────────────────────────┼──────────────┐ │
+ │                              ▼                              ▼              │ │
+ │                    ┌──────────────────┐          ┌───────────────────┐     │ │
+ │                    │ backend.ts        │          │ host.ts (Peer)     │     │ │
+ │                    │ createEditor() を │          │ postMessage client │     │ │
+ │                    │ 同じページに直接  │          └─────────┬─────────┘     │ │
+ │                    └──────────────────┘                    │ postMessage    │ │
+ └────────────────────────────────────────────────────────────┼──────────────┘ │
+                                                               ▼
+                                      ┌─────────── <iframe> (同一 or 別オリジン) ──────────┐
+                                      │ frame.ts startFrame() ── Peer ── backend.ts        │
+                                      │                                   └ createEditor() │
+                                      └───────────────────────────────────────────────────┘
+```
+
+- **どちらのモードでもインスタンス API は同じ**です。`isolation` を切り替えてもホスト側のコードは変わりません(全メソッドが Promise を返すのはこのため)。
+- `backend.ts` が「リクエスト名 → 処理」の表を持ち、インラインでは直接呼び、iframe では postMessage 越しに呼びます。処理は 1 か所だけです。
+
+### どちらのモードを選ぶ?
+
+| | `isolation: 'none'`(既定) | `isolation: 'iframe'` |
+| --- | --- | --- |
+| 導入の手軽さ | ◎ script タグ 1 本 | ○ エディタ用ページ(`frameUrl`)を用意 or `scriptUrl` で srcdoc |
+| CSS の干渉 | ホストの CSS と同じ DOM(`.mc-` 接頭辞で回避) | 完全に分離 |
+| JS の分離 | 同じ realm | 別 realm(別オリジンにすれば、エディタ側の不具合がホストの Cookie/DOM に届かない) |
+| 速度 | 最速 | メッセージ往復ぶん(数 ms) |
+
+---
+
+## 2. 使い方
+
+### 2.1 script タグ(UMD)
+
+```html
+<link rel="stylesheet" href="mailcraft.css">
+<div id="editor-container" style="height: 100vh"></div>
+<script src="mailcraft.umd.js"></script>   <!-- dist/mailcraft.umd.cjs をリネーム可 -->
+<script>
+  const editor = mailcraft.init({           // window.mailcraft === window.Mailcraft
+    id: 'editor-container',
+    displayMode: 'email',
+    locale: 'ja',
+    appearance: { theme: 'modern_dark' },
+  });
+
+  editor.addEventListener('editor:ready', () => editor.loadDesign(savedJson));
+  editor.addEventListener('design:updated', ({ design }) => autosave(design)); // 300ms デバウンス
+
+  // Unlayer と同じコールバック形式
+  editor.exportHtml((data) => { const { html, design } = data; send(html); });
+</script>
+```
+
+### 2.2 ESM / TypeScript
+
+```ts
+import { createMailcraft } from 'mailcraft';
+import 'mailcraft/style.css';
+
+const editor = createMailcraft({ container: el, design, updateDebounceMs: 500 });
+await editor.ready;
+const { html, design: json, warnings } = await editor.exportHtml({ title: 'Newsletter' });
+if (warnings.length) console.warn(warnings); // 例: data-image(base64 画像)、html-sanitized
+```
+
+### 2.3 iframe 分離
+
+**(a) エディタ用ページを別に置く(推奨・別オリジン可)** — 例: `examples/embed-frame.html`
+
+```html
+<!-- https://editor.example.com/frame.html -->
+<link rel="stylesheet" href="mailcraft.css">
+<script src="mailcraft.umd.js"></script>
+<script>
+  mailcraft.startFrame({ allowedOrigins: ['https://app.example.com'] }); // 埋め込みを許すホストを列挙(必須)
+</script>
+```
+
+```js
+// https://app.example.com
+const editor = mailcraft.init({
+  id: 'editor-container',
+  isolation: 'iframe',
+  frameUrl: 'https://editor.example.com/frame.html', // frameOrigin は既定でこの URL のオリジン
+});
+```
+
+**(b) 同一オリジンの srcdoc を SDK に作らせる** — ファイルを増やしたくない場合
+
+```js
+mailcraft.init({ id: 'editor-container', isolation: 'iframe', scriptUrl: '/assets/mailcraft.umd.js', styleUrl: '/assets/mailcraft.css' });
+```
+
+> (b) は srcdoc 内でインライン `<script>` を 1 つ実行します。ホストの CSP が `script-src 'unsafe-inline'` を許さない場合は (a) を使ってください。
+
+---
+
+## 3. API リファレンス
+
+### 3.1 `mailcraft.init(options)` / `createMailcraft(options)`
+
+| オプション | 型 | 説明 |
+| --- | --- | --- |
+| `id` / `container` | `string` / `HTMLElement` | どちらか必須。`id` は `#` 付きでも可 |
+| `design` | `Design` | 初期デザイン。`validateDesign` で検証・正規化され、修正内容は `design:loaded` の `warnings` に入る |
+| `locale` / `messages` | | UI 言語・辞書の上書き(`createEditor` と同じ) |
+| `appearance` | `{ theme }` | `'light' \| 'dark'` と Unlayer 名(`modern_light` / `modern_dark` / `classic_*` / `default`)、または部分テーマ |
+| `theme` | `Partial<MailcraftTheme>` | エディタ外観(`appearance` より優先してマージ) |
+| `layout` | `MailcraftLayoutInput` | ペイン配置(README「Layout」) |
+| `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300。0 でも非同期に 1 回へまとめる) |
+| `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
+| `displayMode` | `'email'` | Unlayer 互換。`'email'` 以外はエラー |
+| `projectId` | | Unlayer 互換。受け取って無視(アカウント不要) |
+| `isolation` | `'none' \| 'iframe'` | 既定 `'none'` |
+| `frameUrl` | `string` | iframe モード: `startFrame` を実行するページ(http(s) のみ) |
+| `scriptUrl` / `styleUrl` | `string` | iframe モード: srcdoc 方式 |
+| `frameOrigin` | `string` | 受け付ける iframe のオリジン。既定は `frameUrl` のオリジン(srcdoc ならこのページのオリジン)。`'*'` はチェック無効(非推奨・明示オプトイン) |
+| `timeoutMs` / `readyTimeoutMs` | `number` | 1 リクエストの待ち時間(既定 10 秒) / 起動待ち(既定 30 秒) |
+| `iframeAttributes` | `Record<string,string>` | `title` / `allow` / `sandbox` 等。`src` `srcdoc` `name` と `on*` は無視 |
+
+### 3.2 インスタンス
+
+| メソッド | 戻り値 | 備考 |
+| --- | --- | --- |
+| `ready` | `Promise<void>` | `editor:ready` で解決。iframe 起動失敗(タイムアウト)で reject |
+| `loadDesign(json)` | `Promise<{ warnings }>` | 不正な JSON でも例外にせず正規化。`design:updated` は発火しない |
+| `saveDesign(cb?)` | `Promise<Design>` | Unlayer 互換のコールバックも可 |
+| `exportHtml(cb?, opts?)` / `exportHtml(opts?)` | `Promise<{ html, design, warnings }>` | `opts`: `title`, `trustedHtml` |
+| `undo()` / `redo()` | `Promise<void>` | |
+| `setLocale(code)` / `setTheme(partial)` / `setAppearance({ theme })` / `setLayout(partial)` / `getLayout()` | `Promise` | |
+| `showPreview('desktop' \| 'mobile' \| { device })` / `hidePreview()` | | 書き出し HTML を `sandbox=""` の iframe でオーバーレイ表示(スクリプト不可)。Esc で閉じる |
+| `on(ev, fn)` → `off()` / `off(ev, fn)` | | `addEventListener` / `removeEventListener` は別名 |
+| `registerCallback('image', fn)` / `unregisterCallback('image')` | | 下記 |
+| `destroy()` | | DOM / iframe / リスナーを破棄。以降の呼び出しは reject |
+
+### 3.3 イベント
+
+| イベント | データ | タイミング |
+| --- | --- | --- |
+| `editor:ready` | `{}` | 1 回だけ。後から登録したリスナーにも即座に通知 |
+| `design:loaded` | `{ design, warnings }` | 初期 `design` / `loadDesign` の適用後 |
+| `design:updated` | `{ design }` | ユーザー操作の変更後(デバウンス)。`loadDesign` では発火しない |
+| `html:exported` | `{ html, design, warnings }` | `exportHtml` の完了時 |
+| `layout:changed` | `{ layout }` | ペイン配置(wide / compact / stacked)の切替時 |
+| `error` | `{ message }` | 起動失敗・不正メッセージの破棄など、呼び出し元に返せないエラー |
+
+### 3.4 画像コールバック
+
+```js
+// Unlayer 形式: done() を呼ぶ(progress < 100 の途中経過は無視される)
+editor.registerCallback('image', (file, done) => {
+  upload(file.attachments[0]).then((url) => done({ progress: 100, url }));
+});
+// Promise 形式: URL か { url } を返す
+editor.registerCallback('image', async ({ file }) => (await upload(file)).url);
+```
+
+iframe モードでは、エディタ(iframe)側のアップロード要求が `callback:image` リクエストとしてホストに届き、**ホスト側で**このコールバックが実行されます(File は構造化複製で渡る)。認証付きのアップロード API をホストのまま使えます。
+
+---
+
+## 4. postMessage プロトコル(iframe モード)
+
+### 4.1 シーケンス
+
+```mermaid
+sequenceDiagram
+    participant H as Host (host.ts)
+    participant F as Frame (frame.ts)
+    H->>H: iframe 作成 (name = "mailcraft:<channel>")
+    F->>H: hello (targetOrigin = allowedOrigins の各要素)
+    Note over H: source === iframe.contentWindow<br/>origin === frameOrigin を確認しロック
+    H->>F: req init { options }
+    Note over F: origin ∈ allowedOrigins を確認しロック<br/>createEditor()
+    F-->>H: res { initial }
+    H->>H: emit editor:ready → design:loaded
+    H->>F: req exportHtml { opts }
+    F-->>H: res { html, design, warnings }
+    F->>H: evt design:updated { design } (デバウンス後)
+    F->>H: req callback:image { file }
+    H-->>F: res { url }
+```
+
+ASCII 版:
+
+```
+ Host                                         Frame
+  │  <iframe name="mailcraft:ab12…">            │
+  │ ◀──────────── hello ─────────────────────── │  allowedOrigins それぞれへ送信
+  │  origin/source 確認 → ロック                 │
+  │ ───────────── req init {options} ─────────▶ │  origin 確認 → ロック → createEditor
+  │ ◀──────────── res {initial} ─────────────── │
+  │  editor:ready / design:loaded               │
+  │ ───────────── req exportHtml ─────────────▶ │
+  │ ◀──────────── res {html,design,warnings} ── │
+  │ ◀──────────── evt design:updated ────────── │
+  │ ◀──────────── req callback:image {file} ─── │
+  │ ───────────── res {url} ──────────────────▶ │
+```
+
+### 4.2 メッセージ形式(v1)
+
+```ts
+{ mailcraft: 'mailcraft-embed', v: 1, channel: string, type: 'hello' }
+{ ..., type: 'req', id: string, method: string, params: object }
+{ ..., type: 'res', id: string, ok: true, result } | { ..., ok: false, error: string }
+{ ..., type: 'evt', event: string, data }
+```
+
+| 方向 | リクエスト / イベント(許可リスト) |
+| --- | --- |
+| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` |
+| Frame → Host (req) | `callback:image` |
+| Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` |
+
+### 4.3 セキュリティ上の約束
+
+1. **送信元ウィンドウの確認**: `event.source` が相手のウィンドウ(ホスト側は `iframe.contentWindow`、フレーム側は `window.parent`)以外は無視。
+2. **オリジンの確認とロック**: 最初に受け付けたメッセージのオリジンに固定し、以後は受信も送信もそのオリジンのみ。送信の `targetOrigin` は常に具体的なオリジンで、`'*'` を使うのは `frameOrigin: '*'` / `allowedOrigins: '*'` を**明示した場合の hello だけ**。
+3. **形の検証**: `parseMessage` が型・id(`[A-Za-z0-9_-]{1,64}`)・名前・`params` がプレーンオブジェクトかを検査。バージョン違い・別チャネルは破棄。メソッド/イベントは許可リストで照合し、未知のメソッドにはエラー応答。
+4. **評価しない**: メッセージ内の文字列を `eval` / `Function` / `innerHTML` に渡すことはない。デザイン JSON はフレーム側で `validateDesign` を通り、HTML は既存のサニタイザで処理される。
+5. **タイムアウト**: 全リクエストに id とタイムアウト(既定 10 秒、画像は 120 秒)。遅れて届いた応答は無視。`destroy()` で保留中の要求は reject。
+6. `startFrame` の `allowedOrigins` を **URL のクエリなどから組み立てないこと**(誰でも埋め込めてしまう)。
+
+---
+
+## 5. Unlayer からの移行
+
+| Unlayer | Mailcraft | メモ |
+| --- | --- | --- |
+| `<script src="https://editor.unlayer.com/embed.js">` | `<script src="mailcraft.umd.js">` + `mailcraft.css` | 自前ホスティング。外部通信なし |
+| `unlayer.init({ id, displayMode: 'email' })` | `mailcraft.init({ id, displayMode: 'email' })` | **戻り値がインスタンス**(グローバル単一インスタンスではない) |
+| `unlayer.createEditor({...})` | `mailcraft.init` / `createMailcraft` | 同じ |
+| `projectId` | 不要(受け取って無視) | |
+| `appearance: { theme: 'modern_dark' }` | 同じ | `panels.tools.dock` は未対応 → `layout` を使う |
+| `locale: 'ja-JP'` | `locale: 'ja'`(`ja-JP` も可) | 内蔵は en / ja。`messages` で追加 |
+| `editor.loadDesign(json)` | 同じ(Promise で `warnings`) | **デザイン JSON の形式は互換ではない**(要変換) |
+| `editor.saveDesign(cb)` | 同じ / `await saveDesign()` | |
+| `editor.exportHtml(cb, opts)` | 同じ / `await exportHtml(opts)` | `data.html` `data.design` は同名。`chunks` は未提供、代わりに `warnings` |
+| `editor.addEventListener('design:updated', fn)` | 同じ | データは `{ design }`(Unlayer は `{ type, item, changes }`)。デバウンス済み |
+| `editor.addEventListener('editor:ready', fn)` | 同じ | |
+| `editor.addEventListener('design:loaded', fn)` | 同じ | `{ design, warnings }` |
+| `editor.registerCallback('image', (file, done) => …)` | 同じ | `file.attachments[0]` も同じ。Promise 返しも可 |
+| `registerCallback('selectImage')` / `'linkClick'` 等 | 未対応 | 要望があれば追加 |
+| `editor.setMergeTags([...])` / `mergeTags` | 未対応 | `{{merge_tag}}` は本文・URL で使用可。挿入 UI は今後 |
+| `editor.setAppearance({ theme })` | 同じ | |
+| `editor.setLocale(code)` | 同じ | |
+| `editor.showPreview(device)` / `hidePreview()` | 同じ | |
+| `editor.undo()` / `redo()` | 同じ | |
+| `tools` / `customJS` / `customCSS` | 未対応 | iframe モードで分離した上で `startFrame` 側ページに CSS を足すのが代替 |
+| `unlayer.init` の iframe(常に unlayer.com) | `isolation: 'iframe'` は任意 | 既定はインライン |
+
+### 移行の最小コード例
+
+```diff
+- <script src="https://editor.unlayer.com/embed.js"></script>
++ <link rel="stylesheet" href="/assets/mailcraft.css">
++ <script src="/assets/mailcraft.umd.js"></script>
+  <script>
+-   unlayer.init({ id: 'editor-container', projectId: 1234, displayMode: 'email' });
+-   unlayer.addEventListener('design:updated', save);
+-   unlayer.exportHtml((data) => send(data.html));
++   const editor = mailcraft.init({ id: 'editor-container', displayMode: 'email' });
++   editor.addEventListener('design:updated', ({ design }) => save(design));
++   editor.exportHtml((data) => send(data.html));
+  </script>
+```
+
+---
+
+## 6. デモと検証
+
+- デモ: `npm run build:lib && npx vite` → <http://localhost:5173/examples/embed.html>
+  - `?mode=iframe`(同一オリジンの `examples/embed-frame.html`)、`?mode=srcdoc`、`?mode=iframe&frame=<別オリジンの URL>`
+  - 画面下部にイベントを JSON Lines で表示(`window.__log` にも保存)
+- 単体テスト: `tests/embed.test.ts`(インスタンス API・デバウンス・プロトコル検証・不正オリジン・不正形式・タイムアウト・画像コールバック)
+- 実ブラウザ: `npm run build:lib && npm i --no-save playwright-core && OUT=/tmp/embed node tests/e2e/embed-real.mjs`
+  - localhost:4180 と 127.0.0.1:4181 の 2 オリジンを立て、インライン / 同一オリジン iframe / srcdoc / **別オリジン iframe** / **許可されていないホスト(起動しないこと)** を確認。結果は `OUT/results.jsonl`。
+
+## 7. 既知の制限
+
+- プレビューのオーバーレイは常にライト配色(ホスト側に描画するため、エディタテーマとは独立)。
+- `selectImage` などの追加コールバック、マージタグ挿入 UI、カスタムツールは未対応。
+- iframe モードでフレームがリロードされた場合の自動再接続はしない(`destroy` → `init` し直す)。
