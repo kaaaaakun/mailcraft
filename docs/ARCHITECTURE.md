@@ -209,8 +209,10 @@ Design
 
 - **対象**: テキストブロックのみ(Gutenberg も段落だけ)。見出しは 1 行のプレーンテキストで「A/B テスト」「2026/12」のように `/` を含むことが多いので、`/` は常に文字として入る(オーナー判断)。
 - **一覧の形**: `+` のポップオーバー(1-1)は 3 列 / 2 列のグリッドのまま、スラッシュの一覧は **縦 1 列**(アイコン・ラベル・1 行のヒント、約 8 件を表示して残りはスクロール)。キーボードで絞り込みながら上下に選ぶ操作と、キャレット横の狭い表示に合わせた(Gutenberg / Notion と同じ)。`←→` は常に本文のキャレット移動に使う。ヒントの文言は i18n の `slashHint*`。
-- **ARIA**: 開いている間、編集中の要素(role=textbox)に `aria-haspopup=listbox` / `aria-expanded=true` / `aria-controls`(一覧)/ `aria-activedescendant`(現在の候補。`onActive` で同期)/ `aria-autocomplete=list` を付け、フォーカスは常に本文に置く。
-- **IME**: `/` の判定は `inputType === 'insertText'` かつ `isComposing === false` のときだけ。変換で確定した `/`・全角の `／` では開かない。開いた後の日本語(`/がぞう`)は変換中の文字列でも絞り込む。
+- **ARIA**: 開いている間だけ、編集中の要素を `role=combobox` にして `aria-haspopup=listbox` / `aria-expanded=true` / `aria-controls`(一覧の **listbox** の id。結果 0 件でも空の listbox を残すので常に解決できる)/ `aria-activedescendant`(現在の候補。`onActive` で同期)/ `aria-autocomplete=list` を付ける。閉じたら `role=textbox` に戻し、ポップアップ系の属性はすべて外す(textbox に `aria-expanded` は付けられない)。インライン一覧のポップアップ自体は dialog ではない(role なし、tabpanel もなし)。フォーカスは常に本文に置く
+- **ソフトキーボード**: 一覧の配置は `window.innerHeight` ではなく `visualViewport`(`visibleViewport()`)を基準にする。iOS Safari / Android Chrome はキーボードを出しても visual viewport だけが縮むため、innerHeight 基準だと一覧がキーボードの下に隠れる。`visualViewport` の `resize` / `scroll` で置き直し、閉じるとき(destroy を含む)にリスナーを外す。一覧の下端は見えている範囲の下端を超えない。挿入シートの `bottom` も同様にキーボードの上へ
+- **行の後始末**: `/コマンド` だけの行(`<p>/img</p>`、Chrome の `<div>/img</div>`、`text<br>/img`)から挿入したときは、空になった行(空のブロック要素や前後の `<br>`)を消す(`dropEmptyLine`)。テキストブロックに空行が残らない
+- **IME**: `/` の判定は `inputType === 'insertText'` かつ `isComposing === false` のときだけ。変換で確定した `/`・全角の `／` では開かない。古い WebKit は `compositionend` のあとに確定文字を別の `insertText` で送るので、`compositionend` 直後(50ms 以内)の `/` も無視する。開いた後の日本語(`/がぞう`)は変換中の文字列でも絞り込む。
 - テスト: `tests/slash.test.ts`(`atLineStart`・挿入位置・置き換え・Esc / Backspace / blur・IME・ARIA)、実ブラウザ `tests/e2e/slash-real.mjs`(CDP の `Input.imeSetComposition` で日本語変換、390px、結果は JSON Lines)。スクリーンショット: `docs/images/slash/`。
 
 ## 設計の判断メモ
@@ -323,6 +325,7 @@ Design
              └──────────┘        └──────────┘             └──────────┘
    選択 → peek なら half へ / 選択解除 → peek / peek から下へスワイプ → 選択解除
    full に入るとフォーカスをシート内(ハンドル)へ / シート内の Esc → peek(ハンドルへ)
+   ハンドルにフォーカスがある状態で幅が広がりシートが解除される → 右パネルの最初のコントロールへ(BODY に落とさない、#42)
 ```
 - `sidebars.left/right = false` は `hidden` 属性で非表示にします(DOM は残す)。左を隠すとパレットからの追加はできなくなるため、ホスト側で別の追加手段を用意してください。
 - **jsdom / 古いブラウザ**: `ResizeObserver` が無ければ `window` の `resize` で再計測するフォールバックを使い、幅が不明(0)なときは wide とします。SSR では DOM が無いのでそもそも `createEditor` は動きません(HTML 書き出しの `renderHtml` は DOM 不要)。
@@ -504,7 +507,8 @@ Design ─▶ normalizeDesign ─▶ 行 → 列 → ブロックの順に直列
 - HTML 版で見えない要素(`display:none` / `opacity:0` / `max-height:0`)は中身ごと飛ばし、プリヘッダー用の不可視文字(`&zwnj;` `&#847;` ソフトハイフン)も消す。`hidden` 属性・`aria-hidden`・`mso-hide` はサニタイザが先に消すので、ここでは見えない。
 - `<li><p>…</p><p>…</p></li>` でも先頭の段落に記号(`- ` / `5. `)を付け、続く段落は記号の幅だけ字下げする。`<ol start / type>` に対応。表のセル内の段落は空白でつなぐ。
 - 幅の計算は書記素クラスタ単位(`Intl.Segmenter`、無い環境ではコードポイント単位にフォールバック)。結合文字・異体字セレクタ・ゼロ幅文字は 0 桁、絵文字と CJK は 2 桁。
-- 処理は入力サイズに対して線形になるようにしている(リンクごとの段落の再走査をしない、行の幅を逐次更新する、脚注の重複判定は Map)。サイズの上限は設けていない。
+- 処理は入力サイズに対して線形になるようにしている(リンクごとの段落の再走査をしない、行の幅を逐次更新する、脚注の重複判定は Map、非表示判定の正規表現 `HIDDEN_STYLE` は隣り合う量指定子でバックトラックしない形 `0*(?:\.0*)?`)。サイズの上限は設けていない。
+- 幅の計算で一番重いのは `Intl.Segmenter`。結合しうる文字(`\p{M}` / `\p{Cf}` / 絵文字 / 国旗 / 結合用ハングル字母 / CR など、`CLUSTERING`)を含まないトークンでは各コードポイントが 1 書記素なので、Segmenter を呼ばずに `[...s]` で分ける(issue #33。全コードポイントで Segmenter と一致することを確認済み)。
 - text/plain は HTML として描画されないので、見出しやボタンのラベルに `<` などが含まれていてもそのまま出す(エスケープしない)。text / html ブロックは書き出しと同じサニタイザを通すので、`<script>` / `<style>` の中身は出ない。
 - golden: `tests/golden/__plaintext__/*.txt`(`tests/plaintext.test.ts`)。fixture は明示リストで指定している(HTML 用 fixture を追加しても .txt が無くて落ちることはない)。
 

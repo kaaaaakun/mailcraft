@@ -320,6 +320,23 @@ for (const mode of ['light', 'dark']) {
   await ctx.close();
 }
 
+// 7 (#42) widening past the sheet breakpoint (phone rotated / window resized) while the sheet handle has focus
+{
+  const { p, ctx } = await phone('?lang=en', { isMobile: false });
+  await p.locator('.mc-canvas .mc-block').nth(1).tap(); await wait(p, 300);
+  await p.focus('.mc-sheet-handle');
+  check('7 handle focused in the sheet', await p.evaluate(() => document.activeElement?.classList.contains('mc-sheet-handle')));
+  for (const w of [700, 1400]) {
+    await p.setViewportSize({ width: w, height: 900 }); await wait(p, 400);
+    const f = await p.evaluate(() => { const a = document.activeElement; return { tag: a?.tagName, inPanel: !!a?.closest('.mc-panel'), sheet: document.querySelector('.mc-root').dataset.sheet ?? null, handle: !!document.querySelector('.mc-sheet-handle'), label: a?.getAttribute('aria-label') ?? a?.textContent?.trim().slice(0, 30) }; });
+    check(`7 at ${w}px the sheet is off and focus moved into the side panel, not BODY`, f.sheet === null && !f.handle && f.tag !== 'BODY' && f.inPanel, f);
+    if (w === 700) { await p.setViewportSize({ width: 390, height: 844 }); await wait(p, 400); await p.focus('.mc-sheet-handle'); }
+  }
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/09-sheet-off-focus-in-panel.png` });
+  await p.screenshot({ path: `${OUT}/09-sheet-off-focus-in-panel.png` });
+  await ctx.close();
+}
+
 await b.close();
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED', `(log: ${LOG})`);
 process.exit(fails ? 1 : 0);
