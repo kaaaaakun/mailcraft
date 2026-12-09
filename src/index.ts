@@ -39,3 +39,6 @@ export type * from './embed/index.js';
 export { auditDesign, countAuditIssues, AUDIT_CODES, AUDIT_LIMITS } from './core/audit.js';
 export type { AuditIssue, AuditOptions, AuditSeverity, AuditCode } from './core/audit.js';
 export type { EditorAuditOptions } from './editor/checks.js';
+/** Media Library (image storage adapter, roadmap 5-1). */
+export { createMemoryMediaAdapter, MediaError, MEDIA_ERROR_CODES, sanitizeAsset } from './editor/media.js';
+export type { MediaAdapter, MediaAsset, MediaListParams, MediaListResult, MediaUploadOptions, MediaErrorCode, MemoryMediaOptions } from './editor/media.js';

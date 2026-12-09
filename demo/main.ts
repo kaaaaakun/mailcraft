@@ -1,5 +1,6 @@
 import { createEditor, defineBlocks, type LayoutMode, createSampleDesign, normalizeColor } from '../src';
 import { productCard } from '../examples/plugins/acme-product-card';
+import { createIndexedDbMediaAdapter } from './media-idb';
 
 const KEY = 'mailcraft-demo-design';
 let saved = null;
@@ -51,6 +52,8 @@ const editor = createEditor($('editor'), {
   locale: lang,
   theme: { mode, brand: { ...brand } },
   layout: { mode: layoutMode, sidebars: { left: showLeft, right: showRight } },
+  // Media Library backed by IndexedDB (demo/media-idb.ts); `?media=0` shows the plain upload path instead.
+  ...(params.get('media') !== '0' && typeof indexedDB !== 'undefined' ? { media: createIndexedDbMediaAdapter() } : {}),
   onLayoutChange: () => syncDemoUi(),
   onChange: (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* ignore */ } },
 });

@@ -107,7 +107,7 @@
 | テンプレート | ✅ テンプレート管理・権限・多言語 [U16] | テーマのテンプレート / パターンディレクトリ | 🟨 組み込みテンプレート 8 種(en / ja、`starterTemplates`。ギャラリー UI は 4-4) | **大** | 4-4 |
 | グローバルスタイル | 🟨 本文設定(フォント等)[U4] | ✅ `theme.json`、スタイルバリエーション [W9][W10] | 🟨 本文の背景・幅・フォント・プリヘッダー | 中 | 4-1, 4-5 |
 | 画像アップロード | ✅ `registerCallback('image')` で進捗・エラー [U20] | Media Library | ✅ `imageUploader`(#10 で検証付き) | 小 | 5-1 |
-| メディアライブラリ | ✅ `selectImage` コールバック、File Manager、S3 [U21][U22] 💰 | ✅ Media Library、Openverse [W13] | ❌ | **大** | 5-x |
+| メディアライブラリ | ✅ `selectImage` コールバック、File Manager、S3 [U21][U22] 💰 | ✅ Media Library、Openverse [W13] | 🚧 `media: MediaAdapter` + ライブラリのダイアログ(検索・追加読み込み・進捗 / キャンセル・alt・削除・シート)、iframe 越しの中継、S3 署名付き URL の例(5-1 第 1 段)。参考サーバー・`assetId`・画像編集は未 | 中 | 5-x |
 | 画像エディタ・ストック画像 | ✅ 切り抜き・リサイズ・効果 / ストック [U22] 💰 | 🟨 画像の切り抜き | ❌ | 中 | 5-5 |
 
 ### 2.3 動的コンテンツ
@@ -427,7 +427,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 
 | ID | PR(仮) | 触るファイル | 依存 | 並列 |
 | --- | --- | --- | --- | --- |
-| 5-1 | `feat/image-storage-api` | `src/editor/storage/*`(新), `src/core/types.ts`(`assetId` 任意項目), `src/index.ts` | #9 #10(済), 1-4 との順番調整(`panel.ts` の画像欄) | G5-A |
+| 5-1 🚧 | `feat/media-library`(第 1 段: `MediaAdapter` / `media` + ダイアログ + 埋め込み中継。5-3 の UI も前倒しで含む。要件書の `ImageStorage` 名・`assetId`・HTTP クライアントは次段) | `src/editor/storage/*`(新), `src/core/types.ts`(`assetId` 任意項目), `src/index.ts` | #9 #10(済), 1-4 との順番調整(`panel.ts` の画像欄) | G5-A |
 | 5-2 | `feat/image-storage-server` | `server/` のみ(参考サーバー + MinIO compose + 適合スイート) | なし | **G5-A と並列(server/ のみ)** |
 | 5-3 | `feat/image-library-modal` | `src/editor/media-library.ts`(新), i18n, `demo/` | 5-1 | 単独 |
 | 5-4 | `ci/minio-e2e` | `.github/workflows/*`(非必須ジョブ、オーナー承認済み。`ci/` 接頭辞が WORKFLOW.md §1 に無い間は `chore/minio-e2e` とする) | 5-2 | 単独 |

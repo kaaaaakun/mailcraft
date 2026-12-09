@@ -19,6 +19,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
   inserter: Pick<Inserter, 'open'>;
   /** Image block ids with an upload in flight. */
   uploading: ReadonlySet<string>;
+  /** Media Library for an empty image block (only when the host passed `media`). */
+  openMedia?: (blockId: string) => void;
   renderToolbar(): void;
 }) {
   const { store, state, t } = ctx;
@@ -77,7 +79,10 @@ export function createCanvas(ctx: EditorCtx, deps: {
     const content = h('div', { class: 'mc-block-content' });
     if (b.type === 'image' && !b.src) {
       const pending = uploading.has(b.id);
-      content.append(h('div', { class: 'mc-img-ph', ...(pending ? { 'aria-busy': 'true' } : {}) }, pending ? h('span', { class: 'mc-spin', 'aria-hidden': 'true' }) : icon('image', 28), h('span', {}, pending ? t('uploading') : t('imagePlaceholder'))));
+      const ph = h('div', { class: 'mc-img-ph', ...(pending ? { 'aria-busy': 'true' } : {}) }, pending ? h('span', { class: 'mc-spin', 'aria-hidden': 'true' }) : icon('image', 28), h('span', {}, pending ? t('uploading') : t('imagePlaceholder')));
+      // mouse / touch entry point (tabindex -1 like the `+` buttons: keyboard users get the same button in the properties panel)
+      if (!pending && deps.openMedia) ph.append(h('button', { type: 'button', class: 'mc-img-ph-lib', tabindex: '-1', 'data-media-open': b.id, 'on:click': () => queueMicrotask(() => deps.openMedia!(b.id)) }, t('mediaChoose')));
+      content.append(ph);
     } else if (b.type.includes('/') && !ctx.blocks.custom(b.type)) {
       // a plugin block whose plugin is not loaded: kept in the design, shown as a placeholder, never exported
       content.append(h('div', { class: 'mc-cb-missing', role: 'note' }, h('strong', {}, icon('warn', 16), t('cbMissing', { type: b.type })), h('span', {}, t('cbMissingHint'))));
