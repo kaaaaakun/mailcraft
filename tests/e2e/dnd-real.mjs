@@ -111,7 +111,9 @@ await run('block: empty column placeholder of a fresh 2-col row', TALL, async (p
 await run('block: row padding (between columns, outside any column)', TALL, async (p) => { await (await rowTile(p, '1:1')).click(); await p.click('[data-tab="content"]'); const r = await bx(p.locator('.mc-row-inner').last()); return drag(p, tile(p, 'button'), { x: r.x + 3, y: r.y + r.height / 2 }); }, true);
 await run('move-block handle onto itself (no-op, must not break)', TALL, async (p) => { await p.locator('.mc-block').nth(2).click(); const b = await bx(p.locator('.mc-block.selected')); const r = await drag(p, p.locator('.mc-block.selected .mc-handle'), pt(b)); return { ...r, after: { ...r.after, order: r.before.order } }; }, false);
 await run('narrow viewport 700px: block tile -> canvas', { opts: { viewport: { width: 700, height: 1600 } } }, async (p) => drag(p, tile(p, 'button'), pt(await bx(p.locator('.mc-block').nth(2)), .5, .7)), true);
-await run('tablet 1000px: block tile -> gray margin', { opts: { viewport: { width: 1000, height: 900 } } }, async (p) => drag(p, tile(p, 'button'), pt(await bx(p.locator('.mc-canvas-wrap')), .03, .5)), true);
+// (1-8: at 1000px the layout is compact and the palette is a flyout opened from the rail; the drop point is under the flyout,
+// which lets the pointer through while a tile is dragged out of it)
+await run('tablet 1000px: block tile (compact flyout) -> gray margin', { opts: { viewport: { width: 1000, height: 900 } } }, async (p) => { await p.click('[data-tab="content"]'); return drag(p, tile(p, 'button'), pt(await bx(p.locator('.mc-canvas-wrap')), .03, .5)); }, true);
 await run('dark theme: block tile -> canvas', S, async (p) => { await p.evaluate(() => document.querySelector('#theme-dark')?.click()); return drag(p, tile(p, 'divider'), pt(await bx(p.locator('.mc-block').nth(2)))); }, true);
 // OS file drop (synthetic: Playwright cannot start a native drag from the desktop)
 await run('image FILE dropped from the OS onto the canvas', S, async (p) => {
