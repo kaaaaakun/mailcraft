@@ -425,3 +425,49 @@ describe('explicit labels from callers (#41)', () => {
     expect(el.querySelector('.mc-history')).toBe(reopened);
   });
 });
+
+describe('no-op changes record no step', () => {
+  it('store.change that changes nothing: no step, no notification, redo kept', () => {
+    const s = new EditorStore(design());
+    const seen: string[] = [];
+    s.subscribe(() => seen.push('change'));
+    s.subscribeHistory(() => seen.push('history'));
+    s.change((d) => { d.rows.reverse(); });
+    s.undo();
+    seen.length = 0;
+    s.change(() => { /* nothing */ });
+    s.change((d) => { d.rows[0].columns[0].blocks[0].padding.top += 0; });
+    expect(seen).toEqual([]);
+    expect(s.canUndo).toBe(false);
+    expect(s.canRedo).toBe(true); // a no-op does not throw the redo steps away
+    s.redo();
+    expect(s.design.rows[0].id).toBe('r2');
+  });
+
+  it('a coalesced change still continues its step', () => {
+    const s = new EditorStore(design());
+    s.change((d) => { d.body.backgroundColor = '#111111'; }, { coalesceKey: 'bg' });
+    s.change((d) => { d.body.backgroundColor = '#111111'; }, { coalesceKey: 'bg' });
+    expect(s.getHistory().entries).toHaveLength(1);
+  });
+
+  it('Alt+Up on the first block / the toolbar "up" on the first row add no undo step', () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const ed = createEditor(el, { design: design(), locale: 'en' });
+    try {
+      const h1 = el.querySelector<HTMLElement>('.mc-canvas .mc-block[data-id="h1"]')!;
+      h1.click();
+      const sel = el.querySelector<HTMLElement>('.mc-canvas .mc-block.selected')!;
+      sel.focus();
+      sel.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true, cancelable: true }));
+      expect(ed.getHistory().entries).toHaveLength(0);
+      expect(el.querySelector('.mc-live')!.textContent).toContain('position 1 of 2'); // still tells where it is
+      el.querySelector<HTMLElement>('.mc-canvas .mc-row[data-id="r1"]')!.click();
+      el.querySelector<HTMLElement>('.mc-row.selected > .mc-chrome [data-act="up"]')?.click();
+      expect(ed.getHistory().entries).toHaveLength(0);
+      el.querySelector<HTMLElement>('.mc-row.selected > .mc-chrome [data-act="down"]')!.click();
+      expect(ed.getHistory().entries.map((e) => e.label)).toEqual(['Move row']);
+    } finally { ed.destroy(); el.remove(); }
+  });
+});

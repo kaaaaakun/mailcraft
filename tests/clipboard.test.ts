@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, createSampleDesign, renderHtml, validateDesign, type EditorInstance } from '../src';
+import { smallDesign } from './helpers/small-design';
 import { en } from '../src/i18n/en';
 import { ja } from '../src/i18n/ja';
 import { clipboardMemory, insertClip, MAX_CLIPBOARD_CHARS, parseClip, serializeClip } from '../src/editor/clipboard';
@@ -30,7 +31,7 @@ const q = <T extends HTMLElement = HTMLElement>(sel: string) => host.querySelect
 const qa = <T extends HTMLElement = HTMLElement>(sel: string) => Array.from(host.querySelectorAll<T>(sel));
 const blocks = (e: EditorInstance = ed) => e.getDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks));
 const allIds = (e: EditorInstance = ed) => { const d = e.getDesign(); return d.rows.flatMap((r) => [r.id, ...r.columns.flatMap((c) => [c.id, ...c.blocks.map((b) => b.id)])]); };
-const mount = (opts: Parameters<typeof createEditor>[1] = {}, el = host) => createEditor(el, { locale: 'en', design: createSampleDesign(), ...opts });
+const mount = (opts: Parameters<typeof createEditor>[1] = {}, el = host) => createEditor(el, { locale: 'en', design: smallDesign(), ...opts });
 /** Select the n-th block with the keyboard-style focus (the block element, not a text editable). */
 const focusBlock = (n: number) => { const b = qa('.mc-block')[n]; b.click(); const sel = q('.mc-block.selected'); sel.focus(); return sel; };
 
@@ -240,7 +241,7 @@ describe('editor: copy / cut / paste via clipboard events', () => {
       clipEvent(root2, 'paste', store);
       expect(blocks(ed2)).toHaveLength(1);
       expect(blocks(ed2)[0].type).toBe(blocks().find((b) => b.id === sel.dataset.id)!.type);
-      expect(blocks().length).toBe(createSampleDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).length); // source untouched
+      expect(blocks().length).toBe(smallDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).length); // source untouched
     } finally { ed2.destroy(); }
   });
 
