@@ -207,8 +207,8 @@ async function selectWord(p, n = 0, kind = 'text') {
   await p.keyboard.type('https://kb.example'); await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.press('Space');
   await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Enter'); await tick(p);
   check('T4 keyboard-only link with new tab', /<a href="https:\/\/kb\.example" target="_blank"/.test((await blockById(p, id)).html), (await blockById(p, id)).html.slice(0, 200));
-  await p.keyboard.press('Escape'); await tick(p); // toolbar closes first (then the usual Esc order: text -> block -> deselect)
-  check('T4 first Esc closes the toolbar, block still selected', !(await barVisible(p)) && (await p.locator('.mc-block.selected').count()) === 1);
+  await p.keyboard.press('Escape'); await tick(p); // closes the toolbar and leaves the text (staged Esc: text -> block -> deselect)
+  check('T4 Esc in the text closes the toolbar, block still selected and focused', !(await barVisible(p)) && await p.evaluate(() => document.activeElement?.matches('.mc-block.selected')));
   check('T4 hidden popovers never match [role=dialog]', (await p.locator('.mc-tt-pop[role="dialog"]').count()) === 0);
   await ctx.close();
 }
@@ -333,6 +333,32 @@ for (const [locale, ph, q] of [['en-US', 'Type your textâ€¦', ''], ['ja-JP', 'ãƒ
   const gl = await geom(p, '.mc-tt-link');
   check('T9 390px: link popover inside & not covering', gl.inside && !gl.overlap, gl);
   await shot(p, '10-link-390', 'link-390');
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- T10 interplay with 1-7 (staged Esc, block clipboard, ? dialog)
+{
+  const { p, ctx } = await fresh();
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(BASE).origin });
+  await selectWord(p, 1);
+  const n0 = await p.locator('.mc-block').count();
+  await p.keyboard.press('Control+c'); await tick(p);
+  await p.keyboard.press('ArrowRight'); await p.keyboard.press('Control+v'); await tick(p, 300);
+  check('T10 Ctrl+C / Ctrl+V while editing stay native text (no block pasted)', (await p.locator('.mc-block').count()) === n0);
+  await selectWord(p, 1);
+  await p.keyboard.press('Escape'); await tick(p);
+  check('T10 Esc 1: toolbar closed and the block itself is focused and selected', !(await barVisible(p)) && await p.evaluate(() => document.activeElement?.classList.contains('mc-block') && document.activeElement.classList.contains('selected')));
+  await p.keyboard.press('Control+c'); await tick(p);
+  await p.keyboard.press('Control+v'); await tick(p, 400);
+  check('T10 block copy / paste works after Esc', (await p.locator('.mc-block').count()) === n0 + 1, await p.locator('.mc-block').count());
+  await p.keyboard.press('Escape'); await tick(p); // (focus is on the pasted copy, selected)
+  check('T10 further Esc deselects', (await p.locator('.mc-block.selected').count()) === 0);
+  await p.keyboard.press('?'); await tick(p);
+  check('T10 ? dialog is the only [role=dialog]', (await p.locator('[role="dialog"]').count()) === 1);
+  const txt = await p.locator('[role="dialog"]').textContent();
+  check('T10 ? dialog lists the text toolbar shortcuts', txt.includes('Text editing') && txt.includes('F10') && txt.includes('Link'), txt.slice(0, 120));
+  await shot(p, '11-shortcuts-dialog');
+  await p.keyboard.press('Escape'); await tick(p);
   await ctx.close();
 }
 

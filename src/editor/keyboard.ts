@@ -2,25 +2,31 @@ import { setCaretOffset } from './richtext.js';
 import { isEditing, itemKey } from './focus.js';
 import type { Actions } from './actions.js';
 import type { EditorCtx, ItemKind } from './context.js';
+import type { Clipboard } from './clipboard.js';
+import type { ShortcutsHelp } from './shortcuts-help.js';
 
 const TEXT_INPUT = 'textarea, input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=button]):not([type=file])';
 const isItemEl = (el: Element | null): el is HTMLElement => !!el && (el.classList.contains('mc-block') || el.classList.contains('mc-row'));
 const kindOf = (el: HTMLElement): ItemKind => (el.classList.contains('mc-row') ? 'row' : 'block');
 
 /**
- * Editor shortcuts: undo / redo, Escape, Delete, Alt+arrows (move), arrows / Home / End (canvas navigation), Enter (edit text).
+ * Editor shortcuts: undo / redo, Escape, Delete, Alt+arrows (move), arrows / Home / End (canvas navigation), Enter (edit text),
+ * Ctrl/Cmd+C / X / V (block / row clipboard, see clipboard.ts), Ctrl/Cmd+D (duplicate) and `?` (shortcuts dialog).
+ * The list shown to users lives in shortcuts-help.ts (`SHORTCUT_GROUPS`); keep both in sync.
  * Handled on the document, but only for events from this editor: focus inside it, or (focus on <body>, e.g. after the focused
  * element was removed) when the last pointer / focus interaction happened inside it. Several editors on one page never interfere.
  */
 export function createKeyboard(ctx: EditorCtx, deps: {
-  actions: Pick<Actions, 'deleteItem' | 'moveItem' | 'deselect' | 'selectParentRow' | 'itemName'>;
+  actions: Pick<Actions, 'deleteItem' | 'moveItem' | 'deselect' | 'selectParentRow' | 'itemName' | 'duplicateItem'>;
   announce(msg: string): void;
   getEditable(id: string): HTMLElement | null;
+  clipboard: Clipboard;
+  help: ShortcutsHelp;
 }) {
   const { store, state, t } = ctx;
   const { root, canvas, canvasWrap } = ctx.dom;
-  const { deleteItem, moveItem, deselect, selectParentRow, itemName } = deps.actions;
-  const { announce, getEditable } = deps;
+  const { deleteItem, moveItem, deselect, selectParentRow, itemName, duplicateItem } = deps.actions;
+  const { announce, getEditable, clipboard, help } = deps;
   let interacted = false; // was the last pointer/focus interaction inside this editor? (keyboard scope when nothing is focused)
   let pointerOutsideCanvas = false; // last mousedown in this editor was outside the canvas area (panel / sidebar / top-bar empty space)
 
@@ -34,15 +40,17 @@ export function createKeyboard(ctx: EditorCtx, deps: {
   const selectItem = (kind: ItemKind, id: string) => store.select(kind === 'row' ? { kind: 'row', id } : { kind: 'block', id });
   const isSelected = (id: string) => store.selection.kind !== 'body' && store.selection.id === id;
 
-  const onDocKeydown = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.isComposing) return;
+  /**
+   * Where an event (keydown / copy / cut / paste) came from, or null when it is not this editor's (or happened inside the
+   * shortcuts dialog, which handles its own keys). `cur` is the selected item a canvas command may act on.
+   */
+  function scopeOf(e: Event) {
     const target = e.target as HTMLElement | null;
     const inside = !!target && root.contains(target);
     const stray = !target || target === document.body || target === document.documentElement;
-    if (!inside && !(stray && interacted)) return;
+    if (!inside && !(stray && interacted)) return null;
+    if (help.isOpen() || target?.closest?.('[data-mc-shortcuts]')) return null;
     const el = inside ? target : null;
-    const key = e.key;
-    const mod = e.ctrlKey || e.metaKey;
     const isTextInput = !!el?.matches(TEXT_INPUT); // these have their own native undo / caret keys
     const isField = !!el?.matches('input, textarea, select');
     const editing = isEditing(el);
@@ -53,6 +61,49 @@ export function createKeyboard(ctx: EditorCtx, deps: {
     // ...and only from the canvas (a block / row or its floating toolbar), with nothing focused, or on the editor root unless the
     // last click was on panel / sidebar / top-bar empty space. Focused panel / sidebar / top-bar controls never trigger them.
     const fromCanvas = stray || (el === root && !pointerOutsideCanvas) || (!!el && canvas.contains(el));
+    /** Canvas commands (clipboard, duplicate, delete, move) apply: not typing anywhere, and the event comes from the canvas. */
+    const canvasCmd = !isField && !editing && fromCanvas;
+    return { el, item, isTextInput, isField, editing, cur, fromCanvas, canvasCmd };
+  }
+  /** A real text selection (e.g. dragged over the email) keeps its native copy. */
+  const hasTextSelection = () => { const s = document.getSelection?.(); return !!s && !s.isCollapsed && !!s.toString().trim(); };
+
+  // ---------- clipboard: the copy / cut / paste events are primary (sync, no permission prompt); the keydown only arms a fallback
+  // for browsers that fire no event when nothing is selected (Safari), which then uses the async Clipboard API / memory.
+  let armed: 'copy' | 'cut' | 'paste' | null = null;
+  const arm = (op: 'copy' | 'cut' | 'paste', run: () => void) => {
+    armed = op;
+    setTimeout(() => { if (armed === op) { armed = null; run(); } }, 0);
+  };
+  const onCopyCut = (e: ClipboardEvent) => {
+    const sc = scopeOf(e);
+    if (!sc?.cur || !sc.canvasCmd || hasTextSelection()) return;
+    const cut = e.type === 'cut';
+    armed = null;
+    e.preventDefault();
+    const cd = e.clipboardData;
+    clipboard.copy(sc.cur.kind, sc.cur.id, cut, (text) => { if (!cd) return false; try { cd.setData('text/plain', text); return true; } catch { return false; } });
+  };
+  const onPasteEvt = (e: ClipboardEvent) => {
+    const sc = scopeOf(e);
+    if (!sc?.canvasCmd) return;
+    armed = null;
+    e.preventDefault();
+    clipboard.paste(e.clipboardData ? e.clipboardData.getData('text/plain') : null);
+  };
+  document.addEventListener('copy', onCopyCut);
+  document.addEventListener('cut', onCopyCut);
+  document.addEventListener('paste', onPasteEvt);
+
+  const onDocKeydown = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing) return;
+    const sc = scopeOf(e);
+    if (!sc) return;
+    const { el, item, isTextInput, isField, editing, cur, canvasCmd } = sc;
+    const key = e.key;
+    const mod = e.ctrlKey || e.metaKey;
+    const sel = store.selection;
+    const lower = key.toLowerCase();
 
     if (mod && !e.altKey && key.toLowerCase() === 'z') {
       if (isTextInput) return;
@@ -62,15 +113,44 @@ export function createKeyboard(ctx: EditorCtx, deps: {
       if (isTextInput) return;
       e.preventDefault();
       store.redo();
+    } else if (mod && !e.altKey && !e.shiftKey && (lower === 'c' || lower === 'x')) {
+      // (never preventDefault here: the native copy / cut event must still fire; see onCopyCut)
+      if (!cur || !canvasCmd || hasTextSelection()) return;
+      const { kind, id } = cur;
+      arm(lower === 'x' ? 'cut' : 'copy', () => clipboard.copy(kind, id, lower === 'x'));
+    } else if (mod && !e.altKey && !e.shiftKey && lower === 'v') {
+      if (!canvasCmd) return;
+      arm('paste', () => clipboard.pasteFromApi());
+    } else if (mod && !e.altKey && !e.shiftKey && lower === 'd') {
+      if (!cur || !canvasCmd) return;
+      e.preventDefault(); // (browser: bookmark)
+      duplicateItem(cur.kind, cur.id);
+      // select the copy (inserted right after the original), like Gutenberg
+      const copyId = cur.kind === 'row'
+        ? store.design.rows[store.design.rows.findIndex((r) => r.id === cur.id) + 1]?.id
+        : (() => { for (const r of store.design.rows) for (const c of r.columns) { const i = c.blocks.findIndex((b) => b.id === cur.id); if (i >= 0) return c.blocks[i + 1]?.id; } return undefined; })();
+      if (copyId) { state.focusOverride = itemKey(copyId); selectItem(cur.kind, copyId); }
     } else if (key === 'Escape' && !mod) {
       if (sel.kind === 'body') return;
       e.preventDefault();
+      // Escape steps outward: text editing -> the block itself (still selected, so Ctrl+C / Delete now act on the block) -> deselected.
+      const blockEl = editing && el ? el.closest<HTMLElement>('.mc-block') : null;
+      if (blockEl && canvas.contains(blockEl) && isSelected(blockEl.dataset.id!)) {
+        // drop the text selection too, or the next Ctrl+C / X would still copy the selected text (hasTextSelection) instead of the block
+        document.getSelection?.()?.removeAllRanges();
+        blockEl.focus({ preventScroll: true });
+        return;
+      }
       deselect();
-    } else if (!mod && !e.altKey && !isField && !editing && (key === 'Delete' || key === 'Backspace')) {
-      if (!cur || !fromCanvas) return;
+    } else if (key === '?' && !e.metaKey && !(e.ctrlKey && !e.altKey) && !isField && !editing) {
+      // by the produced character, whatever it takes on the layout (Shift+/, AltGr, a dedicated key); Ctrl+Alt = AltGr on Windows
+      e.preventDefault();
+      help.open();
+    } else if (!mod && !e.altKey && (key === 'Delete' || key === 'Backspace')) {
+      if (!cur || !canvasCmd) return;
       e.preventDefault();
       deleteItem(cur.kind, cur.id);
-    } else if (e.altKey && !mod && !e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown') && !isField && !editing && cur && fromCanvas) {
+    } else if (e.altKey && !mod && !e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown') && cur && canvasCmd) {
       // (not while editing text: Option+Up/Down is the macOS paragraph caret move)
       e.preventDefault();
       state.focusOverride = itemKey(cur.id);
@@ -102,6 +182,11 @@ export function createKeyboard(ctx: EditorCtx, deps: {
   document.addEventListener('keydown', onDocKeydown);
 
   function destroy() {
+    armed = null;
+    help.destroy();
+    document.removeEventListener('copy', onCopyCut);
+    document.removeEventListener('cut', onCopyCut);
+    document.removeEventListener('paste', onPasteEvt);
     document.removeEventListener('keydown', onDocKeydown);
     document.removeEventListener('mousedown', onDocInteract, true);
     document.removeEventListener('focusin', onDocInteract, true);

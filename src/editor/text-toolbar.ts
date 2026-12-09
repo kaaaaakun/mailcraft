@@ -58,7 +58,8 @@ type Mode = 'bar' | 'link' | 'color';
  * formats, link popover, text color with brand swatches, block alignment and an insertion slot for later items.
  *
  * Keyboard: Ctrl/⌘+B / I / U / K in the editable, Alt+F10 moves focus into the toolbar (WAI-ARIA toolbar with roving
- * tabindex: ←/→/Home/End), Esc goes back to the text (and closes the toolbar from the text). Nothing reacts while an IME
+ * tabindex: ←/→/Home/End), Esc in the toolbar / a popover goes back to the text; Esc in the text closes the toolbar and
+ * continues with the editor's staged Esc (text -> block -> deselect). Nothing reacts while an IME
  * composition is in progress, so the toolbar never flickers during Japanese input.
  */
 export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
@@ -511,7 +512,8 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
       open('bar');
       focusBar(roving);
     } else if (e.key === 'Escape' && isOpen()) {
-      e.preventDefault(); // (keyboard.ts would deselect the block)
+      // Not prevented: the editor's staged Esc (keyboard.ts) goes on to leave the text and focus the block, like Gutenberg.
+      // (Esc with focus *inside* the toolbar / a popover is handled there and only returns to the text.)
       close();
     }
   }

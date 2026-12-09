@@ -4,6 +4,7 @@ import { en } from '../src/i18n/en';
 import { safeUrl } from '../src/core/render';
 import { sanitizeRichText } from '../src/core/sanitize';
 import { isEmptyRich, normalizeLinkInput, stripColor } from '../src/editor/richtext';
+import { SHORTCUT_GROUPS } from '../src/editor/shortcuts-help';
 
 // jsdom has no layout and no document.execCommand: these tests cover state, wiring, keyboard, validation and the design /
 // export side. Real formatting, placement and IME are covered by tests/e2e/text-toolbar-real.mjs in Chromium.
@@ -254,25 +255,24 @@ describe('floating text toolbar', () => {
     expect(textBlock(tb.id).html).toContain('there');
   });
 
-  it('Esc in the link popover goes back to the text; Esc in the text closes the toolbar without deselecting the block', async () => {
+  it('Esc in the link popover goes back to the text; Esc in the text closes the toolbar and leaves the text for the block (staged Esc)', async () => {
     mount();
     const el = await selectText();
     key(el, 'k', { ctrlKey: true });
     key(q('.mc-tt-url'), 'Escape');
     expect(linkPop().hidden).toBe(true);
     expect(document.activeElement).toBe(el);
+    expect(q('.mc-block.selected')).not.toBeNull();
     document.dispatchEvent(new Event('selectionchange'));
     await frame();
     expect(bar().hidden).toBe(false);
-    const e = key(el, 'Escape');
-    expect(e.defaultPrevented).toBe(true);
+    key(el, 'Escape'); // toolbar closes, and the editor's staged Esc moves on to the block (still selected)
     expect(bar().hidden).toBe(true);
-    expect(q('.mc-block.selected')).not.toBeNull();
-    // A second Esc (toolbar closed) is not swallowed by the toolbar: the editor's staged Esc takes over
-    // (leave the text -> the block -> deselect), so the text editor is left one way or the other.
-    key(el, 'Escape');
-    expect(!host.querySelector('.mc-block.selected') || document.activeElement !== el).toBe(true);
-    expect(bar().hidden).toBe(true);
+    const blk = q('.mc-block.selected');
+    expect(document.activeElement).toBe(blk);
+    document.dispatchEvent(new Event('selectionchange'));
+    await frame();
+    expect(bar().hidden).toBe(true); // does not come back
   });
 
   it('Alt+F10 moves focus into the toolbar; arrows / Home / End rove; Esc returns to the text', async () => {
@@ -395,5 +395,46 @@ describe('heading inline editing', () => {
     qa('.mc-tt-colors .mc-tt-swatch')[0].click();
     const id = el.dataset.headingEditable!;
     expect((blocks().find((b) => b.id === id) as { color: string }).color).toMatch(/^#|rgb/);
+  });
+});
+
+describe('interplay with the clipboard / shortcuts (1-7)', () => {
+  const clipEvent = (target: EventTarget, type: 'copy' | 'cut' | 'paste') => {
+    const store: Record<string, string> = {};
+    const e = new Event(type, { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+    e.clipboardData = { setData: (t: string, v: string) => { store[t] = v; }, getData: (t: string) => store[t] ?? '' };
+    target.dispatchEvent(e);
+    return { e, store };
+  };
+
+  it('the ? dialog lists the text editing shortcuts (en / ja) and hidden popovers are not dialogs', async () => {
+    const text = SHORTCUT_GROUPS.find((g) => g.title === 'scGroupText')!;
+    expect(text.items.map((i) => i.combos.map((c) => c.join('+')).join(','))).toEqual(['Mod+B', 'Mod+I', 'Mod+U', 'Mod+K', 'Alt+F10', 'Enter,Esc']);
+    for (const i of text.items) { expect(en[i.label]).toBeTruthy(); expect(locales.ja[i.label]).toBeTruthy(); }
+    mount();
+    await selectText();
+    const root = q('.mc-root');
+    root.focus();
+    key(root, '?', { shiftKey: true });
+    expect(qa('[role="dialog"]')).toHaveLength(1); // only the shortcuts dialog (our popovers are closed)
+    expect(q('[role="dialog"]').textContent).toContain(en.scTextToolbar);
+    expect(q('[role="dialog"]').textContent).toContain('F10');
+  });
+
+  it('staged Esc: text (+toolbar) -> block -> deselected; copy is native while editing, block copy after Esc', async () => {
+    mount();
+    const el = await selectText();
+    // while editing text, copy stays native (no envelope written, default not prevented)
+    const c1 = clipEvent(el, 'copy');
+    expect(c1.e.defaultPrevented).toBe(false);
+    expect(c1.store['text/plain']).toBeUndefined();
+    key(el, 'Escape'); // 1: closes the toolbar and leaves the text; the block stays selected and focused
+    expect(bar().hidden).toBe(true);
+    const blk = q('.mc-block.selected');
+    expect(document.activeElement).toBe(blk);
+    const c2 = clipEvent(blk, 'copy');
+    expect(c2.store['text/plain']).toContain('"mailcraft"');
+    key(blk, 'Escape'); // 2: deselect
+    expect(host.querySelector('.mc-block.selected')).toBeNull();
   });
 });
