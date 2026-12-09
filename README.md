@@ -226,7 +226,7 @@ const text = renderPlainText(design, { width: 78, links: 'inline' });
 ```
 
 Rows and columns are linearized; headings are underlined (`===` / `---`); rich text and Custom HTML are sanitized first,
-then paragraphs, lists (`- ` / `1. `), quotes (`> `), table rows (`A | B`) and `<br>` are kept; links become
+then paragraphs, lists (`- ` / `1. `, continuation lines indented), quotes (`> `), table rows (`A | B`) and `<br>` are kept; links become
 `text (url)` (or footnotes `text [1]`); buttons become `[Label] url`; images their `[alt]`; `{{merge_tags}}` pass through.
 Lines are wrapped at `width` display columns (CJK = 2, Japanese is broken between characters but never before `、。」`
 or small kana) and URLs / merge tags are never split.
@@ -237,7 +237,13 @@ or small kana) and URLs / merge tags are never split.
 | `links` | `'inline'` | `'inline'` = `text (url)`, `'footnotes'` = `text [1]` + numbered list at the end |
 | `headings` | `'underline'` | `'underline'`, `'uppercase'` or `'plain'` |
 | `includePreheader` | `false` | put the preheader at the top |
-| `newline` | `'\n'` | or `'\r\n'` |
+| `newline` | `'\n'` | or `'\r\n'` (a bare CR in the content is normalized either way) |
+
+Content hidden in the HTML version (`display:none`, `opacity:0`, `max-height:0`, e.g. preheader padding or
+"mobile only" duplicates) and invisible filler characters (`&zwnj;`, `&#847;`, soft hyphens) are left out. List items
+keep their bullet / number (`<ol start>` / `type` are honored) even when they contain paragraphs, and table cells stay on
+one line. Conversion is linear in the input size, so large designs are safe to convert on a server.
+
 ### Export options
 
 `renderHtml(design, options)`. `editor.exportHtml(options)` passes the object through at runtime, but its TypeScript type
