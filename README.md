@@ -73,6 +73,7 @@ interface EditorOptions {
   layout?: MailcraftLayoutInput;                 // see Layout
   onLayoutChange?: (mode: 'wide' | 'compact' | 'stacked') => void;
   statusBar?: boolean;                           // false hides the selection breadcrumb under the canvas (default true)
+  onHistoryChange?: (history: EditorHistory) => void; // new step / undo / redo / jump / load (not per keystroke)
 }
 
 interface EditorInstance {
@@ -80,6 +81,8 @@ interface EditorInstance {
   loadDesign(design: Design): void;
   exportHtml(opts?: { title?: string; trustedHtml?: boolean }): string; // other Export options pass through at runtime
   undo(): void; redo(): void;
+  getHistory(): EditorHistory;                    // { entries: { label, time }[] oldest first, index = steps applied }
+  goToHistory(index: number): void;               // jump to a step (0 = as loaded), one change notification
   setTheme(theme: Partial<MailcraftTheme>): void;
   getTheme(): ResolvedTheme;                      // resolved theme incl. derived `vars`, `palette`, `warnings`
   getBrandPalette(): BrandPalette;                // resolved brand colors + derived tints (experimental)
@@ -92,8 +95,14 @@ interface EditorInstance {
 }
 ```
 
-Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `renderHtmlWithReport`, `GMAIL_CLIP_BYTES`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
+Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `renderHtmlWithReport`, `GMAIL_CLIP_BYTES`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `EditorHistory`, `HistoryLabel`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
 Starter templates are a separate entry: `import { starterTemplates, createFromTemplate, getStarterTemplate, TEMPLATE_MERGE_TAGS } from 'mailcraft/templates'` (see below).
+
+### Undo history
+
+Every undo step has a label ("Add button", "Delete row", "Edit text", "Change color", ...; translated, en / ja built in). The undo / redo buttons name the step in their tooltip and accessible name ("Undo: Add button"), and the **History** button next to them opens a list of all steps (newest first, with times). Choosing a step (click, or `Up` / `Down` / `Home` / `End` then `Enter` / `Space`) jumps there by undoing / redoing in one go; `Esc` closes the list. History keeps 100 steps; typing and slider drags within 800 ms are one step.
+
+Labels are inferred from the change itself, so custom code calling the editor's store gets them too. `getHistory()` returns the translated labels; `onHistoryChange` (and `history:changed` in the embed SDK) reports changes to the list.
 
 ## Layout
 
@@ -483,6 +492,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | Keys | Action |
 |---|---|
 | `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+Y` | Undo, redo, redo (editor history; also while editing canvas text, but not in text inputs) |
+| History list: `Up` / `Down`, `Home` / `End`, `Enter` / `Space`, `Esc` | Move between steps, jump to the focused step (the list stays open), close and return to the History button |
 | `Delete` / `Backspace` | Delete the **selected** block or row (a focused but unselected one is never deleted). Only when focus is on the canvas (the selected block / row or its toolbar), on nothing, or on the editor itself after a click in the canvas area. Not while typing, not from panel / sidebar / top-bar controls, and not after clicking their empty space |
 | `Esc` | While editing text: stop editing and keep the block selected (focus moves to the block, so `Ctrl/Cmd+C` / `Delete` now act on the whole block). Otherwise: deselect (the right panel returns to the email settings). Closes the shortcuts dialog when it is open |
 | `Ctrl/Cmd+C`, `Ctrl/Cmd+X` | Copy / cut the selected block or row. Same focus rule as `Delete`; while editing text, in form fields, or with a text selection on the page, the browser's normal copy / cut is kept |
