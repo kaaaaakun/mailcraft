@@ -3,7 +3,7 @@ import { locales, type MessageKey } from '../i18n/index.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { BLOCK_ICON, BLOCK_LABEL, LAYOUTS, layoutPreview } from './panel.js';
-import type { Actions, InsertAt } from './actions.js';
+import { scrollWithinEditor, type Actions, type InsertAt } from './actions.js';
 import type { EditorCtx } from './context.js';
 
 /**
@@ -37,6 +37,8 @@ export interface InserterOpenOptions {
   anchor?: HTMLElement | DOMRect;
   /** Move focus into the search box (default true). The slash command keeps focus in the text and forwards keys via `handleKey`. */
   focusSearch?: boolean;
+  /** With `focusSearch: false`: move focus to the dialog itself instead (touch: screen readers land in the dialog, no virtual keyboard pops up). */
+  focusDialog?: boolean;
   /** Where focus goes when the popover is dismissed (Esc / close). Default: the anchor element. */
   returnFocus?: HTMLElement | null;
   /** Called after an item was inserted (the popover is already closed). */
@@ -171,6 +173,8 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
   let body: HTMLElement | null = null;
   let tabsEl: HTMLElement | null = null;
   let countEl: HTMLElement | null = null;
+  let srEl: HTMLElement | null = null; // persistent visually-hidden live region (result counts / no results)
+  let locked: { el: HTMLElement; overflow: string } | null = null;
   let at: InsertAt = { kind: 'row', index: 0 };
   let opts: InserterOpenOptions = {};
   let tab: InserterTab = 'blocks';
@@ -203,7 +207,7 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
   }
 
   function renderBody() {
-    if (!pop || !body || !input || !tabsEl || !countEl) return;
+    if (!pop || !body || !input || !tabsEl || !countEl || !srEl) return;
     results = visibleItems();
     if (active >= results.length) active = results.length - 1;
     const searching = !!query.trim().replace(/^\/+/, '');
@@ -219,7 +223,7 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
       body.replaceChildren(h('div', { class: 'mc-ins-empty' }, icon('sparkle', 22), h('p', {}, t('insPatternsSoon'))));
     } else if (!results.length) {
       // the query is user text: always via a text node (h() never parses strings as HTML)
-      body.replaceChildren(h('div', { class: 'mc-ins-empty', role: 'status' }, h('p', {}, t('insNoResults', { q: query.trim() }))));
+      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, h('p', {}, t('insNoResults', { q: query.trim() }))));
     } else {
       let i = 0;
       for (const g of ['blocks', 'rows'] as InserterGroup[]) {
@@ -234,6 +238,7 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     }
     body.setAttribute('aria-label', searching ? t('insResults', { n: results.length }) : t(tab === 'rows' ? 'insTabRows' : tab === 'patterns' ? 'insTabPatterns' : 'insTabBlocks'));
     countEl.textContent = searching ? t('insResults', { n: results.length }) : '';
+    srEl.textContent = !searching ? '' : results.length ? t('insResults', { n: results.length }) : t('insNoResults', { q: query.trim() });
     input.setAttribute('aria-expanded', String(results.length > 0));
     syncActive();
   }
@@ -248,7 +253,13 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
   function setActive(i: number, scroll = true) {
     active = results.length ? Math.max(0, Math.min(i, results.length - 1)) : -1;
     syncActive();
-    if (scroll && active >= 0) pop?.querySelector<HTMLElement>(`#${uid}-o${active}`)?.scrollIntoView?.({ block: 'nearest' });
+    const o = scroll && active >= 0 && body ? body.querySelector<HTMLElement>(`#${uid}-o${active}`) : null;
+    if (o && body) { // keep the active option visible inside the list only (never scroll the page)
+      const r = o.getBoundingClientRect();
+      const b = body.getBoundingClientRect();
+      if (r.top < b.top) body.scrollTop -= b.top - r.top + 4;
+      else if (r.bottom > b.bottom) body.scrollTop += r.bottom - b.bottom + 4;
+    }
   }
 
   /** Arrow movement in the grid: Left/Right step, Up/Down move by a grid row and cross into the next / previous group. */
@@ -326,17 +337,18 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
       input?.focus();
       navigating = true;
       setActive(0);
-    } else if (e.key === 'Escape' || target === input) {
+    } else if (e.key === 'Escape' || target === input || target === pop) {
       if (!handleKey(e)) return;
     } else return;
     e.preventDefault();
-    e.stopPropagation(); // never reaches the editor shortcuts (Esc would deselect, Delete would delete)
   }
+  /** No key pressed inside the popover ever reaches the editor shortcuts (Esc, Delete, `?`, Ctrl+Z ...). Native defaults are kept. */
+  const onPopKeydownOuter = (e: KeyboardEvent) => { onPopKeydown(e); e.stopPropagation(); };
 
   function choose(item: InserterItem) {
     const where = at;
     const done = opts.onInsert;
-    close({ silent: true });
+    close({ silent: true }); // focus moves to the new item (actions), not back to the opener
     if (item.blockType) deps.actions.insertBlockAt(item.blockType, where, { focus: true });
     else if (item.ratios) deps.actions.insertRowAt(item.ratios, where, { focus: true });
     done?.(item);
@@ -344,9 +356,21 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
 
   function place() {
     if (!pop) return;
-    if (sheet()) { pop.classList.add('mc-ins-sheet'); pop.style.cssText = ''; return; }
-    pop.classList.remove('mc-ins-sheet');
     const rr = root.getBoundingClientRect();
+    if (sheet()) {
+      // the sheet spans the editor (not the whole page when embedded in a narrow container) and sits at the visible bottom of it
+      const vw = window.innerWidth || rr.right;
+      const vh = window.innerHeight || rr.bottom;
+      const left = Math.max(0, rr.left);
+      const right = Math.min(vw, rr.right || vw);
+      const bottom = Math.max(0, vh - Math.min(vh, rr.bottom || vh));
+      const box = `left:${Math.round(left)}px;width:${Math.round(Math.max(0, right - left)) || vw}px;bottom:${Math.round(bottom)}px`;
+      pop.classList.add('mc-ins-sheet');
+      pop.style.cssText = box;
+      if (backdrop) backdrop.style.cssText = `${box};top:${Math.round(Math.max(0, rr.top))}px`;
+      return;
+    }
+    pop.classList.remove('mc-ins-sheet');
     const a = anchorEl ? anchorEl.getBoundingClientRect() : opts.anchor instanceof DOMRect ? opts.anchor : canvasWrap.getBoundingClientRect();
     const w = Math.min(360, Math.max(240, rr.width - 16));
     const vh = window.innerHeight || rr.bottom;
@@ -371,12 +395,12 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
   };
   const onFocusOut = (e: FocusEvent) => {
     const to = e.relatedTarget as Node | null;
-    if (pop && to && !pop.contains(to) && opts.focusSearch !== false) close({ cancelled: true, restoreFocus: false });
+    if (pop && to && !pop.contains(to) && (opts.focusSearch !== false || opts.focusDialog)) close({ cancelled: true, restoreFocus: false });
   };
 
   /** Open (or re-target) the popover for an insertion at `at`. */
   function open(target: InsertAt, o: InserterOpenOptions = {}) {
-    if (pop) close({ silent: true, restoreFocus: false });
+    if (pop) close({ cancelled: true, restoreFocus: false }); // re-targeting cancels the previous request (its onCancel runs)
     at = target;
     opts = { focusSearch: true, ...o };
     tab = o.tab ?? 'blocks';
@@ -388,43 +412,57 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
 
     input = h('input', {
       type: 'search', class: 'mc-ins-input', placeholder: t('insSearch'), 'aria-label': t('insSearch'), role: 'combobox', 'aria-autocomplete': 'list',
-      'aria-controls': `${uid}-list`, 'aria-expanded': 'true', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go', value: query,
+      'aria-controls': `${uid}-body`, 'aria-expanded': 'true', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go', value: query,
       'on:input': () => { query = input!.value; navigating = false; active = query.trim() ? 0 : -1; renderBody(); },
     });
     const tabs: [InserterTab, MessageKey][] = [['blocks', 'insTabBlocks'], ['rows', 'insTabRows'], ['patterns', 'insTabPatterns']];
     tabsEl = h('div', { class: 'mc-ins-tabs', role: 'tablist', 'aria-label': t('insDialog') }, ...tabs.map(([k, key]) =>
       h('button', { type: 'button', role: 'tab', class: 'mc-ins-tab', 'data-ins-tab': k, 'aria-controls': `${uid}-body`, 'on:click': () => setTab(k) }, t(key))));
     body = h('div', { class: 'mc-ins-body', role: 'tabpanel', id: `${uid}-body` });
-    countEl = h('span', { class: 'mc-ins-count', 'aria-live': 'polite' });
-    pop = h('div', { class: 'mc-ins-pop', role: 'dialog', 'aria-label': t('insDialog'), 'on:keydown': onPopKeydown, 'on:focusout': onFocusOut },
+    countEl = h('span', { class: 'mc-ins-count' });
+    srEl = h('span', { class: 'mc-ins-sr', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    const asSheet = sheet();
+    pop = h('div', { class: 'mc-ins-pop', role: 'dialog', 'aria-label': t('insDialog'), ...(asSheet ? { 'aria-modal': 'true' } : {}), tabindex: '-1', 'on:keydown': onPopKeydownOuter, 'on:focusout': onFocusOut },
+      srEl,
       h('div', { class: 'mc-ins-head' },
         h('label', { class: 'mc-ins-search' }, searchIcon(), input),
         h('button', { type: 'button', class: 'mc-ins-x', title: t('insClose'), 'aria-label': t('insClose'), 'on:click': () => close({ cancelled: true }) }, '×')),
       tabsEl, body,
       h('div', { class: 'mc-ins-foot', 'aria-hidden': 'true' }, h('span', {}, t('insKeysHint')), countEl));
-    if (sheet()) {
+    if (asSheet) {
       backdrop = h('div', { class: 'mc-ins-backdrop', 'on:click': () => close({ cancelled: true, restoreFocus: false }) });
       root.append(backdrop);
     }
     root.append(pop);
     renderBody();
     place();
-    if (sheet()) bringIntoView();
+    if (asSheet) { bringIntoView(); lockScroll(); place(); } // re-measure: bringing the anchor into view may have scrolled the page
     if (opts.focusSearch !== false) {
       input.focus({ preventScroll: true });
       if (query) input.setSelectionRange(query.length, query.length);
-    }
+    } else if (opts.focusDialog) pop.focus({ preventScroll: true });
     document.addEventListener('pointerdown', onDocPointer, true);
-    canvasWrap.addEventListener('scroll', schedulePlace, { passive: true });
+    document.addEventListener('scroll', schedulePlace, { passive: true, capture: true }); // any scroller (canvas, stacked main, page)
     window.addEventListener('resize', schedulePlace);
+  }
+
+  /** Bottom sheet: the page / editor behind it does not scroll (restored on close). */
+  function lockScroll() {
+    root.classList.add('mc-ins-locked');
+    locked = { el: document.documentElement, overflow: document.documentElement.style.overflow };
+    document.documentElement.style.overflow = 'hidden';
+  }
+  function unlockScroll() {
+    root.classList.remove('mc-ins-locked');
+    if (locked) { locked.el.style.overflow = locked.overflow; locked = null; }
   }
 
   /** Bottom sheet: make sure the insertion point is visible above the sheet. */
   function bringIntoView() {
-    if (!pop || !anchorEl || typeof anchorEl.scrollIntoView !== 'function') return;
+    if (!pop || !anchorEl) return;
     const a = anchorEl.getBoundingClientRect();
     const sheetTop = pop.getBoundingClientRect().top;
-    if (a.bottom > sheetTop - 8 || a.top < 0) anchorEl.scrollIntoView({ block: 'start', inline: 'nearest' });
+    if (a.bottom > sheetTop - 8 || a.top < 0) scrollWithinEditor(anchorEl, root, 'start');
   }
 
   function close(o: { cancelled?: boolean; restoreFocus?: boolean; silent?: boolean } = {}) {
@@ -433,10 +471,11 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     const cb = opts;
     pop.remove();
     backdrop?.remove();
-    pop = backdrop = input = body = tabsEl = countEl = null;
+    pop = backdrop = input = body = tabsEl = countEl = srEl = null;
+    unlockScroll();
     cancelAnimationFrame(raf); raf = 0;
     document.removeEventListener('pointerdown', onDocPointer, true);
-    canvasWrap.removeEventListener('scroll', schedulePlace);
+    document.removeEventListener('scroll', schedulePlace, { capture: true });
     window.removeEventListener('resize', schedulePlace);
     root.querySelectorAll('.mc-ins-on').forEach((el) => el.classList.remove('mc-ins-on'));
     const back = cb.returnFocus !== undefined ? cb.returnFocus : anchorEl;
@@ -460,7 +499,7 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
   }
 
   // While anything is dragged (palette tile, handle, OS file), the `+` controls are inert so drop targets are exactly as before.
-  const dragOn = () => { if (!root.classList.contains('mc-ins-dragging')) { root.classList.add('mc-ins-dragging'); close({ silent: true, restoreFocus: false }); } };
+  const dragOn = () => { if (!root.classList.contains('mc-ins-dragging')) { root.classList.add('mc-ins-dragging'); close({ cancelled: true, restoreFocus: false }); } };
   const dragOff = () => root.classList.remove('mc-ins-dragging');
   root.addEventListener('dragstart', dragOn, true);
   root.addEventListener('dragenter', dragOn, true);
@@ -474,6 +513,9 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     target: (): InsertAt | undefined => (pop ? at : undefined),
     destroy: () => {
       close({ silent: true, restoreFocus: false });
+      root.removeEventListener('dragstart', dragOn, true);
+      root.removeEventListener('dragenter', dragOn, true);
+      root.removeEventListener('pointermove', dragOff);
       document.removeEventListener('dragend', dragOff, true);
       document.removeEventListener('drop', dragOff, true);
     },

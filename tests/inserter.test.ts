@@ -97,12 +97,15 @@ describe('inserter entry points on the canvas', () => {
     expect(qa('.mc-block > .mc-ins-after .mc-ins-btn')).toHaveLength(nBlocks);
     const firstInCols = qa('.mc-col').filter((c) => c.querySelector(':scope > .mc-block')).length;
     expect(qa('.mc-block > .mc-ins-before .mc-ins-btn')).toHaveLength(firstInCols);
-    expect(qa('.mc-row > .mc-ins-after .mc-ins-band')).toHaveLength(qa('.mc-row').length);
+    expect(qa('.mc-row > .mc-ins-after .mc-ins-rbtn')).toHaveLength(qa('.mc-row').length);
     expect(qa('.mc-row > .mc-ins-before')).toHaveLength(1); // only above the first row
     expect(q('.mc-ins-append').hidden).toBe(false);
     // accessible names
     expect(q('.mc-block > .mc-ins-after .mc-ins-btn').getAttribute('aria-label')).toMatch(/^Add block after /);
-    expect(q('.mc-row > .mc-ins-after .mc-ins-band').getAttribute('aria-label')).toBe('Add after row 1');
+    expect(q('.mc-row > .mc-ins-after .mc-ins-rbtn').getAttribute('aria-label')).toBe('Add after row 1');
+    // the edge strips are mouse-only (tabindex -1); the visible round + is a decorative child
+    expect(qa('.mc-ins-btn, .mc-ins-rbtn').every((b) => b.tabIndex === -1)).toBe(true);
+    expect(q('.mc-ins-btn > .mc-ins-dot').getAttribute('aria-hidden')).toBe('true');
     q<HTMLButtonElement>('.mc-toolbar button[title="Preview"]').click();
     expect(qa('.mc-ins')).toHaveLength(0);
     expect(q('.mc-ins-append').hidden).toBe(true);
@@ -114,10 +117,16 @@ describe('inserter entry points on the canvas', () => {
     expect(focusable()).toEqual(['append']);
     q('.mc-block').click();
     const id = q('.mc-block.selected').dataset.id;
-    expect(focusable()).toContain(`after|${id}`);
-    expect(focusable()).toContain(`before|${id}`);
-    expect(focusable().some((k) => k.startsWith('row-after|'))).toBe(true);
-    expect(qa('.mc-block:not(.selected) > .mc-ins-after .mc-ins-btn').every((b) => b.tabIndex === -1)).toBe(true);
+    // keyboard / touch entry point: the + in the selected block's floating toolbar (focus.ts can restore it: data-act)
+    expect(focusable()).toEqual([`chrome|${id}`, 'append']);
+    const chromeIns = q(`.mc-block.selected > .mc-chrome [data-ins="chrome|${id}"]`);
+    expect(chromeIns.dataset.act).toBe('insert');
+    expect(chromeIns.parentElement!.lastElementChild).toBe(chromeIns); // right end: stays on screen when the toolbar overflows left
+    expect(chromeIns.getAttribute('aria-label')).toMatch(/^Add block after /);
+    expect(qa('.mc-chrome [data-act="insert"]')).toHaveLength(1);
+    q('.mc-row').click();
+    expect(focusable()).toEqual([`chrome|${q('.mc-row.selected').dataset.id}`, 'append']);
+    expect(q('.mc-row.selected > .mc-ins-after').classList.contains('mc-ins-near')).toBe(true); // shown without hover (touch)
   });
 
   it('clicking a + does not select its block and opens the popover with focus in search', () => {
@@ -184,7 +193,7 @@ describe('inserting from the popover', () => {
   it('row edge: opens on Row layouts; a block chosen there becomes a new 1-column row at that position', () => {
     mount();
     const rows0 = ed.getDesign().rows.length;
-    qa('.mc-row > .mc-ins-after .mc-ins-band')[0].click();
+    qa('.mc-row > .mc-ins-after .mc-ins-rbtn')[0].click();
     expect(q('.mc-ins-tab.on').dataset.insTab).toBe('rows');
     q('[data-ins-tab="blocks"]').click();
     q('.mc-ins-opt[data-ins-item="block:button"]').click();
@@ -193,7 +202,7 @@ describe('inserting from the popover', () => {
     expect(rows[1].ratios).toEqual([1]);
     expect(rows[1].columns[0].blocks[0].type).toBe('button');
     // above the first row
-    q('.mc-row > .mc-ins-before .mc-ins-band').click();
+    q('.mc-row > .mc-ins-before .mc-ins-rbtn').click();
     q('.mc-ins-opt[data-ins-item="row:1:1:1:1"]').click();
     expect(ed.getDesign().rows[0].ratios).toEqual([1, 1, 1, 1]);
   });
@@ -239,7 +248,7 @@ describe('popover keyboard', () => {
     mount();
     q('.mc-block').click();
     const sel = q('.mc-block.selected').dataset.id;
-    const btn = q('.mc-block.selected > .mc-ins-after .mc-ins-btn');
+    const btn = q('.mc-block.selected > .mc-chrome [data-act="insert"]');
     btn.focus();
     btn.click();
     const n = allBlocks().length;
@@ -248,9 +257,8 @@ describe('popover keyboard', () => {
     expect(allBlocks()).toHaveLength(n);
     key(q('.mc-ins-input'), 'Escape');
     expect(pop()).toBeNull();
-    expect(document.activeElement).toBe(q(`[data-ins="after|${sel}"]`));
+    expect(document.activeElement).toBe(q(`[data-ins="chrome|${sel}"]`));
     expect(q('.mc-block.selected').dataset.id).toBe(sel);
-    expect(btn.closest('.mc-ins')!.classList.contains('mc-ins-on')).toBe(false);
   });
 
   it('arrows move through the grid (3 per row for blocks, 2 for rows) and across groups; Home/End', () => {
@@ -335,6 +343,65 @@ describe('popover keyboard', () => {
     btn.click();
     expect(pop()).not.toBeNull();
     expect(document.activeElement).not.toBe(q('.mc-ins-input'));
+    expect(document.activeElement).toBe(pop()); // focus is in the dialog (screen readers), but no virtual keyboard
+    key(pop()!, 'ArrowDown');
+    key(pop()!, 'Enter'); // a hardware keyboard still works from the dialog itself
+    expect(pop()).toBeNull();
+  });
+
+  it('no key pressed in the popover reaches the editor shortcuts (?, Ctrl+Z, Delete on a tab)', () => {
+    mount();
+    q('.mc-block').click();
+    const n = allBlocks().length;
+    q('.mc-block.selected > .mc-chrome [data-act="insert"]').click();
+    const tabBtn = q('.mc-ins-tab.on');
+    tabBtn.focus();
+    const seen: string[] = [];
+    const spy = (e: KeyboardEvent) => seen.push(e.key);
+    document.addEventListener('keydown', spy);
+    try {
+      for (const k of ['?', 'Delete', 'Backspace']) key(tabBtn, k);
+      key(tabBtn, 'z', { ctrlKey: true });
+      key(q('.mc-ins-input'), 'x');
+    } finally { document.removeEventListener('keydown', spy); }
+    expect(seen).toEqual([]);
+    expect(allBlocks()).toHaveLength(n);
+    expect(host.querySelector('.mc-shortcuts, [role="dialog"]:not(.mc-ins-pop)')).toBeNull();
+    expect(pop()).not.toBeNull();
+  });
+
+  it('announces result counts through a persistent live region (not aria-hidden); aria-controls always resolves', () => {
+    mount();
+    q('.mc-ins-append').click();
+    const sr = q('.mc-ins-sr');
+    expect(sr.getAttribute('role')).toBe('status');
+    expect(sr.closest('[aria-hidden="true"]')).toBeNull();
+    type('image');
+    expect(sr.textContent).toBe('1 results');
+    expect(q('.mc-ins-sr')).toBe(sr); // same node, not re-created
+    type('zzqx');
+    expect(sr.textContent).toContain('Nothing matches');
+    const ref = (el: Element) => document.getElementById(el.getAttribute('aria-controls')!);
+    expect(ref(q('.mc-ins-input'))).not.toBeNull();
+    q('[data-ins-tab="patterns"]').click();
+    expect(ref(q('.mc-ins-input'))).not.toBeNull();
+    qa('.mc-ins-tab').forEach((tb) => expect(ref(tb)).not.toBeNull());
+  });
+
+  it('narrow editor: bottom sheet is modal, sized to the editor, and locks background scroll until closed', () => {
+    mount();
+    const root = q('.mc-root');
+    Object.defineProperty(root, 'clientWidth', { configurable: true, value: 390 });
+    q('.mc-ins-append').click();
+    expect(pop()!.classList.contains('mc-ins-sheet')).toBe(true);
+    expect(pop()!.getAttribute('aria-modal')).toBe('true');
+    expect(q('.mc-ins-backdrop')).not.toBeNull();
+    expect(root.classList.contains('mc-ins-locked')).toBe(true);
+    expect(document.documentElement.style.overflow).toBe('hidden');
+    key(q('.mc-ins-input'), 'Escape');
+    expect(root.classList.contains('mc-ins-locked')).toBe(false);
+    expect(document.documentElement.style.overflow).toBe('');
+    expect(host.querySelector('.mc-ins-backdrop')).toBeNull();
   });
 
   it('an outside pointerdown closes without inserting; a drag start closes it and makes the + controls inert', () => {
@@ -346,6 +413,7 @@ describe('popover keyboard', () => {
     expect(allBlocks()).toHaveLength(n);
     q('.mc-ins-append').click();
     q('[data-block-type="text"]').dispatchEvent(new Event('dragstart', { bubbles: true }));
+    // (onCancel on drag is covered in the API tests below)
     expect(pop()).toBeNull();
     expect(q('.mc-root').classList.contains('mc-ins-dragging')).toBe(true);
     document.dispatchEvent(new Event('dragend', { bubbles: true }));
@@ -389,16 +457,22 @@ describe('palette click-to-add position', () => {
     expect(ed.getDesign().rows[1].ratios).toEqual([1, 2]);
   });
 
-  it('scrolls the new item into view when it is outside the visible area', () => {
+  it('scrolls the new item into view inside the editor only (never scrollIntoView, which would shift host page containers)', () => {
     mount();
-    const spy = vi.fn();
+    const wrap = q('.mc-canvas-wrap');
+    wrap.style.overflowY = 'auto';
+    Object.defineProperty(wrap, 'scrollHeight', { configurable: true, value: 3000 });
+    Object.defineProperty(wrap, 'clientHeight', { configurable: true, value: 500 });
+    const scrollTo = vi.fn();
+    (wrap as any).scrollTo = scrollTo;
+    const siv = vi.fn();
     const proto = HTMLElement.prototype as any;
     const had = proto.scrollIntoView;
-    proto.scrollIntoView = spy;
+    proto.scrollIntoView = siv;
     try {
       q('[data-block-type="image"]').click(); // jsdom: zero-size rects -> "not visible" -> scroll
-      expect(spy).toHaveBeenCalled();
-      expect(spy.mock.contexts[0]).toBe(q('.mc-block.selected'));
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(siv).not.toHaveBeenCalled();
     } finally { proto.scrollIntoView = had; }
   });
 });
@@ -434,6 +508,21 @@ describe('inserter API (for the slash command, 1-2)', () => {
     expect(actions.insertBlockAt).toHaveBeenCalledWith('button', { kind: 'col', colId: 'c1', index: 2 }, { focus: true });
     expect(onInsert).toHaveBeenCalledWith(expect.objectContaining({ id: 'block:button' }));
     expect(ins.isOpen()).toBe(false);
+    ins.destroy();
+  });
+
+  it('a drag start or re-targeting cancels the open request (onCancel), so a slash command never gets stuck', () => {
+    const { root, ins } = setup();
+    const onCancel = vi.fn();
+    ins.open({ kind: 'row', index: 0 }, { focusSearch: false, onCancel });
+    root.dispatchEvent(new Event('dragstart', { bubbles: true }));
+    expect(ins.isOpen()).toBe(false);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    root.dispatchEvent(new Event('pointermove'));
+    const onCancel2 = vi.fn();
+    ins.open({ kind: 'row', index: 0 }, { focusSearch: false, onCancel: onCancel2 });
+    ins.open({ kind: 'row', index: 1 }, { focusSearch: false });
+    expect(onCancel2).toHaveBeenCalledTimes(1);
     ins.destroy();
   });
 

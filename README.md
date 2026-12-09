@@ -4,7 +4,7 @@ A source-available, embeddable **drag & drop email editor** — free for noncomm
 
 - 🧱 Rows → columns → blocks model (text, heading, image, button, divider, spacer, custom HTML)
 - 🖱️ Drag & drop from the palette, reorder blocks and rows, click-to-add (lands right after the selected block and scrolls into view)
-- ➕ Insert in place: `+` between blocks, on row edges, in empty columns and after the email open a searchable inserter (English / Japanese names, kana readings, typos; keyboard and touch friendly, bottom sheet on phones)
+- ➕ Insert in place: `+` on block edges (hover the edge), beside row edges, in the selected block's / row's toolbar, in empty columns and after the email open a searchable inserter (English / Japanese names, kana readings, typos; keyboard and touch friendly, bottom sheet on phones)
 - ✍️ Inline rich-text editing (bold / italic / underline / link / lists)
 - 📱 Desktop / mobile preview, undo / redo (Ctrl+Z / Ctrl+Shift+Z)
 - 🎨 Themeable editor chrome (CSS variables, light / dark presets) and 🌐 i18n (English and Japanese built in, bring your own)
@@ -406,7 +406,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `Ctrl/Cmd+D` | Duplicate the selected block or row and select the copy (verbatim, unlike a paste: see below) |
 | `?` (`Shift+/`, or however your layout types `?`, e.g. AltGr) | Open the keyboard shortcuts dialog (modal: the rest of the editor is `inert` while it is open; it stays within the viewport and scrolls) (keys shown as ⌘ / ⌥ / ⇧ on Apple devices, Ctrl / Alt / Shift elsewhere). Not while typing |
 | `Tab` | Moves into the canvas (one tab stop), then through the toolbar and panel |
-| `Tab` → `Enter` (around the selection) | Reaches the selected block's / row's `+` buttons (and the "Add block or row" button after the email) and opens the inserter. In the inserter: type to search, `Up`/`Down`/`Left`/`Right` choose (grid), `Enter` adds, `Tab` cycles search / tabs, `Esc` closes and returns focus to the `+`. The new block is selected, focused, scrolled into view and announced |
+| `Tab` → `Enter` (on a selected block / row) | Reaches the `+` at the end of its floating toolbar (or the "Add block or row" button after the email) and opens the inserter. In the inserter: type to search, `Up`/`Down`/`Left`/`Right` choose (grid), `Enter` adds, `Tab` cycles search / tabs, `Esc` closes and returns focus to the `+`. The new block is selected, focused, scrolled into view and announced |
 | `Arrow keys`, `Home`, `End` (on a focused block or row) | Move the selection through rows and blocks in document order; focus follows |
 | `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
 | `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |

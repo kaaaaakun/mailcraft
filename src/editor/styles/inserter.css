@@ -1,35 +1,38 @@
 /* Block inserter (inserter.ts popover; `+` buttons drawn by canvas.ts). All `+` controls are absolutely positioned so they never
    change the canvas layout (the canvas must look exactly like the exported email). */
 
-/* ---------- `+` between blocks: round button on the block edge + guide line ---------- */
+/* ---------- `+` between blocks: an 8px hit strip centred on the block edge (max 4px into a block: content clicks and caret placement
+   keep working). Hovering the strip reveals the round `+` (then clickable) and the guide line. ---------- */
 .mc-ins{position:absolute;left:0;right:0;height:0;z-index:4;pointer-events:none;font-family:var(--mc-font)}
 .mc-ins-blk.mc-ins-after{bottom:0}
 .mc-ins-blk.mc-ins-before{top:0}
 .mc-ins-line{position:absolute;left:6px;right:6px;top:-1px;height:2px;border-radius:1px;background:var(--mc-accent);opacity:0;transition:opacity .12s}
-.mc-ins-btn{position:absolute;left:50%;top:0;transform:translate(-50%,-50%) scale(.85);width:26px;height:26px;border-radius:50%;border:2px solid var(--mc-panel);background:var(--mc-accent);color:var(--mc-accent-contrast);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;box-shadow:0 1px 4px rgba(16,24,40,.25);opacity:0;pointer-events:none;transition:opacity .12s,transform .12s;touch-action:manipulation}
-/* a larger invisible hit area for fingers (44px) */
-.mc-ins-btn::after{content:'';position:absolute;inset:-9px;border-radius:50%}
-.mc-block:hover>.mc-ins>.mc-ins-btn,.mc-block.selected>.mc-ins>.mc-ins-btn,.mc-ins-btn:focus-visible,.mc-ins-on>.mc-ins-btn{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
-.mc-ins-btn:hover{background:var(--mc-accent-hover,var(--mc-accent));transform:translate(-50%,-50%) scale(1.08)}
-.mc-ins-btn:hover~.mc-ins-line,.mc-ins:has(.mc-ins-btn:hover)>.mc-ins-line,.mc-ins:has(.mc-ins-btn:focus-visible)>.mc-ins-line,.mc-ins-on>.mc-ins-line{opacity:1}
-.mc-ins-btn:focus-visible{outline:2px solid var(--mc-accent);outline-offset:2px}
-.mc-ins-btn .mc-ico{stroke-width:2.4}
-/* keep clear of the selected block's floating toolbar: above it (right-aligned) the "before" + moves to the left edge; flipped below
-   the block (narrow columns) the toolbar leaves room for the "after" + on the edge */
-.mc-block.selected>.mc-ins-before .mc-ins-btn{left:26px}
-.mc-block>.mc-chrome.mc-chrome-below{top:calc(100% + 14px);border-radius:6px}
+.mc-ins-btn{position:absolute;left:50%;top:-4px;width:64px;max-width:50%;height:8px;transform:translateX(-50%);padding:0;margin:0;border:0;background:transparent;cursor:pointer;pointer-events:auto;color:var(--mc-accent-contrast)}
+.mc-ins-dot{position:absolute;left:50%;top:50%;width:24px;height:24px;border-radius:50%;border:2px solid var(--mc-panel);background:var(--mc-accent);display:inline-flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(16,24,40,.25);transform:translate(-50%,-50%) scale(.55);opacity:0;pointer-events:none;transition:opacity .12s,transform .12s}
+.mc-ins-dot .mc-ico{stroke-width:2.4}
+/* faint hint while the block is hovered (never clickable), full + once the edge strip itself is hovered / focused / its popover is open */
+.mc-block:hover>.mc-ins .mc-ins-dot{opacity:.4}
+.mc-ins>.mc-ins-btn:hover .mc-ins-dot,.mc-ins>.mc-ins-btn:focus-visible .mc-ins-dot,.mc-ins.mc-ins-on .mc-ins-dot{opacity:1;transform:translate(-50%,-50%) scale(1);pointer-events:auto}
+.mc-ins-btn:hover .mc-ins-dot:hover{transform:translate(-50%,-50%) scale(1.08)}
+.mc-ins:has(>.mc-ins-btn:hover)>.mc-ins-line,.mc-ins:has(>.mc-ins-btn:focus-visible)>.mc-ins-line,.mc-ins-on>.mc-ins-line{opacity:1}
+.mc-ins-btn:focus-visible{outline:none}
+.mc-ins-btn:focus-visible .mc-ins-dot{outline:2px solid var(--mc-accent);outline-offset:2px}
 
-/* ---------- `+` between rows: a 160x16 hover zone at the centre of the row edge, a labelled pill and a full-width guide line ---------- */
-.mc-ins-row{z-index:3}
+/* ---------- `+` between rows: a small round button in the left page margin at the row edge (outside the email content) ---------- */
+.mc-ins-row{z-index:4} /* above the row gutter (same z, later in DOM), below floating toolbars (z 5) */
 .mc-ins-row.mc-ins-after{bottom:0}
 .mc-ins-row.mc-ins-before{top:0}
 .mc-ins-row>.mc-ins-line{left:0;right:0;background:var(--mc-secondary)}
-.mc-ins-band{position:absolute;left:50%;top:-8px;width:min(160px,60%);height:16px;transform:translateX(-50%);padding:0;margin:0;border:0;background:transparent;cursor:pointer;pointer-events:auto;font:inherit;color:inherit;touch-action:manipulation}
-.mc-ins-pill{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 9px 0 6px;border-radius:11px;background:var(--mc-secondary);color:var(--mc-secondary-contrast);font-size:11px;font-weight:600;white-space:nowrap;box-shadow:0 1px 4px rgba(16,24,40,.25);opacity:0;transition:opacity .12s}
-.mc-ins-band:hover>.mc-ins-pill,.mc-ins-band:focus-visible>.mc-ins-pill,.mc-ins-on .mc-ins-pill,.mc-row.selected>.mc-ins-row.mc-ins-after .mc-ins-pill,
-.mc-ins-row:has(>.mc-ins-band:hover)>.mc-ins-line,.mc-ins-row:has(>.mc-ins-band:focus-visible)>.mc-ins-line,.mc-ins-row.mc-ins-on>.mc-ins-line{opacity:1}
-.mc-ins-band:focus-visible{outline:none}
-.mc-ins-band:focus-visible .mc-ins-pill{outline:2px solid var(--mc-secondary);outline-offset:2px}
+.mc-ins-rbtn{position:absolute;left:-22px;top:-8px;width:16px;height:16px;padding:0;margin:0;border:0;border-radius:50%;background:var(--mc-secondary);color:var(--mc-secondary-contrast);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 1px 3px rgba(16,24,40,.25);opacity:0;pointer-events:none;transition:opacity .12s,transform .12s}
+.mc-ins-rbtn .mc-ico{stroke-width:2.6}
+/* clickable while the pointer is anywhere over the workspace (it sits in the page margin, where nothing else is), visible near its row */
+.mc-canvas-wrap:hover .mc-ins-rbtn{pointer-events:auto;opacity:.28}
+.mc-row:hover>.mc-ins-row>.mc-ins-rbtn,.mc-ins-near>.mc-ins-rbtn,.mc-ins-rbtn:hover,.mc-ins-rbtn:focus-visible,.mc-ins-on>.mc-ins-rbtn{opacity:1;pointer-events:auto}
+.mc-ins-rbtn:hover{transform:scale(1.15)}
+.mc-ins-row:has(>.mc-ins-rbtn:hover)>.mc-ins-line,.mc-ins-row.mc-ins-on>.mc-ins-line{opacity:1}
+.mc-ins-rbtn:focus-visible{outline:2px solid var(--mc-secondary);outline-offset:2px}
+/* the `+` in the selected block's / row's floating toolbar (keyboard + touch entry point) */
+.mc-chrome .mc-chrome-ins{margin-left:2px;box-shadow:-1px 0 0 rgba(255,255,255,.3);border-radius:0 4px 4px 0;width:28px}
 /* while anything is being dragged, the inserter never takes part in hit-testing (drop targets stay exactly as before) */
 .mc-root.mc-ins-dragging .mc-ins,.mc-root.mc-ins-dragging .mc-ins *{pointer-events:none!important}
 
@@ -93,5 +96,9 @@ button.mc-empty-col:focus-visible{outline:2px solid var(--mc-accent);outline-off
 /* freshly inserted item: one soft pulse so the eye finds it */
 .mc-just-added{animation:mc-just-added 1.1s ease-out}
 @keyframes mc-just-added{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--mc-accent) 55%,transparent)}100%{box-shadow:0 0 0 14px transparent}}
-@media (prefers-reduced-motion:reduce){.mc-ins-pop,.mc-ins-backdrop,.mc-just-added{animation:none}.mc-ins-btn,.mc-ins-line,.mc-ins-pill{transition:none}}
-.mc-preview .mc-ins,.mc-root.mc-previewing .mc-ins-append{display:none}
+@media (prefers-reduced-motion:reduce){.mc-ins-pop,.mc-ins-backdrop,.mc-just-added{animation:none}.mc-ins-dot,.mc-ins-rbtn,.mc-ins-line{transition:none}}
+.mc-preview .mc-ins,.mc-root.mc-ins-dragging .mc-ins-dot,.mc-root.mc-previewing .mc-ins-append{display:none}
+/* review fixes: persistent visually-hidden live region, focusable dialog container, scroll lock under the bottom sheet */
+.mc-ins-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+.mc-ins-pop:focus{outline:none}
+.mc-root.mc-ins-locked .mc-main,.mc-root.mc-ins-locked .mc-canvas-wrap{overflow:hidden}

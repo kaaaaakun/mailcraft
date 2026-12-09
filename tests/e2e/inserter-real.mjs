@@ -49,6 +49,25 @@ const selectedId = (p) => p.evaluate(() => document.querySelector('.mc-block.sel
 const live = (p) => p.evaluate(() => document.querySelector('.mc-live').textContent.replace(/​/g, ''));
 const activeInfo = (p) => p.evaluate(() => { const a = document.activeElement; return { tag: a?.tagName, cls: a?.className ?? '', ins: a?.dataset?.ins ?? null, id: a?.dataset?.id ?? null, inPop: !!a?.closest?.('.mc-ins-pop') }; });
 const inView = (loc, vh) => loc.evaluate((el, h) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= h; }, vh);
+/** Mouse: hover the block's bottom edge (the 8px strip), then click the revealed +. */
+async function edgeOpen(p, block, pos = 'after') {
+  await block.scrollIntoViewIfNeeded();
+  const r = await block.boundingBox();
+  const x = r.x + r.width / 2;
+  const y = pos === 'after' ? r.y + r.height : r.y;
+  await p.mouse.move(x, y - (pos === 'after' ? 12 : -12));
+  await p.mouse.move(x, y, { steps: 3 });
+  await p.waitForTimeout(180);
+  await p.mouse.click(x, y);
+}
+/** Keyboard: Tab (or Shift+Tab, e.g. from inside an editable text) to the + in the selected item's toolbar. */
+async function toChrome(p) {
+  const editing = await p.evaluate(() => !!document.activeElement?.closest('[contenteditable="true"]'));
+  for (const k of editing ? ['Shift+Tab'] : ['Tab']) { // the toolbar comes before the text in DOM order
+    for (let i = 0; i < 15; i++) { if (((await activeInfo(p)).ins ?? '').startsWith('chrome|')) return true; await p.keyboard.press(k); }
+  }
+  return ((await activeInfo(p)).ins ?? '').startsWith('chrome|');
+}
 const panelTitle = (p) => p.locator('.mc-panel h2, .mc-panel .mc-panel-title').first().textContent().catch(() => '');
 
 // ---------------------------------------------------------------- 1. mouse only: + between blocks, every block type
@@ -60,15 +79,17 @@ section = 'mouse';
   const col = await colOf(anchor);
   await anchor.hover();
   await p.waitForTimeout(200); // fade-in
-  const btn = anchor.locator(':scope > .mc-ins-after .mc-ins-btn');
-  check('+ after appears on hover', await btn.evaluate((e) => getComputedStyle(e).opacity === '1'));
+  const dot = anchor.locator(':scope > .mc-ins-after .mc-ins-dot');
+  check('hovering the block shows only a faint, non-clickable hint', await dot.evaluate((e) => { const cs = getComputedStyle(e); return Number(cs.opacity) < 0.6 && cs.pointerEvents === 'none'; }));
+  const ab = await anchor.boundingBox();
+  await p.mouse.move(ab.x + ab.width / 2, ab.y + ab.height - 1, { steps: 3 });
+  await p.waitForTimeout(200);
+  check('hovering the bottom edge reveals the clickable +', await dot.evaluate((e) => { const cs = getComputedStyle(e); return cs.opacity === '1' && cs.pointerEvents === 'auto'; }));
   check('+ before appears on the first block of a column only', await p.locator('.mc-block').nth(1).locator(':scope > .mc-ins-before').count() === 1 && await p.locator('.mc-block').nth(2).locator(':scope > .mc-ins-before').count() === 0);
   await shot(p, '01-hover-plus', 'desktop-light-hover');
   let prev = anchorId;
   for (const type of BLOCKS) {
-    const a = p.locator(`.mc-block[data-id="${prev}"]`);
-    await a.hover();
-    await a.locator(':scope > .mc-ins-after .mc-ins-btn').click();
+    await edgeOpen(p, p.locator(`.mc-block[data-id="${prev}"]`));
     check(`popover opens (${type})`, await popOpen(p));
     if (type === 'text') await shot(p, '02-popover', 'desktop-light-popover');
     const before = await colIds(p, col);
@@ -81,17 +102,20 @@ section = 'mouse';
     check(`${type}: announced`, /added \(\d+ of \d+\)/.test(await live(p)), await live(p));
     prev = newId;
   }
-  // + row band, every column count 1..4, via the Row layouts tab
+  // row + in the left page margin, every column count 1..4, via the Row layouts tab
   for (const ratio of ['1', '1:1', '1:1:1', '1:1:1:1']) {
     const row = p.locator('.mc-row').first();
     const rowsBefore = await p.locator('.mc-row').count();
     await row.scrollIntoViewIfNeeded();
-    const band = row.locator(':scope > .mc-ins-after .mc-ins-band');
+    await row.hover({ position: { x: 20, y: 20 } });
+    const band = row.locator(':scope > .mc-ins-after .mc-ins-rbtn');
     const bb = await band.boundingBox();
-    await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    const cb = await p.locator('.mc-canvas').boundingBox();
+    if (ratio === '1') check('row + sits outside the email content (left margin)', bb.x + bb.width <= cb.x, { bb, canvasX: cb.x });
+    await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2, { steps: 3 });
     if (ratio === '1') await shot(p, '03-row-band-hover', 'desktop-light-row-band');
     await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
-    check(`row band opens on the Row layouts tab (${ratio})`, await p.locator('.mc-ins-tab.on').getAttribute('data-ins-tab') === 'rows');
+    check(`row + opens on the Row layouts tab (${ratio})`, await p.locator('.mc-ins-tab.on').getAttribute('data-ins-tab') === 'rows');
     if (ratio === '1:1') await shot(p, '04-row-layouts', 'desktop-light-row-layouts');
     await p.locator(`.mc-ins-opt[data-ins-item="row:${ratio}"]`).click();
     await p.waitForTimeout(80);
@@ -107,8 +131,7 @@ section = 'mouse';
   check('empty column: block lands in that column', (await colIds(p, emptyCol)).length === 1);
   // outside click closes without inserting
   const n0 = (await blockTypes(p)).length;
-  await p.locator('.mc-block').first().hover();
-  await p.locator('.mc-block').first().locator(':scope > .mc-ins-after .mc-ins-btn').click();
+  await edgeOpen(p, p.locator('.mc-block').first());
   await p.mouse.click(5, 300);
   check('outside click closes, nothing inserted', !(await popOpen(p)) && (await blockTypes(p)).length === n0);
   // end-of-email appender
@@ -136,24 +159,23 @@ section = 'keyboard';
   const sel = await selectedId(p);
   // Tab -> the selected block's "+ after"
   guard = 0;
-  while (!((await activeInfo(p)).ins ?? '').startsWith('after|') && guard++ < 15) await p.keyboard.press('Tab');
+  while (!((await activeInfo(p)).ins ?? '').startsWith('chrome|') && guard++ < 15) await p.keyboard.press('Tab');
   const a = await activeInfo(p);
-  check('Tab reaches the selected block\'s + (after)', a.ins === `after|${sel}`, a);
+  check('Tab reaches the + in the selected block\'s toolbar', a.ins === `chrome|${sel}`, a);
   check('the focused + is visible', await p.evaluate(() => getComputedStyle(document.activeElement).opacity === '1'));
   // Enter opens with focus in search; Esc closes and returns focus
   await p.keyboard.press('Enter');
   check('Enter opens the popover, focus in search', await popOpen(p) && (await activeInfo(p)).tag === 'INPUT');
   await p.keyboard.press('Escape');
   const back = await activeInfo(p);
-  check('Esc closes and returns focus to the + button', !(await popOpen(p)) && back.ins === `after|${sel}`, back);
+  check('Esc closes and returns focus to the + button', !(await popOpen(p)) && back.ins === `chrome|${sel}`, back);
   check('Esc in the popover does not deselect', (await selectedId(p)) === sel);
   // every block type by typed search + Enter (EN names, JA names, readings and a fuzzy typo)
   const queries = { text: 'paragraph', heading: '見出し', image: 'imge', button: 'ボタン', divider: 'くぎり', spacer: 'よはく', html: 'html' };
   for (const [type, q] of Object.entries(queries)) {
     const s0 = await selectedId(p);
     // focus is on the previously inserted block: Tab to its "+ after"
-    guard = 0;
-    while (!((await activeInfo(p)).ins ?? '').startsWith('after|') && guard++ < 15) await p.keyboard.press('Tab');
+    await toChrome(p);
     await p.keyboard.press('Enter');
     await p.keyboard.type(q);
     const first = await p.locator('.mc-ins-opt.on').getAttribute('data-ins-item');
@@ -166,12 +188,10 @@ section = 'keyboard';
     check(`${type}: inserted after ${s0} and selected`, ids.indexOf(now) === ids.indexOf(s0) + 1);
     const f = await activeInfo(p);
     check(`${type}: keyboard focus moved to the new block`, f.id === now || (type === 'text' && f.tag !== 'BODY'), f);
-    if (type === 'text') { await p.keyboard.press('Escape'); } // leave text editing (Esc deselects -> focus stays on block)
-    if (type === 'text') { await p.keyboard.press('Enter'); } // re-select the focused block
   }
   // arrows: tabs -> rows, ArrowDown into the grid, arrows across the grid, Enter
   guard = 0;
-  while (!((await activeInfo(p)).ins ?? '').startsWith('after|') && guard++ < 15) await p.keyboard.press('Tab');
+  while (!((await activeInfo(p)).ins ?? '').startsWith('chrome|') && guard++ < 15) await p.keyboard.press('Tab');
   await p.keyboard.press('Enter');
   await p.keyboard.press('Tab'); // search -> tab list
   check('Tab moves from search to the tab list', (await activeInfo(p)).cls.includes('mc-ins-tab'));
@@ -211,6 +231,59 @@ section = 'keyboard';
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- 2b. clicks on block content are never taken by the inserter (review B1 / M1)
+section = 'clicks';
+{
+  const { p, ctx, errors } = await fresh();
+  // one block of every type in a fresh 1-column row (row padding 0; image / spacer have block padding 0)
+  await p.locator('.mc-ins-append').scrollIntoViewIfNeeded();
+  await p.locator('.mc-ins-append').click();
+  await p.locator('.mc-ins-opt[data-ins-item="block:text"]').click();
+  for (const type of BLOCKS.slice(1)) {
+    await p.locator('.mc-block.selected > .mc-chrome [data-act="insert"]').click();
+    await p.locator(`.mc-ins-opt[data-ins-item="block:${type}"]`).click();
+  }
+  await p.mouse.click(5, 300); // deselect
+  const ids = await p.evaluate(() => Array.from(document.querySelectorAll('.mc-row:last-child .mc-block')).map((b) => b.dataset.id));
+  check('7 blocks in the padding-0 row', ids.length === 7, ids.length);
+  for (const [i, id] of ids.entries()) {
+    const type = BLOCKS[i];
+    const blk = p.locator(`.mc-block[data-id="${id}"]`);
+    await blk.scrollIntoViewIfNeeded();
+    const r = await blk.boundingBox();
+    for (const [where, y] of [['centre', r.y + r.height / 2], ['6px above the bottom edge', r.y + r.height - 6], ['6px below the top edge', r.y + 6]]) {
+      if (y <= r.y || y >= r.y + r.height) continue;
+      await p.mouse.click(5, 300);
+      await p.mouse.move(r.x + r.width / 2, y, { steps: 2 }); // pointer already over the block (hover), as in real use
+      await p.waitForTimeout(120);
+      await p.mouse.click(r.x + r.width / 2, y);
+      await p.waitForTimeout(60);
+      check(`${type} (h=${Math.round(r.height)}): click at the ${where} selects it, no popover`, (await selectedId(p)) === id && !(await popOpen(p)), { sel: await selectedId(p), pop: await popOpen(p) });
+    }
+  }
+  // caret placement in the last line of a selected (editable) text block, centred text included
+  const textBlk = p.locator('.mc-block:has([data-editable])').first();
+  await textBlk.scrollIntoViewIfNeeded();
+  await textBlk.click({ position: { x: 10, y: 10 } });
+  await p.waitForTimeout(120);
+  const line = await p.evaluate(() => {
+    const ed = document.querySelector('.mc-block.selected [data-editable]');
+    const range = document.createRange(); range.selectNodeContents(ed);
+    const rects = Array.from(range.getClientRects()); const last = rects[rects.length - 1];
+    const b = ed.closest('.mc-block').getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: last.bottom - 4, blockBottom: b.bottom };
+  });
+  for (const dx of [0, -40, 40]) {
+    await p.mouse.move(line.x + dx, line.y, { steps: 2 });
+    await p.mouse.click(line.x + dx, line.y);
+    await p.waitForTimeout(60);
+    const caret = await p.evaluate(() => { const s = getSelection(); const ed = document.querySelector('.mc-block.selected [data-editable]'); return !!(s && s.anchorNode && ed && ed.contains(s.anchorNode) && document.activeElement === ed); });
+    check(`selected text: click in the last line (dx=${dx}, ${Math.round(line.blockBottom - line.y)}px above the block edge) places the caret`, caret && !(await popOpen(p)));
+  }
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
 // ---------------------------------------------------------------- 3. palette click-to-add position (wide)
 section = 'palette';
 {
@@ -238,6 +311,8 @@ for (const mode of ['light', 'dark']) {
   const { p, ctx, errors } = await fresh({ vp, touch: true, q: `?lang=ja&mode=${mode}`, locale: 'ja-JP' });
   check(`stacked layout (${mode})`, await p.evaluate(() => document.querySelector('.mc-root').dataset.layout) === 'stacked');
   // U2: select a block far down, then add from the palette strip: the new block must be scrolled into view
+  const rootTop = () => p.evaluate(() => Math.round(document.querySelector('.mc-root').getBoundingClientRect().top));
+  const top0 = await rootTop();
   const deep = p.locator('.mc-block').nth(6);
   await deep.scrollIntoViewIfNeeded();
   await deep.tap();
@@ -251,15 +326,15 @@ for (const mode of ['light', 'dark']) {
   check('the new block is scrolled into the viewport', await inView(p.locator(`.mc-block[data-id="${now}"]`), vp.height));
   if (mode === 'light') await shot(p, '08-390-after-palette', 'mobile-390-light-after-add');
   // tap the selected block's + -> bottom sheet, the insertion point stays visible above it
-  const plus = p.locator(`.mc-block[data-id="${now}"] > .mc-ins-after .mc-ins-btn`);
-  check('selected block shows its + without hover (touch)', await plus.evaluate((e) => getComputedStyle(e).opacity === '1'));
-  const hit = await plus.evaluate((e) => { const r = e.getBoundingClientRect(); const a = getComputedStyle(e, '::after'); return { w: r.width - 2 * parseFloat(a.left || '0'), h: r.height - 2 * parseFloat(a.top || '0') }; });
-  check('+ touch target >= 44px', hit.w >= 44 && hit.h >= 44, hit);
+  const plus = p.locator(`.mc-block[data-id="${now}"] > .mc-chrome [data-act="insert"]`);
+  check('selected block has a + in its toolbar (touch, no hover needed)', await plus.isVisible());
   await plus.tap();
   await p.waitForTimeout(300);
   const sheet = await p.locator('.mc-ins-pop').evaluate((e) => { const r = e.getBoundingClientRect(); return { sheet: e.classList.contains('mc-ins-sheet'), top: r.top, bottom: r.bottom, w: r.width }; });
   check('opens as a bottom sheet across the width', sheet.sheet && Math.abs(sheet.bottom - vp.height) < 2 && sheet.w === vp.width, sheet);
-  check('touch open does not focus search (no keyboard over the sheet)', (await activeInfo(p)).tag !== 'INPUT');
+  const fa = await activeInfo(p);
+  check('touch open focuses the dialog, not search (no keyboard over the sheet)', fa.tag !== 'INPUT' && fa.cls.includes('mc-ins-pop'), fa);
+  check('sheet is aria-modal and locks background scroll', await p.evaluate(() => document.querySelector('.mc-ins-pop').getAttribute('aria-modal') === 'true' && getComputedStyle(document.querySelector('.mc-main')).overflowY === 'hidden'));
   const anchorBox = await plus.boundingBox();
   check('insertion point visible above the sheet', anchorBox && anchorBox.y >= 0 && anchorBox.y + anchorBox.height <= sheet.top, { anchorBox, sheetTop: sheet.top });
   await shot(p, `09-390-sheet-${mode}`, `mobile-390-${mode}-sheet`);
@@ -272,13 +347,14 @@ for (const mode of ['light', 'dark']) {
   check('sheet tap inserts after the anchor block', ids2.indexOf(now2) === ids2.indexOf(now) + 1);
   check('inserted block is in view', await inView(p.locator(`.mc-block[data-id="${now2}"]`), vp.height));
   // search in Japanese on the phone
-  await p.locator(`.mc-block[data-id="${now2}"] > .mc-ins-after .mc-ins-btn`).tap();
+  await p.locator(`.mc-block[data-id="${now2}"] > .mc-chrome [data-act="insert"]`).tap();
   await p.locator('.mc-ins-input').tap();
   await p.keyboard.type('しゃしん');
   check('ja reading "しゃしん" finds 画像', await p.locator('.mc-ins-opt.on').getAttribute('data-ins-item') === 'block:image');
   if (mode === 'light') await shot(p, '10-390-search-ja', 'mobile-390-light-search-ja');
   await p.locator('.mc-ins-x').tap();
-  check('close button closes the sheet', !(await popOpen(p)) && await p.locator('.mc-ins-backdrop').count() === 0);
+  check('the editor itself never shifted inside the host page (no scrollIntoView on host containers)', (await rootTop()) === top0, { top0, now: await rootTop() });
+  check('close button closes the sheet and unlocks scroll', !(await popOpen(p)) && await p.locator('.mc-ins-backdrop').count() === 0 && await p.evaluate(() => getComputedStyle(document.querySelector('.mc-main')).overflowY !== 'hidden'));
   check('no horizontal page scroll at 390', !(await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)));
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
@@ -289,8 +365,7 @@ section = 'shots';
 {
   const { p, ctx } = await fresh({ q: '?lang=ja&mode=dark', locale: 'ja-JP' });
   const a = p.locator('.mc-block').nth(2);
-  await a.hover();
-  await a.locator(':scope > .mc-ins-after .mc-ins-btn').click();
+  await edgeOpen(p, a);
   await shot(p, '11-desktop-dark-popover', 'desktop-dark-popover');
   await p.keyboard.type('列');
   await shot(p, '12-desktop-dark-search', 'desktop-dark-search-ja');

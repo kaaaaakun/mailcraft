@@ -15,6 +15,27 @@ export type InsertAt = { kind: 'col'; colId: string; index: number } | { kind: '
 /** Options for an insertion. `focus`: move keyboard focus to the new item (inserter / keyboard); palette clicks keep it on the tile. */
 export interface InsertOptions { focus?: boolean }
 
+/**
+ * Scroll `el` into view inside the editor only: the nearest scrollable ancestor below `root` (canvas area, or the stacked main pane).
+ * Never `el.scrollIntoView()`, which also scrolls the host page's `overflow:hidden` containers and shifts the whole editor.
+ */
+export function scrollWithinEditor(el: HTMLElement, root: HTMLElement, place: 'center' | 'start' = 'center'): boolean {
+  let sc = el.parentElement;
+  while (sc && sc !== root) {
+    const oy = getComputedStyle(sc).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && sc.scrollHeight > sc.clientHeight) break;
+    sc = sc.parentElement;
+  }
+  if (!sc || sc === root) return false;
+  const r = el.getBoundingClientRect();
+  const s = sc.getBoundingClientRect();
+  const delta = place === 'start' ? r.top - s.top - 40 : r.top + r.height / 2 - (s.top + s.height / 2);
+  const top = Math.max(0, sc.scrollTop + delta);
+  if (typeof sc.scrollTo === 'function') sc.scrollTo({ top, behavior: reducedMotion() ? 'auto' : 'smooth' });
+  else sc.scrollTop = top;
+  return true;
+}
+
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
@@ -74,7 +95,7 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     const top = Math.max(0, wrap.height ? wrap.top : 0) + 36; // room for the floating toolbar above the item
     const bottom = Math.min(vh, wrap.height ? wrap.bottom : vh);
     const visible = r.height > 0 && r.top >= top && r.bottom <= bottom;
-    if (!visible && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: r.height > bottom - top ? 'start' : 'center', inline: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    if (!visible) scrollWithinEditor(el, ctx.dom.root, r.height > bottom - top ? 'start' : 'center');
     el.classList.remove('mc-just-added');
     void el.offsetWidth; // restart the animation
     el.classList.add('mc-just-added');
@@ -83,7 +104,6 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
   /** Insert a new block at `at`, select it, scroll it into view and announce its position. */
   function insertBlockAt(type: BlockType, at: InsertAt, opts: InsertOptions = {}): Block {
     const block = createBlock(type, labels());
-    if (opts.focus) state.focusOverride = itemKey(block.id);
     store.change((d) => {
       const where = resolveAt(d, at);
       if (where.kind === 'col' && insertBlock(d, where.colId, where.index, block)) return;
@@ -91,7 +111,7 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
       row.columns[0].blocks.push(block);
       insertRow(d, where.kind === 'row' ? where.index : d.rows.length, row);
     });
-    if (opts.focus) state.focusOverride = itemKey(block.id);
+    if (opts.focus) state.focusOverride = itemKey(block.id); // consumed by the re-render that the selection below triggers
     selectBlock(block);
     reveal(block.id);
     announce(t('annInserted', { name: t(BLOCK_LABEL[type]), ...positionOf(block.id) }));
@@ -101,7 +121,6 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
   /** Insert a new row with `ratios` (after the column's row for a `col` target), select it, scroll it into view and announce it. */
   function insertRowAt(ratios: number[], at: InsertAt, opts: InsertOptions = {}) {
     const row = createRow(ratios);
-    if (opts.focus) state.focusOverride = itemKey(row.id);
     store.change((d) => {
       const where = resolveAt(d, at);
       let index = d.rows.length;
@@ -109,7 +128,7 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
       else { const c = findColumn(d, where.colId); if (c) index = d.rows.indexOf(c.row) + 1; }
       insertRow(d, index, row);
     });
-    if (opts.focus) state.focusOverride = itemKey(row.id);
+    if (opts.focus) state.focusOverride = itemKey(row.id); // consumed by the re-render that the selection below triggers
     store.select({ kind: 'row', id: row.id });
     reveal(row.id);
     const rows = store.design.rows;
