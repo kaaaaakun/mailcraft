@@ -189,7 +189,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, upload: upload.uploadFile, announce: notice.announce };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));

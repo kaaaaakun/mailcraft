@@ -149,6 +149,12 @@ export interface CustomBlockDefinition<A extends Attrs = Attrs> {
   render(attrs: A, ctx: CustomRenderCtx): SafeHtml;
   plainText?(attrs: A, ctx: CustomPlainTextCtx): string | readonly string[];
   audit?(attrs: A, ctx: CustomAuditCtx): void;
+  /**
+   * Which inherited colors the output relies on (dark mode, issue #59): `text` when it shows text without its own color,
+   * `link` when it has links without their own color. Default (omitted or failing): both, i.e. the dark-mode default
+   * colors are emitted wherever the block sits on a dark background (always safe, a few bytes more).
+   */
+  inheritsColor?(attrs: A): { text?: boolean; link?: boolean };
 }
 
 export interface DefineBlocksOptions {
@@ -386,6 +392,13 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
         const lines = typeof r === 'string' ? env.line(r) : Array.isArray(r) ? r.filter((l) => typeof l === 'string') : [];
         return lines.flatMap((l) => l.split(/\r?\n/));
       } catch { return []; }
+    },
+    inheritsColor(b) {
+      if (typeof def.inheritsColor !== 'function') return { text: true, link: true };
+      try {
+        const r = def.inheritsColor(attrsOf(b) as never);
+        return { text: r?.text === true, link: r?.link === true };
+      } catch { return { text: true, link: true }; }
     },
     audit(b, locale) {
       if (typeof def.audit !== 'function') return [];

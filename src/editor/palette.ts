@@ -1,12 +1,8 @@
-import type { BlockType } from '../core/types.js';
 import { h } from './dom.js';
-import { icon } from './icons.js';
-import { BLOCK_ICON, BLOCK_LABEL, LAYOUTS, layoutPreview } from './panel.js';
+import { LAYOUTS, layoutPreview } from './panel.js';
 import type { Actions } from './actions.js';
 import type { Dnd } from './dnd.js';
 import type { EditorCtx, Payload } from './context.js';
-
-const BLOCK_TYPES: BlockType[] = ['text', 'heading', 'image', 'button', 'divider', 'spacer', 'html'];
 
 /** The "add" tiles of the left sidebar: content blocks and row layouts. Click adds, drag drops onto the canvas. */
 export function createPalette(ctx: EditorCtx, deps: { actions: Pick<Actions, 'addBlockByClick' | 'addRowByClick'>; dnd: Pick<Dnd, 'begin' | 'clearDrag'> }) {
@@ -26,8 +22,9 @@ export function createPalette(ctx: EditorCtx, deps: { actions: Pick<Actions, 'ad
   function renderContentTab() {
     return h('div', { class: 'mc-panel-inner' },
       h('p', { class: 'mc-hint' }, t('paletteContentHint')),
-      h('div', { class: 'mc-palette' }, ...BLOCK_TYPES.map((bt) =>
-        paletteItem(icon(BLOCK_ICON[bt], 26), t(BLOCK_LABEL[bt]), { 'data-block-type': bt }, { kind: 'new-block', type: bt }, () => addBlockByClick(bt)))));
+      // built-ins, then this editor's custom blocks (EditorOptions.blocks)
+      h('div', { class: 'mc-palette' }, ...ctx.blocks.types().map((bt) =>
+        paletteItem(ctx.blocks.icon(bt, 26), ctx.blocks.name(bt), { 'data-block-type': bt, ...(ctx.blocks.isCustom(bt) ? { 'data-custom': '' } : {}) }, { kind: 'new-block', type: bt } as Payload, () => addBlockByClick(bt), ctx.blocks.description(bt) || ctx.blocks.name(bt)))));
   }
 
   function renderRowsTab() {

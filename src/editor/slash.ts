@@ -1,6 +1,6 @@
 import { findBlock, insertBlock, insertRow, removeBlock, removeRow } from '../core/ops.js';
 import { sanitizeRichText } from '../core/sanitize.js';
-import { createBlock, createRow } from '../core/defaults.js';
+import { createRow } from '../core/defaults.js';
 import type { Block } from '../core/types.js';
 import type { Actions } from './actions.js';
 import type { EditorCtx } from './context.js';
@@ -172,7 +172,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     end();
     const empty = isEmptyRich(el);
     const html = empty ? '' : cleanRichHtml(sanitizeRichText(el.innerHTML));
-    const name = item.blockType ? BLOCK_LABEL[item.blockType] : 'rowName';
+    const name = item.blockType ? ((BLOCK_LABEL as Record<string, string | undefined>)[item.blockType] ?? item.blockType) : 'rowName'; // a plugin type is resolved by formatLabel
     let newId = '';
     let newBlock: Block | null = null;
     store.change((d) => {
@@ -181,7 +181,8 @@ export function createSlash(ctx: EditorCtx, deps: {
       if (loc.block.type === 'text') loc.block.html = html;
       const rowIndex = d.rows.indexOf(loc.row);
       if (item.blockType) {
-        const block = createBlock(item.blockType, { text: t('defaultText'), heading: t('defaultHeading'), button: t('defaultButton') });
+        const block = ctx.blocks.create(item.blockType, { text: t('defaultText'), heading: t('defaultHeading'), button: t('defaultButton') });
+        if (!block) return;
         newBlock = block;
         newId = block.id;
         if (empty) { removeBlock(d, id); insertBlock(d, loc.column.id, loc.index, block); } else insertBlock(d, loc.column.id, loc.index + 1, block);
@@ -211,7 +212,7 @@ export function createSlash(ctx: EditorCtx, deps: {
       const rows = store.design.rows;
       return { n: rows.findIndex((x) => x.id === newId) + 1, total: rows.length };
     })();
-    deps.announce(t('annInserted', { name: t(name), ...total }));
+    deps.announce(t('annInserted', { name: item.blockType ? ctx.blocks.name(item.blockType) : t('rowName'), ...total }));
   }
 
   /** Text blocks only (headings are one plain line; a `/` there is just a character). Called by text-edit for each live editable. */

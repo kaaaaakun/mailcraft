@@ -33,6 +33,8 @@ export interface CompiledBlock {
   html(b: CustomBlock, x: ExportCtx | undefined, canvasWidth?: number): string;
   plainText(b: CustomBlock, env: PlainTextEnv): string[];
   audit(b: CustomBlock, locale: string): CustomAuditFinding[];
+  /** Inherited colors the output relies on (dark-mode defaults); `{ text: true, link: true }` unless the plugin says otherwise. */
+  inheritsColor(b: CustomBlock): { text: boolean; link: boolean };
 }
 
 /** Custom blocks for one editor / one render call. Create it with `defineBlocks([...])`. */

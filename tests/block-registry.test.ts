@@ -42,7 +42,7 @@ describe('block registry', () => {
     expect(normalizeBlock(b)).toEqual(b);
     expect(validateDesign({ rows: [{ ratios: [1], columns: [{ blocks: [b] }] }] }).ok).toBe(true);
     for (const sec of BLOCK_PANELS[type]) for (const f of sec.fields) if ('key' in f) expect(b, `${type}.${f.key}`).toHaveProperty(f.key);
-    expect(def.render(b, undefined, false)).toBeTypeOf('string');
+    expect(def.render(b as never, undefined, false)).toBeTypeOf('string');
   });
 
   it('section ids are shared across types (the collapsed state of "Style" follows the user from block to block)', () => {

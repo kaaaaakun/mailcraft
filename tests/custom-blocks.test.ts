@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { auditDesign, createDesign, createRow, defineBlocks, normalizeDesign, renderHtml, renderPlainText, validateDesign, type CustomBlock, type CustomBlockDefinition, type Design } from '../src';
 import { productCard } from '../examples/plugins/acme-product-card';
 import { parseIcon } from '../src/core/blocks/custom';
-import { renderBlockContent } from '../src/core/render';
 
 const blocks = defineBlocks([productCard]);
 function withBlock(b: Partial<CustomBlock> & { type: string }): Design {
@@ -39,7 +38,7 @@ describe('custom blocks: core', () => {
   });
 
   it('non-namespaced unknown types are still dropped (unchanged behaviour)', () => {
-    expect(normalizeDesign(withBlock({ type: 'video' })).rows[0].columns[0].blocks).toHaveLength(0);
+    expect(normalizeDesign(withBlock({ type: 'video' as never })).rows[0].columns[0].blocks).toHaveLength(0);
   });
 
   it('attrs are normalized from the declaration; migrate runs for older versions', () => {
@@ -112,5 +111,21 @@ describe('custom blocks: core', () => {
     expect(renderHtml(d, { blocks })).toContain('Mug');
     expect(renderHtml(d, { blocks: other })).not.toContain('Mug');
     expect(renderHtml(d)).not.toContain('Mug');
+  });
+});
+
+describe('custom blocks: inheritsColor (dark-mode defaults, issue #59 / PR #60)', () => {
+  it('defaults to text + link, follows the plugin, and survives a throwing hook', () => {
+    const base = { title: 'X', attributes: { t: { type: 'string' as const, default: '' } }, render: (_a: unknown, c: { html: (s: TemplateStringsArray) => never }) => c.html`<p>x</p>` };
+    const reg = defineBlocks([
+      { ...base, type: 'acme/a' },
+      { ...base, type: 'acme/b', inheritsColor: (a: { t: string }) => ({ text: a.t !== '' }) },
+      { ...base, type: 'acme/c', inheritsColor: () => { throw new Error('x'); } },
+    ] as never);
+    const blk = (type: string, t = '') => ({ id: 'b1', type, padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { t } }) as never;
+    expect(reg.get('acme/a')!.inheritsColor(blk('acme/a'))).toEqual({ text: true, link: true });
+    expect(reg.get('acme/b')!.inheritsColor(blk('acme/b'))).toEqual({ text: false, link: false });
+    expect(reg.get('acme/b')!.inheritsColor(blk('acme/b', 'hi'))).toEqual({ text: true, link: false });
+    expect(reg.get('acme/c')!.inheritsColor(blk('acme/c'))).toEqual({ text: true, link: true });
   });
 });

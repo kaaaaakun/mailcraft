@@ -4,6 +4,7 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { BLOCK_ICON, BLOCK_LABEL, LAYOUTS, layoutPreview } from './panel.js';
 import { scrollWithinEditor, type Actions, type InsertAt } from './actions.js';
+import { createEditorBlocks, type EditorBlocks } from './blocks.js';
 import type { EditorCtx } from './context.js';
 import { SHEET_BREAKPOINT } from './layout.js';
 
@@ -25,7 +26,10 @@ export interface InserterItem {
   group: InserterGroup;
   label: string;
   keywords: string[];
-  blockType?: BlockType;
+  /** A built-in type or a custom (plugin) type such as "acme/card". */
+  blockType?: string;
+  /** Short description (custom blocks; built-ins use the HINTS dictionary). */
+  hint?: string;
   ratios?: number[];
 }
 
@@ -133,11 +137,17 @@ const allLabels = (k: MessageKey, params?: Record<string, string | number>) =>
   Object.values(locales).map((m) => m[k].replace(/\{(\w+)\}/g, (_, p: string) => String(params?.[p] ?? '')));
 
 /** The insertable items with labels in the current UI language. Read from the existing block metadata (no registry yet, 0-7). */
-export function inserterItems(t: EditorCtx['t']): InserterItem[] {
+export function inserterItems(t: EditorCtx['t'], custom?: Pick<EditorBlocks, 'types' | 'isCustom' | 'name' | 'names' | 'keywords' | 'description'>): InserterItem[] {
   const blocks: InserterItem[] = BLOCK_TYPES.map((type) => ({
     id: `block:${type}`, group: 'blocks', label: t(BLOCK_LABEL[type]), blockType: type,
     keywords: [type, ...allLabels(BLOCK_LABEL[type]), ...BLOCK_KEYWORDS[type]],
   }));
+  // this editor's custom blocks (EditorOptions.blocks), after the built-ins: title in every language, keywords, type id
+  for (const type of custom?.types() ?? []) {
+    if (!custom!.isCustom(type)) continue;
+    blocks.push({ id: `block:${type}`, group: 'blocks', label: custom!.name(type), blockType: type, hint: custom!.description(type) || undefined,
+      keywords: [type, type.split('/')[1], ...custom!.names(type), ...custom!.keywords(type)] });
+  }
   const rows: InserterItem[] = LAYOUTS.map(({ ratios }) => {
     const n = ratios.length;
     const ratio = ratios.join(':');
@@ -182,6 +192,8 @@ export function createInserter(ctx: EditorCtx, deps: {
   /** The host's `layout.breakpoints.sheet` (0 = never a sheet). Default: `SHEET_BREAKPOINT`. */
   sheetBreakpoint?(): number;
 }) {
+  // (unit tests build a partial ctx: the built-in block types then)
+  const blocks = ctx.blocks ?? createEditorBlocks(undefined, () => ctx.i18n);
   const { t } = ctx;
   const { root, canvasWrap } = ctx.dom;
   const uid = `mc-ins-${++seq}`;
@@ -215,7 +227,7 @@ export function createInserter(ctx: EditorCtx, deps: {
   };
 
   function visibleItems(): InserterItem[] {
-    const all = inserterItems(t);
+    const all = inserterItems(t, blocks);
     if (query.trim().replace(/^\/+/, '')) return searchItems(all, query);
     if (opts.inline) return all;
     if (tab === 'patterns') return [];
@@ -228,16 +240,17 @@ export function createInserter(ctx: EditorCtx, deps: {
   function optionEl(item: InserterItem, i: number): HTMLElement {
     if (opts.inline) {
       // one row per option: icon (or the row layout's preview), label and a short hint, like a completion list
-      const hintKey = item.blockType ? HINTS[item.blockType] : undefined;
+      const hintKey = item.blockType ? (HINTS as Record<string, MessageKey | undefined>)[item.blockType] : undefined;
+      const hint = item.hint ?? (hintKey ? t(hintKey) : '');
       return h('div', {
         class: 'mc-ins-opt mc-ins-opt-row' + (i === active ? ' on' : ''), role: 'option', id: `${uid}-o${i}`, 'aria-selected': String(i === active), 'data-ins-item': item.id,
         'on:mousedown': (e: Event) => e.preventDefault(),
         'on:click': () => choose(item),
         'on:mousemove': () => { if (active !== i) setActive(i, false); },
-      }, h('span', { class: 'mc-ins-opt-ico' }, item.blockType ? icon(BLOCK_ICON[item.blockType], 18) : layoutPreview(item.ratios ?? [1])),
-      h('span', { class: 'mc-ins-opt-text' }, h('span', { class: 'mc-ins-opt-label' }, item.label), hintKey ? h('span', { class: 'mc-ins-opt-hint' }, t(hintKey)) : null));
+      }, h('span', { class: 'mc-ins-opt-ico' }, item.blockType ? blocks.icon(item.blockType, 18) : layoutPreview(item.ratios ?? [1])),
+      h('span', { class: 'mc-ins-opt-text' }, h('span', { class: 'mc-ins-opt-label' }, item.label), hint ? h('span', { class: 'mc-ins-opt-hint' }, hint) : null));
     }
-    const visual = item.blockType ? icon(BLOCK_ICON[item.blockType], 24) : layoutPreview(item.ratios ?? [1]);
+    const visual = item.blockType ? blocks.icon(item.blockType, 24) : layoutPreview(item.ratios ?? [1]);
     return h('div', {
       class: 'mc-ins-opt' + (i === active ? ' on' : ''), role: 'option', id: `${uid}-o${i}`, 'aria-selected': String(i === active), 'data-ins-item': item.id,
       // keep focus in the search box (the option is chosen on click)

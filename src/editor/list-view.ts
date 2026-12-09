@@ -3,7 +3,6 @@ import type { Block, Design } from '../core/types.js';
 import { h } from './dom.js';
 import { itemLabel } from './history.js';
 import { icon, type IconName } from './icons.js';
-import { BLOCK_ICON, BLOCK_LABEL } from './panel.js';
 import type { Actions } from './actions.js';
 import type { Dnd } from './dnd.js';
 import type { EditorCtx, ItemKind } from './context.js';
@@ -112,7 +111,7 @@ export function createListView(ctx: EditorCtx, deps: {
   const el = h('div', { class: 'mc-lv' });
 
   // ---------- naming ----------
-  function nodeName(d: Design, n: TreeNode): { icon: IconName; title: string; detail: string; label: string } {
+  function nodeName(d: Design, n: TreeNode): { icon: IconName | HTMLElement; title: string; detail: string; label: string } {
     if (n.kind === 'row') {
       const i = d.rows.findIndex((r) => r.id === n.id);
       const cols = d.rows[i].columns.length;
@@ -128,9 +127,9 @@ export function createListView(ctx: EditorCtx, deps: {
       return { icon: 'columns', title, detail, label: detail ? `${title}, ${detail}` : title };
     }
     const b = findBlock(d, n.id)!.block;
-    const type = t(BLOCK_LABEL[b.type]);
+    const type = ctx.blocks.name(b.type);
     const snip = blockSnippet(b);
-    return { icon: BLOCK_ICON[b.type], title: type, detail: snip, label: snip ? t('lvBlockName', { type, text: snip }) : type };
+    return { icon: ctx.blocks.icon(b.type, 16), title: type, detail: snip, label: snip ? t('lvBlockName', { type, text: snip }) : type };
   }
 
   const selectedId = () => (store.selection.kind === 'body' ? null : store.selection.id);
@@ -157,7 +156,7 @@ export function createListView(ctx: EditorCtx, deps: {
     title.textContent = name.title;
     const detail = h('span', { class: 'mc-lv-detail' });
     detail.textContent = name.detail;
-    const line = h('div', { class: 'mc-lv-line', style: `--mc-lv-depth:${n.level - 1}`, title: name.label }, toggle, icon(name.icon, 16), h('span', { class: 'mc-lv-name' }, title, detail));
+    const line = h('div', { class: 'mc-lv-line', style: `--mc-lv-depth:${n.level - 1}`, title: name.label }, toggle, typeof name.icon === 'string' ? icon(name.icon, 16) : name.icon, h('span', { class: 'mc-lv-name' }, title, detail));
     const item: HTMLElement = h('li', {
       class: 'mc-lv-node' + (selected ? ' selected' : ''), role: 'treeitem', 'aria-level': String(n.level), 'aria-setsize': String(setsize), 'aria-posinset': String(posinset),
       'aria-label': name.label, 'aria-selected': n.kind === 'column' ? null : String(selected), ...(parent ? { 'aria-expanded': String(open) } : {}),
