@@ -15,4 +15,6 @@
 @import './shortcuts.css';
 @import './preview.css';
 @import './text-toolbar.css';
+@import './history.css';
+@import './bottom-sheet.css';
 @import './inserter.css';

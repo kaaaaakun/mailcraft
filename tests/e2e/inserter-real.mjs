@@ -404,6 +404,80 @@ for (const mode of ['light', 'dark']) {
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- 4b. with the properties bottom sheet (#35) and touch drags
+section = 'sheets';
+{
+  const vp = { width: 390, height: 844 };
+  const { p, ctx, errors } = await fresh({ vp, touch: true });
+  const sheetState = () => p.evaluate(() => document.querySelector('.mc-root').dataset.sheet ?? null);
+  const blk = p.locator('.mc-block').nth(1);
+  await blk.scrollIntoViewIfNeeded();
+  await blk.tap();
+  await p.waitForTimeout(450);
+  const s0 = await sheetState();
+  check('selecting a block raises the properties sheet', s0 === 'half' || s0 === 'full', s0);
+  const plus = p.locator('.mc-block.selected > .mc-chrome [data-act="insert"]');
+  const plusKey = await plus.getAttribute('data-ins');
+  await plus.tap();
+  await p.waitForTimeout(350);
+  const g = await p.evaluate(() => {
+    const pop = document.querySelector('.mc-ins-pop'), panel = document.querySelector('.mc-panel'), root = document.querySelector('.mc-root');
+    const pr = pop.getBoundingClientRect(), sr = panel.getBoundingClientRect(), rr = root.getBoundingClientRect();
+    const x = pr.left + pr.width / 2, y = Math.max(pr.top, sr.top) + 20; // a point where both sheets overlap
+    const hit = document.elementFromPoint(x, y);
+    return { sheet: pop.classList.contains('mc-ins-sheet'), onTop: !!hit?.closest('.mc-ins-pop'), bottomGap: Math.round(rr.bottom - pr.bottom), inPop: !!document.activeElement?.closest('.mc-ins-pop'),
+      popInert: !!pop.closest('[inert]'), z: [getComputedStyle(pop).zIndex, getComputedStyle(panel).zIndex] };
+  });
+  check('inserter sheet is drawn above the properties sheet', g.sheet && g.onTop, g);
+  check('inserter sheet sits on the editor bottom edge', Math.abs(g.bottomGap) <= 1, g);
+  check('focus is inside the inserter (not inert)', g.inPop && !g.popInert, g);
+  check('the properties sheet keeps its state under the inserter', (await sheetState()) === s0);
+  await shot(p, '09-390-two-sheets', null);
+  await p.keyboard.press('Escape');
+  await p.waitForTimeout(200);
+  const back = await activeInfo(p);
+  check('Esc closes the inserter first; the properties sheet is untouched', !(await popOpen(p)) && (await sheetState()) === s0, { s: await sheetState() });
+  check('focus returns to the toolbar + after Esc', back.ins === plusKey, back);
+  check('no page errors (sheets)', errors.length === 0, errors);
+  await ctx.close();
+}
+{
+  // touch drag (dnd.ts mc:dragstart / mc:dragend) closes the inserter and keeps every + inert until the drop, pointer moves included
+  const { p, ctx, errors } = await fresh({ vp: { width: 1000, height: 768 }, touch: true });
+  const cdp = await ctx.newCDPSession(p);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const order = () => p.evaluate(() => Array.from(document.querySelectorAll('.mc-block')).map((e) => e.dataset.id));
+  const a = p.locator('.mc-block').nth(2);
+  await a.scrollIntoViewIfNeeded();
+  await a.tap();
+  await p.waitForTimeout(300);
+  await p.locator('.mc-block.selected > .mc-chrome [data-act="insert"]').tap();
+  await p.waitForTimeout(300);
+  check('touch (1000px): popover open', await popOpen(p));
+  const o0 = await order();
+  const src = await p.locator('.mc-block').nth(0).boundingBox();
+  const dst = await p.locator('.mc-block').nth(3).boundingBox();
+  const sx = src.x + src.width / 2, sy = src.y + src.height / 2;
+  await touch('touchStart', sx, sy);
+  await p.waitForTimeout(550);
+  const ty = dst.y + dst.height * 0.8;
+  for (let i = 1; i <= 10; i++) { await touch('touchMove', sx, sy + (ty - sy) * i / 10); await p.waitForTimeout(30); }
+  const during = await p.evaluate(() => {
+    const root = document.querySelector('.mc-root');
+    const strip = document.querySelector('.mc-block .mc-ins-after .mc-ins-btn');
+    return { lifted: !!document.querySelector('.mc-lifted'), dragging: root.classList.contains('mc-ins-dragging'), pe: getComputedStyle(strip).pointerEvents, pop: !!document.querySelector('.mc-ins-pop') };
+  });
+  check('touch drag: the inserter is closed', !during.pop, during);
+  check('touch drag: every + is inert while the finger moves', during.lifted && during.dragging && during.pe === 'none', during);
+  await touch('touchEnd');
+  await p.waitForTimeout(300);
+  const o1 = await order();
+  check('touch drag: the block moved', JSON.stringify(o1) !== JSON.stringify(o0), o1.slice(0, 5));
+  check('touch drag end: the + controls work again', !(await p.evaluate(() => document.querySelector('.mc-root').classList.contains('mc-ins-dragging'))));
+  check('no page errors (touch drag)', errors.length === 0, errors);
+  await ctx.close();
+}
+
 // ---------------------------------------------------------------- 5. screenshots for the docs (desktop dark, ja)
 section = 'shots';
 {

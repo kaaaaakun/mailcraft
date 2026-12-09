@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { BLOCK_ICON, BLOCK_LABEL, LAYOUTS, layoutPreview } from './panel.js';
 import { scrollWithinEditor, type Actions, type InsertAt } from './actions.js';
 import type { EditorCtx } from './context.js';
+import { SHEET_BREAKPOINT } from './layout.js';
 
 /**
  * Block inserter (ROADMAP 1-1): the searchable "add" popover opened by the canvas `+` buttons, the empty-column / empty-canvas
@@ -144,7 +145,7 @@ export function inserterItems(t: EditorCtx['t']): InserterItem[] {
 
 // ---------- popover ----------
 
-const NARROW = 560; // below this editor / viewport width the popover is a bottom sheet
+const NARROW = SHEET_BREAKPOINT; // below this editor / viewport width the popover is a bottom sheet (same breakpoint as the properties sheet)
 const COLS: Record<InserterGroup, number> = { blocks: 3, rows: 2 }; // grid columns (must match inserter.css)
 let seq = 0;
 
@@ -498,14 +499,23 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     renderBody();
   }
 
-  // While anything is dragged (palette tile, handle, OS file), the `+` controls are inert so drop targets are exactly as before.
+  // While anything is dragged the `+` controls are inert so drop targets are exactly as before, and an open popover closes.
+  // Internal drags (palette tile, block / row handle, list item; mouse HTML5 and touch / pen alike) come from dnd.ts as
+  // `mc:dragstart` / `mc:dragend`. A file dragged in from the OS only shows up as HTML5 `dragenter` and ends with `drop` / `dragend`
+  // (or, if it leaves the window, with the next `pointermove`, which never fires during a native drag).
+  let internal = false;
   const dragOn = () => { if (!root.classList.contains('mc-ins-dragging')) { root.classList.add('mc-ins-dragging'); close({ cancelled: true, restoreFocus: false }); } };
   const dragOff = () => root.classList.remove('mc-ins-dragging');
-  root.addEventListener('dragstart', dragOn, true);
-  root.addEventListener('dragenter', dragOn, true);
-  document.addEventListener('dragend', dragOff, true);
-  document.addEventListener('drop', dragOff, true);
-  root.addEventListener('pointermove', dragOff, { passive: true }); // never fires during a native drag: clears a drag that left the window
+  const onMcDragStart = () => { internal = true; dragOn(); };
+  const onMcDragEnd = () => { internal = false; dragOff(); };
+  const onOsDragEnter = () => { if (!internal) dragOn(); };
+  const onOsDragEnd = () => { if (!internal) dragOff(); };
+  root.addEventListener('mc:dragstart', onMcDragStart);
+  root.addEventListener('mc:dragend', onMcDragEnd);
+  root.addEventListener('dragenter', onOsDragEnter, true);
+  document.addEventListener('dragend', onOsDragEnd, true);
+  document.addEventListener('drop', onOsDragEnd, true);
+  root.addEventListener('pointermove', onOsDragEnd, { passive: true });
 
   return {
     open, close: () => close({ cancelled: true }), isOpen, setQuery, handleKey,
@@ -513,11 +523,12 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     target: (): InsertAt | undefined => (pop ? at : undefined),
     destroy: () => {
       close({ silent: true, restoreFocus: false });
-      root.removeEventListener('dragstart', dragOn, true);
-      root.removeEventListener('dragenter', dragOn, true);
-      root.removeEventListener('pointermove', dragOff);
-      document.removeEventListener('dragend', dragOff, true);
-      document.removeEventListener('drop', dragOff, true);
+      root.removeEventListener('mc:dragstart', onMcDragStart);
+      root.removeEventListener('mc:dragend', onMcDragEnd);
+      root.removeEventListener('dragenter', onOsDragEnter, true);
+      root.removeEventListener('pointermove', onOsDragEnd);
+      document.removeEventListener('dragend', onOsDragEnd, true);
+      document.removeEventListener('drop', onOsDragEnd, true);
     },
   };
 }

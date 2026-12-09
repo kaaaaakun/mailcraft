@@ -74,6 +74,7 @@ interface EditorOptions {
   layout?: MailcraftLayoutInput;                 // see Layout
   onLayoutChange?: (mode: 'wide' | 'compact' | 'stacked') => void;
   statusBar?: boolean;                           // false hides the selection breadcrumb under the canvas (default true)
+  onHistoryChange?: (history: EditorHistory) => void; // new step / undo / redo / jump / load (not per keystroke)
 }
 
 interface EditorInstance {
@@ -81,6 +82,8 @@ interface EditorInstance {
   loadDesign(design: Design): void;
   exportHtml(opts?: { title?: string; trustedHtml?: boolean }): string; // other Export options pass through at runtime
   undo(): void; redo(): void;
+  getHistory(): EditorHistory;                    // { entries: { label, time }[] oldest first, index = steps applied }
+  goToHistory(index: number): void;               // jump to a step (0 = as loaded), one change notification
   setTheme(theme: Partial<MailcraftTheme>): void;
   getTheme(): ResolvedTheme;                      // resolved theme incl. derived `vars`, `palette`, `warnings`
   getBrandPalette(): BrandPalette;                // resolved brand colors + derived tints (experimental)
@@ -93,8 +96,14 @@ interface EditorInstance {
 }
 ```
 
-Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `renderHtmlWithReport`, `GMAIL_CLIP_BYTES`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
+Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `renderHtmlWithReport`, `GMAIL_CLIP_BYTES`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `EditorHistory`, `HistoryLabel`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
 Starter templates are a separate entry: `import { starterTemplates, createFromTemplate, getStarterTemplate, TEMPLATE_MERGE_TAGS } from 'mailcraft/templates'` (see below).
+
+### Undo history
+
+Every undo step has a label ("Add button", "Delete row", "Edit text", "Change color", ...; translated, en / ja built in). The undo / redo buttons name the step in their tooltip and accessible name ("Undo: Add button"), and the **History** button next to them opens a list of all steps (newest first, with times). Choosing a step (click, or `Up` / `Down` / `Home` / `End` then `Enter` / `Space`) jumps there by undoing / redoing in one go; `Esc` closes the list. History keeps 100 steps; typing and slider drags within 800 ms are one step.
+
+Labels are inferred from the change itself, so custom code calling the editor's store gets them too. `getHistory()` returns the translated labels; `onHistoryChange` (and `history:changed` in the embed SDK) reports changes to the list.
 
 ## Layout
 
@@ -103,17 +112,19 @@ The three panes adapt to the width of the **editor's own container** (observed w
 | Resolved (`data-layout`) | Container width (default) | Arrangement |
 |---|---|---|
 | `wide` | >= 1100px | palette (264px) / canvas / properties (320px) |
-| `compact` | 820-1100px | palette becomes a 92px icon rail (drag and click still work), slimmer properties panel |
+| `compact` | 820-1100px | a narrow rail of tabs; **Content / Rows open the palette as a flyout** beside it (overlay, the canvas keeps its width), slimmer properties panel |
 | `stacked` | < 820px | palette strip on top, canvas, properties below; the area scrolls |
+| `stacked` + `data-sheet` | <= 600px | as stacked, but the properties panel is a **bottom sheet** and the palette strip stays at the top while the canvas scrolls |
 
 ```ts
 const editor = createEditor(el, {
   layout: {
     mode: 'auto',                                   // 'auto' (default) | 'split' | 'compact' | 'stacked'
-    breakpoints: { compact: 1100, stacked: 820 },   // container px, used by 'auto'
+    breakpoints: { compact: 1100, stacked: 820, sheet: 600 }, // container px; `sheet`: bottom sheet in stacked at <= this (0 = off)
     sidebars: { left: true, right: true },          // false hides a pane
     leftWidth: 264,                                 // px, wide layout only; clamped to 160-480
     rightWidth: 320,                                // px; clamped to 240-560 (compact caps at 288)
+    paletteFlyout: true,                            // compact: palette as a flyout (default); false = the always-visible tile rail
   },
   onLayoutChange: (mode) => console.log(mode),      // 'wide' | 'compact' | 'stacked'
 });
@@ -127,6 +138,10 @@ editor.getResolvedLayout();                         // what is in effect right n
 - `sidebars.left: false` hides the palette. Click-to-add and drag-from-palette are then **not available**, but the canvas `+` inserter still is. `sidebars.right: false` hides the properties panel.
 - The resolved arrangement is exposed as `data-layout="wide|compact|stacked"` on `.mc-root`, so host CSS can react to it. Layout changes never re-render the canvas or lose the selection.
 - Without `ResizeObserver` (old browsers, jsdom) the editor falls back to re-measuring on window `resize`, and to `wide` when the width is unknown.
+- **Default behavior change (1-8).** With the defaults, an embedded editor now (a) shows the properties panel as a bottom sheet in a stacked container <= 600px, and (b) in the compact arrangement shows only tabs in the rail and opens the palette as a flyout, where the tiles used to be always visible. To keep the previous behavior pass `layout: { breakpoints: { sheet: 0 }, paletteFlyout: false }` (either one alone opts out of just that part). `SHEET_BREAKPOINT` (600) is exported from `src/editor/layout.ts` for UI that should switch at the same width.
+- **Compact flyout.** The palette opens from the rail's Content / Rows tab (`aria-expanded` on the tab) and closes on a second press of the tab, `Esc` (focus returns to the tab), a press outside, after a tile adds something (focus moves to the new selection), and when a drag from it ends. While a tile is dragged the flyout fades and lets the pointer through to the canvas.
+- **Bottom sheet** (stacked, container <= `breakpoints.sheet`; `data-sheet="peek|half|full"` on the root). The panel overlays the editor's bottom with three snap points: `peek` (a 72px strip with the panel title), `half` (50% of the editor) and `full` (everything below the top bar). Drag the handle and release to snap; a fast swipe moves one step; a swipe down from `peek` dismisses (deselects). A tap on the handle toggles peek / half; with the keyboard the handle is a button (`Enter` / `Space` toggle, `Up` / `Down` step). Selecting a block or row raises a peeking sheet to `half` and scrolls the selection into the visible band above it; deselecting lowers it. In `full` the sheet is a modal dialog: the rest of the editor (top toolbar, palette, canvas) is `inert` and focus moves into the sheet. `Esc` anywhere in an open sheet collapses it to `peek` (focus on the handle); at `peek`, `Esc` goes on to the editor (deselect). The handle's accessible name includes the current state.
+- **Touch and pen drag & drop** (Pointer Events; the mouse keeps HTML5 drag & drop). Long-press a block, a row or a palette tile (400 ms) to pick it up, or drag a selected item's handle right away. The item lifts, a label follows the finger, the usual drop indicator shows the target, and the editor auto-scrolls when the finger is near its top or bottom edge. Release to drop; `Esc`, a cancelled touch or a release outside the canvas cancels. A quick swipe without the long press scrolls as usual. For the length of a touch gesture the tile / handle under the finger is not `draggable`, so the browser's own long-press drag (iOS / iPadOS) does not take over; the mouse keeps HTML5 drag & drop.
 - The demo accepts `?layout=auto|split|compact|stacked`, `?left=0`, `?right=0` and `?width=<px>` (simulates a narrow container).
 
 ## Theming
@@ -478,6 +493,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | Keys | Action |
 |---|---|
 | `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+Y` | Undo, redo, redo (editor history; also while editing canvas text, but not in text inputs) |
+| History list: `Up` / `Down`, `Home` / `End`, `Enter` / `Space`, `Esc` | Move between steps, jump to the focused step (the list stays open), close and return to the History button |
 | `Delete` / `Backspace` | Delete the **selected** block or row (a focused but unselected one is never deleted). Only when focus is on the canvas (the selected block / row or its toolbar), on nothing, or on the editor itself after a click in the canvas area. Not while typing, not from panel / sidebar / top-bar controls, and not after clicking their empty space |
 | `Esc` | While editing text: stop editing and keep the block selected (focus moves to the block, so `Ctrl/Cmd+C` / `Delete` now act on the whole block). Otherwise: deselect (the right panel returns to the email settings). Closes the shortcuts dialog when it is open |
 | `Ctrl/Cmd+C`, `Ctrl/Cmd+X` | Copy / cut the selected block or row. Same focus rule as `Delete`; while editing text, in form fields, or with a text selection on the page, the browser's normal copy / cut is kept |

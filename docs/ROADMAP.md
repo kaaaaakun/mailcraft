@@ -16,8 +16,10 @@
 | 🔄 PR 作成済み | **0-3 split-editor + 0-5 split-styles**(`refactor/split-editor`。1 本にまとめた。分割後のファイル一覧は ARCHITECTURE.md「エディタのモジュール構成」) |
 | 🔄 PR 作成済み | **1-6 list-view**(`feat/list-view`。左サイドバーの「リスト表示」タブ + キャンバス下のパンくず) |
 | 🔄 PR 作成済み | **1-7 clipboard-shortcuts**(`feat/clipboard-shortcuts`。ブロック / 行のコピー・切り取り・貼り付け、`Ctrl/Cmd+D`、Esc の段階的な解除、`?` のショートカット一覧) |
+| 🔄 PR 作成済み | **1-3 history-labels**(`feat/history-labels`。undo ステップのラベル(差分から自動推定)、undo/redo の tooltip、履歴ポップオーバーで任意の時点へ移動、`onHistoryChange` / `getHistory()` / `goToHistory()`、埋め込み SDK の `history:changed`) |
 | 🔄 PR 作成済み | **1-4 text-toolbar**(`feat/text-toolbar`。浮動書式バー・リンクポップオーバー・プレースホルダ。U3 / U4 に対応) |
 | 🔄 PR 作成済み | **1-1 block-inserter**(`feat/block-inserter`。`+` ボタン・検索付き挿入ポップオーバー・クリック追加の位置とスクロール。U1 の `+` 部分と U2 を解消。`/` は 1-2) |
+| 🔄 PR 作成済み | **1-8 layout-touch**(`feat/layout-touch`。狭い stacked のボトムシート、compact のパレット・フライアウト、タッチ / ペンの Pointer Events D&D) |
 | ⏳ 未着手 | 上記以外 |
 
 > 着手中の項目が所有するファイル(`src/core/render*`、埋め込み SDK の新規ファイル)を他の PR で触らないこと。
@@ -90,7 +92,7 @@
 | コピー&ペースト(ブロック) | ✅ 複製 | ✅ | ✅ 1-7 でブロック / 行のコピー・切り取り・貼り付け(別タブ・別エディタ間も可)、`Ctrl/Cmd+D` | 中 | 1-7 |
 | ブロックのロック / 権限 | ✅ Selectable / Draggable / Deletable / Locked など [U18] 💰 | ✅ `templateLock` / `lock` [W11] | ❌ | 中 | 4-6 |
 | 共同編集・コメント | ✅ 行・ブロック単位のコメント [U19] 💰 | ✅ Notes(WP 7.x)[W1] | ❌ | 中(将来) | 7-5 |
-| 狭い画面・タッチ | 🟨 | 🟨 | 🟨 stacked レイアウトはあるが操作が遠い | 中 | 1-8 |
+| 狭い画面・タッチ | 🟨 | 🟨 | ✅ 1-8 でボトムシート・compact のフライアウト・タッチ D&D | 中 | 1-8 |
 | アクセシビリティ | ❌(記載なし) | ✅ ガイドラインあり [W15] | 🟨 #10 で roving tabindex・aria-live | 中 | 1-x 全般 |
 
 ### 2.2 コンテンツ(ブロック・テンプレート・メディア)
@@ -325,7 +327,7 @@ flowchart LR
 | 1-5 | `feat/preview-iframe` | プレビューを **書き出し HTML を iframe(`sandbox`)で表示** する方式に変更。幅プリセット(デスクトップ 600+ / タブレット / モバイル 375)、**ダーク表示シミュレーション**、プレーンテキスト表示タブ(2-3 の後)、HTML サイズ表示(102KB 警告) | `src/editor/preview.ts`(新), `src/editor/toolbar.ts`, `styles/preview.css`(新) | 0-3, 0-5 | モバイル幅で `stackOnMobile` の行が縦積みになることを iframe 内で確認できる(U6)。iframe は `sandbox` で script 不可 | G1-C |
 | 1-6 | `feat/list-view` | **リストビュー**(行 → 列 → ブロックのツリー)とステータスバーの **パンくず**。ツリーで選択・ドラッグ並べ替え・名前表示 | `src/editor/list-view.ts`(新), `src/editor/statusbar.ts`(新), `styles/list-view.css`(新), `editor.ts`(組み立てに数行) | 0-3, 0-5 | キーボードで WAI-ARIA tree として操作できる。キャンバスとの選択同期(U8) | G1-C |
 | 1-7 | `feat/clipboard-shortcuts` 🔄 | ブロック / 行の **コピー&ペースト**(`Ctrl+C/V`、Design JSON 断片をクリップボードへ。別エディタ間でも可)、`Ctrl+D` 複製、`?` で **ショートカット一覧** | `src/editor/keyboard.ts`, `src/editor/shortcuts-help.ts`(新) | 0-3 | 貼り付けたブロックは ID を振り直し、`normalizeDesign` を通る(不正 JSON を拒否)。テキスト編集中は通常のコピペ | G1-A と並列可(keyboard.ts のみ) |
-| 1-8 | `feat/layout-touch` | 狭い画面: プロパティの **ボトムシート**、compact の **フライアウト**、**Pointer Events の DnD**(REQUIREMENTS-design O1〜O4 / P9) | `src/editor/layout.ts`, `src/editor/layout-controller.ts`, `src/editor/dnd.ts`(+ `palette.ts` の dragstart), `styles/layout.css` | 0-3, 0-5 | 390px で「追加 → 選択 → プロパティ変更」が縦スクロールなしで完結(U9)。タッチで並べ替えできる | G1-D |
+| 1-8 | `feat/layout-touch` 🔄 | 狭い画面: プロパティの **ボトムシート**、compact の **フライアウト**、**Pointer Events の DnD**(REQUIREMENTS-design O1〜O4 / P9) | `src/editor/layout.ts`, `src/editor/layout-controller.ts`, `src/editor/dnd.ts`(+ `palette.ts` の dragstart), `styles/layout.css` | 0-3, 0-5 | 390px で「追加 → 選択 → プロパティ変更」が縦スクロールなしで完結(U9)。タッチで並べ替えできる | G1-D |
 | 1-9 | `feat/autosave-revisions-hook` | ホストに保存を任せる **リビジョン API**: `onAutosave(design, meta)`(debounce)、`revisions: { list, load }` アダプタ、未保存時の離脱警告オプション | `src/editor/revisions.ts`(新), `src/index.ts`(export 1 行) | 1-3 | アダプタ未指定なら何もしない(後方互換)。デモでは localStorage 実装 | G1-B(1-3 の後) |
 
 ```

@@ -162,16 +162,16 @@ describe('inserting from the popover', () => {
     expect(allBlocks().some((b) => b.id === col.blocks[i + 1].id)).toBe(false);
   });
 
-  it('every block type can be inserted by clicking its option', () => {
+  // one case per type (each mounts its own editor): a single loop over all 7 re-renders the full sample design 14 times and
+  // could exceed the default 5s timeout on a loaded host
+  it.each(['text', 'heading', 'image', 'button', 'divider', 'spacer', 'html'])('block type %s can be inserted by clicking its option', (t) => {
     mount();
-    for (const t of ['text', 'heading', 'image', 'button', 'divider', 'spacer', 'html']) {
-      const n = allBlocks().length;
-      q('.mc-block > .mc-ins-after .mc-ins-btn').click();
-      q(`.mc-ins-opt[data-ins-item="block:${t}"]`).click();
-      expect(allBlocks()).toHaveLength(n + 1);
-      expect(allBlocks().find((b) => b.id === q('.mc-block.selected').dataset.id)!.type).toBe(t);
-    }
-  });
+    const n = allBlocks().length;
+    q('.mc-block > .mc-ins-after .mc-ins-btn').click();
+    q(`.mc-ins-opt[data-ins-item="block:${t}"]`).click();
+    expect(allBlocks()).toHaveLength(n + 1);
+    expect(allBlocks().find((b) => b.id === q('.mc-block.selected').dataset.id)!.type).toBe(t);
+  }, 15000);
 
   it('a row layout chosen from a block + goes right after that block\'s row', () => {
     mount();
@@ -436,8 +436,41 @@ describe('popover keyboard', () => {
     // (onCancel on drag is covered in the API tests below)
     expect(pop()).toBeNull();
     expect(q('.mc-root').classList.contains('mc-ins-dragging')).toBe(true);
-    document.dispatchEvent(new Event('dragend', { bubbles: true }));
+    q('[data-block-type="text"]').dispatchEvent(new Event('dragend', { bubbles: true }));
     expect(q('.mc-root').classList.contains('mc-ins-dragging')).toBe(false);
+  });
+
+  it('follows the editor drag lifecycle (mc:dragstart / mc:dragend, touch included); an OS file drag uses HTML5 events', () => {
+    mount();
+    const root = q('.mc-root');
+    q('.mc-ins-append').click();
+    root.dispatchEvent(new CustomEvent('mc:dragstart', { detail: { payload: { kind: 'move-block', id: 'x' }, input: 'touch' } }));
+    expect(pop()).toBeNull();
+    expect(root.classList.contains('mc-ins-dragging')).toBe(true);
+    root.dispatchEvent(new Event('pointermove')); // a touch drag moves the pointer: the + controls stay inert
+    document.dispatchEvent(new Event('drop', { bubbles: true }));
+    expect(root.classList.contains('mc-ins-dragging')).toBe(true);
+    root.dispatchEvent(new CustomEvent('mc:dragend', { detail: { input: 'touch' } }));
+    expect(root.classList.contains('mc-ins-dragging')).toBe(false);
+    // a file from the OS: dragenter -> inert, drop -> back
+    q('.mc-ins-append').click();
+    q('.mc-canvas').dispatchEvent(new Event('dragenter', { bubbles: true }));
+    expect(pop()).toBeNull();
+    expect(root.classList.contains('mc-ins-dragging')).toBe(true);
+    document.dispatchEvent(new Event('drop', { bubbles: true }));
+    expect(root.classList.contains('mc-ins-dragging')).toBe(false);
+  });
+
+  it('becomes a bottom sheet below the properties sheet breakpoint (SHEET_BREAKPOINT), a popover at and above it', async () => {
+    const { SHEET_BREAKPOINT } = await import('../src/editor/layout.js');
+    mount();
+    const root = q('.mc-root');
+    for (const [w, isSheet] of [[SHEET_BREAKPOINT - 1, true], [SHEET_BREAKPOINT, false]] as const) {
+      Object.defineProperty(root, 'clientWidth', { configurable: true, value: w });
+      q('.mc-ins-append').click();
+      expect(pop()!.classList.contains('mc-ins-sheet')).toBe(isSheet);
+      key(q('.mc-ins-input'), 'Escape');
+    }
   });
 
   it('follows the UI language', () => {
@@ -535,10 +568,10 @@ describe('inserter API (for the slash command, 1-2)', () => {
     const { root, ins } = setup();
     const onCancel = vi.fn();
     ins.open({ kind: 'row', index: 0 }, { focusSearch: false, onCancel });
-    root.dispatchEvent(new Event('dragstart', { bubbles: true }));
+    root.dispatchEvent(new CustomEvent('mc:dragstart', { detail: { payload: { kind: 'new-block', type: 'text' }, input: 'html5' } }));
     expect(ins.isOpen()).toBe(false);
     expect(onCancel).toHaveBeenCalledTimes(1);
-    root.dispatchEvent(new Event('pointermove'));
+    root.dispatchEvent(new CustomEvent('mc:dragend', { detail: { input: 'html5' } }));
     const onCancel2 = vi.fn();
     ins.open({ kind: 'row', index: 0 }, { focusSearch: false, onCancel: onCancel2 });
     ins.open({ kind: 'row', index: 1 }, { focusSearch: false });
