@@ -152,6 +152,13 @@ The renderer never emits a field from the JSON without validation or escaping:
 
 These guarantees concern output safety, not correctness: a design can be valid and still look bad. Validate then iterate.
 
+## Checking a design before sending
+
+`auditDesign(design, { locale, subject })` lists problems a human reviewer would flag: missing `alt`, links to `#`,
+placeholder text left in, missing preheader / unsubscribe link, low WCAG contrast, tiny fonts, oversized HTML (Gmail clips
+over 102KB), base64 images, `http://` URLs, unused or unreadable dark-mode colors. Run it on generated designs and fix every
+`error` and `warning` (each issue has a stable `code` and a `path` such as `rows[1].columns[0].blocks[2]`).
+
 ## Validating from code
 
 ```ts
