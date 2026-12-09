@@ -5,6 +5,7 @@
  * `sanitizeHtml` drops all comments (incl. `<!--[if mso]>`), and every value interpolated below is either a number,
  * a validated color, a validated font stack, or passed through `esc()`.
  */
+import { esc } from '../safe.js';
 
 /** Markup only Outlook (Word engine) sees. Other clients treat it as a comment. */
 export const msoOnly = (html: string) => `<!--[if mso]>${html}<![endif]-->`;
@@ -15,12 +16,20 @@ export const msoOnly = (html: string) => `<!--[if mso]>${html}<![endif]-->`;
  */
 export const notMso = (html: string) => `<!--[if !mso]><!-->${html}<!--<![endif]-->`;
 
-/** `<head>` additions for Outlook: 96 DPI (no image rescaling on high-DPI Windows), PNG support, exact line heights, safe font. */
+/** Class the renderer puts on the cells it owns (block `<td>`s, VML button labels) to give Outlook a resolvable font. */
+export const MSO_FONT_CLASS = 'mc-font';
+
+/**
+ * `<head>` additions for Outlook: 96 DPI (no image rescaling on high-DPI Windows), PNG support, exact line heights and
+ * a font stack Outlook can resolve. The font rule targets only `.mc-font` (renderer-owned cells): text without its own
+ * font inherits it, while a font the author set inline on a descendant (`<span style="font-family:…">`, `<font face>`,
+ * html block markup) still wins, because the `!important` rule does not match that element.
+ */
 export function msoHead(fontFamily: string): string {
   const font = msoFontStack(fontFamily);
   return msoOnly(
     `<noscript><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>` +
-      `<style>table,td,th,div,p,a,span,li,h1,h2,h3{mso-line-height-rule:exactly;}${font ? `table,td,th,div,p,a,span,li,h1,h2,h3,center{font-family:${font} !important;}` : ''}</style>`,
+      `<style>table,td,th,div,p,a,span,li,h1,h2,h3{mso-line-height-rule:exactly;}${font ? `.${MSO_FONT_CLASS}{font-family:${font} !important;}` : ''}</style>`,
   );
 }
 
@@ -41,9 +50,31 @@ export function msoFontStack(fontFamily: string): string {
 
 const hex2 = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
 
+/** CSS hue (deg default, or deg / rad / grad / turn) → fraction of a turn in [0, 1). */
+function hueTurns(h: string): number {
+  const n = parseFloat(h);
+  const unit = /[a-z]+$/i.exec(h)?.[0].toLowerCase() ?? 'deg';
+  const turns = unit === 'turn' ? n : unit === 'rad' ? n / (2 * Math.PI) : unit === 'grad' ? n / 400 : n / 360;
+  return ((turns % 1) + 1) % 1;
+}
+
+/** Alpha of a CSS color (1 when absent). */
+function alphaOf(v: string): number {
+  if (v === 'transparent') return 0;
+  const hex = /^#(?:[0-9a-f]{3}([0-9a-f])|[0-9a-f]{6}([0-9a-f]{2}))$/.exec(v);
+  if (hex) return parseInt(hex[1] ? hex[1] + hex[1] : hex[2], 16) / 255;
+  const fn = /^(?:rgb|hsl)a?\((.*)\)$/.exec(v);
+  if (fn) {
+    const parts = fn[1].split(/[\s,/]+/).filter(Boolean);
+    if (parts.length >= 4) return parts[3].endsWith('%') ? parseFloat(parts[3]) / 100 : parseFloat(parts[3]);
+  }
+  return 1;
+}
+
 /**
- * VML `fillcolor` / `strokecolor` understand `#rrggbb` and color names, not `rgba()` / `hsl()` / 4-8 digit hex.
- * Converts a validated CSS color to `#rrggbb` (alpha is dropped); unknown forms are returned unchanged (still a validated color).
+ * VML `fillcolor` / `color` understand `#rrggbb` and color names, not `rgba()` / `hsl()` / 4-8 digit hex.
+ * Converts a validated CSS color to `#rrggbb` (alpha is dropped; see `vmlFill` for transparent fills); unknown forms are
+ * returned unchanged (still a validated color).
  */
 export function vmlColor(c: string): string {
   const v = c.trim().toLowerCase();
@@ -56,7 +87,7 @@ export function vmlColor(c: string): string {
   if (m) return '#' + hex2(num(m[1], 255)) + hex2(num(m[2], 255)) + hex2(num(m[3], 255));
   m = /^hsla?\(\s*([^,\s/]+)[\s,]+([^,\s/]+)[\s,]+([^,\s/)]+)/.exec(v);
   if (m) {
-    const h = (((parseFloat(m[1]) % 360) + 360) % 360) / 360;
+    const h = hueTurns(m[1]);
     const s = Math.min(1, Math.max(0, parseFloat(m[2]) / 100));
     const l = Math.min(1, Math.max(0, parseFloat(m[3]) / 100));
     const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
@@ -70,12 +101,26 @@ export function vmlColor(c: string): string {
   return v;
 }
 
+/** VML fill attributes: `filled="f"` for a fully transparent color (`transparent`, alpha 0), else `fillcolor="#rrggbb"`. */
+export function vmlFill(c: string): string {
+  const v = c.trim().toLowerCase();
+  return alphaOf(v) === 0 ? 'filled="f"' : `fillcolor="${esc(vmlColor(v))}"`;
+}
+
 /**
- * Rough rendered width of a single line of text, used to size the VML button (VML needs a fixed width; too narrow
- * wraps the label, so this errs on the wide side). CJK / full-width characters count as 1em, everything else 0.62em.
+ * Rough rendered width of a single line of bold text, used to size the VML button (VML needs a fixed width; too
+ * narrow wraps the label, so this errs on the wide side). Per character, in em: CJK / full-width 1, `M W @` 0.95,
+ * `m w` 0.9, other upper case 0.75, space 0.3, everything else 0.62; plus 10% slack.
  */
 export function estimateTextWidth(text: string, fontSize: number): number {
   let em = 0;
-  for (const ch of text) em += /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/.test(ch) ? 1 : 0.62;
-  return Math.ceil(em * fontSize);
+  for (const ch of text) {
+    if (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(ch)) em += 1;
+    else if (/[MW@]/.test(ch)) em += 0.95;
+    else if (/[mw]/.test(ch)) em += 0.9;
+    else if (/\p{Lu}/u.test(ch)) em += 0.75;
+    else if (ch === ' ') em += 0.3;
+    else em += 0.62;
+  }
+  return Math.ceil(em * fontSize * 1.1);
 }
