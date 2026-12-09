@@ -107,7 +107,7 @@ const key = (el: HTMLElement, k: string, init: KeyboardEventInit = {}) => {
 const opts = () => Array.from(host.querySelectorAll('.mc-ins-opt')).map((o) => o.getAttribute('data-ins-item'));
 
 describe('slash command', () => {
-  it('opens an inline list for "/" in an empty text block; the editable is the combobox', async () => {
+  it('opens an inline list for "/" in an empty text block; the editable stays a multiline textbox with autocomplete attributes', async () => {
     mount();
     const el = await editText();
     caretToEnd(el);
@@ -116,9 +116,11 @@ describe('slash command', () => {
     expect(pop()!.classList.contains('mc-ins-inline')).toBe(true);
     expect(pop()!.classList.contains('mc-ins-sheet')).toBe(false);
     expect(opts()).toHaveLength(15); // blocks + row layouts
-    expect(el.getAttribute('role')).toBe('combobox');
+    expect(el.getAttribute('role')).toBe('textbox'); // never switched to combobox (screen readers would re-announce the field)
+    expect(el.getAttribute('aria-multiline')).toBe('true');
+    expect(el.getAttribute('aria-autocomplete')).toBe('list');
     expect(el.getAttribute('aria-expanded')).toBe('true');
-    expect(el.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(el.hasAttribute('aria-haspopup')).toBe(false);
     expect(document.getElementById(el.getAttribute('aria-controls')!)!.getAttribute('role')).toBe('listbox'); // the listbox, not a tabpanel
     expect(pop()!.hasAttribute('role')).toBe(false); // an inline listbox popup, not a dialog
     expect(pop()!.querySelector('[role=tabpanel], [role=dialog]')).toBeNull();
@@ -235,8 +237,10 @@ describe('slash command', () => {
     expect(docKeys).toEqual([]);
     expect(pop()).toBeNull();
     expect(el.textContent).toBe('/ima');
-    expect(el.getAttribute('role')).toBe('textbox'); // back to a plain textbox: no popup attributes
+    expect(el.getAttribute('role')).toBe('textbox'); // list closed: the autocomplete attributes are gone
     expect(el.hasAttribute('aria-expanded')).toBe(false);
+    expect(el.hasAttribute('aria-autocomplete')).toBe(false);
+    expect(el.hasAttribute('aria-controls')).toBe(false);
     expect(el.hasAttribute('aria-haspopup')).toBe(false);
     expect(el.hasAttribute('aria-activedescendant')).toBe(false);
     expect(q('.mc-block.selected')).not.toBeNull();
@@ -410,13 +414,35 @@ describe('dropEmptyLine (a /command on a line of its own leaves no blank line)',
     expect(text.html.replace(/<\/?(p|div)>/g, '')).toBe('Hello'); // no trailing <br> / empty line
   });
 
-  it('IME: a "/" inserted right after compositionend (old WebKit) does not open the list', async () => {
+  // Deterministic (no clock): the skip is armed by compositionend and consumed by the next input.
+  for (const data of ['/', '／', 'あ/']) {
+    it(`IME: the insertText right after compositionend (old WebKit) does not open the list (composed ${JSON.stringify(data)})`, async () => {
+      mount();
+      const el = await editText();
+      caretToEnd(el);
+      el.dispatchEvent(new CompositionEvent('compositionend', { data, bubbles: true }));
+      typeText(el, '/');
+      expect(pop()).toBeNull();
+      // the skip is one-shot: the next typed "/" at a line start opens the list
+      typeText(el, ' ');
+      backspace(el); backspace(el);
+      typeText(el, '/');
+      expect(pop()).not.toBeNull();
+    });
+  }
+  it('IME: a composition without a slash, or a real key press after it, does not swallow a typed "/"', async () => {
     mount();
     const el = await editText();
     caretToEnd(el);
-    el.dispatchEvent(new CompositionEvent('compositionend', { data: '/', bubbles: true }));
+    el.dispatchEvent(new CompositionEvent('compositionend', { data: 'あ', bubbles: true }));
     typeText(el, '/');
-    expect(pop()).toBeNull();
+    expect(pop()).not.toBeNull();
+    key(el, 'Escape');
+    backspace(el);
+    el.dispatchEvent(new CompositionEvent('compositionend', { data: '／', bubbles: true }));
+    key(el, '/'); // a physical key press: the user typed it
+    typeText(el, '/');
+    expect(pop()).not.toBeNull();
   });
 });
 
