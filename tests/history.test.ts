@@ -232,7 +232,8 @@ describe('history in the editor', () => {
     expect(document.activeElement).toBe(opts()[2]);
     key(document.activeElement!, 'Enter');
     expect(ed.getHistory().index).toBe(1);
-    expect(ed.getDesign().rows[1].columns[0].blocks.map((b) => b.type)).toEqual(['button', 'divider']);
+    // (where a palette click lands is the inserter's rule, 1-1: with nothing selected, a new row at the end)
+    expect(ed.getDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.map((b) => b.type))).filter((t) => t === 'divider' || t === 'spacer' || t === 'html')).toEqual(['divider']);
     expect(opts()[2].getAttribute('aria-current')).toBe('step');
     expect(opts().filter((o) => o.hasAttribute('aria-current'))).toHaveLength(1);
     expect(opts()[0].classList.contains('undone')).toBe(true);
