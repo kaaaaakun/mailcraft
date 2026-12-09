@@ -22,6 +22,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
   openGallery?: () => void;
   /** Image block ids with an upload in flight. */
   uploading: ReadonlySet<string>;
+  /** Media Library for an empty image block (only when the host passed `media`). */
+  openMedia?: (blockId: string) => void;
   renderToolbar(): void;
 }) {
   const { store, state, t } = ctx;
@@ -80,7 +82,10 @@ export function createCanvas(ctx: EditorCtx, deps: {
     const content = h('div', { class: 'mc-block-content' });
     if (b.type === 'image' && !b.src) {
       const pending = uploading.has(b.id);
-      content.append(h('div', { class: 'mc-img-ph', ...(pending ? { 'aria-busy': 'true' } : {}) }, pending ? h('span', { class: 'mc-spin', 'aria-hidden': 'true' }) : icon('image', 28), h('span', {}, pending ? t('uploading') : t('imagePlaceholder'))));
+      const ph = h('div', { class: 'mc-img-ph', ...(pending ? { 'aria-busy': 'true' } : {}) }, pending ? h('span', { class: 'mc-spin', 'aria-hidden': 'true' }) : icon('image', 28), h('span', {}, pending ? t('uploading') : t('imagePlaceholder')));
+      // mouse / touch entry point (tabindex -1 like the `+` buttons: keyboard users get the same button in the properties panel)
+      if (!pending && deps.openMedia) ph.append(h('button', { type: 'button', class: 'mc-img-ph-lib', tabindex: '-1', 'data-media-open': b.id, 'on:click': () => queueMicrotask(() => deps.openMedia!(b.id)) }, t('mediaChoose')));
+      content.append(ph);
     } else content.innerHTML = renderBlockContent(b); // coerces fields + sanitizes text/html (same code as the export)
     // Links never navigate and never take part in keyboard navigation inside the canvas.
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });

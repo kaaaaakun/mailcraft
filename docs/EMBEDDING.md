@@ -140,6 +140,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `maxImageBytes` | `number` | 受け付ける画像の最大サイズ(既定 5 MB。形式は PNG / JPEG / GIF / WebP)。iframe モードでは、ホスト側でも同じ条件で再チェックする |
 | `templates` | `EditorTemplate[]` | テンプレートギャラリーに出すテンプレート(`mailcraft/templates` の `starterTemplates` や独自のもの。README「Template gallery」)。指定すると空のキャンバスに「テンプレートから始める」が出る。**SDK 側で純粋なデータに変換してから渡す**(`create()` はここで `locale` を渡して 1 回だけ呼ぶ。関数は postMessage を越えられないため)。エディタ側は `id` / `name` / `description` / `category` / `tags`(文字列、長さ上限あり)と、`validateDesign` を通したデザインだけを受け取る(最大 200 件)。**データ化は初期化時の 1 回だけ**なので、あとで `setLocale` してもテンプレートの文面(`create({ locale })` で作った本文)は切り替わらない(名前・説明が `{ en, ja }` なら表示は切り替わる) |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
+| `media` | `MediaAdapter` | メディアライブラリ(§3.5)。指定するとアップロードもこれを通る(`imageUploader` / `registerCallback('image')` より優先)。iframe モードでもアダプタは **ホスト側** で動く |
 | `displayMode` | `'email'` | Unlayer 互換。`'email'` 以外はエラー |
 | `projectId` | | Unlayer 互換。受け取って無視(アカウント不要) |
 | `isolation` | `'none' \| 'iframe'` | 既定 `'none'` |
@@ -216,7 +217,52 @@ editor.registerCallback('image', async ({ file }) => (await upload(file)).url);
 
 iframe モードでは、エディタ(iframe)側のアップロード要求が `callback:image` リクエストとしてホストに届き、**ホスト側で**このコールバックが実行されます(File は構造化複製で渡る)。認証付きのアップロード API をホストのまま使えます。
 
-フレーム側のオリジンが侵害された場合に備え、**ホスト側でもファイルを再チェック**します(PNG / JPEG / GIF / WebP であること、`maxImageBytes` 以下であること)。条件を満たさない要求は、コールバックを呼ばずに `invalid-file` を返します。
+フレーム側のオリジンが侵害された場合に備え、**ホスト側でもファイルを再チェック**します(**申告された MIME タイプ**(空なら拡張子)が PNG / JPEG / GIF / WebP であること、`maxImageBytes` 以下であること)。条件を満たさない要求は、コールバックを呼ばずに `invalid-file` を返します。
+
+この確認は送信側が申告した MIME と拡張子を見るだけで、**ファイルの中身は見ません**(`new File(['<script>'], 'x.png', { type: 'image/png' })` も通ります)。アップロード先のサーバーでは、中身(マジックバイト)で画像形式を検証し、可能なら画像として再エンコードしてから、正しい `Content-Type` と `X-Content-Type-Options: nosniff` を付けて配信してください。
+
+### 3.5 メディアライブラリ(`media`)
+
+```js
+const editor = mailcraft.init({
+  id: 'editor-container',
+  isolation: 'iframe', frameUrl: 'https://editor.example.com/frame.html',
+  media: {
+    list: ({ cursor, query, limit, signal }) => myApi.list({ cursor, query, limit }, signal), // { items, nextCursor }
+    upload: (file, { onProgress, signal }) => myApi.upload(file, onProgress, signal),          // MediaAsset
+    delete: (id) => myApi.remove(id),          // 任意
+    update: (id, { alt }) => myApi.patch(id, { alt }), // 任意
+  },
+});
+```
+
+- アダプタの型・エラーコード・セキュリティ上の扱いは README「Media Library」。S3 署名付き URL の例は `examples/media-s3-presigned.js`(資格情報は含まない。署名は必ずサーバー側)。
+- **アダプタは常にホストのページで動きます。** iframe モードでは、フレームのエディタが `media:*` リクエストでホストに頼みます(下図)。認証付きの API をホストのまま使え、資格情報がフレームに渡ることはありません。
+
+```mermaid
+sequenceDiagram
+    participant F as Frame (エディタ + createMediaProxy)
+    participant H as Host (createMediaHost + あなたのアダプタ)
+    H->>F: req init { options, media: { delete, update } }
+    Note over F: 能力が届いたときだけ「ライブラリから選ぶ」を出す
+    F->>H: req media:list { opId, cursor, query, limit }
+    H-->>F: res { items, nextCursor } (sanitizeList 済み)
+    F->>H: req media:upload { opId, file (File を構造化複製) }
+    Note over H: checkUploadFile: 形式 / maxImageBytes を再確認
+    H-->>F: evt media:progress { opId, loaded, total } (100ms 間引き)
+    F->>H: req media:abort { opId } (キャンセル時)
+    H-->>F: res { asset } または { error: code }
+```
+
+| 項目 | 約束 |
+| --- | --- |
+| 許可リスト | Frame → Host: `media:list` `media:upload` `media:delete` `media:update` `media:abort`、Host → Frame (evt): `media:progress` のみ。アダプタが無ければ `media:*` はエラー応答 |
+| 能力 | `init` で `{ delete, update }` を通知。無い操作はフレーム側に出さない(削除ボタンなし) |
+| 上限 | `query` 200 文字、`cursor` 2,048 文字、`limit` 1〜100、`id` 200 文字、`alt` 1,000 文字、`opId` は `[A-Za-z0-9_-]{1,64}`。1 ページ最大 200 件 |
+| ファイル | `File` は構造化複製で渡る(コピーは 1 回)。ホスト側で PNG / JPEG / GIF / WebP・`maxImageBytes` を再確認し、満たさなければアダプタを呼ばない |
+| 戻り値 | ホスト側 **とフレーム側の両方** で `sanitizeAsset` を通す(URL は `safeImgSrc` 相当、名前は制御 / bidi 文字を除去)。エラーは **コードだけ** が渡り、サーバーのメッセージは渡らない |
+| キャンセル | フレームの `AbortSignal` → `media:abort {opId}` → ホストの `AbortController.abort()`。`destroy()` でも進行中の操作を中断 |
+| タイムアウト | アップロードは 120 秒(`timeoutMs` 既定)。タイムアウトは `network` として表示 |
 
 ---
 
@@ -271,8 +317,9 @@ ASCII 版:
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
 | Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `openTemplateGallery` |
-| Frame → Host (req) | `callback:image` |
+| Frame → Host (req) | `callback:image` `media:list` `media:upload` `media:delete` `media:update` `media:abort` |
 | Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` `history:changed` |
+| Host → Frame (evt) | `media:progress` |
 
 ### 4.3 セキュリティ上の約束
 
@@ -283,7 +330,7 @@ ASCII 版:
 5. **タイムアウト**: 全リクエストに id とタイムアウト(既定 10 秒、画像は 120 秒)。遅れて届いた応答は無視。`destroy()` で保留中の要求と `ready` を reject。起動に失敗(タイムアウト)したら message リスナーを外す。
 6. `startFrame` の `allowedOrigins` を **URL のクエリなどから組み立てないこと**(誰でも埋め込めてしまう)。
 7. **不透明オリジン(`'null'`)は扱わない**。`allowedOrigins` / `frameOrigin` に `'null'` を指定するとエラーになる。`allow-same-origin` のない sandbox もエラーになる。`'null'` から届いたメッセージは受け付けず、起動待ちなら即座に `opaque-origin` で失敗させる(30 秒のタイムアウトを待たない)。
-8. **ホストは、フレームから届く `design` / `html` / イベントのデータを再検証しない**(`frameOrigin` のオリジンを信頼する前提)。例外は画像アップロードで、ファイル形式とサイズをホスト側でも確認する。フレームページは信頼できるオリジンに置き、`frame-ancestors` を設定すること。
+8. **ホストは、フレームから届く `design` / `html` / イベントのデータを再検証しない**(`frameOrigin` のオリジンを信頼する前提)。例外は画像アップロードで、申告された MIME タイプ(と拡張子)とサイズをホスト側でも確認する。中身(マジックバイト)の検証はアップロード先のサーバーで行うこと(§3)。フレームページは信頼できるオリジンに置き、`frame-ancestors` を設定すること。
 9. メッセージは `Object.prototype` か `null` をプロトタイプに持つプレーンオブジェクトだけを受け付ける(構造化複製は常に受信側 realm の `Object.prototype` を使う)。
 
 ---
@@ -305,7 +352,8 @@ ASCII 版:
 | `editor.addEventListener('editor:ready', fn)` | 同じ | |
 | `editor.addEventListener('design:loaded', fn)` | 同じ | `{ design, warnings }` |
 | `editor.registerCallback('image', (file, done) => …)` | 同じ | `file.attachments[0]` も同じ。Promise 返しも可 |
-| `registerCallback('selectImage')` / `'linkClick'` 等 | 未対応 | 要望があれば追加 |
+| `registerCallback('selectImage')` / File Manager / S3 | `media: MediaAdapter`(§3.5) | 画像の選択 UI はエディタ内蔵のメディアライブラリ。保存先はアダプタで差し替え(S3 例: `examples/media-s3-presigned.js`)。独自 UI を出す `selectImage` 相当のフックは未対応 |
+| `registerCallback('linkClick')` 等 | 未対応 | 要望があれば追加 |
 | `editor.setMergeTags([...])` / `mergeTags` | 未対応 | `{{merge_tag}}` は本文・URL で使用可。挿入 UI は今後 |
 | `editor.setAppearance({ theme })` | 同じ | |
 | `editor.setLocale(code)` | 同じ | |
@@ -339,10 +387,11 @@ ASCII 版:
   - 画面下部にイベントを JSON Lines で表示(`window.__log` にも保存)
 - 単体テスト: `tests/embed.test.ts`(インスタンス API・デバウンス・プロトコル検証・不正オリジン・不正形式・タイムアウト・画像コールバック)
 - 実ブラウザ: `npm run build:lib && npm i --no-save playwright-core && OUT=/tmp/embed node tests/e2e/embed-real.mjs`
+- メディアのプロキシ: `examples/embed.html?mode=iframe&media=1`(ホスト側アダプタの呼び出しをログに出す)と `tests/e2e/media-real.mjs` の `embed` 節(一覧・進捗・キャンセル・書き出し)
   - localhost:4180 と 127.0.0.1:4181 の 2 オリジンを立て、インライン / 同一オリジン iframe / srcdoc / **別オリジン iframe** / **許可されていないホスト(起動しないこと)** を確認。結果は `OUT/results.jsonl`。
 
 ## 7. 既知の制限
 
 - プレビューのオーバーレイは常にライト配色(ホスト側に描画するため、エディタテーマとは独立)。
-- `selectImage` などの追加コールバック、マージタグ挿入 UI、カスタムツールは未対応。
+- `selectImage` などの追加コールバック(独自の画像選択 UI)、マージタグ挿入 UI、カスタムツールは未対応。メディアライブラリは `media` で提供。
 - iframe モードでフレームがリロードされた場合の自動再接続はしない(`destroy` → `init` し直す)。

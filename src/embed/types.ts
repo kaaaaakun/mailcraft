@@ -3,6 +3,7 @@
  * The instance API is the same for `isolation: 'none'` (editor mounted in the host page) and `isolation: 'iframe'`
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
+import type { MediaAdapter } from '../editor/media.js';
 import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
 import type { ValidationError } from '../core/validate.js';
@@ -50,6 +51,12 @@ export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
   projectId?: number | string;
   /** Upload callback, same as `registerCallback('image', ...)` but promise-style. Default: base64 data URL. */
   imageUploader?: (file: File) => Promise<string>;
+  /**
+   * Media Library adapter (see `MediaAdapter`). It always runs in the host page: with `isolation: 'iframe'` the editor
+   * frame reaches it over postMessage (allow-listed `media:*` requests, files re-checked on the host, progress events,
+   * cancellation). Takes precedence over `imageUploader` / `registerCallback('image')` for uploads.
+   */
+  media?: MediaAdapter;
 }
 
 export interface MailcraftInlineOptions extends MailcraftInitOptionsBase {

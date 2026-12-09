@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createMailcraft, createSampleDesign, mailcraft, type MailcraftInstance } from '../src';
+import { createMailcraft, createMemoryMediaAdapter, createSampleDesign, mailcraft, type MailcraftInstance } from '../src';
 import { collectExportWarnings, appearanceToTheme, classifyChange } from '../src/embed/backend';
 import { MailcraftError } from '../src/embed/errors';
 import { debounce } from '../src/embed/emitter';
@@ -613,6 +613,42 @@ describe("isolation: 'iframe' (host side)", () => {
     expect(s.sent.at(-1)!.msg).toMatchObject({ id: 'img2', ok: false });
   });
 
+  it('media: the host announces its adapter capabilities and serves media:* requests (progress events, host-side file checks)', async () => {
+    const media = createMemoryMediaAdapter({ initial: [{ id: 'a1', url: 'https://cdn.example/1.png', name: 'one.png' }], measure: false, latencyMs: 20 });
+    delete (media as { update?: unknown }).update;
+    const s = setup({ media, maxImageBytes: 100 });
+    s.deliver(s.msg({ type: 'hello' }));
+    await tick();
+    expect(s.sent.at(-1)!.msg).toMatchObject({ method: 'init', params: { media: { delete: true, update: false } } });
+    s.deliver(s.msg({ type: 'res', id: s.sent.at(-1)!.msg.id, ok: true, result: { initial: null } }));
+    await inst!.ready;
+    s.deliver(s.msg({ type: 'req', id: 'l1', method: 'media:list', params: { opId: 'op1', query: 'one' } }));
+    await tick(10);
+    expect(s.sent.find((x) => x.msg.id === 'l1')!.msg).toMatchObject({ ok: true, result: { items: [{ id: 'a1', name: 'one.png' }] } });
+    s.deliver(s.msg({ type: 'req', id: 'u1', method: 'media:upload', params: { opId: 'op2', file: new File(['abc'], 'up.png', { type: 'image/png' }) } }));
+    await tick(80);
+    expect(s.sent.some((x) => x.msg.type === 'evt' && x.msg.event === 'media:progress' && (x.msg.data as { opId: string }).opId === 'op2')).toBe(true);
+    expect(s.sent.find((x) => x.msg.id === 'u1')!.msg).toMatchObject({ ok: true, result: { asset: { name: 'up.png' } } });
+    s.deliver(s.msg({ type: 'req', id: 'u2', method: 'media:upload', params: { opId: 'op3', file: new File(['<svg/>'], 'x.svg', { type: 'image/svg+xml' }) } }));
+    await tick(10);
+    expect(s.sent.find((x) => x.msg.id === 'u2')!.msg).toMatchObject({ ok: false });
+    s.deliver(s.msg({ type: 'req', id: 'u3', method: 'media:upload', params: { opId: 'bad id!', file: new File(['a'], 'a.png', { type: 'image/png' }) } }));
+    await tick(10);
+    expect(s.sent.find((x) => x.msg.id === 'u3')!.msg).toMatchObject({ ok: false });
+  });
+
+  it('media: without an adapter the host refuses media:* requests', async () => {
+    const s = setup();
+    s.deliver(s.msg({ type: 'hello' }));
+    await tick();
+    expect((s.sent.at(-1)!.msg.params as { media: unknown }).media).toBeNull();
+    s.deliver(s.msg({ type: 'res', id: s.sent.at(-1)!.msg.id, ok: true, result: { initial: null } }));
+    await inst!.ready;
+    s.deliver(s.msg({ type: 'req', id: 'l1', method: 'media:list', params: { opId: 'op1' } }));
+    await tick();
+    expect(s.sent.find((x) => x.msg.id === 'l1')!.msg).toMatchObject({ ok: false });
+  });
+
   it('destroy removes the iframe and rejects in-flight calls', async () => {
     const s = setup();
     s.deliver(s.msg({ type: 'hello' }));
@@ -665,6 +701,30 @@ describe('startFrame (frame side)', () => {
     await tick();
     expect(parent.sent.at(-1)!.msg).toMatchObject({ type: 'evt', event: 'design:updated' });
     expect(parent.sent.at(-1)!.origin).toBe('https://b.example');
+    handle.destroy();
+  });
+
+  it('media: with announced capabilities the frame editor offers the library and proxies calls to the host', async () => {
+    const parent = fakePeerWindow();
+    vi.spyOn(window, 'parent', 'get').mockReturnValue(parent.win as never);
+    const handle = startFrame({ allowedOrigins: ['https://h.example'], channel: 'ch2', container: el });
+    const msg = (m: Record<string, unknown>) => ({ mailcraft: PROTOCOL, v: PROTOCOL_VERSION, channel: 'ch2', ...m });
+    const d = createSampleDesign();
+    parent.deliver(msg({ type: 'req', id: 'i1', method: 'init', params: { options: { design: d }, media: { delete: false, update: false } } }), 'https://h.example');
+    await handle.ready;
+    await tick();
+    clickTile(el, 'image');
+    await tick();
+    const open = el.querySelector<HTMLElement>('.mc-panel [data-media-open]');
+    expect(open).not.toBeNull();
+    open!.click();
+    await tick();
+    const req = parent.sent.find((x) => x.msg.method === 'media:list')!.msg;
+    expect(req.params).toMatchObject({ query: '', limit: 30, opId: expect.stringMatching(/^[A-Za-z0-9_-]+$/) });
+    parent.deliver(msg({ type: 'res', id: req.id, ok: true, result: { items: [{ id: 'a', url: 'https://cdn.example/a.png', name: 'a.png' }, { id: 'b', url: 'javascript:alert(1)', name: 'b' }] } }), 'https://h.example');
+    await tick();
+    expect(Array.from(el.querySelectorAll<HTMLElement>('.mc-ml-item')).map((x) => x.dataset.mediaId)).toEqual(['a']);
+    expect(el.querySelector('[data-ml="delete"]')).toBeNull();
     handle.destroy();
   });
 });

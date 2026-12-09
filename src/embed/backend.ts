@@ -11,6 +11,7 @@ import { AUDIT_CODES, countAuditIssues, type AuditCode, type AuditOptions } from
 import type { Design } from '../core/types.js';
 import type { MailcraftLayoutInput } from '../editor/layout.js';
 import type { EditorTemplate, LocalizedString } from '../editor/gallery.js';
+import type { MediaAdapter } from '../editor/media.js';
 import { debounce } from './emitter.js';
 import { assertDesignInput } from './errors.js';
 import type { AuditResult, DesignUpdateType, ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
@@ -24,6 +25,8 @@ export type BackendMethod = (typeof BACKEND_METHODS)[number];
 export interface BackendHooks {
   emit<K extends keyof MailcraftEventMap>(event: K, data: MailcraftEventMap[K]): void;
   uploadImage(file: File): Promise<string>;
+  /** Media Library adapter (the host's own in inline mode, a postMessage proxy in the frame). */
+  media?: MediaAdapter;
 }
 
 export interface Backend {
@@ -142,6 +145,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     ...(typeof options.maxImageBytes === 'number' ? { maxImageBytes: options.maxImageBytes } : {}),
     ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
+    ...(hooks.media ? { media: hooks.media } : {}),
     onChange: (design) => { if (!loading) updated.call(design); },
     onLayoutChange: (layout) => hooks.emit('layout:changed', { layout }),
     onHistoryChange: (history) => hooks.emit('history:changed', { history }),
