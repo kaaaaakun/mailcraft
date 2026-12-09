@@ -19,7 +19,8 @@
 | 🔄 PR 作成済み | **1-7 clipboard-shortcuts**(`feat/clipboard-shortcuts`。ブロック / 行のコピー・切り取り・貼り付け、`Ctrl/Cmd+D`、Esc の段階的な解除、`?` のショートカット一覧) |
 | 🔄 PR 作成済み | **1-3 history-labels**(`feat/history-labels`。undo ステップのラベル(差分から自動推定)、undo/redo の tooltip、履歴ポップオーバーで任意の時点へ移動、`onHistoryChange` / `getHistory()` / `goToHistory()`、埋め込み SDK の `history:changed`) |
 | 🔄 PR 作成済み | **1-4 text-toolbar**(`feat/text-toolbar`。浮動書式バー・リンクポップオーバー・プレースホルダ。U3 / U4 に対応) |
-| 🔄 PR 作成済み | **1-1 block-inserter**(`feat/block-inserter`。`+` ボタン・検索付き挿入ポップオーバー・クリック追加の位置とスクロール。U1 の `+` 部分と U2 を解消。`/` は 1-2) |
+| ✅ マージ済み | **1-1 block-inserter**(#30) |
+| 🔄 PR 作成済み | **1-2 slash-command**(`feat/slash-command`。テキストの行頭 / 空のブロックで `/` → キャレット位置の挿入一覧、ライブ絞り込み、空なら置き換え・それ以外は直後へ、IME 対応、undo ラベル。インサーターのシート幅をホストの `layout.breakpoints.sheet` に合わせる(#47)) |
 | 🔄 PR 作成済み | **1-8 layout-touch**(`feat/layout-touch`。狭い stacked のボトムシート、compact のパレット・フライアウト、タッチ / ペンの Pointer Events D&D) |
 | ⏳ 未着手 | 上記以外 |
 
@@ -303,7 +304,7 @@ flowchart LR
 | 0-4 | `chore/ci-lint-e2e` | CI に `npm run lint` を追加。E2E 用の共通ヘルパー(`tests/e2e/lib.mjs`: ブラウザパス解決・JSON Lines ログ・スクショ)と `npm run e2e` | `.github/workflows/ci.yml`, `tests/e2e/lib.mjs`(新), `package.json` scripts | 0-1 | CI 緑。e2e スクリプトが `CHROME` / `BASE_URL` を共通で受け取る。ワークフロー変更の確認範囲は WORKFLOW.md §6 に従う。`permissions:` の拡大・シークレットの追加はしない | G0-C |
 | 0-5 | `refactor/split-styles` 🔄 | `styles.css` を役割別に分割(REQUIREMENTS-design.md の P4 と同一)。**0-3 と同じ PR**(`refactor/split-editor`)で実施: `styles/index.css`(`@import` の順 = カスケード順)+ `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` | `src/editor/styles.css` → `src/editor/styles/*.css` | — | 見た目のピクセル差分なし(e2e のスクショ比較) | G0-C |
 | 0-6 | `refactor/split-render` | `render.ts` を `render/document.ts` / `render/row.ts` / `render/blocks/*.ts` に分割(出力文字列は 1 バイトも変えない) | `src/core/render.ts` → `src/core/render/*` | 0-2 | サンプル + fixture の `renderHtml` 出力がスナップショットと完全一致 | G0-B と並列可(core のみ) |
-| 0-7 | `refactor/block-registry-internal` | ブロックごとの分岐(`BLOCK_ICON` / `BLOCK_LABEL` / panel の switch / render の switch / defaults / validate)を **内部の登録表** に集約。公開はまだしない | `src/core/registry.ts`(新), `src/core/defaults.ts`, `src/core/validate.ts`, `src/editor/panel.ts` の分岐部分, `src/editor/icons.ts` | 0-3, 0-6 | 新しいブロック種を追加するのに触るファイルが「1 ファイル + 登録 1 行」になる。全テスト通過 | 単独 |
+| 0-7 | `refactor/block-registry-internal` | ブロックごとの分岐(`BLOCK_ICON` / `BLOCK_LABEL` / panel の switch / render の switch / defaults / validate / schema / plaintext)を **内部の登録表** に集約。公開はまだしない。audit・canvas・palette は後続(ARCHITECTURE「ブロックの登録表」) | `src/core/blocks/*`(新: `registry.ts` / `types.ts` / `fields.ts` / 種類ごとの定義), `src/core/ids.ts`(新), `src/core/defaults.ts`, `src/core/validate.ts`, `src/core/schema.ts`, `src/core/render/blocks/*`, `src/core/render/plaintext.ts`, `src/editor/panel.ts` | 0-3, 0-6 | 組み込みブロックを 1 種足す手順が「定義ファイル `src/core/blocks/<type>.ts`(定義 + `<type>Schema`)1 つ + `BUILTIN_BLOCKS` に 1 行 + `BLOCK_SCHEMAS` と `BLOCK_PANELS`(`src/editor/block-panels.ts`)に 1 項目ずつ(+ `types.ts` の型と i18n の表示名)」になる。後の 2 つは忘れるとコンパイルエラー。出力は不変、renderHtml だけのバンドルは main + 3% 以内。全テスト通過 | 単独 |
 
 ```
  #8 #10 マージ
@@ -322,7 +323,7 @@ flowchart LR
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1-1 | `feat/block-inserter` 🔄 | ブロック間・空の列・行間にホバーで出る **`+` ボタン** と、検索付きの **挿入ポップオーバー**(ブロック / 行レイアウト / 将来のパターン タブ)。クリック追加は「選択中ブロックの直後」に入れ、追加後は **スクロールして選択** | `src/editor/inserter.ts`(新), `src/editor/canvas.ts`(`+` の差し込み), `styles/inserter.css`(新。`styles/index.css` に `@import` 1 行), i18n キー追加 | 0-3, 0-5, 0-7 | マウスだけ・キーボードだけ(`Tab`→`Enter`、矢印で候補選択、`Esc` で閉じる)の両方で 7 種のブロックと 1〜4 列の行を挿入できる。390px でも挿入位置が画面内に表示される(U1, U2)。e2e 追加 | G1-A |
-| 1-2 | `feat/slash-command` | テキスト / 見出しの **空行で `/`** を打つと 1-1 のポップオーバーを開き、`/ima` のように絞り込み → Enter で **その位置でブロックを分割して挿入** | `src/editor/richtext.ts`, `src/editor/inserter.ts`(API 追加のみ) | 1-1 | IME 変換中は発火しない。`/` の後に Esc で文字がそのまま残る。日本語(`/がぞう` → 画像)でも検索できる | G1-A(1-1 の後) |
+| 1-2 | `feat/slash-command` | テキストの **行頭(または空のブロック)で `/`** を打つと 1-1 のインサーターをキャレット位置の一覧で開き、`/ima` のように絞り込み → Enter で **空のブロックなら置き換え、文字があれば直後へ挿入**(Gutenberg と同じ。分割はしない。見出しは対象外) | `src/editor/richtext.ts`, `src/editor/inserter.ts`(API 追加のみ) | 1-1 | IME 変換中は発火しない。`/` の後に Esc で文字がそのまま残る。日本語(`/がぞう` → 画像)でも検索できる | G1-A(1-1 の後) |
 | 1-3 | `feat/history-labels` | undo の各ステップに **ラベル**(「ボタンを追加」「行を削除」)を付け、ツールバーの undo/redo の tooltip と **履歴ポップオーバー**(一覧からその時点へ戻る)に出す。`onChange` に加え `onHistoryChange` を追加 | `src/core/store.ts`, `src/editor/toolbar.ts`(0-3 で分離した部分), i18n | 0-3 | 100 ステップの上限・800ms の coalesce を維持。ラベルは en / ja 両方。既存 API 互換 | G1-B |
 | 1-4 | `feat/text-toolbar` 🔄 | テキスト選択時の **浮動書式バー**(B / I / U / リンク / 文字色 / 揃え / マージタグ挿入の差し込み口)。リンクは `window.prompt` をやめ **ポップオーバー**(URL 検証メッセージ、新しいタブ、解除)。空のテキストは **プレースホルダ表示**(本文に初期文言を入れない) | `src/editor/text-toolbar.ts`(新), `src/editor/richtext.ts`, `src/editor/text-edit.ts`(テキストブロックの編集・貼り付け), `src/editor/panel.ts` の書式セクション(削除 or 縮小), 初期文言(実体は `src/i18n/{en,ja}.ts` の `defaultText`。`createBlock` が受け取る), `styles/text-toolbar.css` | 0-3, 0-5 | ツールバーはブロック外にはみ出さず、スクロールで追従。キーボード(`Ctrl+B/I/U/K`)対応。プレースホルダ文字は書き出し HTML に出ない(U3, U4) | G1-B |
 | 1-5 | `feat/preview-iframe` | プレビューを **書き出し HTML を iframe(`sandbox`)で表示** する方式に変更。幅プリセット(デスクトップ 600+ / タブレット / モバイル 375)、**ダーク表示シミュレーション**、プレーンテキスト表示タブ(2-3 の後)、HTML サイズ表示(102KB 警告) | `src/editor/preview.ts`(新), `src/editor/toolbar.ts`, `styles/preview.css`(新) | 0-3, 0-5 | モバイル幅で `stackOnMobile` の行が縦積みになることを iframe 内で確認できる(U6)。iframe は `sandbox` で script 不可 | G1-C |
@@ -368,6 +369,41 @@ flowchart LR
 | 3-3 | `feat/hooks` | `addFilter` / `addAction`(`@wordpress/hooks` と同じ考え方、依存なしの自作): `render.block`, `render.document`, `editor.blockAdded`, `palette.items`, `audit.checks` など | `src/core/hooks.ts`(新), 呼び出し点(1 行ずつ) | 3-1 | フィルタの例外はエディタを落とさず `onError` へ。優先度順に実行 | G3-B |
 | 3-4 | `feat/plugin-bundle` | `createEditor({ plugins: [ { name, blocks, controls, filters, messages } ] })` でまとめて登録。プラグインの i18n 辞書をマージ | `src/editor/plugins.ts`(新), `src/i18n/index.ts` | 3-1〜3-3 | サンプルプラグイン(例: 「カウントダウン画像」)を `demo/` に同梱し e2e で確認 | 単独 |
 | 3-5 | `feat/blocks-*` | 新ブロックを **公開 API で** 追加(1 ブロック = 1 PR): `social`(SNS アイコン)、`menu`(横並びリンク)、`table`、`video`(サムネイル + 再生アイコン)、`list`、`columns-image-text` 等 | `src/blocks/<name>.ts`(新), `src/editor/icons.ts`(アイコン追加のみ), i18n キー | 3-1, 3-2 | ブロックごとに render の golden テスト・監査ルール・en/ja ラベル | **G3-C: ブロック同士は並列**(icons.ts と i18n は追記のみ、後発が merge) |
+
+#### Phase 3 の公開 API 案(下書き。0-7 の内部定義が土台)
+
+```ts
+import { registerBlock, registerControl } from 'mailcraft';
+
+registerBlock({
+  type: 'acme/countdown',            // 名前空間付き(組み込みと衝突しない)。Design JSON の version 2 で未知の type も保持
+  title: { en: 'Countdown', ja: 'カウントダウン' },   // 内部定義の label(i18n キー)の公開版
+  icon: '<path d="…"/>',             // 24x24 のストロークアイコン(SVG の中身)。組み込みアイコン名も可
+  category: 'content', keywords: ['timer', 'タイマー'],
+  defaults: { until: '', color: '#111111', fontSize: 28 },          // create() の公開版(id / type / padding は共通)
+  attributes: {                      // normalize と schema を 1 つの宣言から作る(内部の fieldReader / SchemaParts を利用)
+    until: { type: 'string' }, color: { type: 'color' }, fontSize: { type: 'number', range: [10, 64] },
+  },
+  render: (b, ctx) => `<img src="https://img.example/countdown?until=${ctx.esc(encodeURIComponent(b.until))}" alt="">`, // URL の値は encodeURIComponent してから属性エスケープ。戻り値は既定でサニタイズ(html プロファイル)
+  plainText: (b, env) => env.line(`Ends ${b.until}`),
+  panel: [{ id: 'content', title: { en: 'Content', ja: '内容' }, fields: [{ kind: 'text', key: 'until', label: { en: 'Ends at', ja: '終了日時' } }] }],
+  audit: (b, report) => { if (!b.until) report('text-empty'); },   // 3-3 の audit.checks フックと同じ形
+});
+
+registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // panel の fields に { kind: 'acme/date' } で使う
+```
+
+- 内部定義との差分: 表示名 / ラベルは i18n キーの代わりにロケール別の文字列も受け付ける(`{ en, ja }`)。**ロケールの選び方**: エディタのロケールに完全一致(`pt-BR`)→ 言語部分(`pt`)→ `en` → 最初に書かれたロケール、の順に探す。どれも無ければ `type` を表示する。`normalize` / `schema` は `attributes` から生成(手書きも可)。`render` の戻り値は信頼しない(既定でサニタイズ)。
+- **PR #39 レビューで挙がった設計上の注意点**(3-1〜3-4 で必ず扱う):
+  1. **派生 export は関数 / getter にする**: いまの `designJsonSchema` / `BLOCK_TYPES` / `BLOCK_ICON` / `BLOCK_LABEL` は読み込み時に作る値なので、実行時の `registerBlock` を反映できない。`getDesignJsonSchema()` / `getBlockTypes()` などに置き換える(旧名は組み込みだけの値として非推奨で残す)。
+  2. **信頼はホストが与える**: ブロック自身が `trusted: true` を宣言して素通しにする形にはしない。素通しを許すかは、ホストが `createEditor` / `renderHtml` のオプション(例: `trustedBlocks: ['acme/countdown']`)で決める。
+  3. **安全な部品を渡す**: MSO 条件コメント・VML ボタン・ダーク用クラス(`classAttr` / `dark.add`)・`esc` / `safeUrl` を `ctx` 経由で提供し、プラグインに生の `<!--[if mso]>` を書かせない(サニタイザは引き続きユーザー入力の MSO コメントを除去する)。
+  4. **SVG アイコン**: 文字列の SVG は許可リストで検証する(`path` / `circle` / `rect` などと幾何属性だけ。`<script>`・イベント属性・外部参照は不可)。組み込みアイコン名も指定できる。
+  5. **登録表はエディタごとにする**: 1 ページに複数のエディタがある場合や iframe 分離、マルチテナントで混ざらないよう、グローバルの単一の表ではなく `createEditor({ blocks })` / `renderHtml(d, { blocks })` に渡す形を基本にする(組み込みは共有の既定値)。
+  6. **未知の type は捨てずに保持する**: 読み込んで保存し直しても消えないこと(往復で同じ JSON)。キャンバスには安全なプレースホルダを出し、書き出しでは出力しないか、ホストの選択に従う。
+  7. **ブロックごとの `version` と `migrate`**: 属性を変えたときに旧データを移行できるようにする(Design JSON 全体の `version: 2` とは別)。
+  8. **`registerControl` の作法**: 破棄時のクリーンアップ(返り値の `destroy`)、ラベルと `aria-*` を必須に、文言は i18n 辞書から。
+- 未決: 名前空間の規則、`version: 2` へのマイグレーション、未登録 type のプレースホルダ表示、プラグイン同士の type 衝突時の扱い(後勝ち / エラー)。
 
 ### Phase 4 — テーマ・パターン・テンプレート(theme.json / Patterns / テンプレートギャラリー)
 
@@ -556,3 +592,4 @@ flowchart LR
 | 2026-12-10 | 初版(機能ギャップ表、UX 監査、Phase 0〜7 の作業項目) |
 | 2026-12-10 | #13 レビュー対応: 進捗状況(Phase 2 グループ A・埋め込み SDK が着手中)を追加、波とファイル所有の矛盾(1-2/1-4 の `richtext.ts`、Phase 4〜6 の `types.ts`)を解消、§6.1 の表を修正、0-3 に `toolbar.ts`、1-4 の初期文言の場所、3-1 の依存、2-6 の波、ワークフロー変更の確認範囲の参照先(WORKFLOW.md §6)、監査スクリプトのブラウザパス・ログのキー名、画像 06 を追加 |
 | 2026-12-10 | 0-3 / 0-5 を `refactor/split-editor` 1 本で実施。分割後の実ファイル名(`selection.ts` → `actions.ts`、`chrome.ts` / `palette.ts` / `text-edit.ts` などを追加)に §4.1・0-3・0-5・1-1・1-4・1-5・1-6・1-8 の所有範囲を合わせた |
+| 2026-12-10 | 0-7 を実施: 実際のファイル構成(`src/core/blocks/*`)に合わせて行を更新し、Phase 3 に公開 API 案(下書き)を追加 |

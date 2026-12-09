@@ -43,7 +43,9 @@ Design
 | `src/core/render/dark.ts` | ダークモード: `dark` 色を持つ要素に生成クラス `mc-dkN` を付け、`<head>` に `@media (prefers-color-scheme:dark)` と `[data-ogsc]`/`[data-ogsb]` の上書きを出す |
 | `src/core/render/report.ts` | `renderHtmlWithReport`: HTML + バイト数 + 警告(Gmail の 102KB クリップ) |
 | `src/core/render/mso.ts` | Outlook(Word エンジン)用の部品: `msoOnly` / `notMso` 条件コメント、`<head>` の `OfficeDocumentSettings`、VML 用の色変換、ボタン幅の見積もり |
-| `src/core/render/block.ts` / `render/blocks/*.ts` | `renderBlockContent`(キャンバスと書き出しで共通)と、ブロック種ごとの HTML(1 種 1 ファイル) |
+| `src/core/render/block.ts` / `render/blocks/index.ts` | `renderBlockContent`(キャンバスと書き出しで共通)。ブロック種ごとの HTML は登録表の定義(`src/core/blocks/*.ts`)から引く |
+| `src/core/blocks/*` | **ブロックの登録表**(内部、ROADMAP 0-7)。`registry.ts`(type → 定義)、`types.ts`(`BlockDefinition`)、`fields.ts`(正規化の部品と `LIMITS`)、1 種 1 ファイルの定義(`text.ts` … `html.ts`)。詳細は「ブロックの登録表」 |
+| `src/core/ids.ts` | `uid` / `pad`(`defaults.ts` から re-export) |
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式)。各ステップにラベル(`HistoryLabel`)と時刻、`goTo(index)`(連続 undo/redo を 1 回の通知で)、`subscribeHistory`、ラベル推定のフック `labeler` |
 | `src/editor/history.ts` | undo ステップのラベル推定 `inferLabel(before, after, selection)`(差分から「ボタンを追加」「行を削除」「色を変更」…。呼び出し側は何も渡さなくてよい)、表示用の翻訳 `formatLabel`、ツールバーの履歴ボタンとポップオーバー(listbox) |
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
@@ -70,7 +72,8 @@ Design
 | `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs: コンテンツ / 行 / リスト表示)/ 追加タイル(ブロック・行レイアウト) |
 | `src/editor/list-view.ts` | リスト表示(行 → 列 → ブロックの WAI-ARIA tree)。名前は `DOMParser` の不活性文書で平文化して `textContent` で描画。キャンバスとの選択同期、キーボード操作、ツリー内 D&D(`core/ops` の `moveBlock` / `moveRow`、`actions.moveItem`) |
 | `src/editor/statusbar.ts` | キャンバス下のステータスバー(選択位置のパンくず `Body › Row n › Column n › Block`) |
-| `src/editor/inserter.ts` | ブロックインサーター(1-1): キャンバスの `+` から開く検索付きポップオーバー(ブロック / 行レイアウト / パターン(予定)タブ、390px 未満相当の幅ではボトムシート)。検索の純関数 `searchItems` / `foldSearch` / `inserterItems`(英日ラベル・かな読み・別名・ASCII のタイプミス許容)。スラッシュコマンド(1-2)向けに `open(at, { query, focusSearch: false })` / `setQuery` / `handleKey` / `close` を返す |
+| `src/editor/inserter.ts` | ブロックインサーター(1-1): キャンバスの `+` から開く検索付きポップオーバー(ブロック / 行レイアウト / パターン(予定)タブ、`layout.breakpoints.sheet` 以下の幅ではボトムシート)。検索の純関数 `searchItems` / `foldSearch` / `inserterItems`(英日ラベル・かな読み・別名・ASCII のタイプミス許容)。スラッシュコマンド(1-2)向けの `open(at, { inline, anchor: () => DOMRect, onActive, insert })` / `setQuery` / `handleKey` / `close` / `controlsId` |
+| `src/editor/slash.ts` | `/` スラッシュコマンド(1-2): テキストブロックの行頭(または空のブロック)の `/` でインサーターを **インライン一覧**(キャレット位置、検索欄・タブなし、シートにしない)で開き、`/` 以降の入力で絞り込む。挿入は空のブロックなら置き換え、それ以外は直後へ(履歴ラベル付きの undo 1 段)。行頭判定の純関数 `atLineStart`。`text-edit.ts` の `onLiveEditable` フックから接続 |
 | `src/editor/text-edit.ts` | テキスト / 見出しブロックの編集化(`attachEditable`。キャンバスから 1 行で呼ぶ)、contenteditable → design への同期、空ブロックのプレースホルダ(`data-empty` / `data-placeholder`)、安全な貼り付け(見出しはプレーンテキスト) |
 | `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。将来のマージタグ用)。IME 変換中は状態を凍結 |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`imageUploader` / data URL、アップロード中の表示)。検証の純関数は `upload.ts` |
@@ -101,7 +104,8 @@ Design
                │ (追加タイル)  ├ dnd.ts   (D&D, ハンドル)
                └ list-view.ts ├ text-edit.ts (contenteditable 同期・貼り付け・プレースホルダ)
                 (アウトライン)  ├ text-toolbar.ts (浮動書式バー・リンク / 色ポップオーバー。.mc-canvas-wrap に配置)
-                              └ inserter.ts (`+` から開く挿入ポップオーバー → actions.insertBlockAt / insertRowAt)
+                              ├ inserter.ts (`+` から開く挿入ポップオーバー → actions.insertBlockAt / insertRowAt)
+                              └ slash.ts (テキスト内の `/` → inserter をインライン一覧で開く。text-edit.ts のフック経由)
         keyboard.ts (keydown に加え copy / cut / paste も受ける) ├ clipboard.ts (封筒の生成・検証・挿入)
                                                           └ shortcuts-help.ts (`?` のダイアログ)
         共通: actions.ts (追加 / 削除 / 複製 / 移動 / 選択)  focus.ts (再描画をまたぐフォーカス)  image-upload.ts
@@ -111,6 +115,45 @@ Design
 - 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。リスト表示(タブが開いているときだけ。`none` = テキスト入力は 1 フレーム 1 回にまとめる)とステータスバー(`statusBar: false` なら無し)は **すべての** 変更通知の後に、`withFocus` の外で再描画する。どちらも自分の要素内のフォーカスを ID / 階層キーで自前で戻す(位置番号で戻す `withFocus` だと並べ替え後に別ノードへ飛ぶため)。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
 - 共有の可変状態は `ctx.state`(`device` / `preview` / `focusTextId` / `focusOverride`)だけ。ドラッグ状態は `dnd.ts`、サイドバーのタブは `sidebar.ts`、アップロード中の ID は `image-upload.ts` が持つ。
 - 新しい UI 部品は新しいファイル(`createX(ctx, deps)`)として作り、`editor.ts` には組み立ての数行だけを足す。CSS は `styles/<部品>.css` を作り `styles/index.css` に `@import` を 1 行足す(`layout.css` に上書きされる必要がある場合は `layout.css` より前、それ以外は末尾)。
+
+## ブロックの登録表 (`src/core/blocks`, ROADMAP 0-7) 🧱
+
+ブロック種ごとの分岐(`switch (b.type)`)を、**1 種 = 1 つの定義オブジェクト** に集めた。core もエディタも、種類ごとの処理は登録表から引く。
+定義には **書き出しに必要なもの**(既定値・正規化・HTML・plaintext・表示名・アイコン)だけを置く。JSON Schema の文面とプロパティパネルの宣言は、`renderHtml` だけを使うサーバー側のバンドルに入らないように別の表へ分けた(PR #39 のレビュー)。それでも定義オブジェクトと参照の分だけ、renderHtml だけのバンドル(minify 後)は main ef2808f の 37,067 B から 37,951 B に増える(+884 B、+2.4%。gzip は +約 0.4KB)。`tests/bundle.test.ts` で main + 3% 以下を確認する。Rolldown がモジュールごとに残すパスのコメントは置き場所で長さが変わるので、取り除いてから測る(基準値 36,657 B)。
+
+```
+                    src/core/blocks/registry.ts
+                    BUILTIN_BLOCKS = [text, heading, image, button, divider, spacer, html]
+                                │  (type → BlockDefinition の Map。並び順 = パレット・schema の順)
+        ┌───────────────┬───────┴───────┬──────────────────┐
+  defaults.createBlock  validate         render/blocks      render/plaintext
+   def.create(id)       def.normalize    def.render(b, x)   def.plainText(b, env)
+                        (fieldReader)
+  editor/panel.ts : BLOCK_ICON / BLOCK_LABEL = def.icon / def.label からの派生ビュー
+
+  別の表(Record<BlockType, …>。項目が欠けるとコンパイルエラー。登録表との一致はテストでも確認):
+    src/core/blocks/schemas.ts   BLOCK_SCHEMAS  ← 各定義ファイルの `<type>Schema`   → schema.ts だけが使う
+    src/editor/block-panels.ts   BLOCK_PANELS   ← パネルの宣言(セクション / 部品)  → panel.ts が部品を生成
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `type` / `label` / `icon` | 種類名、表示名の i18n キー、`editor/icons.ts` のアイコン名 |
+| `create(id, labels)` | 既定値(キーの並び = 保存される JSON の並び) |
+| `normalize(f, base, d)` | `f` は `fieldReader`(`num` / `str` / `color` / `enum` / `dark`)。id・padding は共通処理で検証済みのものが `base` に入る |
+| `render(b, x, trustedHtml)` | HTML。`x`(書き出しの文脈)が無いときはキャンバス用の素の HTML |
+| `plainText(b, env)` | text/plain の行。`env` が段落化・見出し・折り返し・リンク表記を提供するので、定義は renderer を import しない(循環しない) |
+| `<type>Schema`(定義ファイルの別 export) | JSON Schema のプロパティと説明。範囲は `LIMITS` を共有。normalize と同じファイルに置き、食い違いを防ぐ |
+| `BLOCK_PANELS[type]`(editor 側) | プロパティパネルの宣言(セクション id・タイトル・部品 `text` / `number` / `color` / `align` / `select` / `upload` / `hint`)。DOM は panel.ts が作る。間隔(padding)セクションは全種共通で panel.ts が足す |
+
+- **組み込みブロックを 1 種足すには**: `src/core/blocks/<type>.ts`(定義と `<type>Schema`)を 1 つ書き、`BUILTIN_BLOCKS` に 1 行、`BLOCK_SCHEMAS` と `BLOCK_PANELS` に 1 項目ずつ足す(+ `types.ts` の型と i18n の表示名)。後の 2 つは忘れるとコンパイルエラーになる。
+- **依存は一方向**: 定義 → `fields` / `ids` / `render/mso` / `render/dark` / `safe` / `sanitize-html`。登録表を import するのは利用側だけ。副作用 import に頼らない(配列から Map を作る)ので、バンドラーが登録を落とすことはない。
+- **出力は 1 バイトも変えていない**: ゴールデン(HTML / plaintext)、`designJsonSchema`、`createBlock` / `normalizeBlock` の結果とエラー、パネルの DOM を、移行前の main と突き合わせて確認した。パネルの DOM は `tests/golden/__panel__/*.html` に固定している。
+- **まだ登録表を通っていないもの**(後続の PR):
+  - `auditDesign`: 種類ごとのチェックが、共通の補助関数(`add` / コントラスト / リンク検査)と絡んでいる。3-3 の `audit.checks` フックでまとめて扱う予定。
+  - `editor/canvas.ts`(画像のプレースホルダ)、`editor/palette.ts`(種類の一覧)、`editor/inserter.ts`(#30。`BLOCK_ICON` / `BLOCK_LABEL` を読む)は、この PR では触らず、次の PR で `blockTypes()` / 定義へ寄せる。
+  - `list-view.ts` の要約、`text-edit.ts` / `text-toolbar.ts` / `clipboard.ts` の text・heading 専用処理。いずれも未知の種類では何もしないので、新しい種類を足しても壊れない。
+- **公開(Phase 3)に向けて**: 形はそのまま `registerBlock()` で受け付けられるようにしてある(`types.ts` は DOM 非依存)。公開 API の案は ROADMAP 3-1 / 3-2 を参照。
 
 ## ブロックインサーター (`inserter.ts`, ROADMAP 1-1)
 
@@ -133,12 +176,38 @@ Design
 - **InsertAt**: `{ kind: 'col', colId, index }`(ブロックは列のその位置へ、行レイアウトはその列の行の直後へ)/ `{ kind: 'row', index }`(行間。ブロックは 1 列の新しい行になる)。開いている間にデザインが変わって列が消えた場合は末尾に入れる(`resolveAt`)。
 - **キーボード**: キャンバスのロービング(1 タブストップ)は維持する。縁の `+` と行の `+` は `tabindex=-1`(マウス用)で、キーボードは選択中のブロック / 行の **浮動ツールバーの `+`**(ツールバーの末尾。狭い列でツールバーが左にはみ出しても右端は画面内に残るため)から開く。空の列のボタンは、その行か行内のブロックが選択中のときだけタブ順に入る。末尾の「ブロックや行を追加」ボタンは常にタブストップ。ポップオーバー内は `Tab` で検索 → タブ → (シートでは閉じる)を巡回、矢印はグリッド移動(ブロック 3 列 / 行 2 列、グループをまたぐ)、文字入力中の `←→` はキャレット、矢印を使った後は候補移動。`Esc` は開いた `+` へフォーカスを戻す。ポップオーバー内の **すべての** keydown を `stopPropagation` する(既定動作は止めない)ので、どの要素にフォーカスがあってもエディタのショートカット(Esc の選択解除・Delete・`?`・Ctrl+Z など)には届かない。件数・「結果なし」は常設の visually-hidden な `role=status` で読み上げる。
 - **検索**: `foldSearch` で NFKC・小文字化・カタカナ→ひらがな・空白除去してから、ラベル完全一致 > 前方一致 > 部分一致 > ASCII の部分列(タイプミス)で採点。ラベルは **内蔵の全言語** から取るので UI 言語に関係なく「画像」「image」「がぞう」が通る。先頭の `/` は無視(1-2 用)。メタデータは既存の `BLOCK_ICON` / `BLOCK_LABEL` / `LAYOUTS` から読む(登録表 0-7 は未導入)。
-- **狭い画面・タッチ**: エディタ幅または画面幅が `SHEET_BREAKPOINT`(600px、`layout.ts`。プロパティのボトムシートと同じ)未満ならボトムシート(`aria-modal`、背景を暗くして背景のスクロールをロック、幅はエディタのコンテナに合わせる、挿入位置がシートの上に見えるようスクロール)。タッチで開いたときはダイアログ本体にフォーカスする(スクリーンリーダーはダイアログに入り、ソフトキーボードは出ない)。
+- **狭い画面・タッチ**: エディタ幅または画面幅がホストの `layout.breakpoints.sheet`(既定 600px、以下で。0 ならシートにしない。プロパティのボトムシートと同じ設定値、#47)ならボトムシート(`aria-modal`、背景を暗くして背景のスクロールをロック、幅はエディタのコンテナに合わせる、挿入位置がシートの上に見えるようスクロール)。タッチで開いたときはダイアログ本体にフォーカスする(スクリーンリーダーはダイアログに入り、ソフトキーボードは出ない)。
 - **スクロール**: 挿入後・シート表示時のスクロールは `scrollWithinEditor`(エディタ内のスクロール領域だけを動かす)。`scrollIntoView` はホストページの `overflow:hidden` の親までスクロールしてエディタ全体をずらすため使わない。
 - **プロパティのボトムシート(#35)との重なり**: 挿入シート(z-index 40、背景 39)はプロパティシート(30)の上に出る。プロパティシートの状態(peek / half)は変えず、Esc は挿入シートだけを閉じて(キーは外へ伝播させない)ツールバーの `+` にフォーカスを戻す。
 - **D&D との共存**: ドラッグ中(内部ドラッグは `dnd.ts` の `mc:dragstart` / `mc:dragend` で、マウスもタッチ / ペンも同じ。OS からのファイルだけは HTML5 の `dragenter` → `drop` / `dragend` で検知)は `.mc-ins-dragging` で `+` を `pointer-events:none` にし、ドロップ判定(`dnd.ts`)に一切影響させない。開いていたポップオーバーは閉じ、`onCancel` を呼ぶ(開き直し時も前の要求の `onCancel` を呼ぶ)。
 - **安全性**: 検索語は `textContent` でのみ表示(`h()` は文字列を HTML として解釈しない)。
 - テスト: `tests/inserter.test.ts`(検索の純関数・挿入位置・キーボード・API)、実ブラウザ `tests/e2e/inserter-real.mjs`(マウスのみ・キーボードのみ・390px タッチ、結果は JSON Lines にも出力)。スクリーンショット: `docs/images/inserter/`。
+
+## スラッシュコマンド (`slash.ts`, ROADMAP 1-2)
+
+```
+ テキストブロック(編集中)で input (insertText "/", isComposing=false)
+   └─ atLineStart(editable, 位置)? ── いいえ(語中・URL・同じ行に文字)→ 何もしない(ただの文字)
+        │ はい
+        ▼
+ inserter.open(at = そのブロックの直後, { inline: true (縦 1 列), focusSearch: false, anchor: () => キャレットの矩形, onActive, insert })
+   ・以降の input で `/` 〜キャレットの文字列を setQuery(IME 変換中の文字も反映)
+   ・keydown: ↑↓ / Enter / Esc を inserter.handleKey へ(変換中 = isComposing / keyCode 229 は IME に任せる)。使ったキーは
+     preventDefault + stopPropagation(改行やエディタのショートカットに届かない)
+   ・閉じる: Esc、`/` を消す、キャレットが `/` より前へ、空白で始まる / 改行 / 33 文字以上、クリック、blur、Tab → 文字はそのまま
+        │ Enter・クリック
+        ▼
+ run(item): DOM から "/query" を消す → store.change(1 段、label = { key: 'histSlashInsert', name })
+   ・ブロック: 空になったら置き換え(同じ位置)、文字が残れば直後へ
+   ・行レイアウト: 空のブロックが行の唯一のブロックなら行ごと置き換え、それ以外は行の直後へ(空のブロックは削除)
+   → 選択(テキストならキャレット、それ以外はブロックにフォーカス)+ 必要ならスクロール(actions.reveal)+ 読み上げ
+```
+
+- **対象**: テキストブロックのみ(Gutenberg も段落だけ)。見出しは 1 行のプレーンテキストで「A/B テスト」「2026/12」のように `/` を含むことが多いので、`/` は常に文字として入る(オーナー判断)。
+- **一覧の形**: `+` のポップオーバー(1-1)は 3 列 / 2 列のグリッドのまま、スラッシュの一覧は **縦 1 列**(アイコン・ラベル・1 行のヒント、約 8 件を表示して残りはスクロール)。キーボードで絞り込みながら上下に選ぶ操作と、キャレット横の狭い表示に合わせた(Gutenberg / Notion と同じ)。`←→` は常に本文のキャレット移動に使う。ヒントの文言は i18n の `slashHint*`。
+- **ARIA**: 開いている間、編集中の要素(role=textbox)に `aria-haspopup=listbox` / `aria-expanded=true` / `aria-controls`(一覧)/ `aria-activedescendant`(現在の候補。`onActive` で同期)/ `aria-autocomplete=list` を付け、フォーカスは常に本文に置く。
+- **IME**: `/` の判定は `inputType === 'insertText'` かつ `isComposing === false` のときだけ。変換で確定した `/`・全角の `／` では開かない。開いた後の日本語(`/がぞう`)は変換中の文字列でも絞り込む。
+- テスト: `tests/slash.test.ts`(`atLineStart`・挿入位置・置き換え・Esc / Backspace / blur・IME・ARIA)、実ブラウザ `tests/e2e/slash-real.mjs`(CDP の `Input.imeSetComposition` で日本語変換、390px、結果は JSON Lines)。スクリーンショット: `docs/images/slash/`。
 
 ## 設計の判断メモ
 
@@ -443,7 +512,16 @@ starterTemplates[i].create({ locale, brand })
 - リンクの色は `color:inherit`。テキストブロックの色(とそのダーク色)をリンクも引き継ぐので、ダークモードでも読める。
 - 画像は使わない(ホストする画像が無くても見た目が完成する)。リンクと個人情報はすべてマージタグ。
 - 依存は一方向: `templates/` → `core/`。core は templates を import しない(`createSampleDesign` は `templates/sample.ts` にあり、`src/index.ts` が re-export する)。
-- tree-shaking: 文言表は `create()` の中で組み立てる(モジュール読み込み時に何も実行しない)。レジストリは `/* @__PURE__ */` 付き。メイン入口はレジストリを出さず、`mailcraft/templates`(`dist/templates.js` / `.cjs`、`vite build --mode lib-templates`)から出す。`renderHtml` / `createEditor` だけを使うアプリにはテンプレートの文面が入らない(`tests/bundle.test.ts` で回帰を防ぐ)。
+- tree-shaking: 文言表は `create()` の中で組み立てる(モジュール読み込み時に何も実行しない)。レジストリは `/* @__PURE__ */` 付き。メイン入口はレジストリを出さず、`mailcraft/templates` から出す。
+- dist の構成(`npm run build:lib`。#38):
+
+  | ビルド | 出力 | 中身 |
+  | --- | --- | --- |
+  | `--mode lib`(ES、2 入口を 1 回で) | `mailcraft.js` / `templates.js` / `shared-*.js` / `mailcraft.css` | 両方の入口が使うコード(`core/defaults`、サンプルの `product-launch` と `kit.ts`)は `shared-*.js` に 1 回だけ入る。以前は両方のファイルに同じコードが入っていた |
+  | `--mode lib-umd` | `mailcraft.umd.cjs` | `<script>` と `require('mailcraft')` 用。UMD は入口を 1 つしか持てないので、すべてを 1 ファイルに含む |
+  | `--mode lib-templates` | `templates.cjs` | `require('mailcraft/templates')` 用。UMD のファイルとはチャンクを共有できないので、自己完結にしている(重複するのは約 15KB。CJS で両方を読む場合だけ) |
+  | `tsc -p tsconfig.build.json` + `scripts/dts-dual.mjs` | `*.d.ts` と `*.d.cts` | パッケージが `"type": "module"` なので `.d.ts` は ESM として読まれる。`require` 側(`node16` / `nodenext` の CommonJS)用に、全ファイルの CJS 版 `.d.cts`(相対指定子 `./a.js` → `./a.cjs`)を作り、`exports[...].require.types` から指す。あわせて `.d.ts` から CSS の副作用 import(`import './styles/index.css'`)を取り除く(型には不要で、TS からは解決できない)。`moduleResolution: node10` は `exports` を読まないので、`typesVersions` で `mailcraft/templates` → `dist/templates/index.d.ts` を案内する。`npm run check:types`(arethetypeswrong。CI への追加はワークフローの変更が必要なので別途)で node10 / node16 の CJS・ESM / bundler を確認する |
+`renderHtml` / `createEditor` だけを使うアプリにはテンプレートの文面が入らない(`tests/bundle.test.ts` で回帰を防ぐ)。
 
 ```
 src/index.ts ──▶ core/* , editor/* , templates/sample.ts ─▶ starters/launch.ts   (サンプル 1 種だけ)

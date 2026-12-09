@@ -3,7 +3,7 @@
  *   render/document.ts  -> renderHtml (doctype, head, body wrapper)
  *   render/row.ts       -> one row (columns)
  *   render/block.ts     -> renderBlockContent (shared with the editor canvas)
- *   render/blocks/*.ts  -> one file per block type
+ *   render/blocks/index -> block HTML from the block registry (core/blocks/*.ts: one definition per type)
  *   render/mso.ts       -> Outlook (Word engine) helpers
  *   render/dark.ts      -> dark-mode overrides
  *   render/report.ts    -> renderHtmlWithReport (size / Gmail clipping)

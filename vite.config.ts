@@ -6,17 +6,26 @@ const UMD_ALIAS = 'if(typeof window!=="undefined"&&window.Mailcraft&&!window.mai
 export default defineConfig(({ mode }) => ({
   base: './',
   build:
-    mode === 'lib-templates'
+    mode === 'lib'
       ? {
-          // Second library entry `mailcraft/templates` (ES + CJS; UMD supports one entry only). Runs after `--mode lib`.
-          lib: { entry: 'src/templates/index.ts', fileName: (format: string) => (format === 'es' ? 'templates.js' : 'templates.cjs'), formats: ['es', 'cjs'] },
-          emptyOutDir: false,
-        }
-      : mode === 'lib'
-      ? {
-          lib: { entry: 'src/index.ts', name: 'Mailcraft', fileName: 'mailcraft', formats: ['es', 'umd'] },
+          // ES: one build with both entries, so the code they share (core/defaults, the sample template and its kit) is a
+          // single chunk (`dist/shared-<name>.js`, named after its first module; not a fixed name so that a second shared chunk cannot collide) instead of a copy inside each entry file.
+          lib: { entry: { mailcraft: 'src/index.ts', templates: 'src/templates/index.ts' }, formats: ['es'], fileName: (_format: string, name: string) => `${name}.js`, cssFileName: 'mailcraft' },
           emptyOutDir: true,
-          rollupOptions: { output: { footer: (chunk: { fileName: string }) => (chunk.fileName.includes('.umd.') ? UMD_ALIAS : '') } },
+          rollupOptions: { output: { chunkFileNames: 'shared-[name].js' } },
+        }
+      : mode === 'lib-umd'
+      ? {
+          // UMD (script tag / require('mailcraft')): one self-contained file; UMD cannot have several entries.
+          lib: { entry: 'src/index.ts', name: 'Mailcraft', fileName: 'mailcraft', formats: ['umd'], cssFileName: 'mailcraft' },
+          emptyOutDir: false,
+          rollupOptions: { output: { footer: UMD_ALIAS } },
+        }
+      : mode === 'lib-templates'
+      ? {
+          // CJS `require('mailcraft/templates')`: self-contained (it cannot share a chunk with the UMD file).
+          lib: { entry: 'src/templates/index.ts', fileName: () => 'templates.cjs', formats: ['cjs'] },
+          emptyOutDir: false,
         }
       : { outDir: 'dist-demo' },
   test: { environment: 'jsdom', include: ['tests/**/*.test.ts'] },

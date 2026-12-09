@@ -30,6 +30,7 @@ import { createListView } from './list-view.js';
 import { createStatusbar } from './statusbar.js';
 import { createCanvas } from './canvas.js';
 import { createInserter } from './inserter.js';
+import { createSlash } from './slash.js';
 import { createKeyboard } from './keyboard.js';
 import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
@@ -142,13 +143,13 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const notice = createNotices(ctx);
   const sheet = createBottomSheet(ctx, { announce: notice.announce });
   const layout = createLayoutController(ctx, { onResize: () => { chrome.schedulePlace(); sheet.refresh(); }, onSheet: (on) => sheet.setActive(on) });
-  const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory() });
+  const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory(), onLiveEditable: (el, b) => slash.attach(el, b) });
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
   const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined });
-  // Undo steps are labeled centrally from the change itself (history.ts), so no `store.change` call site needs a label.
+  // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   const history = createHistory(ctx, { announce: notice.announce });
   const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history });
@@ -159,7 +160,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }), listView });
   const status = createStatusbar(ctx, { announce: notice.announce });
   if (options.statusBar !== false) center.append(status.el);
-  const inserter = createInserter(ctx, { actions });
+  const inserter = createInserter(ctx, { actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
   const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
 
@@ -242,6 +244,6 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     getResolvedLayout: () => layout.getResolvedLayout(),
     // without overrides: the editor's own check run (refreshes the badge and calls onAudit); with overrides: a one-off result
     audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run()),
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

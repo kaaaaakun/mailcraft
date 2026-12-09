@@ -25,7 +25,7 @@ const SAMPLE: Record<'en' | 'ja', Record<string, string>> = {
     card_last4: '4242', event_address: '東京都港区海岸1-2-3', request_time: '2026年10月3日 9:41(日本時間)',
     request_device: 'macOS の Chrome', request_location: '東京都',
     item_name: 'メリノウールのクルーネックニット', item_details: 'サイズ M・チャコール・数量 1', item_price: '9,790円',
-    order_subtotal: '23,210円', order_shipping: '無料', order_tax: '2,110円', order_total: '23,210円',
+    order_subtotal: '9,790円', order_shipping: '無料', order_tax: '890円', order_total: '9,790円', // one line item, so the totals match it (tax included: 9,790 / 11 = 890)
   },
 };
 

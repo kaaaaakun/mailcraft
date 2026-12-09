@@ -1,8 +1,10 @@
+import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { EditorStore } from '../core/store.js';
 import type { Align, Block, BlockType, Design, Padding, Row } from '../core/types.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
+import { BLOCK_PANELS, type PanelField } from './block-panels.js';
 import { h } from './dom.js';
 import { icon, type IconName } from './icons.js';
 import type { UploadResult } from './upload.js';
@@ -29,8 +31,9 @@ export const LAYOUTS: { ratios: number[] }[] = [
   { ratios: [3, 1] },
 ];
 
-export const BLOCK_ICON: Record<BlockType, IconName> = { text: 'text', heading: 'heading', image: 'image', button: 'button', divider: 'divider', spacer: 'spacer', html: 'html' };
-export const BLOCK_LABEL: Record<BlockType, MessageKey> = { text: 'blockText', heading: 'blockHeading', image: 'blockImage', button: 'blockButton', divider: 'blockDivider', spacer: 'blockSpacer', html: 'blockHtml' };
+/** Icon / i18n label per block type: views derived from the block registry (core/blocks). */
+export const BLOCK_ICON = Object.fromEntries(blockDefs().map((d) => [d.type, d.icon])) as Record<BlockType, IconName>;
+export const BLOCK_LABEL = Object.fromEntries(blockDefs().map((d) => [d.type, d.label])) as Record<BlockType, MessageKey>;
 
 /** Mini column-layout preview used by the row picker (palette and properties). */
 export function layoutPreview(ratios: number[]): HTMLElement {
@@ -220,50 +223,40 @@ function fontLabel(i18n: I18n, name: string): string {
   return map[name] ? i18n.t(map[name]) : name;
 }
 
+/** Panel sections of a block, built from its declarative description (block-panels.ts). */
 function blockFields(ctx: PanelContext, b: Block, set: (id: string, key: string, v: unknown) => void): Node[] {
-  const id = b.id;
+  const sections = BLOCK_PANELS[b.type];
+  if (!sections) return [];
+  const { t } = ctx.i18n;
+  const values = b as unknown as Record<string, unknown>;
+  return sections.map((sec) => section(ctx, sec.id, t(sec.title), ...sec.fields.map((f) => panelControl(ctx, b.id, values, f, set))));
+}
+
+function panelControl(ctx: PanelContext, id: string, values: Record<string, unknown>, f: PanelField, set: (id: string, key: string, v: unknown) => void): Node {
   const { t } = ctx.i18n;
   const s = (key: string) => (v: unknown) => set(id, key, v);
-  const color = (label: string, v: string, key: string) => colorField(ctx, label, v, s(key));
-  switch (b.type) {
-    case 'text':
-      return [
-        // Inline formatting lives in the floating text toolbar on the canvas (text-toolbar.ts); this is only a pointer to it.
-        section(ctx, 'format', t('secFormat'), h('p', { class: 'mc-hint mc-format-hint' }, icon('text', 14), h('span', {}, t('formatHint')))),
-        section(ctx, 'style', t('secStyle'), numberField(t('fFontSize'), b.fontSize, 10, 48, s('fontSize')), numberField(t('fLineHeight'), b.lineHeight, 1, 3, s('lineHeight'), 0.1), color(t('fColor'), b.color, 'color'), alignField(ctx, b.align, s('align'))),
-      ];
-    case 'heading':
-      return [
-        section(ctx, 'content', t('secContent'), textField(t('fText'), b.text, s('text'), false, { 'data-heading-text': id }), selectField(t('fHeadingLevel'), [['1', 'H1'], ['2', 'H2'], ['3', 'H3']], String(b.level) as '1', (v) => set(id, 'level', Number(v)))),
-        section(ctx, 'style', t('secStyle'), numberField(t('fFontSize'), b.fontSize, 12, 64, s('fontSize')), color(t('fColor'), b.color, 'color'), alignField(ctx, b.align, s('align'))),
-      ];
-    case 'image':
-      return [
-        section(ctx, 'image', t('secImage'),
-          textField(t('fImageUrl'), b.src.startsWith('data:') ? t('uploadedImage') : b.src, (v) => set(id, 'src', v)),
-          uploadField(ctx, id, set),
-          textField(t('fAltText'), b.alt, s('alt')),
-          textField(t('fLinkUrl'), b.href, s('href'))),
-        section(ctx, 'style', t('secStyle'), numberField(t('fWidthPercent'), b.widthPercent, 5, 100, s('widthPercent')), alignField(ctx, b.align, s('align'))),
-      ];
-    case 'button':
-      return [
-        section(ctx, 'content', t('secContent'), textField(t('fLabel'), b.text, s('text')), textField(t('fLinkUrl'), b.href, s('href'))),
-        section(ctx, 'style', t('secStyle'), color(t('fBackground'), b.backgroundColor, 'backgroundColor'), color(t('fTextColor'), b.color, 'color'),
-          numberField(t('fFontSize'), b.fontSize, 10, 32, s('fontSize')), numberField(t('fCornerRadius'), b.borderRadius, 0, 40, s('borderRadius')),
-          numberField(t('fInnerPaddingY'), b.innerPaddingY, 0, 40, s('innerPaddingY')), numberField(t('fInnerPaddingX'), b.innerPaddingX, 0, 80, s('innerPaddingX')), alignField(ctx, b.align, s('align'))),
-      ];
-    case 'divider':
-      return [section(ctx, 'style', t('secStyle'), color(t('fColor'), b.color, 'color'), numberField(t('fThickness'), b.thickness, 1, 10, s('thickness')))];
-    case 'spacer':
-      return [section(ctx, 'style', t('secStyle'), numberField(t('fHeight'), b.height, 4, 200, s('height')))];
-    case 'html':
-      return [section(ctx, 'content', t('secContent'), textField(t('fHtml'), b.html, s('html'), true), h('p', { class: 'mc-warn' }, icon('warn', 14), h('span', {}, t('htmlWarning'))))];
+  switch (f.kind) {
+    case 'text': {
+      const v = String(values[f.key] ?? '');
+      return textField(t(f.label), f.display ? f.display(v, t) : v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {});
+    }
+    case 'number':
+      return numberField(t(f.label), values[f.key] as number, f.min, f.max, s(f.key), f.step);
+    case 'color':
+      return colorField(ctx, t(f.label), values[f.key] as string, s(f.key));
+    case 'align':
+      return alignField(ctx, values[f.key] as Align, s(f.key));
+    case 'select':
+      return selectField(t(f.label), f.options, String(values[f.key]), (v) => set(id, f.key, f.numeric ? Number(v) : v));
+    case 'upload':
+      return uploadField(ctx, id, f.key, set);
+    case 'hint':
+      return h('p', { class: f.className }, icon(f.icon, 14), h('span', {}, t(f.text)));
   }
 }
 
 /** File picker with validation feedback: a pending state while uploading and an inline error on failure. */
-function uploadField(ctx: PanelContext, id: string, set: (id: string, key: string, v: unknown) => void): HTMLElement {
+function uploadField(ctx: PanelContext, id: string, key: string, set: (id: string, key: string, v: unknown) => void): HTMLElement {
   const { t } = ctx.i18n;
   const status = h('div', { class: 'mc-upload-status', role: 'status', hidden: true }, h('span', { class: 'mc-spin', 'aria-hidden': 'true' }), h('span', {}, t('uploading')));
   const holder = h('div', { class: 'mc-upload-msg' });
@@ -287,7 +280,7 @@ function uploadField(ctx: PanelContext, id: string, set: (id: string, key: strin
     input.removeAttribute('aria-busy');
     input.value = ''; // allow picking the same file again
     if (!res.ok) { showError(res.message); return; }
-    set(id, 'src', res.src);
+    set(id, key, res.src);
     ctx.store.select(ctx.store.selection); // refresh panel
   });
   return field(t('fUpload'), h('div', { class: 'mc-upload' }, input, status, holder));
