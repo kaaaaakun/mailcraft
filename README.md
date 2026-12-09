@@ -3,7 +3,8 @@
 A source-available, embeddable **drag & drop email editor** — free for noncommercial use ([PolyForm Noncommercial 1.0.0](LICENSE)), dependency-free and framework-agnostic. Its layout and interaction conventions (left tools palette with tiles, context-sensitive right properties panel, row layouts, selection toolbar, collapsible properties) are *inspired by* Unlayer; Mailcraft is **not affiliated with Unlayer** and shares no code, assets or branding with it.
 
 - 🧱 Rows → columns → blocks model (text, heading, image, button, divider, spacer, custom HTML)
-- 🖱️ Drag & drop from the palette, reorder blocks and rows, click-to-add
+- 🖱️ Drag & drop from the palette, reorder blocks and rows, click-to-add (lands right after the selected block and scrolls into view)
+- ➕ Insert in place: `+` between blocks, on row edges, in empty columns and after the email open a searchable inserter (English / Japanese names, kana readings, typos; keyboard and touch friendly, bottom sheet on phones)
 - ✍️ Inline rich-text editing (bold / italic / underline / link / lists)
 - 📱 Desktop / mobile preview, undo / redo (Ctrl+Z / Ctrl+Shift+Z)
 - 🎨 Themeable editor chrome (CSS variables, light / dark presets) and 🌐 i18n (English and Japanese built in, bring your own)
@@ -120,7 +121,7 @@ editor.getResolvedLayout();                         // what is in effect right n
 
 - `split` forces the wide 3-pane layout; `compact` and `stacked` force those layouts regardless of width.
 - Invalid values are ignored (never thrown), e.g. an unknown `mode`, non-numeric widths, or `compact < stacked` breakpoints.
-- `sidebars.left: false` hides the palette. Click-to-add and drag-from-palette are then **not available**; the host has to provide its own way to add content (or load designs). `sidebars.right: false` hides the properties panel.
+- `sidebars.left: false` hides the palette. Click-to-add and drag-from-palette are then **not available**, but the canvas `+` inserter still is. `sidebars.right: false` hides the properties panel.
 - The resolved arrangement is exposed as `data-layout="wide|compact|stacked"` on `.mc-root`, so host CSS can react to it. Layout changes never re-render the canvas or lose the selection.
 - Without `ResizeObserver` (old browsers, jsdom) the editor falls back to re-measuring on window `resize`, and to `wide` when the width is unknown.
 - The demo accepts `?layout=auto|split|compact|stacked`, `?left=0`, `?right=0` and `?width=<px>` (simulates a narrow container).
@@ -281,6 +282,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `Delete` / `Backspace` | Delete the **selected** block or row (a focused but unselected one is never deleted). Only when focus is on the canvas (the selected block / row or its toolbar), on nothing, or on the editor itself after a click in the canvas area. Not while typing, not from panel / sidebar / top-bar controls, and not after clicking their empty space |
 | `Esc` | Deselect (the right panel returns to the email settings); also ends text editing |
 | `Tab` | Moves into the canvas (one tab stop), then through the toolbar and panel |
+| `Tab` → `Enter` (around the selection) | Reaches the selected block's / row's `+` buttons (and the "Add block or row" button after the email) and opens the inserter. In the inserter: type to search, `Up`/`Down`/`Left`/`Right` choose (grid), `Enter` adds, `Tab` cycles search / tabs, `Esc` closes and returns focus to the `+`. The new block is selected, focused, scrolled into view and announced |
 | `Arrow keys`, `Home`, `End` (on a focused block or row) | Move the selection through rows and blocks in document order; focus follows |
 | `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
 | `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |

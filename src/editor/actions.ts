@@ -1,9 +1,21 @@
 import { createBlock, createRow } from '../core/defaults.js';
-import { duplicateBlock, duplicateRow, findBlock, insertRow, removeBlock, removeRow, shiftBlock, shiftRow } from '../core/ops.js';
-import type { Block, BlockType } from '../core/types.js';
+import { duplicateBlock, duplicateRow, findBlock, findColumn, insertBlock, insertRow, removeBlock, removeRow, shiftBlock, shiftRow } from '../core/ops.js';
+import type { Block, BlockType, Design } from '../core/types.js';
 import { BLOCK_LABEL } from './panel.js';
 import { itemKey } from './focus.js';
 import type { EditorCtx, ItemKind } from './context.js';
+
+/**
+ * Where an insertion lands (the block inserter, `+` buttons, palette click-to-add).
+ * - `col`: a block goes into column `colId` at `index`; a row layout goes right after the column's row.
+ * - `row`: between rows at `index`; a block becomes a new 1-column row there.
+ */
+export type InsertAt = { kind: 'col'; colId: string; index: number } | { kind: 'row'; index: number };
+
+/** Options for an insertion. `focus`: move keyboard focus to the new item (inserter / keyboard); palette clicks keep it on the tile. */
+export interface InsertOptions { focus?: boolean }
+
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
  * Editing commands on the selection / a block or row (add, delete, duplicate, move, select parent, deselect),
@@ -28,30 +40,89 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     return { n: loc ? loc.index + 1 : 0, total: loc ? loc.column.blocks.length : 0 };
   };
 
-  function addBlockByClick(type: BlockType) {
-    const block = createBlock(type, labels());
-    store.change((d) => {
-      const s = store.selection;
-      if (s.kind === 'block') {
-        const loc = findBlock(d, s.id);
-        if (loc) { loc.column.blocks.splice(loc.index + 1, 0, block); return; }
-      }
-      if (s.kind === 'row') {
-        const r = d.rows.find((x) => x.id === s.id);
-        if (r) { r.columns[0].blocks.push(block); return; }
-      }
-      if (!d.rows.length) d.rows.push(createRow([1]));
-      d.rows[d.rows.length - 1].columns[0].blocks.push(block);
-    });
-    selectBlock(block);
-    announce(t('annAdded', { name: t(BLOCK_LABEL[type]) }));
+  /** Where palette click-to-add goes: right after the selected block, after the selected row, else at the end of the email. */
+  function clickTarget(d: Design): InsertAt {
+    const s = store.selection;
+    if (s.kind === 'block') {
+      const loc = findBlock(d, s.id);
+      if (loc) return { kind: 'col', colId: loc.column.id, index: loc.index + 1 };
+    }
+    if (s.kind === 'row') {
+      const i = d.rows.findIndex((x) => x.id === s.id);
+      if (i >= 0) return { kind: 'row', index: i + 1 };
+    }
+    return { kind: 'row', index: d.rows.length };
   }
 
-  function addRowByClick(ratios: number[]) {
+  /** Clamp a (possibly stale) target to the current design. A column that no longer exists falls back to a new row at the end. */
+  function resolveAt(d: Design, at: InsertAt): InsertAt {
+    if (at.kind === 'col') {
+      const c = findColumn(d, at.colId);
+      if (c) return { kind: 'col', colId: at.colId, index: Math.max(0, Math.min(at.index, c.column.blocks.length)) };
+      return { kind: 'row', index: d.rows.length };
+    }
+    return { kind: 'row', index: Math.max(0, Math.min(at.index, d.rows.length)) };
+  }
+
+  /** Scroll a freshly inserted item into view (only if it is not already fully visible) and flash it once. */
+  function reveal(id: string) {
+    const el = Array.from(canvas.querySelectorAll<HTMLElement>('.mc-block, .mc-row')).find((x) => x.dataset.id === id);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const wrap = ctx.dom.canvasWrap.getBoundingClientRect();
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const top = Math.max(0, wrap.height ? wrap.top : 0) + 36; // room for the floating toolbar above the item
+    const bottom = Math.min(vh, wrap.height ? wrap.bottom : vh);
+    const visible = r.height > 0 && r.top >= top && r.bottom <= bottom;
+    if (!visible && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: r.height > bottom - top ? 'start' : 'center', inline: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+    el.classList.remove('mc-just-added');
+    void el.offsetWidth; // restart the animation
+    el.classList.add('mc-just-added');
+  }
+
+  /** Insert a new block at `at`, select it, scroll it into view and announce its position. */
+  function insertBlockAt(type: BlockType, at: InsertAt, opts: InsertOptions = {}): Block {
+    const block = createBlock(type, labels());
+    if (opts.focus) state.focusOverride = itemKey(block.id);
+    store.change((d) => {
+      const where = resolveAt(d, at);
+      if (where.kind === 'col' && insertBlock(d, where.colId, where.index, block)) return;
+      const row = createRow([1]);
+      row.columns[0].blocks.push(block);
+      insertRow(d, where.kind === 'row' ? where.index : d.rows.length, row);
+    });
+    if (opts.focus) state.focusOverride = itemKey(block.id);
+    selectBlock(block);
+    reveal(block.id);
+    announce(t('annInserted', { name: t(BLOCK_LABEL[type]), ...positionOf(block.id) }));
+    return block;
+  }
+
+  /** Insert a new row with `ratios` (after the column's row for a `col` target), select it, scroll it into view and announce it. */
+  function insertRowAt(ratios: number[], at: InsertAt, opts: InsertOptions = {}) {
     const row = createRow(ratios);
-    store.change((d) => insertRow(d, d.rows.length, row));
+    if (opts.focus) state.focusOverride = itemKey(row.id);
+    store.change((d) => {
+      const where = resolveAt(d, at);
+      let index = d.rows.length;
+      if (where.kind === 'row') index = where.index;
+      else { const c = findColumn(d, where.colId); if (c) index = d.rows.indexOf(c.row) + 1; }
+      insertRow(d, index, row);
+    });
+    if (opts.focus) state.focusOverride = itemKey(row.id);
     store.select({ kind: 'row', id: row.id });
-    announce(t('annAdded', { name: t('rowName') }));
+    reveal(row.id);
+    const rows = store.design.rows;
+    announce(t('annInserted', { name: t('rowName'), n: rows.findIndex((r) => r.id === row.id) + 1, total: rows.length }));
+    return row;
+  }
+
+  /** Palette click: right after the selected block (or after the selected row, else at the end), then scroll to it. */
+  const addBlockByClick = (type: BlockType) => insertBlockAt(type, clickTarget(store.design));
+  /** Palette click: a new row after the selected row / the selected block's row, else at the end. */
+  function addRowByClick(ratios: number[]) {
+    const at = clickTarget(store.design);
+    return insertRowAt(ratios, at);
   }
 
   function selectBlock(b: Block) {
@@ -94,6 +165,6 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     store.select({ kind: 'body' });
   }
 
-  return { labels, itemName, positionOf, addBlockByClick, addRowByClick, selectBlock, deleteItem, duplicateItem, moveItem, selectParentRow, deselect };
+  return { labels, itemName, positionOf, insertBlockAt, insertRowAt, reveal, addBlockByClick, addRowByClick, selectBlock, deleteItem, duplicateItem, moveItem, selectParentRow, deselect };
 }
 export type Actions = ReturnType<typeof createActions>;

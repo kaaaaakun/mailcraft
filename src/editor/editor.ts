@@ -20,6 +20,7 @@ import { createDnd } from './dnd.js';
 import { createPalette } from './palette.js';
 import { createSidebar } from './sidebar.js';
 import { createCanvas } from './canvas.js';
+import { createInserter } from './inserter.js';
 import { createKeyboard } from './keyboard.js';
 import { createLayoutController } from './layout-controller.js';
 import './styles/index.css';
@@ -110,7 +111,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const chrome = createChrome(ctx, { actions });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }) });
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, uploading: upload.uploading, renderToolbar: tb.render });
+  const inserter = createInserter(ctx, { actions });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, renderToolbar: tb.render });
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
@@ -166,6 +168,6 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     setLayout: (patch) => layout.setLayout(patch),
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
-    destroy: () => { unsubscribe(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

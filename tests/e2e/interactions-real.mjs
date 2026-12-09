@@ -286,6 +286,7 @@ for (const mode of ['light', 'dark']) {
   check('B5 error cleared after success', (await p.locator('.mc-panel .mc-upload-error').count()) === 0);
   // OS file drop path
   const nBlocks = (await counts(p)).blocks;
+  await p.locator('.mc-block').first().scrollIntoViewIfNeeded(); // click-to-add now scrolls the new block into view (1-1)
   const target = await rect(p.locator('.mc-block').first());
   await p.evaluate(({ x, y }) => {
     const dt = new DataTransfer(); dt.items.add(new File(['hello'], 'a.txt', { type: 'text/plain' }));

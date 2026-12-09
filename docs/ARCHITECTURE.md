@@ -54,9 +54,10 @@ Design
 | `src/editor/dnd.ts` | HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、ドロップ位置の計算とインジケーター |
 | `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter) |
 | `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
-| `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボードで共用 |
+| `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボード / インサーターで共用。挿入は `insertBlockAt(type, at)` / `insertRowAt(ratios, at)`(`InsertAt` = 列内の位置 or 行間)に集約し、選択・必要時だけスクロール(`reveal`)・位置付きの読み上げまで行う。パレットのクリック追加は「選択中ブロックの直後 → 選択中の行の後 → 末尾」 |
 | `src/editor/toolbar.ts` | 上部バー(undo/redo、デバイス切替、プレビュー) |
 | `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs)/ 追加タイル(ブロック・行レイアウト) |
+| `src/editor/inserter.ts` | ブロックインサーター(1-1): キャンバスの `+` から開く検索付きポップオーバー(ブロック / 行レイアウト / パターン(予定)タブ、390px 未満相当の幅ではボトムシート)。検索の純関数 `searchItems` / `foldSearch` / `inserterItems`(英日ラベル・かな読み・別名・ASCII のタイプミス許容)。スラッシュコマンド(1-2)向けに `open(at, { query, focusSearch: false })` / `setQuery` / `handleKey` / `close` を返す |
 | `src/editor/text-edit.ts` | テキストブロックの contenteditable → design への同期、安全な貼り付け |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`imageUploader` / data URL、アップロード中の表示)。検証の純関数は `upload.ts` |
 | `src/editor/notices.ts` | スクリーンリーダー向けの読み上げ(`.mc-live`)とエラー通知 |
@@ -67,7 +68,7 @@ Design
 | `src/editor/color.ts` | 色のパース・WCAG コントラスト・OKLCH 計算(ブランドカラー導出用の純関数) |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `inserter` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
 ## エディタのモジュール構成
@@ -82,7 +83,8 @@ Design
  toolbar.ts    sidebar.ts  canvas.ts    keyboard.ts   layout-controller  notices.ts
  (上部バー)     └ palette.ts  ├ chrome.ts (浮動ツールバー)  (document keydown)  (ResizeObserver)   (読み上げ / 通知)
                   (追加タイル)  ├ dnd.ts   (D&D, ハンドル)
-                              └ text-edit.ts (contenteditable 同期・貼り付け)
+                              ├ text-edit.ts (contenteditable 同期・貼り付け)
+                              └ inserter.ts (`+` から開く挿入ポップオーバー → actions.insertBlockAt / insertRowAt)
         共通: actions.ts (追加 / 削除 / 複製 / 移動 / 選択)  focus.ts (再描画をまたぐフォーカス)  image-upload.ts
         純関数・部品: panel.ts  richtext.ts  upload.ts  layout.ts  theme.ts  color.ts  icons.ts  dom.ts
 ```
@@ -90,6 +92,29 @@ Design
 - 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
 - 共有の可変状態は `ctx.state`(`device` / `preview` / `focusTextId` / `focusOverride`)だけ。ドラッグ状態は `dnd.ts`、サイドバーのタブは `sidebar.ts`、アップロード中の ID は `image-upload.ts` が持つ。
 - 新しい UI 部品は新しいファイル(`createX(ctx, deps)`)として作り、`editor.ts` には組み立ての数行だけを足す。CSS は `styles/<部品>.css` を作り `styles/index.css` に `@import` を 1 行足す(`layout.css` に上書きされる必要がある場合は `layout.css` より前、それ以外は末尾)。
+
+## ブロックインサーター (`inserter.ts`, ROADMAP 1-1)
+
+```
+ canvas.ts が描く入口(すべて absolute 配置 = メールの見た目・レイアウトは変えない)
+   ・ブロックの下端 (+ after) / 列の先頭ブロックの上端 (+ before)  … ホバー・選択中・フォーカス時に表示
+   ・行の上下端の中央 (+ 行)                                      … 行の角のクリック(行選択)は奪わない幅だけ
+   ・空の列 (button.mc-empty-col) / 空のキャンバス (最初のブロックを追加) / メールの後 (.mc-ins-append, ページ側)
+        │ open(at: InsertAt, { anchor, tab, focusSearch })
+        ▼
+ popover (role=dialog)  検索 (role=combobox + aria-activedescendant) / タブ (blocks | rows | patterns) / listbox
+        │ Enter・クリック・タップ
+        ▼
+ actions.insertBlockAt / insertRowAt ─▶ store.change (undo 1 段) ─▶ 選択 + フォーカス + 見えていなければスクロール + 読み上げ
+```
+
+- **InsertAt**: `{ kind: 'col', colId, index }`(ブロックは列のその位置へ、行レイアウトはその列の行の直後へ)/ `{ kind: 'row', index }`(行間。ブロックは 1 列の新しい行になる)。開いている間にデザインが変わって列が消えた場合は末尾に入れる(`resolveAt`)。
+- **キーボード**: キャンバスのロービング(1 タブストップ)は維持し、`+` は **選択中のブロック / 行のまわりだけ** タブ順に入る(それ以外は `tabindex=-1`)。末尾の「ブロックや行を追加」ボタンは常にタブストップ。ポップオーバー内は `Tab` で検索 → タブ → (シートでは閉じる)を巡回、矢印はグリッド移動(ブロック 3 列 / 行 2 列、グループをまたぐ)、文字入力中の `←→` はキャレット、矢印を使った後は候補移動。`Esc` は開いた `+` へフォーカスを戻す。キーイベントは `stopPropagation` するのでエディタのショートカット(Esc で選択解除・Delete で削除)には届かない。
+- **検索**: `foldSearch` で NFKC・小文字化・カタカナ→ひらがな・空白除去してから、ラベル完全一致 > 前方一致 > 部分一致 > ASCII の部分列(タイプミス)で採点。ラベルは **内蔵の全言語** から取るので UI 言語に関係なく「画像」「image」「がぞう」が通る。先頭の `/` は無視(1-2 用)。メタデータは既存の `BLOCK_ICON` / `BLOCK_LABEL` / `LAYOUTS` から読む(登録表 0-7 は未導入)。
+- **狭い画面・タッチ**: エディタ幅または画面幅が 560px 未満ならボトムシート(背景を暗くし、挿入位置の `+` がシートの上に見えるようスクロール)。タッチで開いたときは検索欄にフォーカスしない(ソフトキーボードで候補が隠れないように)。`+` は見た目 26px・当たり判定 44px。
+- **D&D との共存**: ドラッグ中(`dragstart` / `dragenter` を root のキャプチャで検知)は `.mc-ins-dragging` で `+` を `pointer-events:none` にし、ドロップ判定(`dnd.ts`)に一切影響させない。
+- **安全性**: 検索語は `textContent` でのみ表示(`h()` は文字列を HTML として解釈しない)。
+- テスト: `tests/inserter.test.ts`(検索の純関数・挿入位置・キーボード・API)、実ブラウザ `tests/e2e/inserter-real.mjs`(マウスのみ・キーボードのみ・390px タッチ、結果は JSON Lines にも出力)。スクリーンショット: `docs/images/inserter/`。
 
 ## 設計の判断メモ
 

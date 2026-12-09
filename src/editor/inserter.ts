@@ -1,0 +1,482 @@
+import type { BlockType } from '../core/types.js';
+import { locales, type MessageKey } from '../i18n/index.js';
+import { h } from './dom.js';
+import { icon } from './icons.js';
+import { BLOCK_ICON, BLOCK_LABEL, LAYOUTS, layoutPreview } from './panel.js';
+import type { Actions, InsertAt } from './actions.js';
+import type { EditorCtx } from './context.js';
+
+/**
+ * Block inserter (ROADMAP 1-1): the searchable "add" popover opened by the canvas `+` buttons, the empty-column / empty-canvas
+ * buttons and the end-of-email appender. Also the entry point for the `/` slash command (1-2): `open(at, { query, focusSearch: false })`,
+ * then `setQuery()` while the user types and `handleKey()` from the editable's keydown.
+ *
+ *   + button ──open(at)──▶ popover ── search ─▶ searchItems() ─▶ options ──Enter/click──▶ actions.insertBlockAt / insertRowAt
+ *                                                                                          └─▶ select + scroll into view + announce
+ */
+
+export type InserterTab = 'blocks' | 'rows' | 'patterns';
+export type InserterGroup = 'blocks' | 'rows';
+
+/** One insertable thing. `keywords` are matched in every language regardless of the UI locale (EN + JA incl. kana readings). */
+export interface InserterItem {
+  id: string;
+  group: InserterGroup;
+  label: string;
+  keywords: string[];
+  blockType?: BlockType;
+  ratios?: number[];
+}
+
+export interface InserterOpenOptions {
+  /** Initial search text (slash command: the text after `/`). */
+  query?: string;
+  /** Initial tab when the query is empty. Default `blocks`. */
+  tab?: InserterTab;
+  /** Element (or viewport rect, e.g. the caret) the popover is placed next to. Default: the canvas centre. */
+  anchor?: HTMLElement | DOMRect;
+  /** Move focus into the search box (default true). The slash command keeps focus in the text and forwards keys via `handleKey`. */
+  focusSearch?: boolean;
+  /** Where focus goes when the popover is dismissed (Esc / close). Default: the anchor element. */
+  returnFocus?: HTMLElement | null;
+  /** Called after an item was inserted (the popover is already closed). */
+  onInsert?(item: InserterItem): void;
+  /** Called when the popover is dismissed without inserting. */
+  onCancel?(): void;
+}
+
+// ---------- search (pure; exported for tests and the slash command) ----------
+
+/** Aliases per block type. Japanese entries are matched after katakana -> hiragana folding, so one spelling covers both. */
+const BLOCK_KEYWORDS: Record<BlockType, string[]> = {
+  text: ['text', 'paragraph', 'body', 'copy', 'words', 'テキスト', '本文', 'ほんぶん', '文章', 'ぶんしょう', '段落', 'だんらく', '文字', 'もじ'],
+  heading: ['heading', 'title', 'headline', 'header', 'h1', 'h2', '見出し', 'みだし', 'タイトル', '表題', 'ひょうだい', '題名', 'だいめい'],
+  image: ['image', 'picture', 'photo', 'img', 'graphic', 'banner', 'logo', '画像', 'がぞう', '写真', 'しゃしん', 'イメージ', 'バナー', 'ロゴ'],
+  button: ['button', 'cta', 'call to action', 'link', 'ボタン', 'リンク', '申し込み', 'もうしこみ'],
+  divider: ['divider', 'separator', 'line', 'hr', 'rule', '区切り線', 'くぎりせん', '区切り', 'くぎり', '線', 'せん', '罫線', 'けいせん', 'ライン', 'セパレーター'],
+  spacer: ['spacer', 'space', 'gap', 'blank', 'margin', '余白', 'よはく', 'スペース', '空白', 'くうはく', '間隔', 'かんかく', 'スペーサー'],
+  html: ['html', 'code', 'custom', 'embed', 'raw', 'source', 'コード', 'カスタム', '埋め込み', 'うめこみ', 'ソース'],
+};
+const ROW_KEYWORDS = ['row', 'rows', 'layout', 'column', 'columns', 'grid', 'section', '行', 'ぎょう', 'レイアウト', '列', 'れつ', 'カラム', '段', 'だん', 'セクション'];
+
+const BLOCK_TYPES = Object.keys(BLOCK_ICON) as BlockType[];
+
+/** NFKC (full-width -> ASCII, half-width kana -> full), lower case, katakana -> hiragana, no whitespace. */
+export function foldSearch(s: string): string {
+  return s.normalize('NFKC').toLowerCase()
+    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/\s+/g, '');
+}
+
+/** Characters of `q` appear in `s` in order (ASCII fuzzy match, e.g. `imge` -> image). Returns a 0..1 tightness or 0. */
+function subsequence(s: string, q: string): number {
+  let i = 0;
+  let first = -1;
+  for (let j = 0; j < s.length && i < q.length; j++) if (s[j] === q[i]) { if (first < 0) first = j; i++; }
+  if (i < q.length) return 0;
+  return q.length / (s.length - first);
+}
+
+function scoreOne(hay: string, q: string, isLabel: boolean): number {
+  if (!hay || !q) return 0;
+  if (hay === q) return isLabel ? 100 : 90;
+  if (hay.startsWith(q)) return isLabel ? 80 : 70;
+  if (hay.includes(q)) return isLabel ? 55 : 50;
+  // Typos / omissions: only for 2+ ASCII characters (CJK subsequences match far too much).
+  if (q.length >= 2 && /^[\x20-\x7e]+$/.test(q)) { const f = subsequence(hay, q); if (f >= 0.5) return Math.round(20 + 20 * f); }
+  return 0;
+}
+
+/** Best score of an item for an already folded query (0 = no match). */
+export function scoreItem(item: InserterItem, q: string): number {
+  const label = foldSearch(item.label);
+  let best = scoreOne(label, q, true);
+  for (const k of item.keywords) best = Math.max(best, scoreOne(foldSearch(k), q, false));
+  return best;
+}
+
+/**
+ * Filter + rank items for a free-text query. A leading `/` is ignored (slash command). Multi-word queries ("2 columns", "画像 写真")
+ * also match when every word matches on its own. Ties keep the original order.
+ */
+export function searchItems(items: InserterItem[], query: string): InserterItem[] {
+  const raw = query.trim().replace(/^\/+/, '');
+  const q = foldSearch(raw);
+  if (!q) return items.slice();
+  const words = raw.split(/\s+/).map(foldSearch).filter(Boolean);
+  const scored = items.map((item, i) => {
+    let s = scoreItem(item, q);
+    if (!s && words.length > 1) {
+      const per = words.map((w) => scoreItem(item, w));
+      if (per.every((x) => x > 0)) s = Math.min(...per) * 0.8;
+    }
+    return { item, s, i };
+  }).filter((x) => x.s > 0);
+  scored.sort((a, b) => b.s - a.s || a.i - b.i);
+  return scored.map((x) => x.item);
+}
+
+/** Every label a key has in the built-in dictionaries (so "画像" finds Image in an English UI, and "image" in a Japanese one). */
+const allLabels = (k: MessageKey, params?: Record<string, string | number>) =>
+  Object.values(locales).map((m) => m[k].replace(/\{(\w+)\}/g, (_, p: string) => String(params?.[p] ?? '')));
+
+/** The insertable items with labels in the current UI language. Read from the existing block metadata (no registry yet, 0-7). */
+export function inserterItems(t: EditorCtx['t']): InserterItem[] {
+  const blocks: InserterItem[] = BLOCK_TYPES.map((type) => ({
+    id: `block:${type}`, group: 'blocks', label: t(BLOCK_LABEL[type]), blockType: type,
+    keywords: [type, ...allLabels(BLOCK_LABEL[type]), ...BLOCK_KEYWORDS[type]],
+  }));
+  const rows: InserterItem[] = LAYOUTS.map(({ ratios }) => {
+    const n = ratios.length;
+    const ratio = ratios.join(':');
+    const count = n === 1 ? t('columnCount1') : t('columnsCount', { n });
+    const equal = ratios.every((r) => r === ratios[0]);
+    return {
+      id: `row:${ratio}`, group: 'rows', label: equal ? count : `${count} (${ratios.join(' : ')})`, ratios,
+      keywords: [ratio, ratios.join('-'), ratios.join('/'), `${n}col`, `${n}cols`, `${n}column`, `${n}columns`, `${n}列`, `${n}カラム`, `${n}段`,
+        ...allLabels(n === 1 ? 'columnCount1' : 'columnsCount', { n }), ...ROW_KEYWORDS],
+    };
+  });
+  return [...blocks, ...rows];
+}
+
+// ---------- popover ----------
+
+const NARROW = 560; // below this editor / viewport width the popover is a bottom sheet
+const COLS: Record<InserterGroup, number> = { blocks: 3, rows: 2 }; // grid columns (must match inserter.css)
+let seq = 0;
+
+function searchIcon(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: '16', height: '16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'aria-hidden': 'true', focusable: 'false', class: 'mc-ico' })) svg.setAttribute(k, v);
+  const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', '11'); c.setAttribute('cy', '11'); c.setAttribute('r', '6.5');
+  const p = document.createElementNS(ns, 'path'); p.setAttribute('d', 'm16 16 4.5 4.5');
+  svg.append(c, p);
+  return svg;
+}
+
+/**
+ * The insert popover. One instance per editor; `open()` while open re-targets it. Listeners on the document are added while open
+ * and removed on close / `destroy()`.
+ */
+export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'insertBlockAt' | 'insertRowAt'> }) {
+  const { t } = ctx;
+  const { root, canvasWrap } = ctx.dom;
+  const uid = `mc-ins-${++seq}`;
+
+  let pop: HTMLElement | null = null;
+  let backdrop: HTMLElement | null = null;
+  let input: HTMLInputElement | null = null;
+  let body: HTMLElement | null = null;
+  let tabsEl: HTMLElement | null = null;
+  let countEl: HTMLElement | null = null;
+  let at: InsertAt = { kind: 'row', index: 0 };
+  let opts: InserterOpenOptions = {};
+  let tab: InserterTab = 'blocks';
+  let query = '';
+  let results: InserterItem[] = [];
+  let active = -1;
+  let navigating = false; // arrows were used since the last keystroke in the search box: Left/Right move options, not the caret
+  let anchorEl: HTMLElement | null = null;
+  let raf = 0;
+
+  const isOpen = () => !!pop;
+  const sheet = () => (root.clientWidth || NARROW) < NARROW || (window.innerWidth || NARROW) < NARROW;
+
+  function visibleItems(): InserterItem[] {
+    const all = inserterItems(t);
+    if (query.trim().replace(/^\/+/, '')) return searchItems(all, query);
+    if (tab === 'patterns') return [];
+    return all.filter((i) => i.group === tab);
+  }
+
+  function optionEl(item: InserterItem, i: number): HTMLElement {
+    const visual = item.blockType ? icon(BLOCK_ICON[item.blockType], 24) : layoutPreview(item.ratios ?? [1]);
+    return h('div', {
+      class: 'mc-ins-opt' + (i === active ? ' on' : ''), role: 'option', id: `${uid}-o${i}`, 'aria-selected': String(i === active), 'data-ins-item': item.id,
+      // keep focus in the search box (the option is chosen on click)
+      'on:mousedown': (e: Event) => e.preventDefault(),
+      'on:click': () => choose(item),
+      'on:mousemove': () => { if (active !== i) setActive(i, false); },
+    }, visual, h('span', { class: 'mc-ins-opt-label' }, item.label));
+  }
+
+  function renderBody() {
+    if (!pop || !body || !input || !tabsEl || !countEl) return;
+    results = visibleItems();
+    if (active >= results.length) active = results.length - 1;
+    const searching = !!query.trim().replace(/^\/+/, '');
+    tabsEl.hidden = searching;
+    for (const b of Array.from(tabsEl.children) as HTMLElement[]) {
+      const on = b.dataset.insTab === tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+    const list = h('div', { class: 'mc-ins-list', role: 'listbox', id: `${uid}-list`, 'aria-label': searching ? t('insResults', { n: results.length }) : t(tab === 'rows' ? 'insTabRows' : 'insTabBlocks') });
+    if (!searching && tab === 'patterns') {
+      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, icon('sparkle', 22), h('p', {}, t('insPatternsSoon'))));
+    } else if (!results.length) {
+      // the query is user text: always via a text node (h() never parses strings as HTML)
+      body.replaceChildren(h('div', { class: 'mc-ins-empty', role: 'status' }, h('p', {}, t('insNoResults', { q: query.trim() }))));
+    } else {
+      let i = 0;
+      for (const g of ['blocks', 'rows'] as InserterGroup[]) {
+        const items = results.filter((r) => r.group === g);
+        if (!items.length) continue;
+        const grid = h('div', { class: `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': t(g === 'rows' ? 'insTabRows' : 'insTabBlocks') });
+        if (searching) list.append(h('div', { class: 'mc-ins-group', 'aria-hidden': 'true' }, t(g === 'rows' ? 'insTabRows' : 'insTabBlocks')));
+        for (const item of items) grid.append(optionEl(item, i++));
+        list.append(grid);
+      }
+      body.replaceChildren(list);
+    }
+    body.setAttribute('aria-label', searching ? t('insResults', { n: results.length }) : t(tab === 'rows' ? 'insTabRows' : tab === 'patterns' ? 'insTabPatterns' : 'insTabBlocks'));
+    countEl.textContent = searching ? t('insResults', { n: results.length }) : '';
+    input.setAttribute('aria-expanded', String(results.length > 0));
+    syncActive();
+  }
+
+  function syncActive() {
+    if (!pop || !input) return;
+    pop.querySelectorAll<HTMLElement>('.mc-ins-opt').forEach((o, i) => { o.classList.toggle('on', i === active); o.setAttribute('aria-selected', String(i === active)); });
+    if (active >= 0 && results[active]) input.setAttribute('aria-activedescendant', `${uid}-o${active}`);
+    else input.removeAttribute('aria-activedescendant');
+  }
+
+  function setActive(i: number, scroll = true) {
+    active = results.length ? Math.max(0, Math.min(i, results.length - 1)) : -1;
+    syncActive();
+    if (scroll && active >= 0) pop?.querySelector<HTMLElement>(`#${uid}-o${active}`)?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  /** Arrow movement in the grid: Left/Right step, Up/Down move by a grid row and cross into the next / previous group. */
+  function move(key: string) {
+    if (!results.length) return;
+    if (active < 0) { setActive(key === 'ArrowUp' || key === 'ArrowLeft' ? results.length - 1 : 0); return; }
+    if (key === 'ArrowLeft') return setActive(active - 1);
+    if (key === 'ArrowRight') return setActive(active + 1);
+    const g = results[active].group;
+    const groupIdx = results.map((r, i) => (r.group === g ? i : -1)).filter((i) => i >= 0);
+    const pos = groupIdx.indexOf(active);
+    const cols = COLS[g];
+    const col = pos % cols;
+    if (key === 'ArrowDown') {
+      if (pos + cols < groupIdx.length) return setActive(groupIdx[pos + cols]);
+      if (Math.floor(pos / cols) < Math.floor((groupIdx.length - 1) / cols)) return setActive(groupIdx[groupIdx.length - 1]); // short last row
+      const next = groupIdx[groupIdx.length - 1] + 1;
+      if (next < results.length) { const ng = results[next].group; const n = results.filter((r) => r.group === ng).length; return setActive(next + Math.min(col, n - 1)); }
+      return setActive(active); // stay
+    }
+    if (key === 'ArrowUp') {
+      if (pos - cols >= 0) return setActive(groupIdx[pos - cols]);
+      const prev = groupIdx[0] - 1;
+      if (prev >= 0) {
+        const pg = results[prev].group;
+        const pIdx = results.map((r, i) => (r.group === pg ? i : -1)).filter((i) => i >= 0);
+        const lastRow = Math.floor((pIdx.length - 1) / COLS[pg]) * COLS[pg];
+        return setActive(pIdx[Math.min(lastRow + col, pIdx.length - 1)]);
+      }
+      return setActive(active);
+    }
+  }
+
+  function setTab(next: InserterTab, focusTab = false) {
+    tab = next;
+    active = -1;
+    renderBody();
+    if (focusTab) tabsEl?.querySelector<HTMLElement>(`[data-ins-tab="${next}"]`)?.focus();
+  }
+
+  /**
+   * Keys for the popover. Called by its own keydown handler, and by the slash command (1-2) with the editable's keydown.
+   * Returns true when the key was used (the caller should then not act on it).
+   */
+  function handleKey(e: KeyboardEvent): boolean {
+    if (!pop || e.isComposing) return false;
+    const k = e.key;
+    const inSearch = opts.focusSearch === false || e.target === input;
+    if (k === 'Escape') { close({ cancelled: true }); return true; }
+    if (k === 'ArrowDown' || k === 'ArrowUp') { navigating = true; move(k); return true; }
+    if ((k === 'ArrowLeft' || k === 'ArrowRight') && (navigating || !query) && inSearch && active >= 0) { move(k); return true; }
+    if ((k === 'Home' || k === 'End') && navigating) { setActive(k === 'Home' ? 0 : results.length - 1); return true; }
+    if (k === 'Enter' && inSearch) {
+      const item = results[active >= 0 ? active : 0];
+      if (item) { choose(item); return true; }
+      return false;
+    }
+    return false;
+  }
+
+  function onPopKeydown(e: KeyboardEvent) {
+    const target = e.target as HTMLElement;
+    if (e.key === 'Tab') { // focus stays in the dialog: search -> close (bottom sheet only) -> tab list -> search
+      const stops = Array.from(pop!.querySelectorAll<HTMLElement>('input, [role=tab][tabindex="0"], .mc-ins-x')).filter((el) => !el.closest('[hidden]') && getComputedStyle(el).display !== 'none');
+      const i = stops.indexOf(target);
+      const to = stops[(i + (e.shiftKey ? -1 : 1) + stops.length) % stops.length];
+      e.preventDefault();
+      to?.focus();
+    } else if (target.getAttribute('role') === 'tab' && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+      const order: InserterTab[] = ['blocks', 'rows', 'patterns'];
+      const i = order.indexOf(tab);
+      const to = e.key === 'Home' ? 0 : e.key === 'End' ? 2 : (i + (e.key === 'ArrowRight' ? 1 : 2)) % 3;
+      setTab(order[to], true);
+    } else if (target.getAttribute('role') === 'tab' && e.key === 'ArrowDown') {
+      input?.focus();
+      navigating = true;
+      setActive(0);
+    } else if (e.key === 'Escape' || target === input) {
+      if (!handleKey(e)) return;
+    } else return;
+    e.preventDefault();
+    e.stopPropagation(); // never reaches the editor shortcuts (Esc would deselect, Delete would delete)
+  }
+
+  function choose(item: InserterItem) {
+    const where = at;
+    const done = opts.onInsert;
+    close({ silent: true });
+    if (item.blockType) deps.actions.insertBlockAt(item.blockType, where, { focus: true });
+    else if (item.ratios) deps.actions.insertRowAt(item.ratios, where, { focus: true });
+    done?.(item);
+  }
+
+  function place() {
+    if (!pop) return;
+    if (sheet()) { pop.classList.add('mc-ins-sheet'); pop.style.cssText = ''; return; }
+    pop.classList.remove('mc-ins-sheet');
+    const rr = root.getBoundingClientRect();
+    const a = anchorEl ? anchorEl.getBoundingClientRect() : opts.anchor instanceof DOMRect ? opts.anchor : canvasWrap.getBoundingClientRect();
+    const w = Math.min(360, Math.max(240, rr.width - 16));
+    const vh = window.innerHeight || rr.bottom;
+    const visTop = Math.max(rr.top, 0) + 8;
+    const visBottom = Math.min(rr.bottom, vh) - 8;
+    const below = visBottom - a.bottom - 6;
+    const above = a.top - visTop - 6;
+    const maxH = Math.max(200, Math.min(440, Math.max(below, above)));
+    const h0 = Math.min(maxH, pop.offsetHeight || maxH);
+    const top = below >= h0 || below >= above ? a.bottom + 6 : a.top - 6 - h0;
+    const cx = a.left + a.width / 2;
+    const left = Math.max(rr.left + 8, Math.min(cx - w / 2, rr.right - w - 8));
+    pop.style.cssText = `left:${Math.round(left - rr.left)}px;top:${Math.round(Math.max(visTop, top) - rr.top)}px;width:${Math.round(w)}px;max-height:${Math.round(maxH)}px`;
+  }
+  const schedulePlace = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
+
+  const onDocPointer = (e: Event) => {
+    const target = e.target as Node;
+    if (!pop || pop.contains(target)) return;
+    if (anchorEl && anchorEl.contains(target)) return; // the opener toggles itself
+    close({ cancelled: true, restoreFocus: false });
+  };
+  const onFocusOut = (e: FocusEvent) => {
+    const to = e.relatedTarget as Node | null;
+    if (pop && to && !pop.contains(to) && opts.focusSearch !== false) close({ cancelled: true, restoreFocus: false });
+  };
+
+  /** Open (or re-target) the popover for an insertion at `at`. */
+  function open(target: InsertAt, o: InserterOpenOptions = {}) {
+    if (pop) close({ silent: true, restoreFocus: false });
+    at = target;
+    opts = { focusSearch: true, ...o };
+    tab = o.tab ?? 'blocks';
+    query = o.query ?? '';
+    active = query.trim() ? 0 : -1;
+    navigating = false;
+    anchorEl = o.anchor instanceof HTMLElement ? o.anchor : null;
+    anchorEl?.closest<HTMLElement>('.mc-ins')?.classList.add('mc-ins-on');
+
+    input = h('input', {
+      type: 'search', class: 'mc-ins-input', placeholder: t('insSearch'), 'aria-label': t('insSearch'), role: 'combobox', 'aria-autocomplete': 'list',
+      'aria-controls': `${uid}-list`, 'aria-expanded': 'true', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go', value: query,
+      'on:input': () => { query = input!.value; navigating = false; active = query.trim() ? 0 : -1; renderBody(); },
+    });
+    const tabs: [InserterTab, MessageKey][] = [['blocks', 'insTabBlocks'], ['rows', 'insTabRows'], ['patterns', 'insTabPatterns']];
+    tabsEl = h('div', { class: 'mc-ins-tabs', role: 'tablist', 'aria-label': t('insDialog') }, ...tabs.map(([k, key]) =>
+      h('button', { type: 'button', role: 'tab', class: 'mc-ins-tab', 'data-ins-tab': k, 'aria-controls': `${uid}-body`, 'on:click': () => setTab(k) }, t(key))));
+    body = h('div', { class: 'mc-ins-body', role: 'tabpanel', id: `${uid}-body` });
+    countEl = h('span', { class: 'mc-ins-count', 'aria-live': 'polite' });
+    pop = h('div', { class: 'mc-ins-pop', role: 'dialog', 'aria-label': t('insDialog'), 'on:keydown': onPopKeydown, 'on:focusout': onFocusOut },
+      h('div', { class: 'mc-ins-head' },
+        h('label', { class: 'mc-ins-search' }, searchIcon(), input),
+        h('button', { type: 'button', class: 'mc-ins-x', title: t('insClose'), 'aria-label': t('insClose'), 'on:click': () => close({ cancelled: true }) }, '×')),
+      tabsEl, body,
+      h('div', { class: 'mc-ins-foot', 'aria-hidden': 'true' }, h('span', {}, t('insKeysHint')), countEl));
+    if (sheet()) {
+      backdrop = h('div', { class: 'mc-ins-backdrop', 'on:click': () => close({ cancelled: true, restoreFocus: false }) });
+      root.append(backdrop);
+    }
+    root.append(pop);
+    renderBody();
+    place();
+    if (sheet()) bringIntoView();
+    if (opts.focusSearch !== false) {
+      input.focus({ preventScroll: true });
+      if (query) input.setSelectionRange(query.length, query.length);
+    }
+    document.addEventListener('pointerdown', onDocPointer, true);
+    canvasWrap.addEventListener('scroll', schedulePlace, { passive: true });
+    window.addEventListener('resize', schedulePlace);
+  }
+
+  /** Bottom sheet: make sure the insertion point is visible above the sheet. */
+  function bringIntoView() {
+    if (!pop || !anchorEl || typeof anchorEl.scrollIntoView !== 'function') return;
+    const a = anchorEl.getBoundingClientRect();
+    const sheetTop = pop.getBoundingClientRect().top;
+    if (a.bottom > sheetTop - 8 || a.top < 0) anchorEl.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }
+
+  function close(o: { cancelled?: boolean; restoreFocus?: boolean; silent?: boolean } = {}) {
+    if (!pop) return;
+    const hadFocus = pop.contains(document.activeElement);
+    const cb = opts;
+    pop.remove();
+    backdrop?.remove();
+    pop = backdrop = input = body = tabsEl = countEl = null;
+    cancelAnimationFrame(raf); raf = 0;
+    document.removeEventListener('pointerdown', onDocPointer, true);
+    canvasWrap.removeEventListener('scroll', schedulePlace);
+    window.removeEventListener('resize', schedulePlace);
+    root.querySelectorAll('.mc-ins-on').forEach((el) => el.classList.remove('mc-ins-on'));
+    const back = cb.returnFocus !== undefined ? cb.returnFocus : anchorEl;
+    anchorEl = null;
+    if (o.silent) return;
+    if (o.restoreFocus !== false && (hadFocus || !root.contains(document.activeElement))) {
+      if (back?.isConnected) back.focus({ preventScroll: true });
+      else root.focus({ preventScroll: true });
+    }
+    if (o.cancelled) cb.onCancel?.();
+  }
+
+  /** Slash command: update the search text while the user keeps typing in the editable. */
+  function setQuery(q: string) {
+    if (!pop || !input) return;
+    query = q;
+    input.value = q;
+    navigating = false;
+    active = q.trim().replace(/^\/+/, '') ? 0 : -1;
+    renderBody();
+  }
+
+  // While anything is dragged (palette tile, handle, OS file), the `+` controls are inert so drop targets are exactly as before.
+  const dragOn = () => { if (!root.classList.contains('mc-ins-dragging')) { root.classList.add('mc-ins-dragging'); close({ silent: true, restoreFocus: false }); } };
+  const dragOff = () => root.classList.remove('mc-ins-dragging');
+  root.addEventListener('dragstart', dragOn, true);
+  root.addEventListener('dragenter', dragOn, true);
+  document.addEventListener('dragend', dragOff, true);
+  document.addEventListener('drop', dragOff, true);
+  root.addEventListener('pointermove', dragOff, { passive: true }); // never fires during a native drag: clears a drag that left the window
+
+  return {
+    open, close: () => close({ cancelled: true }), isOpen, setQuery, handleKey,
+    /** The current insertion target (undefined when closed). */
+    target: (): InsertAt | undefined => (pop ? at : undefined),
+    destroy: () => {
+      close({ silent: true, restoreFocus: false });
+      document.removeEventListener('dragend', dragOff, true);
+      document.removeEventListener('drop', dragOff, true);
+    },
+  };
+}
+export type Inserter = ReturnType<typeof createInserter>;
