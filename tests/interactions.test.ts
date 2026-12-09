@@ -538,17 +538,18 @@ describe('B6 / Escape / keyboard navigation', () => {
   it('sidebar tabs follow the WAI-ARIA tabs pattern (roving tabindex, arrows, Home/End)', () => {
     mount();
     const tabs = () => qa('[role=tab]');
-    expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1]);
+    expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1, -1]);
     tabs()[0].focus();
     key(tabs()[0], 'ArrowRight');
     expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(tabs()[1]);
-    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0]);
-    key(tabs()[1], 'ArrowRight'); // wraps
+    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0, -1]);
+    key(tabs()[1], 'ArrowRight');
+    key(tabs()[2], 'ArrowRight'); // wraps
     expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
     key(tabs()[0], 'End');
-    expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
-    key(tabs()[1], 'Home');
+    expect(tabs()[2].getAttribute('aria-selected')).toBe('true');
+    key(tabs()[2], 'Home');
     expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
     expect(q('[role=tabpanel]')).not.toBeNull();
   });

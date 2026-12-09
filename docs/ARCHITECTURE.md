@@ -56,7 +56,9 @@ Design
 | `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
 | `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボードで共用 |
 | `src/editor/toolbar.ts` | 上部バー(undo/redo、デバイス切替、プレビュー) |
-| `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs)/ 追加タイル(ブロック・行レイアウト) |
+| `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs: コンテンツ / 行 / リスト表示)/ 追加タイル(ブロック・行レイアウト) |
+| `src/editor/list-view.ts` | リスト表示(行 → 列 → ブロックの WAI-ARIA tree)。名前は `DOMParser` の不活性文書で平文化して `textContent` で描画。キャンバスとの選択同期、キーボード操作、ツリー内 D&D(`core/ops` の `moveBlock` / `moveRow`、`actions.moveItem`) |
+| `src/editor/statusbar.ts` | キャンバス下のステータスバー(選択位置のパンくず `Body › Row n › Column n › Block`) |
 | `src/editor/text-edit.ts` | テキストブロックの contenteditable → design への同期、安全な貼り付け |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`imageUploader` / data URL、アップロード中の表示)。検証の純関数は `upload.ts` |
 | `src/editor/notices.ts` | スクリーンリーダー向けの読み上げ(`.mc-live`)とエラー通知 |
@@ -67,7 +69,7 @@ Design
 | `src/editor/color.ts` | 色のパース・WCAG コントラスト・OKLCH 計算(ブランドカラー導出用の純関数) |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
 ## エディタのモジュール構成
@@ -79,15 +81,16 @@ Design
                          editor.ts  (createEditor: 骨組み + 組み立て + 公開 API + 右パネルの差し替え)
                              │ ctx = { store, options, dom, state, i18n, t }   ← context.ts
    ┌──────────────┬──────────┼───────────┬──────────────┬───────────────┬──────────────────┐
- toolbar.ts    sidebar.ts  canvas.ts    keyboard.ts   layout-controller  notices.ts
- (上部バー)     └ palette.ts  ├ chrome.ts (浮動ツールバー)  (document keydown)  (ResizeObserver)   (読み上げ / 通知)
-                  (追加タイル)  ├ dnd.ts   (D&D, ハンドル)
+ toolbar.ts    sidebar.ts  canvas.ts    keyboard.ts   layout-controller  notices.ts   statusbar.ts
+ (上部バー)     ├ palette.ts  ├ chrome.ts (浮動ツールバー)  (document keydown)  (ResizeObserver)   (読み上げ / 通知)  (パンくず)
+               │ (追加タイル)  ├ dnd.ts   (D&D, ハンドル)
+               └ list-view.ts (アウトライン tree)
                               └ text-edit.ts (contenteditable 同期・貼り付け)
         共通: actions.ts (追加 / 削除 / 複製 / 移動 / 選択)  focus.ts (再描画をまたぐフォーカス)  image-upload.ts
         純関数・部品: panel.ts  richtext.ts  upload.ts  layout.ts  theme.ts  color.ts  icons.ts  dom.ts
 ```
 
-- 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
+- 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。リスト表示(タブが開いているときだけ)とステータスバーは **すべての** 変更通知(`none` を含む。テキスト入力で名前が変わるため)の後に、`withFocus` の外で再描画する。どちらも自分の要素内のフォーカスを ID / 階層キーで自前で戻す(位置番号で戻す `withFocus` だと並べ替え後に別ノードへ飛ぶため)。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
 - 共有の可変状態は `ctx.state`(`device` / `preview` / `focusTextId` / `focusOverride`)だけ。ドラッグ状態は `dnd.ts`、サイドバーのタブは `sidebar.ts`、アップロード中の ID は `image-upload.ts` が持つ。
 - 新しい UI 部品は新しいファイル(`createX(ctx, deps)`)として作り、`editor.ts` には組み立ての数行だけを足す。CSS は `styles/<部品>.css` を作り `styles/index.css` に `@import` を 1 行足す(`layout.css` に上書きされる必要がある場合は `layout.css` より前、それ以外は末尾)。
 
@@ -105,14 +108,16 @@ Design
 ┌ 上部バー: [元に戻す/やり直す]        [デスクトップ|モバイル]            [プレビュー] ┐
 ├──────────────────┬────────────────────────────┬───────────────────────┤
 │ 左: 追加ツール    │ キャンバス(ページ背景>本体) │ 右: コンテキストパネル  │
-│ タブ: コンテンツ|行│ 行・ブロックにホバー/選択で │ ・未選択: 全体設定(Body)│
+│ タブ: コンテンツ|行|リスト│ 行・ブロックにホバー/選択で │ ・未選択: 全体設定(Body)│
 │ ・コンテンツ:     │ 枠と浮動ツールバー          │ ・選択中: プロパティ    │
 │   ツールのタイル  │                            │   (折りたたみ式セクション)│
 │ ・行: 列レイアウト │                            │                       │
+│                  │ ステータスバー: Body › Row 2 › …│                       │
 └──────────────────┴────────────────────────────┴───────────────────────┘
 ```
 
-- **左サイドバー** (`renderSidebarEl`): 「追加」系のみ。選択状態に依存しないため、選択変更では再描画しません(ドロップ完了時にドラッグ元タイルが差し替わるのを避けるため)。タブ状態は `tab`(`content` | `rows`)。
+- **左サイドバー** (`renderSidebarEl`): 「追加」系のみ。選択状態に依存しないため、選択変更では再描画しません(ドロップ完了時にドラッグ元タイルが差し替わるのを避けるため)。タブ状態は `tab`(`content` | `rows` | `list`)。例外は **リスト表示** タブで、選択と構成を映すため変更通知ごとに `sidebar.renderList()` でツリーだけを描き直す(タイルは描き直さない)。サイドバー要素の `data-active-tab` でレイアウト別の見せ方を切り替える: wide はサイドバー幅、compact はアイコンレールの横に重ねるオーバーレイ(キャンバス幅を変えない。× / Esc / 他タブで閉じる)、stacked は上部ストリップ内で高さ 260px 上限のスクロール。
+- **ステータスバー**(`statusbar.ts`): キャンバスと縦に並ぶ `.mc-center` の下端。パンくずの各段(Body / 行 / ブロック)で選択できる。列は選択単位が無い(設定は行に属する)ので表示のみ。プレビュー中は非表示。
 - **右パネル** (`renderPanelEl`): 選択状態から表示を決めます。何も選択していなければ全体設定、行/ブロックを選択すればそのプロパティ(テキストブロックは文字装飾セクション付き)。キャンバスの空白クリックで選択解除すると全体設定に戻ります。`data-view="body|props"` で状態を確認できます。
 - アコーディオンの開閉状態は `collapsed` セットに保持し、再描画しても維持します。
 - プレビュー中は両サイドバーを非表示。レイアウトの切替は次節。配色は `--mc-*` テーマ変数のみを使うためダークモードにも追従します。
