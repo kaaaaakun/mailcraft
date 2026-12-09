@@ -346,18 +346,20 @@ Design
 ```
  brand.normal ──► 無彩色寄りの階調 (OKLCH: 色相は保持 / 彩度は上限付き / 明度だけ再配置)
                     └─► --mc-bg / --mc-panel / --mc-border / --mc-text / --mc-muted
- brand.primary ─► --mc-accent (+ contrast / soft / line / hover / active / ink / focus-ring)
+ brand.primary ─► --mc-accent (+ contrast / soft / line / hover / active / ink / focus-ring / outline)
  brand.secondary► --mc-secondary-* (行 chrome・タイルの hover 面・アイコン色 --mc-icon)
         mode 'light' | 'dark' ─ 同じ 3 色から明度だけ変えて再導出
 ```
 
 - **色空間**: 明度のずらし・混色は OKLab / OKLCH(知覚的に均等)。sRGB に収まらない場合は彩度を下げて収めます(色相・明度は保持)。
-- **コントラスト**: `onPrimary` / `onSecondary` は白か黒のうち AA(4.5:1)を満たす方(どちらも満たせない場合は高い方)。hover/active は文字色から遠ざける向きにずらすので、文字とのコントラストは下がりません。ダークでは primary/secondary をパネル上で 4.5:1 になるまで明るくします。ライトでは指定色をそのまま使い、パネル上で見えにくい(< 3:1)場合は `warnings` に出します。
+- **コントラスト**: `onPrimary` / `onSecondary` は白か黒のうち AA(4.5:1)を満たす方(どちらも満たせない場合は高い方)。hover/active は文字色から遠ざける向きにずらすので、文字とのコントラストは下がりません。ダークでは primary/secondary をパネル上で 4.5:1 になるまで明るくします。ライトでは指定色をそのまま使い、パネル上で見えにくい(< 3:1)場合は `warnings` に出します。ただし **選択枠とフォーカスリング** は `--mc-accent-outline` / `--mc-secondary-outline`(パネル上で 3:1 になるまで暗く / 明るくした色。WCAG 1.4.11)を使うので、黄色などの明るい primary でも選択中のブロックが見えます(#12)。
 - **優先順位**: 明示キー(`background` / `panel` / `text` ...)> brand からの導出 > light/dark プリセット。`brand` も `accent` も無いときは従来どおりプリセットそのままで、`--mc-*` の追加変数は書きません(CSS 側のフォールバックが `--mc-secondary: var(--mc-accent)` なので見た目は従来と同じ)。
 - **`accent` エイリアス**: `accent` は `brand.primary` の別名で、`mergeThemeInput` が「後の呼び出しで指定した方が勝つ」よう累積します。1 回の patch に両方ある場合は記述順に関係なく `brand.primary` が勝ちます。
 - **`accent` の後方互換**: `brand` 未使用時の `accent` は従来どおり `--mc-accent` にそのまま書きます(ダークでも明るくしない)。`steelblue` / `oklch()` / `var(--x)` / `#rrggbbaa`(アルファ付きのまま)も従来どおり効きます。`parseColor` で読める形式なら派生トークン(hover / active / focus-ring / AA の accentContrast)も作り、読めない形式なら派生だけ省いて CSS の `color-mix()` フォールバックに任せ、`warnings` に `accentNotDerived` を出します。
 - **入力の検証**: `brand.*` は `parseColor` で検証し、不正値は無視して前の値を保持します(例外は投げません)。素通しする `accent` は `isSafeCssColor`(`;` `{` `}` `<` `>` バックスラッシュ・制御文字を拒否し、ブラウザでは `CSS.supports('color', v)` も要求)を通ったものだけで、書き込みは常に `style.setProperty` 経由です。拒否した値は `deriveTheme` が `invalidColor` として報告し、`mergeThemeInput` は前の値を保持します。`setTheme` / `createEditor` は `mergeThemeInput` を通ります。`{ mode: undefined }` は mode を消して light プリセットに戻します。
-- 既知の未対応: hover/active/disabled のトークンは用意しましたが、コンポーネントの CSS はまだ多くが参照していません(CSS は別作業の担当範囲のため)。
+- **状態トークン**: `--mc-accent-hover` / `-active`、`--mc-secondary-hover` / `-active`、`--mc-disabled-bg` / `-text`、`--mc-accent-outline` / `--mc-secondary-outline` は `base.css` に `color-mix()` のフォールバックがあり、ブランド指定時は `deriveTheme` の値で上書きされます。使っている所: 塗りのボタン(ツールバーの「プレビュー終了」、書式バーの適用)の hover / active、行ガターの hover、パネルの無効な入力欄、選択枠と全フォーカスリング。パレットのタイルの hover 影は secondary 系です。
+- **往復**: `setTheme(getTheme())` は何も変えません。`mergeThemeInput` が解決済みテーマ(`vars` と `palette` を持つ)を見分け、元の入力(同じ realm なら完全一致、構造化複製なら mode / radius / font と、brand モードなら brand 3 色・それ以外は accent)に戻してからマージします。
+- **既存キーの検証**: `background` / `panel` / `border` / `text` / `muted` / `accentContrast` / `accentSoft` も `parseColor` か `isSafeCssColor` を通った値だけを使います。`mergeThemeInput` は前の値を保持し、`deriveTheme` は `invalidColor` 警告を出して導出値に戻します。
 
 ## 送信前チェック (`auditDesign`) ✅
 

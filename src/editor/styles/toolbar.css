@@ -12,5 +12,6 @@
 .mc-tb-text.on{background:var(--mc-accent);color:var(--mc-accent-contrast);border-color:var(--mc-accent);box-shadow:none}
 /* `.mc-tb-btn:hover:not(:disabled)` (specificity 0,3,0) would otherwise win and turn the active "Exit preview" button transparent under white text */
 .mc-tb-btn.on:hover:not(:disabled){background:var(--mc-panel);color:var(--mc-accent-ink)}
-.mc-tb-text.on:hover:not(:disabled){background:color-mix(in srgb,var(--mc-accent) 86%,#000);color:var(--mc-accent-contrast);border-color:var(--mc-accent)}
-.mc-tb-btn:focus-visible,.mc-tab:focus-visible,.mc-item:focus-visible{outline:2px solid var(--mc-accent);outline-offset:1px}
+.mc-tb-text.on:hover:not(:disabled){background:var(--mc-accent-hover);color:var(--mc-accent-contrast);border-color:var(--mc-accent-hover)}
+.mc-tb-text.on:active:not(:disabled){background:var(--mc-accent-active);border-color:var(--mc-accent-active)}
+.mc-tb-btn:focus-visible,.mc-tab:focus-visible,.mc-item:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}

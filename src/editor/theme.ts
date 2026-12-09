@@ -125,8 +125,8 @@ export const darkTheme: MailcraftTheme = {
 };
 
 const ALL_VARS = [
-  '--mc-accent', '--mc-accent-contrast', '--mc-accent-soft', '--mc-accent-line', '--mc-accent-hover', '--mc-accent-active', '--mc-accent-ink',
-  '--mc-focus-ring', '--mc-secondary', '--mc-secondary-contrast', '--mc-secondary-soft', '--mc-secondary-line', '--mc-secondary-hover',
+  '--mc-accent', '--mc-accent-contrast', '--mc-accent-soft', '--mc-accent-line', '--mc-accent-hover', '--mc-accent-active', '--mc-accent-ink', '--mc-accent-outline',
+  '--mc-focus-ring', '--mc-secondary-outline', '--mc-secondary', '--mc-secondary-contrast', '--mc-secondary-soft', '--mc-secondary-line', '--mc-secondary-hover',
   '--mc-secondary-active', '--mc-secondary-ink', '--mc-icon', '--mc-icon-hover', '--mc-disabled-bg', '--mc-disabled-text',
   '--mc-bg', '--mc-panel', '--mc-border', '--mc-text', '--mc-muted', '--mc-font',
   ...['danger', 'warning', 'success'].flatMap((k) => [`--mc-${k}`, `--mc-${k}-contrast`, `--mc-${k}-ink`, `--mc-${k}-soft`, `--mc-${k}-line`]),
@@ -242,7 +242,14 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
   const neutrals: Neutrals = bNormal
     ? deriveNeutrals(parseColor(bNormal)!, dark)
     : { background: preset.background, panel: preset.panel, input: '', border: preset.border, text: preset.text, muted: preset.muted };
-  const pick = (k: 'background' | 'panel' | 'border' | 'text' | 'muted') => (typeof input[k] === 'string' && input[k] ? (input[k] as string) : neutrals[k]);
+  // Explicit legacy keys win, but only when they are a safe CSS color (#12); otherwise the derived / preset value is used.
+  const pick = (k: 'background' | 'panel' | 'border' | 'text' | 'muted') => {
+    const v = input[k];
+    if (typeof v !== 'string' || !v.trim()) return neutrals[k];
+    if (normalizeColor(v) || isSafeCssColor(v)) return v.trim();
+    warnings.push({ code: 'invalidColor', ratio: NaN, message: `${k} "${v}" is not a valid/safe CSS color and was ignored.` });
+    return neutrals[k];
+  };
   const background = pick('background'), panel = pick('panel'), border = pick('border'), text = pick('text'), muted = pick('muted');
   const panelRgb = parseColor(panel) ?? parseColor(preset.panel)!;
   const textRgb = parseColor(text) ?? parseColor(preset.text)!;
@@ -255,7 +262,11 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
   // which parseColor tolerates); then its normalized hex is written instead.
   const bareAccent = !adapt && accentIn ? (cssSupportsColor(accentIn) === false ? hex(primary) : accentIn) : null;
   const accent = passAccent ?? bareAccent ?? hex(primary);
-  const accentContrast = typeof input.accentContrast === 'string' && input.accentContrast ? input.accentContrast : customAccent ? onColor(primary).color : preset.accentContrast;
+  const okColor = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && (!!normalizeColor(v) || isSafeCssColor(v));
+  for (const k of ['accentContrast', 'accentSoft'] as const) {
+    if (typeof input[k] === 'string' && input[k] && !okColor(input[k])) warnings.push({ code: 'invalidColor', ratio: NaN, message: `${k} "${input[k]}" is not a valid/safe CSS color and was ignored.` });
+  }
+  const accentContrast = okColor(input.accentContrast) ? input.accentContrast.trim() : customAccent ? onColor(primary).color : preset.accentContrast;
   const secondaryBase = parseColor(bSecondary ?? '') ?? primary;
   const secondary = bSecondary && dark ? ensureContrast(secondaryBase, panelRgb, 4.5) : secondaryBase;
 
@@ -271,7 +282,7 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
   if (!passAccent && pOnPanel < 3) warnings.push({ code: 'primaryOnPanel', ratio: pOnPanel, message: `The primary color is hard to see on the panel background (${pOnPanel.toFixed(2)}:1, < 3:1).` });
   if (brandMode && sOnPanel < 3) warnings.push({ code: 'secondaryOnPanel', ratio: sOnPanel, message: `The secondary color is hard to see on the panel background (${sOnPanel.toFixed(2)}:1, < 3:1).` });
 
-  const accentSoft = typeof input.accentSoft === 'string' && input.accentSoft ? input.accentSoft : brandMode ? pT.soft : undefined;
+  const accentSoft = okColor(input.accentSoft) ? input.accentSoft.trim() : brandMode ? pT.soft : undefined;
   const fontFamily = typeof input.fontFamily === 'string' && input.fontFamily ? input.fontFamily : preset.fontFamily;
   const radius = typeof input.radius === 'number' && Number.isFinite(input.radius) ? input.radius : preset.radius;
 
@@ -288,12 +299,16 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
     vars['--mc-accent-hover'] = bareAccent ? hex(shiftLightness(pc, d * 0.05)) : pT.hover;
     vars['--mc-accent-active'] = bareAccent ? hex(shiftLightness(pc, d * 0.09)) : pT.active;
     vars['--mc-focus-ring'] = rgba(pc, 0.35);
+    // Selection outline / focus: the brand color as is when it stands out on the panel, else darkened (light) or lifted
+    // (dark) until it reaches 3:1 (WCAG 1.4.11), so e.g. a yellow primary still shows which block is selected (#12).
+    vars['--mc-accent-outline'] = hex(ensureContrast(pc, panelRgb, 3));
   }
   if (brandMode) {
     Object.assign(vars, {
       '--mc-accent-line': pT.line, '--mc-accent-ink': pT.ink,
       '--mc-secondary': sT.color, '--mc-secondary-contrast': sT.contrast, '--mc-secondary-soft': sT.soft, '--mc-secondary-line': sT.line,
       '--mc-secondary-hover': sT.hover, '--mc-secondary-active': sT.active, '--mc-secondary-ink': sT.ink,
+      '--mc-secondary-outline': hex(ensureContrast(secondary, panelRgb, 3)),
       '--mc-icon': sT.ink, '--mc-icon-hover': pT.ink, '--mc-disabled-bg': disabledBg, '--mc-disabled-text': disabledText,
     });
   }
@@ -306,11 +321,39 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
     },
     warnings,
   };
-  return {
+  const resolved: ResolvedTheme = {
     mode: dark ? 'dark' : 'light', accent, accentContrast, accentSoft, background, panel, border, text, muted, radius, fontFamily,
     brand: { primary: palette.primary, secondary: palette.secondary, normal: palette.normal },
     palette, vars, warnings,
   };
+  resolvedInputs.set(resolved, { ...input, ...(input.brand ? { brand: { ...input.brand } } : {}) });
+  return resolved;
+}
+
+/** The input each resolved theme was derived from (for `setTheme(getTheme())` round trips). */
+const resolvedInputs = new WeakMap<object, Partial<MailcraftTheme>>();
+
+function isResolvedTheme(v: object): v is ResolvedTheme {
+  const r = v as Record<string, unknown>;
+  return typeof r.vars === 'object' && r.vars !== null && typeof r.palette === 'object' && r.palette !== null;
+}
+
+/**
+ * The theme input behind a resolved theme: exact when it came from `deriveTheme` in this realm; otherwise (e.g. a structured
+ * clone) rebuilt from what it shows: mode / radius / font, and brand colors only if brand mode was on (it then has
+ * `--mc-secondary`), else the accent if it is not the preset's. Derived neutrals are not carried over.
+ */
+function inputOfResolved(r: ResolvedTheme): Partial<MailcraftTheme> {
+  const exact = resolvedInputs.get(r);
+  if (exact) return { ...exact, ...(exact.brand ? { brand: { ...exact.brand } } : {}) };
+  const mode = r.mode === 'dark' ? 'dark' : 'light';
+  const preset = mode === 'dark' ? darkTheme : defaultTheme;
+  const out: Partial<MailcraftTheme> = { mode };
+  if (typeof r.radius === 'number') out.radius = r.radius;
+  if (typeof r.fontFamily === 'string' && r.fontFamily !== preset.fontFamily) out.fontFamily = r.fontFamily;
+  if (r.vars['--mc-secondary'] && r.brand) out.brand = { ...r.brand };
+  else if (typeof r.accent === 'string' && r.accent.toLowerCase() !== preset.accent.toLowerCase()) out.accent = r.accent;
+  return out;
 }
 
 /** Merge a partial theme over the preset for its mode (derives brand tokens). Same as `deriveTheme`. */
@@ -332,6 +375,9 @@ const THEME_STRING_KEYS = ['accentContrast', 'accentSoft', 'background', 'panel'
 export function mergeThemeInput(prev: Partial<MailcraftTheme>, patch: Partial<MailcraftTheme> | undefined | null): Partial<MailcraftTheme> {
   const out: Partial<MailcraftTheme> = { ...prev };
   if (!patch || typeof patch !== 'object') return out;
+  // `setTheme(getTheme())`: a resolved theme lists all three brand colors (and every derived value), which would switch
+  // brand mode on and freeze mode-specific neutrals. Use the input it was derived from instead (#12).
+  if (isResolvedTheme(patch)) patch = inputOfResolved(patch);
   const o = out as Record<string, unknown>;
   const p = patch as Record<string, unknown>;
   if ('mode' in p && p.mode === undefined) delete out.mode;
@@ -343,7 +389,8 @@ export function mergeThemeInput(prev: Partial<MailcraftTheme>, patch: Partial<Ma
   for (const k of THEME_STRING_KEYS) {
     if (!(k in p)) continue;
     if (p[k] === undefined) delete o[k];
-    else if (typeof p[k] === 'string') o[k] = p[k];
+    // color keys keep the previous value when the new one is not a safe CSS color (#12)
+    else if (typeof p[k] === 'string' && (k === 'fontFamily' || normalizeColor(p[k]) || isSafeCssColor(p[k]))) o[k] = p[k];
   }
   if ('accent' in p) {
     if (p.accent === undefined) delete out.accent;

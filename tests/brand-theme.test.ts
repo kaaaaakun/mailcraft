@@ -262,3 +262,68 @@ describe('precedence and mode semantics', () => {
     expect(mergeThemeInput({ mode: 'dark' }, {}).mode).toBe('dark');
   });
 });
+
+describe('issue #12 follow-ups', () => {
+  let el: HTMLElement;
+  beforeEach(() => { document.body.replaceChildren(); el = document.createElement('div'); document.body.append(el); });
+  const v = (name: string) => (el.querySelector('.mc-root') as HTMLElement).style.getPropertyValue(name);
+
+  it('setTheme(getTheme()) is a no-op: no brand mode switched on, mode changes still re-derive', () => {
+    const ed = createEditor(el, { theme: { accent: '#e11d48' } });
+    const before = ed.getTheme().vars;
+    ed.setTheme(ed.getTheme());
+    expect(v('--mc-secondary')).toBe(''); // brand mode stays off
+    expect(ed.getTheme().vars).toEqual(before);
+    ed.setTheme({ mode: 'dark' });
+    expect(ed.getTheme().panel).toBe(darkTheme.panel); // neutrals were not frozen by the round trip
+    ed.destroy();
+  });
+
+  it('round trip keeps brand mode when it was on, also through a structured clone', () => {
+    const ed = createEditor(el, { theme: { brand: { primary: '#4f46e5', normal: '#475467' } } });
+    const vars = ed.getTheme().vars;
+    ed.setTheme(ed.getTheme());
+    expect(ed.getTheme().vars).toEqual(vars);
+    ed.setTheme(structuredClone(ed.getTheme()));
+    expect(ed.getTheme().vars['--mc-accent']).toBe(vars['--mc-accent']);
+    expect(ed.getTheme().vars['--mc-secondary']).toBeTruthy();
+    ed.destroy();
+    const plain = mergeThemeInput({}, structuredClone(deriveTheme({ accent: '#e11d48' })) as Partial<MailcraftTheme>);
+    expect(plain.brand).toBeUndefined();
+    expect(plain.accent).toBe('#e11d48');
+  });
+
+  it('a yellow primary keeps a visible selection outline in light mode (>= 3:1 on the panel)', () => {
+    for (const primary of ['#facc15', '#ffeb3b', '#fde047']) {
+      const t = deriveTheme({ brand: { primary } });
+      expect(t.vars['--mc-accent']).toBe(primary); // brand color itself unchanged
+      expect(contrastRatio(t.vars['--mc-accent-outline'], t.panel)).toBeGreaterThanOrEqual(3);
+      expect(contrastRatio(t.vars['--mc-secondary-outline'], t.panel)).toBeGreaterThanOrEqual(3);
+    }
+    expect(deriveTheme({ accent: '#facc15' }).vars['--mc-accent-outline']).toBeTruthy();
+    expect(deriveTheme({ brand: { primary: '#1d4ed8' } }).vars['--mc-accent-outline']).toBe('#1d4ed8'); // already visible: unchanged
+  });
+
+  it('legacy color keys are validated: unsafe values are ignored with a warning; setTheme keeps the previous value', () => {
+    const t = deriveTheme({ background: 'red;}body{x:1', panel: '</style><b>', text: '#123456', accentSoft: '}', accentContrast: 'a\\b' });
+    expect(t.background).toBe(defaultTheme.background);
+    expect(t.panel).toBe(defaultTheme.panel);
+    expect(t.text).toBe('#123456');
+    expect(t.accentContrast).toBe(defaultTheme.accentContrast);
+    expect(t.warnings.filter((w) => w.code === 'invalidColor').length).toBeGreaterThanOrEqual(4);
+    const m = mergeThemeInput({ panel: '#fafafa' }, { panel: 'x;y', border: '#cccccc' });
+    expect(m.panel).toBe('#fafafa');
+    expect(m.border).toBe('#cccccc');
+  });
+
+  it('hover / active / disabled / outline tokens have CSS fallbacks and are used by the stylesheet', async () => {
+    // no @types/node in the repo: load fs untyped (as in dts-dual.test.ts); vitest transforms `?raw` CSS to nothing
+    const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as { readFileSync(p: string, e: string): string };
+    const css = ['base', 'canvas', 'toolbar', 'text-toolbar', 'panel', 'sidebar'].map((f) => fs.readFileSync(`src/editor/styles/${f}.css`, 'utf8')).join('\n');
+    for (const tok of ['accent-hover', 'accent-active', 'secondary-hover', 'disabled-bg', 'disabled-text', 'accent-outline', 'secondary-outline']) {
+      expect(css).toMatch(new RegExp(`--mc-${tok}:`)); // fallback in base.css
+      expect(css).toMatch(new RegExp(`var\\(--mc-${tok}\\)`));
+    }
+    expect(css).toMatch(/\.mc-item:hover\{[^}]*color-mix\(in srgb,var\(--mc-secondary\)/);
+  });
+});
