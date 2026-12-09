@@ -489,10 +489,10 @@ starterTemplates[i].create({ locale, brand })
 
   | ビルド | 出力 | 中身 |
   | --- | --- | --- |
-  | `--mode lib`(ES、2 入口を 1 回で) | `mailcraft.js` / `templates.js` / `shared.js` / `mailcraft.css` | 両方の入口が使うコード(`core/defaults`、サンプルの `product-launch` と `kit.ts`)は `shared.js` に 1 回だけ入る。以前は両方のファイルに同じコードが入っていた |
+  | `--mode lib`(ES、2 入口を 1 回で) | `mailcraft.js` / `templates.js` / `shared-*.js` / `mailcraft.css` | 両方の入口が使うコード(`core/defaults`、サンプルの `product-launch` と `kit.ts`)は `shared-*.js` に 1 回だけ入る。以前は両方のファイルに同じコードが入っていた |
   | `--mode lib-umd` | `mailcraft.umd.cjs` | `<script>` と `require('mailcraft')` 用。UMD は入口を 1 つしか持てないので、すべてを 1 ファイルに含む |
   | `--mode lib-templates` | `templates.cjs` | `require('mailcraft/templates')` 用。UMD のファイルとはチャンクを共有できないので、自己完結にしている(重複するのは約 15KB。CJS で両方を読む場合だけ) |
-  | `tsc -p tsconfig.build.json` | `*.d.ts` | `moduleResolution: node10` は `exports` を読まないので、`package.json` の `typesVersions` で `mailcraft/templates` → `dist/templates/index.d.ts` を案内する |
+  | `tsc -p tsconfig.build.json` + `scripts/dts-dual.mjs` | `*.d.ts` と `*.d.cts` | パッケージが `"type": "module"` なので `.d.ts` は ESM として読まれる。`require` 側(`node16` / `nodenext` の CommonJS)用に、全ファイルの CJS 版 `.d.cts`(相対指定子 `./a.js` → `./a.cjs`)を作り、`exports[...].require.types` から指す。あわせて `.d.ts` から CSS の副作用 import(`import './styles/index.css'`)を取り除く(型には不要で、TS からは解決できない)。`moduleResolution: node10` は `exports` を読まないので、`typesVersions` で `mailcraft/templates` → `dist/templates/index.d.ts` を案内する。`npm run check:types`(arethetypeswrong。CI への追加はワークフローの変更が必要なので別途)で node10 / node16 の CJS・ESM / bundler を確認する |
 `renderHtml` / `createEditor` だけを使うアプリにはテンプレートの文面が入らない(`tests/bundle.test.ts` で回帰を防ぐ)。
 
 ```

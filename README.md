@@ -400,7 +400,8 @@ Contrast uses the same color parser and WCAG formula as the editor's `checkContr
 Eight ready-made, accessible designs (English and Japanese copy) to start from. They need no DOM and can be used on a
 server too. They live in a separate entry, `mailcraft/templates`, so apps that only render or embed the editor do not
 ship the template copy (`createSampleDesign()` stays in the main entry). Types resolve with every `moduleResolution`
-(`bundler`, `node16` / `nodenext`, and `node10` through `typesVersions`):
+(`bundler`, `node16` / `nodenext` from both ESM and CommonJS (`.d.cts` twins), and `node10` through `typesVersions`;
+checked with `npm run check:types`, i.e. arethetypeswrong on the packed tarball):
 
 ```js
 import { starterTemplates, createFromTemplate } from 'mailcraft/templates';

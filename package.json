@@ -29,7 +29,7 @@
         "default": "./dist/mailcraft.js"
       },
       "require": {
-        "types": "./dist/index.d.ts",
+        "types": "./dist/index.d.cts",
         "default": "./dist/mailcraft.umd.cjs"
       }
     },
@@ -39,7 +39,7 @@
         "default": "./dist/templates.js"
       },
       "require": {
-        "types": "./dist/templates/index.d.ts",
+        "types": "./dist/templates/index.d.cts",
         "default": "./dist/templates.cjs"
       }
     },
@@ -58,9 +58,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:lib": "vite build --mode lib && vite build --mode lib-umd && vite build --mode lib-templates && tsc -p tsconfig.build.json",
+    "build:lib": "vite build --mode lib && vite build --mode lib-umd && vite build --mode lib-templates && tsc -p tsconfig.build.json && node scripts/dts-dual.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "check:types": "attw --pack . --entrypoints . ./templates",
     "prepare": "npm run build:lib"
   },
   "keywords": [
@@ -72,6 +73,7 @@
     "html-email"
   ],
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
     "jsdom": "^29.1.1",
     "parse5": "^8.1.1",
     "typescript": "^7.0.2",
