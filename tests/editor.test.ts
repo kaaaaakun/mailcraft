@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { icon } from '../src/editor/icons';
 import { createEditor, createSampleDesign } from '../src';
 
 describe('createEditor (jsdom smoke test)', () => {
@@ -102,5 +103,18 @@ describe('createEditor (jsdom smoke test)', () => {
       const again = Array.from(right().querySelectorAll<HTMLDetailsElement>('details.mc-section')).find((d) => d.querySelector('summary span')!.textContent === title)!;
       expect(again.open).toBe(false);
     });
+  });
+});
+
+describe('icon()', () => {
+  it('returns a fresh element each time (parsed once, then cloned)', () => {
+    const a = icon('plus', 16);
+    const b = icon('plus', 16);
+    expect(a).not.toBe(b);
+    expect(a.outerHTML).toBe(b.outerHTML);
+    a.querySelector('svg')!.setAttribute('width', '99');
+    a.classList.add('x');
+    expect(icon('plus', 16).outerHTML).toBe(b.outerHTML); // mutating a returned icon never leaks into later ones
+    expect(icon('plus', 20).querySelector('svg')!.getAttribute('width')).toBe('20');
   });
 });

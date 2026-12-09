@@ -119,7 +119,7 @@ function normalizeBody(raw: unknown, c: Ctx): Design['body'] {
     contentWidth: fNum(c, o, 'contentWidth', 'body', LIMITS.contentWidth, 600),
     fontFamily,
     preheader: fStr(c, o, 'preheader', 'body', ''),
-    ...fDark(c, o, 'body', ['backgroundColor', 'contentBackgroundColor']),
+    ...fDark(c, o, 'body', ['backgroundColor', 'contentBackgroundColor', 'color']),
     ...fLang(c, o),
   };
 }

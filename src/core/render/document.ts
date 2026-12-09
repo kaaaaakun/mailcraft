@@ -1,7 +1,7 @@
 import { esc } from '../safe.js';
 import { LANG_RE, normalizeDesign } from '../validate.js';
 import type { Design } from '../types.js';
-import { classAttr, createDarkSink } from './dark.js';
+import { backdrops, classAttr, createDarkSink, darkDefaults, isDarkBg, LIGHT_LINK, LIGHT_TEXT } from './dark.js';
 import { msoHead } from './mso.js';
 import { renderRow } from './row.js';
 import type { RenderOptions } from './shared.js';
@@ -13,9 +13,6 @@ import type { RenderOptions } from './shared.js';
 const PREHEADER_FILLER = '&zwnj;&#847;&nbsp;'.repeat(40);
 const DIRS = ['ltr', 'rtl', 'auto'] as const;
 const SCHEMES = ['light', 'light dark', 'light only'] as const;
-/** Light-mode defaults pinned on the wrapper when dark support is declared (same as the browsers' defaults). */
-const LIGHT_TEXT = '#000000';
-const LIGHT_LINK = '#0000ee';
 
 /**
  * Design JSON → table-based, inline-styled, responsive email HTML.
@@ -43,6 +40,12 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
   const bodyCls = dark.add({ backgroundColor: d.body.dark?.backgroundColor });
   const contentCls = dark.add({ backgroundColor: d.body.dark?.contentBackgroundColor });
   const rows = d.rows.map((r) => renderRow(r, d, trusted, dark)).join(nl);
+  // Dark mode defaults for uncolored text / links (Custom HTML), issue #23: when the painted dark content background is
+  // actually dark, the wrapper's inherited color switches to light (`!important` beats the inline light-mode
+  // `color:#000000`). Registered after the rows so that their class numbers do not change. Links: rule in the main
+  // <style> below, before the rows' own `.mc-dkN a` rules (same specificity, so a row's rule wins inside the row).
+  const wrap = darkOn && isDarkBg(backdrops(d.body).contentDark) ? darkDefaults(d.body, backdrops(d.body).contentDark) : null;
+  const wrapCls = dark.add({ color: wrap?.text });
 
   const ind = nl ? '  ' : '';
   const css = [
@@ -59,6 +62,8 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
     // With `light dark` declared, clients turn the UA default text / link colors light. Pin the light-mode defaults so
     // text and links without their own color (e.g. in Custom HTML) do not become white on a white background.
     ...(darkOn ? [`.mc-wrap a{color:${LIGHT_LINK};}`] : []),
+    // ... and with a dark content area, light defaults in dark mode (not `!important`: links with an inline color win).
+    ...(wrap ? [`@media (prefers-color-scheme:dark){.mc-wrap a{color:${wrap.link};}}`, `[data-ogsc] .mc-wrap a{color:${wrap.link};}`] : []),
   ]
     .map((r) => ind + r)
     .join(nl);
@@ -90,7 +95,7 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
     `<body${classAttr(bodyCls)} style="margin:0;padding:0;background-color:${bg};">`,
     ...(pre ? [pre] : []),
     // role=article + aria-roledescription: screen readers announce "email"; lang/dir repeated because some clients drop <html>.
-    `<div role="article" aria-roledescription="email"${title ? ` aria-label="${title}"` : ''} lang="${esc(lang)}" dir="${dir}"${darkOn ? ` class="mc-wrap" style="color:${LIGHT_TEXT};"` : ''}>`,
+    `<div role="article" aria-roledescription="email"${title ? ` aria-label="${title}"` : ''} lang="${esc(lang)}" dir="${dir}"${darkOn ? `${classAttr('mc-wrap', wrapCls)} style="color:${LIGHT_TEXT};"` : ''}>`,
     `<table role="presentation"${classAttr(bodyCls)} width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${bg}" style="background-color:${bg};"><tr><td align="center">`,
     `<table role="presentation"${classAttr('mc-container', contentCls)} width="${w}" cellpadding="0" cellspacing="0" border="0" bgcolor="${cbg}" style="width:${w}px;max-width:100%;background-color:${cbg};">`,
     rows,

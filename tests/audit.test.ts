@@ -98,6 +98,48 @@ describe('auditDesign: checks', () => {
     }
   });
 
+  it('unsubscribe: "preferences" / "subscription" in an href count only as a preference-center path (issue #32)', () => {
+    const d = clean();
+    const yes = [
+      'https://e.com/preferences', 'https://e.com/email-preferences?u=1', 'https://e.com/u/preference-center', 'https://e.com/x?page=preferences',
+      'https://e.com/manage-subscription', 'https://e.com/manage_subscriptions/1', 'https://e.com/subscription-settings', 'https://e.com/account/subscription/preferences',
+      'https://e.com/notification_preferences', 'https://e.com/subscription-center', 'https://x.com/subscription/settings',
+    ];
+    const no = [
+      'https://shop.com/subscription-box', 'https://shop.com/subscriptions', 'https://shop.com/products/subscription', 'https://e.com/user-preferences-quiz',
+      'https://e.com/preferencesale', 'https://e.com/subscriptionist/preferences-of-cats',
+    ];
+    for (const href of [...yes, ...no]) {
+      block<'text'>(d, 1).html = `<p>Hello there, a long enough paragraph. <a href="${href}">Shop now</a></p>`;
+      expect(codes(d).includes('unsubscribe-missing'), href).toBe(no.includes(href));
+    }
+  });
+
+  it('Custom HTML: unclosed <script> / <svg> / <style> stay linear (PR #54 review: was quadratic)', () => {
+    const d = clean();
+    for (const unit of ['<script>', '<svg><a href=x>', '<style>aaaaaaaaaa<a href="u">']) {
+      const html = unit.repeat(Math.ceil(400_000 / unit.length));
+      push(d, { ...(createBlock('html') as Extract<Block, { type: 'html' }>), html });
+      auditDesign(d); // warm-up (sanitizer, regex compilation)
+      const t = performance.now();
+      auditDesign(d);
+      const ms = performance.now() - t;
+      expect(ms, `${unit} x ${html.length / unit.length}: ${ms.toFixed(0)} ms`).toBeLessThan(200);
+      d.rows[0].columns[0].blocks.pop();
+    }
+  });
+
+  it('Custom HTML: "<a" inside <script> / comments does not break the raw ↔ sanitized href pairing (issue #32)', () => {
+    const d = clean();
+    for (const pre of [`<script>var s='<a href="x">';</script>`, '<!-- <a href="old"> -->', '<!--[if mso]><a href="https://e.com/vml">x</a><![endif]-->', '<svg><a href="#q"></a></svg>']) {
+      block<'text'>(d, 1).html = '<p>Long enough paragraph of real text here.</p>';
+      push(d, { ...(createBlock('html') as Extract<Block, { type: 'html' }>), html: `${pre}<p>Bye. <a href="*|UNSUB|*">Unsubscribe</a></p>` });
+      const issue = auditDesign(d).find((i) => i.code === 'link-unsupported');
+      expect(issue?.params.href, pre).toBe('*|UNSUB|*');
+      d.rows[0].columns[0].blocks.pop();
+    }
+  });
+
   it('all-images email', () => {
     const d = createDesign();
     d.body.preheader = 'x';
@@ -187,8 +229,24 @@ describe('auditDesign: checks', () => {
     block<'text'>(d, 1).dark = { color: '#dddddd' };
     expect(codes(d)).toEqual([]);
     push(d, { ...(createBlock('html') as Extract<Block, { type: 'html' }>), html: '<p>No color here</p>' });
-    expect(codes(d)).toEqual(['dark-html-uncolored']);
+    // Issue #23: the dark content area switches the inherited text color to #ffffff → readable, no warning.
+    expect(codes(d)).toEqual([]);
+    // ... unless the dark text color is set too dark,
+    d.body.dark.color = '#333333';
+    expect(auditDesign(d).filter((i) => i.code === 'dark-html-uncolored').map((i) => i.params)).toEqual([{ fg: '#333333', bg: '#111111', ratio: 1.49 }]);
+    delete d.body.dark.color;
+    // A light row in dark content gets dark-on-light defaults back (renderHtml adds a row class): no warning either.
+    d.rows[0].dark = { backgroundColor: '#f5f5f5' };
+    expect(codes(d).filter((c) => c === 'dark-html-uncolored')).toEqual([]);
+    delete d.rows[0].dark;
     expect(codes(d, { renderOptions: { colorScheme: 'light' } })).toEqual(['dark-ignored']);
+    // Dark page only (content stays white) and a dark row on it: light defaults inside the row, fine.
+    d.body.dark = { backgroundColor: '#000000' };
+    d.rows[0].dark = { backgroundColor: '#222222' };
+    expect(codes(d).filter((c) => c === 'dark-html-uncolored')).toEqual([]);
+    // body.dark.color applies to every dark area, so a too-dark one is reported for the dark row.
+    d.body.dark.color = '#444444';
+    expect(auditDesign(d).find((i) => i.code === 'dark-html-uncolored')?.params).toEqual({ fg: '#444444', bg: '#222222', ratio: 1.63 });
   });
 
   it('countAuditIssues', () => {

@@ -115,7 +115,7 @@ export const ja: Messages = {
   'ckFix-contrast-low': '文字を濃くするか背景を薄くします(またはその逆)。',
   'ckFix-font-small': 'プロパティで文字サイズを大きくします。',
   'ckFix-dark-contrast-low': 'この要素にダークモード用の文字色か背景色を設定します。',
-  'ckFix-dark-html-uncolored': 'Custom HTML に文字色を明示します。',
+  'ckFix-dark-html-uncolored': 'Custom HTML に文字色を明示するか、ダークモードの文字色(body.dark.color)を設定します。',
   'ckFix-dark-ignored': '本文にダークモードの背景色を設定するか、使われていないダークモードの色を外します。',
   // --- end checks ---
   sidebarLabel: '追加',

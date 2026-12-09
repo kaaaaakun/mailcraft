@@ -43,9 +43,19 @@ export function iconSvg(name: IconName, size = 18): string {
   return `<svg class="mc-ico" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${P[name]}</svg>`;
 }
 
+/** Parsed once per (name, size) and per document, then cloned: re-rendering the canvas builds hundreds of icons. */
+const parsed = new WeakMap<Document, Map<string, HTMLElement>>();
+
 export function icon(name: IconName, size = 18): HTMLElement {
-  const s = document.createElement('span');
-  s.className = 'mc-ico-wrap';
-  s.innerHTML = iconSvg(name, size);
-  return s;
+  let byKey = parsed.get(document);
+  if (!byKey) { byKey = new Map(); parsed.set(document, byKey); }
+  const key = `${name}:${size}`;
+  let tpl = byKey.get(key);
+  if (!tpl) {
+    tpl = document.createElement('span');
+    tpl.className = 'mc-ico-wrap';
+    tpl.innerHTML = iconSvg(name, size);
+    byKey.set(key, tpl);
+  }
+  return tpl.cloneNode(true) as HTMLElement;
 }
