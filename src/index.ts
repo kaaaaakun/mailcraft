@@ -15,5 +15,10 @@ export { createDesign, createSampleDesign, createBlock, createRow } from './core
 export type * from './core/types.js';
 export { defaultLayout } from './editor/layout.js';
 export type { MailcraftLayout, MailcraftLayoutInput, LayoutMode, ResolvedLayout } from './editor/layout.js';
+/** @experimental Brand theme helpers and types; the API is under discussion in issue #4 and may change. */
+export { deriveTheme, mergeThemeInput } from './editor/theme.js';
+export type { BrandColors, BrandPalette, BrandTones, ResolvedTheme, ThemeWarning } from './editor/theme.js';
+export { checkContrast, parseColor, normalizeColor } from './editor/color.js';
+export type { ContrastResult } from './editor/color.js';
 export { mailcraft, createMailcraft, init, startFrame } from './embed/index.js';
 export type * from './embed/index.js';

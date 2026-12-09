@@ -78,7 +78,8 @@ interface EditorInstance {
   exportHtml(opts?: { title?: string }): string;
   undo(): void; redo(): void;
   setTheme(theme: Partial<MailcraftTheme>): void;
-  getTheme(): MailcraftTheme;
+  getTheme(): ResolvedTheme;                      // resolved theme incl. derived `vars`, `palette`, `warnings`
+  getBrandPalette(): BrandPalette;                // resolved brand colors + derived tints (experimental)
   setLocale(locale: string): void;
   getLocale(): string;
   setLayout(layout: MailcraftLayoutInput): void;  // merge a partial layout, applied live
@@ -144,6 +145,42 @@ editor.setTheme({ ...darkTheme, accent: '#22c55e' });
 | `radius` (px), `fontFamily` | shape and typography |
 
 `setTheme` accumulates: values you set earlier stay until you overwrite them. You can also override the `--mc-*` variables from your own CSS.
+
+### Brand colors (experimental)
+
+> **Experimental.** The theme API is still being discussed (issue #4). `theme.brand` is small and additive; names and derivation details may change before 1.0.
+
+Pass up to three brand colors, by importance. Everything else (hover/active/focus, soft backgrounds, text-on-color, the neutral surface scale, dark mode) is derived.
+
+```ts
+const editor = createEditor(el, {
+  theme: { brand: { primary: '#4f46e5', secondary: '#0ea5e9', normal: '#475467' } },
+});
+editor.setTheme({ brand: { primary: '#059669' } }); // partial and accumulating, like every other key
+editor.setTheme({ mode: 'dark' });                  // the same three colors are re-derived for dark
+editor.getBrandPalette();                           // { primary, secondary, normal, tints: {...}, warnings }
+editor.getTheme().warnings;                         // contrast problems, never thrown
+```
+
+| Brand color | Drives |
+|---|---|
+| `primary` | selection outline of blocks, focus rings, primary buttons and active toggles, active tabs, drop indicator, text on it (`accentContrast`, white or black, WCAG AA) |
+| `secondary` | row-level chrome and selection (so rows read differently from blocks), badges/tags, icon highlights on tiles, hover tints of tiles, `--mc-secondary-*` |
+| `normal` | text, muted text, borders, workspace background, panels and inputs, as a tinted neutral scale (hue of `normal`, low chroma) for light and dark |
+
+- `secondary` defaults to `primary`; `normal` defaults to the built-in neutral preset.
+- Derived per color: `soft` (tint mixed into the panel), `line` (translucent), `hover`, `active`, `ink` (readable as text/icon on `soft`), `contrast` (white/black on top of it). Also `--mc-focus-ring` and `--mc-disabled-bg/-text`. They are CSS variables on the editor root (`--mc-accent-hover`, `--mc-secondary-soft`, ...) and are listed in `getTheme().vars`.
+- Dark mode keeps hue and chroma, re-maps lightness, and lifts `primary`/`secondary` until they reach 4.5:1 on the dark panel. In light mode your color is used as given; if it is hard to see on the panel (< 3:1) or the text on it cannot reach 4.5:1, `getTheme().warnings` says so.
+- **Precedence:** explicit keys (`background`, `panel`, `border`, `text`, `muted`, `accentContrast`, `accentSoft`) > brand-derived values > the light/dark preset.
+- **`accent` stays as an alias of `brand.primary`**: whichever you set in the later `setTheme` call wins. If one object contains both, `brand.primary` wins regardless of key order. Once a `brand` color is set, `accent` is adapted to the mode like `brand.primary`.
+- **`accent` without `brand` is backward compatible**: it is written verbatim to `--mc-accent` in both modes, as before, so any CSS color keeps working (`steelblue`, `oklch(60% 0.2 250)`, `var(--brand)`, `color-mix(...)`, `#rrggbbaa` with its alpha). For the formats below its `accentContrast` (AA) and hover/active/focus tokens are also computed (ignoring alpha). For other formats those derived tokens are skipped (the stylesheet's `color-mix()` fallbacks apply) and `getTheme().warnings` contains `accentNotDerived`. Values that are not a safe CSS color (containing `;`, `{`, `}`, `<`, `>`, a backslash or control characters, or rejected by `CSS.supports('color', v)` in the browser) are ignored and the previous value is kept; `deriveTheme` reports them as `invalidColor`. An unparseable `accent` is not used once `brand` colors are set (also `invalidColor`).
+- **Accepted formats** for `brand.*` (and for deriving tokens from `accent`): `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` (alpha is ignored by the derivation; `brand.*` are written as opaque `#rrggbb`), `rgb()/rgba()`, `hsl()/hsla()` (comma or space syntax) and basic color names (`red`, `navy`, `coral`, ...). An invalid `brand.*` value is **ignored and the previous value is kept**; nothing throws. The other keys (`background`, `panel`, ...) are passed through as CSS and may still be any CSS color.
+- `setTheme({ key: undefined })` removes a key, including `mode` (`{ mode: undefined }` goes back to the light preset). Do not pass `getTheme()` back into `setTheme`: it contains all three resolved brand colors and would switch brand mode on.
+- The brand API (`brand`, `getBrandPalette()`, the extra `getTheme()` fields and the helpers below) is **experimental** (`@experimental` in the typings) and may change with issue #4.
+
+Pure helpers are exported for hosts and tests: `deriveTheme(input)`, `mergeThemeInput(prev, patch)`, `checkContrast(fg, bg)` (WCAG ratio plus `aa`/`aaLarge`/`aaa` flags), `parseColor`, `normalizeColor`.
+
+The demo has a **Brand** popover (presets Indigo / Green / Coral / Mono, three pickers, contrast warnings) and accepts `?primary=%234f46e5&secondary=%230ea5e9&normal=%23475467` (`?accent=` is an alias of `primary`; invalid values are ignored).
 
 > The theme styles the **editor UI only**. Colors of the email itself (backgrounds, text, buttons) live in the design JSON and are never affected, so dark mode does not change the exported email.
 
