@@ -16,7 +16,7 @@ import type { DesignUpdateType, ExportHtmlOptions, ExportHtmlResult, ExportWarni
 export const DEFAULT_UPDATE_DEBOUNCE_MS = 300;
 
 /** Request methods understood by the editor side. Anything else is rejected (also used to validate postMessage input). */
-export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout'] as const;
+export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory'] as const;
 export type BackendMethod = (typeof BACKEND_METHODS)[number];
 
 export interface BackendHooks {
@@ -107,6 +107,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     imageUploader: (file) => hooks.uploadImage(file),
     onChange: (design) => { if (!loading) updated.call(design); },
     onLayoutChange: (layout) => hooks.emit('layout:changed', { layout }),
+    onHistoryChange: (history) => hooks.emit('history:changed', { history }),
   });
   base = editor.getDesign();
 
@@ -143,6 +144,8 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     setAppearance: (p) => { const t = appearanceToTheme(obj(p.appearance, 'appearance') as MailcraftAppearance); if (t) editor.setTheme(t); },
     setLayout: (p) => { editor.setLayout(obj(p.layout, 'layout') as MailcraftLayoutInput); },
     getLayout: () => ({ layout: editor.getLayout(), resolved: editor.getResolvedLayout() }),
+    getHistory: () => editor.getHistory(),
+    goToHistory: (p) => { if (typeof p.index !== 'number' || !Number.isFinite(p.index)) throw new TypeError('index must be a number'); editor.goToHistory(p.index); },
   };
 
   return { handlers, editor, initial: initial ? { design: editor.getDesign(), warnings: initial.errors } : null, destroy: () => { updated.cancel(); editor.destroy(); } };

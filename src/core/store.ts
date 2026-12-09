@@ -4,10 +4,28 @@ export type Selection = { kind: 'body' } | { kind: 'row'; id: string } | { kind:
 /** What the UI should refresh after a change. */
 export type RenderScope = 'all' | 'canvas' | 'none';
 
+/**
+ * What an undo step did. A plain string is shown as is (host-supplied labels); `{ key, name }` is a message key of the editor's
+ * dictionary (+ an optional message key for the `{name}` placeholder, e.g. a block type), translated when it is displayed, so
+ * a locale switch relabels the whole history. The store never interprets labels.
+ */
+export type HistoryLabel = string | { key: string; name?: string };
+
+/** One undo step: the design *before* it (`snap`), what it did and when it started. */
+interface HistoryEntry { snap: string; label: HistoryLabel | null; time: number }
+
+/** Public view of the undo history (no snapshots). `entries[i]` is step i+1; `index` steps are applied (0 = the loaded design). */
+export interface HistorySnapshot {
+  entries: { label: HistoryLabel | null; time: number }[];
+  index: number;
+}
+
 export interface ChangeOptions {
   render?: RenderScope;
-  /** Consecutive changes with the same key within 800ms share one undo step (typing, dragging sliders). */
+  /** Consecutive changes with the same key within 800ms share one undo step (typing, dragging sliders). The step keeps its first label. */
   coalesceKey?: string;
+  /** What this step does, for undo / redo tooltips and the history list. Default: `labeler` (if set), else none. */
+  label?: HistoryLabel;
 }
 
 const COALESCE_MS = 800;
@@ -16,11 +34,17 @@ const HISTORY_LIMIT = 100;
 export class EditorStore {
   design: Design;
   selection: Selection = { kind: 'body' };
-  private past: string[] = [];
-  private future: string[] = [];
+  /**
+   * Names a change that came without `label`: called with the design before and after the change (new steps only, not for
+   * coalesced ones). The editor sets this to infer labels centrally from the difference (editor/history.ts).
+   */
+  labeler: ((before: Design, after: Design) => HistoryLabel | null) | null = null;
+  private past: HistoryEntry[] = [];
+  private future: HistoryEntry[] = [];
   private lastKey = '';
   private lastTime = 0;
   private listeners = new Set<(scope: RenderScope) => void>();
+  private historyListeners = new Set<() => void>();
 
   constructor(design: Design) {
     this.design = structuredClone(design);
@@ -31,22 +55,38 @@ export class EditorStore {
     return () => this.listeners.delete(fn);
   }
 
+  /** Called when the list of undo steps or the position in it changes (new step, undo, redo, jump, replace). Not for coalesced edits. */
+  subscribeHistory(fn: () => void): () => void {
+    this.historyListeners.add(fn);
+    return () => this.historyListeners.delete(fn);
+  }
+
   private emit(scope: RenderScope) {
     for (const fn of this.listeners) fn(scope);
+  }
+  private emitHistory() {
+    for (const fn of this.historyListeners) fn();
   }
 
   change(mutator: (d: Design) => void, opts: ChangeOptions = {}): void {
     const now = Date.now();
-    const coalesce = !!opts.coalesceKey && opts.coalesceKey === this.lastKey && now - this.lastTime < COALESCE_MS;
+    const coalesce = !!opts.coalesceKey && opts.coalesceKey === this.lastKey && now - this.lastTime < COALESCE_MS && this.past.length > 0;
+    let entry: HistoryEntry | null = null;
     if (!coalesce) {
-      this.past.push(JSON.stringify(this.design));
+      entry = { snap: JSON.stringify(this.design), label: opts.label ?? null, time: now };
+      this.past.push(entry);
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
     }
     this.lastKey = opts.coalesceKey ?? '';
     this.lastTime = now;
+    const hadFuture = this.future.length > 0;
     this.future = [];
     mutator(this.design);
+    if (entry && entry.label === null && this.labeler) {
+      try { entry.label = this.labeler(JSON.parse(entry.snap), this.design); } catch { entry.label = null; }
+    }
     this.emit(opts.render ?? 'all');
+    if (entry || hadFuture) this.emitHistory();
   }
 
   select(sel: Selection): void {
@@ -58,31 +98,64 @@ export class EditorStore {
     this.design = structuredClone(design);
     this.past = [];
     this.future = [];
+    this.lastKey = '';
     this.selection = { kind: 'body' };
     this.emit('all');
+    this.emitHistory();
   }
 
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
+  /** Label of the step `undo()` would revert / `redo()` would re-apply (null when there is none or it is unlabeled). */
+  get undoLabel(): HistoryLabel | null { return this.past[this.past.length - 1]?.label ?? null; }
+  get redoLabel(): HistoryLabel | null { return this.future[this.future.length - 1]?.label ?? null; }
 
-  undo(): void {
-    const prev = this.past.pop();
-    if (prev === undefined) return;
-    this.future.push(JSON.stringify(this.design));
-    this.design = JSON.parse(prev);
+  /** Steps oldest -> newest, applied ones first; `index` = how many are applied. */
+  getHistory(): HistorySnapshot {
+    const strip = (e: HistoryEntry) => ({ label: e.label, time: e.time });
+    return { entries: [...this.past.map(strip), ...this.future.slice().reverse().map(strip)], index: this.past.length };
+  }
+
+  private stepBack(): boolean {
+    const e = this.past.pop();
+    if (!e) return false;
+    this.future.push({ snap: JSON.stringify(this.design), label: e.label, time: e.time });
+    this.design = JSON.parse(e.snap);
+    return true;
+  }
+  private stepForward(): boolean {
+    const e = this.future.pop();
+    if (!e) return false;
+    this.past.push({ snap: JSON.stringify(this.design), label: e.label, time: e.time });
+    this.design = JSON.parse(e.snap);
+    return true;
+  }
+  private settle() {
     this.lastKey = '';
     this.fixSelection();
     this.emit('all');
+    this.emitHistory();
+  }
+
+  undo(): void {
+    if (this.stepBack()) this.settle();
   }
 
   redo(): void {
-    const next = this.future.pop();
-    if (next === undefined) return;
-    this.past.push(JSON.stringify(this.design));
-    this.design = JSON.parse(next);
-    this.lastKey = '';
-    this.fixSelection();
-    this.emit('all');
+    if (this.stepForward()) this.settle();
+  }
+
+  /**
+   * Go to history position `index` (0 = before every step, `getHistory().entries.length` = after the last) by repeated
+   * undo / redo, with a single change notification. Out-of-range values are clamped; the current position is a no-op.
+   */
+  goTo(index: number): void {
+    const total = this.past.length + this.future.length;
+    const to = Math.max(0, Math.min(total, Math.trunc(Number.isFinite(index) ? index : this.past.length)));
+    if (to === this.past.length) return;
+    while (this.past.length > to && this.stepBack());
+    while (this.past.length < to && this.stepForward());
+    this.settle();
   }
 
   private fixSelection() {

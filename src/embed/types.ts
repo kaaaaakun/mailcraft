@@ -3,6 +3,7 @@
  * The instance API is the same for `isolation: 'none'` (editor mounted in the host page) and `isolation: 'iframe'`
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
+import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
 import type { ValidationError } from '../core/validate.js';
 import type { Messages } from '../i18n/index.js';
@@ -116,6 +117,8 @@ export interface MailcraftEventMap {
   'html:exported': ExportHtmlResult;
   /** The resolved pane arrangement changed (container resize / `setLayout`). */
   'layout:changed': { layout: ResolvedLayout };
+  /** The undo history changed (new step, undo, redo, jump, load). Labels are translated; keystrokes merged into one step do not fire it. */
+  'history:changed': { history: EditorHistory };
   /** A transport / callback error that could not be returned to a caller (iframe mode). */
   error: { message: string };
 }
@@ -150,6 +153,10 @@ export interface MailcraftInstance {
   exportHtml(opts?: ExportHtmlOptions): Promise<ExportHtmlResult>;
   undo(): Promise<void>;
   redo(): Promise<void>;
+  /** Undo steps (translated labels, times), oldest first, and how many are applied. */
+  getHistory(): Promise<EditorHistory>;
+  /** Jump to a history position (0 = as loaded). */
+  goToHistory(index: number): Promise<void>;
 
   setLocale(locale: string): Promise<void>;
   /** Merge a partial chrome theme (same as `createEditor().setTheme`). */

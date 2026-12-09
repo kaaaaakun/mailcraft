@@ -15,6 +15,7 @@ import { createTextEditing } from './text-edit.js';
 import { createActions } from './actions.js';
 import { createImageUpload } from './image-upload.js';
 import { createToolbar } from './toolbar.js';
+import { createHistory, inferLabel, type EditorHistory } from './history.js';
 import { createPreview } from './preview.js';
 import { createChrome } from './chrome.js';
 import { createDnd } from './dnd.js';
@@ -49,6 +50,8 @@ export interface EditorOptions {
   onLayoutChange?: (mode: ResolvedLayout) => void;
   /** Show the status bar with the selection breadcrumb under the canvas (Body › Row 2 › Column 1 › Button). Default `true`. */
   statusBar?: boolean;
+  /** Called when the undo history changes (new step, undo, redo, jump, `loadDesign`); not for keystrokes merged into one step. */
+  onHistoryChange?: (history: EditorHistory) => void;
 }
 
 export interface EditorInstance {
@@ -57,6 +60,10 @@ export interface EditorInstance {
   exportHtml(opts?: { title?: string; trustedHtml?: boolean }): string;
   undo(): void;
   redo(): void;
+  /** Undo steps with their (translated) labels and times, oldest first, and how many are applied. */
+  getHistory(): EditorHistory;
+  /** Jump to history position `index` (0 = as loaded, `getHistory().entries.length` = latest) with one change notification. */
+  goToHistory(index: number): void;
   /** Merge a partial theme into the current one and re-apply it. Does not touch the design. */
   setTheme(theme: Partial<MailcraftTheme>): void;
   /** The resolved theme including derived tokens (`vars`, `palette`, `warnings`; these extra fields are @experimental, issue #4). Do not pass it back to `setTheme`: it contains all three brand colors and would switch on brand mode. */
@@ -115,7 +122,11 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
   const preview = createPreview(ctx);
-  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open() });
+  // Undo steps are labeled centrally from the change itself (history.ts), so no `store.change` call site needs a label.
+  store.labeler = (before, after) => inferLabel(before, after, store.selection);
+  const history = createHistory(ctx, { announce: notice.announce });
+  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history });
+  const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
   const chrome = createChrome(ctx, { actions });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
@@ -169,6 +180,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     exportHtml: (opts) => renderHtml(store.design, opts),
     undo: () => store.undo(),
     redo: () => store.redo(),
+    getHistory: () => history.history(),
+    goToHistory: (index) => store.goTo(index),
     setTheme: (patch) => {
       userTheme = mergeThemeInput(userTheme, patch);
       applyTheme(root, resolveTheme(userTheme));
@@ -185,6 +198,6 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     setLayout: (patch) => layout.setLayout(patch),
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
-    destroy: () => { unsubscribe(); preview.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); preview.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }
