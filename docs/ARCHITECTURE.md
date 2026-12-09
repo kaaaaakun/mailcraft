@@ -295,7 +295,10 @@ Design
 - **埋め込み SDK**: `templates` は SDK 側で `create({ locale })` を呼んで純データにしてから送り、フレーム側の `sanitizeTemplates` が
   型・長さを確認し、デザインを `validateDesign` に通す。メソッド `openTemplateGallery` は `BACKEND_METHODS` の許可リストに追加。
 - 既知の制限: ツールバーのボタンは未追加(`toolbar.ts` は別担当。ホストは `openTemplateGallery()` で自前のボタンから開ける)。
-  サムネイルの iframe はテンプレート数ぶん作る(数十件までを想定。数百件なら画像キャッシュへの切替を検討)。
+  サムネイルの iframe は見えている間だけ作り、画面外に出たら外す(同時に最大 `MAX_LIVE_THUMBS` = 24 個。200 件で e2e 確認)。
+- **フォーカス**: サムネイルは `inert`(中のリンクも Tab で辿れない)、iframe はすべて `tabindex=-1`。プレビューの中をクリックして
+  フォーカスが iframe に入った場合は、親ウィンドウの `blur` で検知して「このテンプレートを使う」へ戻す(iframe の中では keydown が
+  ダイアログに届かず、Esc や Tab の閉じ込めが効かなくなるため)。
 
 ## 送信前チェックの UI (`checks.ts`)
 

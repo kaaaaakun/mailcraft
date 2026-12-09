@@ -8,6 +8,7 @@ import { h } from './dom.js';
 import { icon } from './icons.js';
 import { foldSearch } from './inserter.js';
 import { buildPreviewDoc } from './preview.js';
+import { isMacLike } from './shortcuts-help.js';
 
 /*
  * Template gallery (ROADMAP 4-4, U10): a modal dialog to start an email from a template ("theme"). The editor ships no
@@ -20,7 +21,9 @@ import { buildPreviewDoc } from './preview.js';
  *   list, and the preview as a second view with a back button.
  * - Thumbnails and the preview are the exported HTML (`renderHtml`) in `sandbox=""` iframes via the preview module's
  *   `buildPreviewDoc` (CSP: images only, no scripts / forms / navigation). Thumbnails are built when their card scrolls into
- *   view (IntersectionObserver) and cached per template and locale.
+ *   view (IntersectionObserver) and removed again when it scrolls away (at most MAX_LIVE_THUMBS live frames); the srcdoc
+ *   strings are cached per template and locale, so rebuilding one is cheap. Neither thumbnails nor the preview take
+ *   keyboard focus (`inert` / tabindex -1): focus inside a frame would never reach the dialog's key handling.
  * - Applying replaces the design as ONE undo step labeled "Apply template: X"; a non-empty email asks first.
  * - WAI-ARIA dialog: aria-modal, the rest of the editor is `inert`, Tab is trapped, Esc steps back (confirm -> preview ->
  *   close), every keydown is kept from the editor shortcuts. The card list is a listbox with a roving tabindex.
@@ -53,6 +56,8 @@ const CATEGORY_KEYS: Record<string, MessageKey> = {
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [tabindex="0"]';
 /** Width the email is laid out at in thumbnails (its usual content width + the page margin). */
 const THUMB_W = 640;
+/** Live thumbnail iframes at most (a host may pass hundreds of templates). */
+export const MAX_LIVE_THUMBS = 24;
 
 export function localize(v: LocalizedString | undefined, locale: string): string {
   if (v === undefined || v === null) return '';
@@ -138,7 +143,19 @@ export function createGallery(ctx: EditorCtx, deps: {
     }
     return doc;
   }
-  const frame = (doc: string, title: string, cls: string) => h('iframe', { class: cls, sandbox: '', title, srcdoc: doc, loading: 'lazy', referrerpolicy: 'no-referrer' });
+  const frame = (doc: string, title: string, cls: string) => {
+    return h('iframe', { class: cls, sandbox: '', title, srcdoc: doc, loading: 'lazy', referrerpolicy: 'no-referrer', tabindex: '-1' });
+  };
+  /**
+   * A click inside the (script-less) preview frame moves focus into it, where keydowns never reach the dialog (Esc, Tab
+   * trap, shortcut guard). The parent window then loses focus: take it back to the dialog's main button.
+   */
+  const onWindowBlur = () => setTimeout(() => {
+    const a = document.activeElement;
+    if (el && a instanceof HTMLIFrameElement && el.contains(a)) (paneEl.querySelector<HTMLElement>('[data-action="replace"], [data-action="use"]') ?? searchEl).focus({ preventScroll: true });
+  }, 0);
+  /** Thumbnails with a live iframe, oldest first. */
+  const live = new Set<HTMLElement>();
 
   // ---------- parts ----------
   let gridEl: HTMLElement, countEl: HTMLElement, paneEl: HTMLElement, listView: HTMLElement, chipsEl: HTMLElement, searchEl: HTMLInputElement;
@@ -166,12 +183,12 @@ export function createGallery(ctx: EditorCtx, deps: {
       return;
     }
     const items = visible();
-    countEl.textContent = list!.length ? (items.length ? t('glCount', { n: items.length }) : t('glNoMatch', { q: query.trim() })) : t('glNone');
+    countEl.textContent = list!.length ? (items.length ? t(items.length === 1 ? 'glCountOne' : 'glCount', { n: items.length }) : t('glNoMatch', { q: query.trim() })) : t('glNone');
     if (!items.length) { gridEl.replaceChildren(h('p', { class: 'mc-gl-msg' }, list!.length ? t('glNoMatch', { q: query.trim() }) : t('glNone'))); return; }
     if (!items.some((x) => x.id === selected)) selected = items[0].id;
     const cards = items.map((tpl) => {
       const on = tpl.id === selected;
-      const thumb = h('div', { class: 'mc-gl-thumb', 'aria-hidden': 'true', 'data-tpl': tpl.id });
+      const thumb = h('div', { class: 'mc-gl-thumb', 'aria-hidden': 'true', inert: true, 'data-tpl': tpl.id });
       const desc = localize(tpl.description, locale());
       return h('div', {
         class: 'mc-gl-card', role: 'option', id: `${uid}-${tpl.id}`, 'data-tpl': tpl.id, 'aria-selected': String(on), tabindex: on ? '0' : '-1',
@@ -182,15 +199,22 @@ export function createGallery(ctx: EditorCtx, deps: {
     });
     gridEl.replaceChildren(h('div', { class: 'mc-gl-cards', role: 'listbox', 'aria-label': t('glTitle'), 'aria-describedby': `${uid}-count` }, ...cards));
     // thumbnails: built when the card is about to scroll into view (all at once without IntersectionObserver)
-    const fill = (th: Element) => {
+    // and released again when they scroll away; never more than MAX_LIVE_THUMBS frames at once (oldest dropped first)
+    live.clear();
+    const release = (th: HTMLElement) => { th.replaceChildren(); live.delete(th); };
+    const fill = (th: HTMLElement) => {
       if (th.firstChild) return;
-      const tpl = byId((th as HTMLElement).dataset.tpl!);
-      if (tpl) th.append(frame(docOf(tpl), '', 'mc-gl-thumb-frame'));
+      const tpl = byId(th.dataset.tpl!);
+      if (!tpl) return;
+      th.append(frame(docOf(tpl), '', 'mc-gl-thumb-frame'));
+      live.add(th);
+      for (const old of live) { if (live.size <= MAX_LIVE_THUMBS) break; if (old !== th) release(old); }
     };
+    const thumbs = Array.from(gridEl.querySelectorAll<HTMLElement>('.mc-gl-thumb'));
     if (typeof IntersectionObserver === 'function') {
-      io = new IntersectionObserver((entries) => entries.forEach((en) => { if (en.isIntersecting) { fill(en.target); io?.unobserve(en.target); } }), { root: gridEl, rootMargin: '200px 0px' });
-      gridEl.querySelectorAll('.mc-gl-thumb').forEach((th) => io!.observe(th));
-    } else gridEl.querySelectorAll('.mc-gl-thumb').forEach(fill);
+      io = new IntersectionObserver((entries) => entries.forEach((en) => (en.isIntersecting ? fill : release)(en.target as HTMLElement)), { root: gridEl, rootMargin: '200px 0px' });
+      thumbs.forEach((th) => io!.observe(th));
+    } else thumbs.slice(0, MAX_LIVE_THUMBS).forEach(fill);
     fitThumbs();
     if (focusSelected) gridEl.querySelector<HTMLElement>('.mc-gl-card[tabindex="0"]')?.focus({ preventScroll: false });
     if (!sheet()) renderPane();
@@ -317,7 +341,7 @@ export function createGallery(ctx: EditorCtx, deps: {
     }, { label: t('histApplyTemplate', { name }) });
     close(false);
     root.focus({ preventScroll: true });
-    deps.announce(t('glApplied', { name }));
+    deps.announce(t('glApplied', { name, undo: isMacLike() ? '⌘Z' : 'Ctrl+Z' }));
   }
 
   async function load(force = false) {
@@ -396,6 +420,7 @@ export function createGallery(ctx: EditorCtx, deps: {
     if (typeof ResizeObserver === 'function') { ro = new ResizeObserver(() => { fitThumbs(); const w = paneEl.querySelector<HTMLElement>('.mc-gl-frame-wrap'); if (w) fitFrame(w); }); ro.observe(el); }
     root.classList.add('mc-gl-open');
     document.addEventListener('focusin', onFocusIn, true);
+    window.addEventListener('blur', onWindowBlur);
     renderChips();
     renderGrid();
     searchEl.focus({ preventScroll: true });
@@ -407,6 +432,7 @@ export function createGallery(ctx: EditorCtx, deps: {
     io?.disconnect(); io = null;
     ro?.disconnect(); ro = null;
     document.removeEventListener('focusin', onFocusIn, true);
+    window.removeEventListener('blur', onWindowBlur);
     for (const c of inerted) c.removeAttribute('inert');
     inerted = [];
     el.remove(); backdrop?.remove();

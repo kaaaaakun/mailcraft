@@ -549,6 +549,7 @@ const html = renderHtml(design!);                                   // default: 
 What this does **not** do: it does not check that merge tags resolve, that remote images exist or are not tracking pixels, or that the email is accepted by your ESP; and `trustedHtml: true` removes the HTML-block guarantee entirely. The sanitizer is an allow-list tokenizer, not a full HTML parser; it re-serializes only what it understands, so output is balanced by construction.
 
 `designJsonSchema` (JSON Schema draft 2020-12) and [docs/for-ai.md](docs/for-ai.md) describe the format for tools and LLMs.
+- **Template gallery**: thumbnails and the preview show the template's exported HTML in `sandbox=""` iframes with an images-only CSP. Opening the gallery therefore loads the **external images** referenced by the templates you pass (like the preview dialog does for the email).
 
 ## Keyboard shortcuts
 

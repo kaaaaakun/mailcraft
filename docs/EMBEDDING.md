@@ -138,7 +138,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `statusBar` | `boolean` | `false` でキャンバス下のステータスバー(選択位置のパンくず)を出さない(既定 `true`) |
 | `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300。0 でも非同期に 1 回へまとめる) |
 | `maxImageBytes` | `number` | 受け付ける画像の最大サイズ(既定 5 MB。形式は PNG / JPEG / GIF / WebP)。iframe モードでは、ホスト側でも同じ条件で再チェックする |
-| `templates` | `EditorTemplate[]` | テンプレートギャラリーに出すテンプレート(`mailcraft/templates` の `starterTemplates` や独自のもの。README「Template gallery」)。指定すると空のキャンバスに「テンプレートから始める」が出る。**SDK 側で純粋なデータに変換してから渡す**(`create()` はここで `locale` を渡して 1 回だけ呼ぶ。関数は postMessage を越えられないため)。エディタ側は `id` / `name` / `description` / `category` / `tags`(文字列、長さ上限あり)と、`validateDesign` を通したデザインだけを受け取る(最大 200 件) |
+| `templates` | `EditorTemplate[]` | テンプレートギャラリーに出すテンプレート(`mailcraft/templates` の `starterTemplates` や独自のもの。README「Template gallery」)。指定すると空のキャンバスに「テンプレートから始める」が出る。**SDK 側で純粋なデータに変換してから渡す**(`create()` はここで `locale` を渡して 1 回だけ呼ぶ。関数は postMessage を越えられないため)。エディタ側は `id` / `name` / `description` / `category` / `tags`(文字列、長さ上限あり)と、`validateDesign` を通したデザインだけを受け取る(最大 200 件)。**データ化は初期化時の 1 回だけ**なので、あとで `setLocale` してもテンプレートの文面(`create({ locale })` で作った本文)は切り替わらない(名前・説明が `{ en, ja }` なら表示は切り替わる) |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
 | `displayMode` | `'email'` | Unlayer 互換。`'email'` 以外はエラー |
 | `projectId` | | Unlayer 互換。受け取って無視(アカウント不要) |

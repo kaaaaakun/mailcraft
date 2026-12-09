@@ -112,9 +112,19 @@ const rows = (p) => p.$$eval('.mc-canvas .mc-row', (r) => r.length);
   check('2 Esc steps back from the question (dialog stays, email kept)', !(await p.$('.mc-gl-confirm')) && !!(await p.$('.mc-gl')) && (await p.textContent('.mc-canvas')) === before);
   // Tab trap
   let out = 0;
-  for (let i = 0; i < 40; i++) { await p.keyboard.press('Tab'); if (!(await insideDialog(p))) out++; }
-  for (let i = 0; i < 10; i++) { await p.keyboard.press('Shift+Tab'); if (!(await insideDialog(p))) out++; }
+  const frames = [];
+  const seen = new Set();
+  // the whole cycle, both ways: focus never lands in a thumbnail / preview iframe (keydown would no longer reach the dialog)
+  const where = () => p.evaluate(() => { const a = document.activeElement; return { tag: a?.tagName, cls: a?.className ?? '', id: a?.dataset?.action || a?.dataset?.tpl || a?.dataset?.cat || a?.className }; });
+  for (let i = 0; i < 60; i++) { await p.keyboard.press('Tab'); if (!(await insideDialog(p))) out++; const w = await where(); seen.add(w.id); if (w.tag === 'IFRAME') frames.push(w.cls); }
+  for (let i = 0; i < 30; i++) { await p.keyboard.press('Shift+Tab'); if (!(await insideDialog(p))) out++; const w = await where(); if (w.tag === 'IFRAME') frames.push(w.cls); }
   check('2 Tab / Shift+Tab stay in the dialog', out === 0, out);
+  check('2 focus never enters a thumbnail or the preview iframe (full Tab cycle both ways)', frames.length === 0, frames);
+  check('2 the Tab cycle reaches Use and the close button', seen.has('use') && seen.has('close'), [...seen]);
+  // a click inside the preview frame does not strand focus there: Esc still works
+  await p.click('.mc-gl-frame', { position: { x: 30, y: 30 } });
+  await tick(p);
+  check('2 clicking inside the preview keeps focus in the dialog (on Use)', (await active(p)) === 'use');
   // editor shortcuts never act behind the dialog
   await p.keyboard.press('Control+z');
   check('2 Ctrl+Z inside the dialog does not touch the email', (await p.textContent('.mc-canvas')) === before);
@@ -215,6 +225,42 @@ window.ed = createEditor(document.getElementById('ed'), { locale: 'en', template
   await p.evaluate(() => window.ed.undo());
   await tick(p);
   check('4 undo after apply restores the empty canvas', !!(await p.$('.mc-gl-cta')));
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- 5 200 host templates: live thumbnail iframes stay capped
+{
+  const ctx = await b.newContext({ viewport: { width: 1200, height: 900 } });
+  const p = await ctx.newPage(); p.setDefaultTimeout(8000);
+  await p.route('**/__lib/**', (r) => {
+    const name = new URL(r.request().url()).pathname.split('/__lib/')[1];
+    r.fulfill({ body: readFileSync(DIST + name), contentType: name.endsWith('.css') ? 'text/css' : 'text/javascript' });
+  });
+  await p.route('**/__many.html', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><link rel="stylesheet" href="/__lib/mailcraft.css"></head><body style="margin:0"><div id="ed" style="height:860px"></div>
+<script type="module">
+import { createEditor, createDesign, createRow, createBlock } from '/__lib/mailcraft.js';
+const tpl = (i) => { const d = createDesign(); const r = createRow([1]); const t = createBlock('text'); t.html = 'Template ' + i; r.columns[0].blocks.push(t); d.rows.push(r); return { id: 't' + i, name: 'Template ' + i, design: d }; };
+window.ed = createEditor(document.getElementById('ed'), { locale: 'en', templates: Array.from({ length: 200 }, (_, i) => tpl(i)) });
+</script></body></html>` }));
+  await p.goto(BASE + '__many.html');
+  await p.waitForSelector('.mc-root');
+  await p.click('.mc-gl-cta');
+  await p.waitForSelector('.mc-gl-card');
+  await tick(p, 400);
+  let max = 0;
+  for (let i = 0; i < 40; i++) {
+    await p.$eval('.mc-gl-grid', (g) => { g.scrollTop += 600; });
+    await tick(p, 60);
+    max = Math.max(max, await p.$$eval('.mc-gl-thumb iframe', (f) => f.length));
+  }
+  const atEnd = await p.$$eval('.mc-gl-thumb iframe', (f) => f.length);
+  const lastBuilt = await p.$eval('.mc-gl-card:last-child .mc-gl-thumb', (t) => !!t.querySelector('iframe'));
+  check('5 200 templates: at most 24 live thumbnail iframes while scrolling', max <= 24 && atEnd <= 24, { max, atEnd });
+  check('5 thumbnails at the end of the list are built', lastBuilt);
+  check('5 count text', (await p.textContent('.mc-gl-count')) === '200 templates');
+  await p.fill('.mc-gl-search', 'Template 199');
+  await tick(p);
+  check('5 one result: singular "1 template"', (await p.textContent('.mc-gl-count')) === '1 template');
   await ctx.close();
 }
 

@@ -343,13 +343,14 @@ export const en = {
   glNone: 'No templates are available.',
   glNoMatch: 'No templates match “{q}”.',
   glCount: '{n} templates',
+  glCountOne: '1 template',
   glPreviewOf: 'Preview of {name}',
   glUse: 'Use this template',
   glBack: 'All templates',
   glConfirm: 'Replace the current email with “{name}”? You can undo this.',
   glReplace: 'Replace',
   glCancel: 'Cancel',
-  glApplied: 'Template applied: {name}. Undo with Ctrl+Z.',
+  glApplied: 'Template applied: {name}. Undo with {undo}.',
   histApplyTemplate: 'Apply template: {name}',
   // --- end template gallery (4-4) ---
   // defaults for new blocks
