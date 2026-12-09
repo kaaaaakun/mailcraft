@@ -1,41 +1,47 @@
-{"ts":"2026-12-09T17:15:01.932Z","name":"globals: window.mailcraft.init + Mailcraft.init","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:01.996Z","name":"inline: editor:ready","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:02.003Z","name":"inline: design:loaded","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:02.070Z","name":"inline: 6 rows on canvas","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:02.282Z","name":"inline: exportHtml","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:02.289Z","name":"inline: html:exported event","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:02.685Z","name":"inline: design:updated (debounced) after palette click","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:02.739Z","name":"inline: saveDesign","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:02.913Z","name":"inline: loadDesign from storage","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:02.918Z","name":"inline: saved design (+1 block) restored","ok":true,"info":"16"}
-{"ts":"2026-12-09T17:15:02.997Z","name":"inline: preview iframe is sandboxed","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:03.854Z","name":"inline: preview closed","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:04.118Z","name":"inline: setLocale(ja)","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:04.262Z","name":"inline: no page errors","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:04.714Z","name":"iframe same-origin: editor:ready","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:04.720Z","name":"iframe same-origin: design:loaded","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:04.859Z","name":"iframe same-origin: 6 rows inside frame","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:04.862Z","name":"iframe same-origin: iframe src","ok":true,"info":"http://localhost:4180/examples/embed-frame.html"}
-{"ts":"2026-12-09T17:15:05.268Z","name":"iframe same-origin: design:updated crosses the frame","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:05.334Z","name":"iframe same-origin: exportHtml","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:05.342Z","name":"iframe same-origin: exported HTML is a document","ok":true,"info":"<!DOCTYPE html>\n<html lang=\"en"}
-{"ts":"2026-12-09T17:15:06.074Z","name":"iframe same-origin: no page errors","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:06.516Z","name":"iframe srcdoc: editor:ready","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:06.525Z","name":"iframe srcdoc: design:loaded","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:06.657Z","name":"iframe srcdoc: 6 rows inside frame","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:06.660Z","name":"iframe srcdoc: iframe src","ok":true,"info":"srcdoc"}
-{"ts":"2026-12-09T17:15:07.052Z","name":"iframe srcdoc: design:updated crosses the frame","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:07.118Z","name":"iframe srcdoc: exportHtml","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:07.127Z","name":"iframe srcdoc: exported HTML is a document","ok":true,"info":"<!DOCTYPE html>\n<html lang=\"en"}
-{"ts":"2026-12-09T17:15:07.875Z","name":"iframe srcdoc: no page errors","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:08.331Z","name":"iframe cross-origin: editor:ready","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:08.336Z","name":"iframe cross-origin: design:loaded","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:08.472Z","name":"iframe cross-origin: 6 rows inside frame","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:08.475Z","name":"iframe cross-origin: iframe src","ok":true,"info":"http://127.0.0.1:4181/examples/embed-frame.html"}
-{"ts":"2026-12-09T17:15:08.868Z","name":"iframe cross-origin: design:updated crosses the frame","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:08.934Z","name":"iframe cross-origin: exportHtml","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:08.940Z","name":"iframe cross-origin: exported HTML is a document","ok":true,"info":"<!DOCTYPE html>\n<html lang=\"en"}
-{"ts":"2026-12-09T17:15:09.789Z","name":"iframe cross-origin: no page errors","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:12.434Z","name":"disallowed host: ready rejects (timeout)","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:12.439Z","name":"disallowed host: never ready","ok":true,"info":""}
-{"ts":"2026-12-09T17:15:12.549Z","name":"disallowed host: frame did not mount the editor","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:10.141Z","name":"globals: window.mailcraft.init + Mailcraft.init","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:10.199Z","name":"inline: editor:ready","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:10.206Z","name":"inline: design:loaded","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:10.275Z","name":"inline: 6 rows on canvas","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:10.485Z","name":"inline: exportHtml","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:10.490Z","name":"inline: html:exported event","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:10.901Z","name":"inline: design:updated (debounced) after palette click","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:10.956Z","name":"inline: saveDesign","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:11.131Z","name":"inline: loadDesign from storage","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:11.137Z","name":"inline: saved design (+1 block) restored","ok":true,"info":"16"}
+{"ts":"2026-12-09T17:36:11.209Z","name":"inline: preview iframe is sandboxed","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:12.054Z","name":"inline: preview closed","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:12.331Z","name":"inline: setLocale(ja)","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:12.477Z","name":"inline: no page errors","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:12.951Z","name":"iframe same-origin: editor:ready","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:12.957Z","name":"iframe same-origin: design:loaded","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:13.091Z","name":"iframe same-origin: 6 rows inside frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:13.095Z","name":"iframe same-origin: iframe src","ok":true,"info":"http://localhost:4180/examples/embed-frame.html"}
+{"ts":"2026-12-09T17:36:13.518Z","name":"iframe same-origin: design:updated crosses the frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:13.583Z","name":"iframe same-origin: exportHtml","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:13.591Z","name":"iframe same-origin: exported HTML is a document","ok":true,"info":"<!DOCTYPE html>\n<html lang=\"en"}
+{"ts":"2026-12-09T17:36:14.333Z","name":"iframe same-origin: no page errors","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:14.782Z","name":"iframe srcdoc: editor:ready","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:14.787Z","name":"iframe srcdoc: design:loaded","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:14.919Z","name":"iframe srcdoc: 6 rows inside frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:14.922Z","name":"iframe srcdoc: iframe src","ok":true,"info":"srcdoc"}
+{"ts":"2026-12-09T17:36:15.334Z","name":"iframe srcdoc: design:updated crosses the frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:15.400Z","name":"iframe srcdoc: exportHtml","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:15.407Z","name":"iframe srcdoc: exported HTML is a document","ok":true,"info":"<!DOCTYPE html>\n<html lang=\"en"}
+{"ts":"2026-12-09T17:36:16.142Z","name":"iframe srcdoc: no page errors","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:16.619Z","name":"iframe cross-origin: editor:ready","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:16.624Z","name":"iframe cross-origin: design:loaded","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:16.759Z","name":"iframe cross-origin: 6 rows inside frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:16.762Z","name":"iframe cross-origin: iframe src","ok":true,"info":"http://127.0.0.1:4181/examples/embed-frame.html"}
+{"ts":"2026-12-09T17:36:17.184Z","name":"iframe cross-origin: design:updated crosses the frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:17.250Z","name":"iframe cross-origin: exportHtml","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:17.257Z","name":"iframe cross-origin: exported HTML is a document","ok":true,"info":"<!DOCTYPE html>\n<html lang=\"en"}
+{"ts":"2026-12-09T17:36:17.483Z","name":"iframe cross-origin: image callback ran on the host with a File","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:17.496Z","name":"iframe cross-origin: uploaded URL landed in the design","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:18.544Z","name":"iframe cross-origin: no page errors","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:18.929Z","name":"destroy before ready: ready rejects (destroyed)","ok":true,"info":"{\"ready\":\"destroyed\",\"call\":\"destroyed\"}"}
+{"ts":"2026-12-09T17:36:18.929Z","name":"destroy before ready: queued call rejects (destroyed)","ok":true,"info":"{\"ready\":\"destroyed\",\"call\":\"destroyed\"}"}
+{"ts":"2026-12-09T17:36:18.933Z","name":"sandbox without allow-same-origin: clear opaque-origin error","ok":true,"info":"opaque-origin"}
+{"ts":"2026-12-09T17:36:18.936Z","name":"loadDesign(null) rejects with invalid-design","ok":true,"info":"invalid-design"}
+{"ts":"2026-12-09T17:36:21.584Z","name":"disallowed host: ready rejects (timeout)","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:21.591Z","name":"disallowed host: never ready","ok":true,"info":""}
+{"ts":"2026-12-09T17:36:21.700Z","name":"disallowed host: frame did not mount the editor","ok":true,"info":""}

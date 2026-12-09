@@ -1,0 +1,16 @@
+/* Top bar (toolbar.ts): undo / redo, device switch, preview. */
+.mc-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 14px;height:52px;flex:none;background:var(--mc-panel);border-bottom:1px solid var(--mc-border)}
+.mc-tb-group{display:flex;align-items:center;gap:4px;flex:1}
+.mc-tb-group:first-child{justify-content:flex-start}
+.mc-tb-group:last-child{justify-content:flex-end}
+.mc-seg-tb{flex:none;background:var(--mc-input);border:1px solid var(--mc-border);border-radius:calc(var(--mc-radius) + 2px);padding:3px;gap:2px}
+.mc-tb-btn{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--mc-text);height:32px;min-width:34px;padding:0 8px;justify-content:center;border-radius:var(--mc-radius);cursor:pointer;font:inherit;font-weight:500}
+.mc-tb-btn:hover:not(:disabled){background:var(--mc-hover)}
+.mc-tb-btn:disabled{opacity:.32;cursor:default}
+.mc-tb-btn.on{background:var(--mc-panel);color:var(--mc-accent-ink);box-shadow:0 1px 3px rgba(16,24,40,.15)}
+.mc-tb-text{border:1px solid var(--mc-border);padding:0 12px}
+.mc-tb-text.on{background:var(--mc-accent);color:var(--mc-accent-contrast);border-color:var(--mc-accent);box-shadow:none}
+/* `.mc-tb-btn:hover:not(:disabled)` (specificity 0,3,0) would otherwise win and turn the active "Exit preview" button transparent under white text */
+.mc-tb-btn.on:hover:not(:disabled){background:var(--mc-panel);color:var(--mc-accent-ink)}
+.mc-tb-text.on:hover:not(:disabled){background:color-mix(in srgb,var(--mc-accent) 86%,#000);color:var(--mc-accent-contrast);border-color:var(--mc-accent)}
+.mc-tb-btn:focus-visible,.mc-tab:focus-visible,.mc-item:focus-visible{outline:2px solid var(--mc-accent);outline-offset:1px}

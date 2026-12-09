@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMailcraft, createSampleDesign, mailcraft, type MailcraftInstance } from '../src';
-import { collectExportWarnings, appearanceToTheme } from '../src/embed/backend';
+import { collectExportWarnings, appearanceToTheme, classifyChange } from '../src/embed/backend';
+import { MailcraftError } from '../src/embed/errors';
 import { debounce } from '../src/embed/emitter';
 import { parseMessage, Peer, PROTOCOL, PROTOCOL_VERSION, TimeoutError } from '../src/embed/protocol';
-import { buildSrcdoc } from '../src/embed/host';
+import { buildSrcdoc, checkUploadFile } from '../src/embed/host';
 import { startFrame } from '../src/embed/frame';
 import { runImageCallback } from '../src/embed/sdk';
 
@@ -68,12 +69,60 @@ describe('mailcraft.init (inline)', () => {
     const loaded = vi.fn();
     inst.on('design:updated', updated);
     inst.on('design:loaded', loaded);
-    const res = await inst.loadDesign({ rows: 'nope' });
+    const sample = createSampleDesign();
+    const res = await inst.loadDesign({ ...sample, rows: [...sample.rows, 'junk'] });
     expect(res.warnings.length).toBeGreaterThan(0);
     await tick();
     expect(loaded).toHaveBeenCalledOnce();
     expect(updated).not.toHaveBeenCalled();
-    expect((await inst.saveDesign()).rows).toEqual([]);
+    expect((await inst.saveDesign()).rows).toHaveLength(6);
+  });
+
+  it.each([['null', null], ['number', 42], ['string', 'x'], ['array', []], ['rows not an array', { rows: 'nope' }], ['no rows', {}]])(
+    'loadDesign(%s) rejects with invalid-design and keeps the current design',
+    async (_n, bad) => {
+      inst = createMailcraft({ container: el, design: createSampleDesign() });
+      const loaded = vi.fn();
+      inst.on('design:loaded', loaded);
+      await inst.ready;
+      await tick();
+      loaded.mockClear();
+      const err = await inst.loadDesign(bad).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(MailcraftError);
+      expect((err as MailcraftError).code).toBe('invalid-design');
+      expect((await inst.saveDesign()).rows).toHaveLength(6);
+      expect(loaded).not.toHaveBeenCalled();
+    },
+  );
+
+  it('an invalid initial design throws synchronously', () => {
+    expect(() => createMailcraft({ container: el, design: null as never })).toThrow(MailcraftError);
+    expect(el.children).toHaveLength(0);
+  });
+
+  it('design:updated carries an Unlayer-style type', async () => {
+    inst = createMailcraft({ container: el, design: createSampleDesign(), updateDebounceMs: 0 });
+    const types: string[] = [];
+    inst.on('design:updated', (d) => types.push(d.type));
+    clickTile(el, 'button');
+    await tick();
+    await inst.undo();
+    await tick();
+    expect(types).toEqual(['content:added', 'content:removed']);
+  });
+
+  it('destroy() before ready rejects ready and pending calls (StrictMode mount/unmount)', async () => {
+    inst = createMailcraft({ container: el });
+    const ready = vi.fn();
+    inst.on('editor:ready', ready);
+    const before = inst.saveDesign(); // inline calls run synchronously, so this one still answers
+    inst.destroy();
+    const e1 = await inst.ready.catch((e: unknown) => e);
+    expect((e1 as MailcraftError).code).toBe('destroyed');
+    await expect(before).resolves.toMatchObject({ rows: [] });
+    await expect(inst.saveDesign()).rejects.toMatchObject({ code: 'destroyed' });
+    expect(ready).not.toHaveBeenCalled();
+    inst = null;
   });
 
   it('debounces design:updated', async () => {
@@ -168,6 +217,46 @@ describe('mailcraft.init (inline)', () => {
 });
 
 describe('helpers', () => {
+  it('classifyChange picks the most significant change', () => {
+    const a = createSampleDesign();
+    const clone = () => structuredClone(a);
+    let b = clone(); b.rows[0].columns[0].blocks.push({ ...structuredClone(b.rows[0].columns[0].blocks[0]), id: 'new1' });
+    expect(classifyChange(a, b)).toBe('content:added');
+    b = clone(); b.rows[0].columns[0].blocks.pop();
+    expect(classifyChange(a, b)).toBe('content:removed');
+    b = clone(); b.rows.push({ ...structuredClone(b.rows[0]), id: 'r-new', columns: [{ id: 'c-new', blocks: [] }], ratios: [1] });
+    expect(classifyChange(a, b)).toBe('row:added');
+    b = clone(); const empty = { ...structuredClone(a.rows[0]), id: 'r-empty', columns: [{ id: 'c-e', blocks: [] }], ratios: [1] }; a.rows.push(empty);
+    expect(classifyChange(a, b)).toBe('row:removed');
+    a.rows.pop();
+    b = clone(); const blk = b.rows[1].columns[0].blocks[0]; if (blk.type === 'heading') blk.text = 'changed'; else blk.padding.top += 1;
+    expect(classifyChange(a, b)).toBe('content:modified');
+    b = clone(); b.rows.reverse();
+    expect(classifyChange(a, b)).toBe('row:modified');
+    b = clone(); b.body.backgroundColor = '#000000';
+    expect(classifyChange(a, b)).toBe('body:modified');
+    expect(classifyChange(a, clone())).toBe('design:updated');
+  });
+
+  it('checkUploadFile accepts PNG/JPEG/GIF/WebP within the limit only', () => {
+    expect(checkUploadFile(new File(['x'], 'a.png', { type: 'image/png' }), 10).name).toBe('a.png');
+    expect(checkUploadFile(new File(['x'], 'a.jpg'), 10).name).toBe('a.jpg'); // type from extension
+    for (const [f, re] of [
+      [new File(['<svg/>'], 'a.svg', { type: 'image/svg+xml' }), /unsupported/],
+      [new File(['x'], 'a.html', { type: 'text/html' }), /unsupported/],
+      [new File(['x'.repeat(11)], 'a.png', { type: 'image/png' }), /larger/],
+      ['nope', /expected a File/],
+    ] as const) {
+      expect(() => checkUploadFile(f, 10)).toThrow(re);
+      try { checkUploadFile(f, 10); } catch (e) { expect((e as MailcraftError).code).toBe('invalid-file'); }
+    }
+  });
+
+  it('buildSrcdoc only accepts http(s) script / style URLs', () => {
+    expect(() => buildSrcdoc('javascript:alert(1)', undefined, 'https://h.example')).toThrow(/http/);
+    expect(() => buildSrcdoc('/a.js', 'data:text/css,x', 'https://h.example')).toThrow(/http/);
+  });
+
   it('runImageCallback accepts done(), a URL, { url } or a promise; ignores progress < 100; rejects empty results', async () => {
     const f = new File(['x'], 'a.png');
     await expect(runImageCallback((_d, done) => { done({ progress: 50, url: 'https://x/partial' }); done({ progress: 100, url: 'https://x/a' }); }, f)).resolves.toBe('https://x/a');
@@ -238,6 +327,8 @@ describe('protocol: parseMessage', () => {
     ['req params array', { ...base, type: 'req', id: 'r', method: 'undo', params: [] }],
     ['res without ok', { ...base, type: 'res', id: 'r' }],
     ['evt bad name', { ...base, type: 'evt', event: '<x>' }],
+    ['custom prototype', Object.assign(Object.create({ inherited: 1 }), { ...base, type: 'hello' })],
+    ['class instance', Object.assign(new (class X {})(), { ...base, type: 'hello' })],
   ])('rejects %s', (_n, data) => {
     expect(parseMessage(data, 'abc')).toBeNull();
   });
@@ -367,6 +458,87 @@ describe("isolation: 'iframe' (host side)", () => {
     return { win, sent, msg, deliver, answer, channel };
   };
 
+  it('destroy() before ready rejects ready and queued calls instead of hanging', async () => {
+    setup();
+    const pending = inst!.saveDesign();
+    inst!.destroy();
+    await expect(inst!.ready).rejects.toMatchObject({ code: 'destroyed' });
+    await expect(pending).rejects.toMatchObject({ code: 'destroyed' });
+    inst = null;
+  });
+
+  it('destroy() during the init round-trip rejects ready', async () => {
+    const s = setup();
+    s.deliver(s.msg({ type: 'hello' }));
+    await tick();
+    expect(s.sent.at(-1)!.msg.method).toBe('init');
+    inst!.destroy();
+    await expect(inst!.ready).rejects.toMatchObject({ code: 'destroyed' });
+    inst = null;
+  });
+
+  it("rejects opaque ('null') origins up front and fails fast when the frame turns out opaque", async () => {
+    expect(() => createMailcraft({ container: el, isolation: 'iframe', frameUrl: `${FRAME}/e.html`, frameOrigin: 'null' })).toThrow(/opaque/);
+    expect(() => createMailcraft({ container: el, isolation: 'iframe', frameUrl: `${FRAME}/e.html`, iframeAttributes: { sandbox: 'allow-scripts' } })).toThrow(/allow-same-origin/);
+    expect(() => createMailcraft({ container: el, isolation: 'iframe', frameUrl: `${FRAME}/e.html`, iframeAttributes: { SANDBOX: 'allow-same-origin' } })).toThrow(/allow-scripts/);
+    const s = setup({ frameOrigin: '*', readyTimeoutMs: 5000 });
+    const t0 = Date.now();
+    s.deliver(s.msg({ type: 'hello' }), 'null');
+    await expect(inst!.ready).rejects.toMatchObject({ code: 'opaque-origin' });
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(s.sent).toHaveLength(0);
+  });
+
+  it('a sandbox with allow-scripts allow-same-origin is accepted', () => {
+    inst = createMailcraft({ container: el, isolation: 'iframe', frameUrl: `${FRAME}/e.html`, iframeAttributes: { sandbox: 'allow-scripts allow-same-origin allow-forms' } });
+    expect(inst.iframe!.getAttribute('sandbox')).toContain('allow-same-origin');
+  });
+
+  it('stops listening after the ready timeout (a late hello gets no init)', async () => {
+    const s = setup({ readyTimeoutMs: 50 });
+    await expect(inst!.ready).rejects.toMatchObject({ code: 'timeout' });
+    s.deliver(s.msg({ type: 'hello' }));
+    await tick(10);
+    expect(s.sent).toHaveLength(0);
+  });
+
+  it('propagates error codes from the frame (loadDesign invalid-design)', async () => {
+    const s = setup();
+    s.deliver(s.msg({ type: 'hello' }));
+    await s.answer({ initial: null });
+    await inst!.ready;
+    const p = inst!.loadDesign({ rows: 1 });
+    await tick();
+    const req = s.sent.at(-1)!.msg;
+    s.deliver(s.msg({ type: 'res', id: req.id, ok: false, error: 'mailcraft: design.rows must be an array', code: 'invalid-design' }));
+    const err = await p.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MailcraftError);
+    expect((err as MailcraftError).code).toBe('invalid-design');
+    // unknown codes are dropped (plain Error)
+    const p2 = inst!.undo();
+    await tick();
+    s.deliver(s.msg({ type: 'res', id: s.sent.at(-1)!.msg.id, ok: false, error: 'x', code: 'evil' }));
+    const err2 = await p2.catch((e: unknown) => e);
+    expect(err2).not.toBeInstanceOf(MailcraftError);
+  });
+
+  it('re-checks image type and size on the host before calling the upload callback', async () => {
+    const s = setup({ maxImageBytes: 4 });
+    s.deliver(s.msg({ type: 'hello' }));
+    await s.answer({ initial: null });
+    await inst!.ready;
+    const cb = vi.fn(() => 'https://cdn.example/x.png');
+    inst!.registerCallback('image', cb);
+    s.deliver(s.msg({ type: 'req', id: 'big', method: 'callback:image', params: { file: new File(['12345'], 'a.png', { type: 'image/png' }) } }));
+    s.deliver(s.msg({ type: 'req', id: 'svg', method: 'callback:image', params: { file: new File(['<svg/>'], 'a.svg', { type: 'image/svg+xml' }) } }));
+    await tick();
+    const byId = (id: string) => s.sent.find((x) => x.msg.id === id)!.msg;
+    expect(byId('big')).toMatchObject({ ok: false, code: 'invalid-file' });
+    expect(byId('svg')).toMatchObject({ ok: false, code: 'invalid-file' });
+    expect(cb).not.toHaveBeenCalled();
+    expect((inst!.iframe!.contentWindow!.postMessage as unknown as { mock: unknown }).mock).toBeTruthy();
+  });
+
   it('requires frameUrl or scriptUrl and an http(s) frameUrl', () => {
     expect(() => createMailcraft({ container: el, isolation: 'iframe' })).toThrow(/frameUrl/);
     expect(() => createMailcraft({ container: el, isolation: 'iframe', frameUrl: 'javascript:alert(1)' })).toThrow(/http/);
@@ -461,6 +633,7 @@ describe('startFrame (frame side)', () => {
     const parent = fakePeerWindow();
     vi.spyOn(window, 'parent', 'get').mockReturnValue(parent.win as never);
     expect(() => startFrame({ allowedOrigins: [] })).toThrow(/allowedOrigins/);
+    expect(() => startFrame({ allowedOrigins: ['null'], channel: 'ok1' })).toThrow(/opaque/);
     expect(() => startFrame({ allowedOrigins: ['https://h.example'], channel: 'bad id!' })).toThrow(/channel/);
   });
 

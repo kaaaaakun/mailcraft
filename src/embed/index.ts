@@ -1,9 +1,11 @@
 /** Embed SDK entry. See docs/EMBEDDING.md. */
 import { createMailcraft, init } from './sdk.js';
 import { startFrame } from './frame.js';
-import { PROTOCOL_VERSION } from './protocol.js';
+import { PROTOCOL_VERSION, TimeoutError } from './protocol.js';
+import { MailcraftError } from './errors.js';
 
-export { createMailcraft, init, startFrame, PROTOCOL_VERSION };
+export { createMailcraft, init, startFrame, PROTOCOL_VERSION, MailcraftError, TimeoutError };
+export type { MailcraftErrorCode } from './errors.js';
 export type { StartFrameOptions, FrameHandle } from './frame.js';
 export type * from './types.js';
 

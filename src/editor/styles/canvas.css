@@ -1,0 +1,52 @@
+/* Canvas (canvas.ts), floating block / row toolbar (chrome.ts), drop indicator (dnd.ts). */
+.mc-canvas-wrap{flex:1;overflow:auto;padding:44px 28px 56px;display:flex;justify-content:center;align-items:flex-start;min-width:0}
+.mc-page{max-width:100%;padding:28px 28px 36px;border-radius:4px;flex:none;box-shadow:0 1px 3px rgba(16,24,40,.08)}
+.mc-canvas{max-width:100%;margin:0 auto;min-height:200px;box-shadow:0 1px 2px rgba(16,24,40,.08),0 6px 20px rgba(16,24,40,.08);flex:none;border-radius:2px;transition:width .2s}
+.mc-empty-canvas{display:flex;flex-direction:column;align-items:center;gap:6px;padding:72px 28px;text-align:center;color:var(--mc-muted);border:2px dashed #cfd4dc;margin:20px;border-radius:var(--mc-radius);background:#fafbfc;font-size:13px}
+.mc-empty-canvas strong{color:#1d2330;font-size:15px}
+.mc-empty-ico{width:52px;height:52px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#eef3ff;color:var(--mc-accent);margin-bottom:6px}
+.mc-row{position:relative;outline:1px dashed transparent;outline-offset:-1px}
+.mc-row:hover{outline-color:var(--mc-secondary-line)}
+.mc-row.selected{outline:2px solid var(--mc-secondary);outline-offset:-2px}
+.mc-row-inner{display:flex}
+.mc-col{min-width:0}
+.mc-mobile .mc-row-inner.stack{flex-direction:column}
+.mc-block{position:relative;outline:1px solid transparent;outline-offset:-1px;cursor:pointer}
+.mc-block:hover{outline-color:var(--mc-accent-line)}
+.mc-block.selected{outline:2px solid var(--mc-accent);outline-offset:-2px}
+.mc-block-content img{max-width:100%}
+.mc-block-content [contenteditable]{outline:none;cursor:text}
+.mc-chrome{display:none;position:absolute;top:-28px;right:-2px;z-index:5;align-items:center;gap:1px;background:var(--mc-accent);border-radius:6px 6px 0 0;padding:0 3px;height:28px;color:var(--mc-accent-contrast);font-family:var(--mc-font)}
+.mc-block.selected>.mc-chrome,.mc-row.selected>.mc-chrome{display:flex}
+.mc-chrome button{display:inline-flex;align-items:center;justify-content:center;background:transparent;color:inherit;border:0;cursor:pointer;width:24px;height:24px;border-radius:4px;padding:0}
+.mc-chrome button:hover{background:rgba(255,255,255,.22)}
+.mc-handle{display:inline-flex;align-items:center;justify-content:center;cursor:grab;width:24px;height:24px;border-radius:4px}
+.mc-handle:hover{background:rgba(255,255,255,.22)}
+.mc-tag{font-size:11px;font-weight:600;padding:0 8px 0 4px;margin-right:2px;border-right:1px solid rgba(255,255,255,.3);letter-spacing:.02em;line-height:1.1}
+.mc-chrome-row{right:auto;left:-2px;background:var(--mc-secondary);color:var(--mc-secondary-contrast)}
+/* flipped placements (see placeChrome): inside the block's top corner, or below it */
+.mc-chrome.mc-chrome-in{top:0;right:0;border-radius:0 0 0 6px}
+.mc-chrome.mc-chrome-below{right:0}
+.mc-chrome-compact>.mc-tag{display:none}
+.mc-chrome-row.mc-chrome-in{right:auto;left:0;border-radius:0 0 6px 0}
+.mc-chrome.mc-chrome-below{top:100%;border-radius:0 0 6px 6px}
+.mc-chrome-row.mc-chrome-below{right:auto;left:-2px}
+/* row selection strip in the left margin (rows without padding have no clickable area of their own) */
+.mc-row-gutter{position:absolute;left:-12px;top:0;bottom:0;width:8px;border-radius:4px;cursor:pointer;background:var(--mc-secondary-line);opacity:0;transition:opacity .12s;z-index:4}
+.mc-row:hover>.mc-row-gutter,.mc-row.selected>.mc-row-gutter,.mc-row:focus-visible>.mc-row-gutter{opacity:.55}
+.mc-row>.mc-row-gutter:hover{opacity:1;background:var(--mc-secondary)}
+.mc-row.selected>.mc-row-gutter{background:var(--mc-secondary);opacity:1}
+.mc-preview .mc-row-gutter{display:none}
+.mc-block:focus-visible{outline:2px solid var(--mc-accent);outline-offset:-2px}
+.mc-row:focus-visible{outline:2px solid var(--mc-secondary);outline-offset:-2px}
+.mc-row:focus:not(:focus-visible),.mc-block:focus:not(:focus-visible){outline-color:transparent}
+.mc-block.selected:focus:not(:focus-visible){outline-color:var(--mc-accent)}
+.mc-row.selected:focus:not(:focus-visible){outline-color:var(--mc-secondary)}
+.mc-chrome button:focus-visible,.mc-chrome .mc-handle:focus-visible{outline:2px solid var(--mc-accent-contrast);outline-offset:-2px}
+.mc-chrome-row button:focus-visible,.mc-chrome-row .mc-handle:focus-visible{outline-color:var(--mc-secondary-contrast)}
+.mc-empty-col{display:flex;align-items:center;justify-content:center;gap:6px;margin:8px;padding:22px 8px;border:1.5px dashed color-mix(in srgb,var(--mc-accent) 40%,#cfd4dc);color:var(--mc-accent);background:color-mix(in srgb,var(--mc-accent) 4%,#fff);text-align:center;font-size:12px;border-radius:6px;font-family:var(--mc-font)}
+.mc-img-ph{display:flex;flex-direction:column;align-items:center;gap:6px;background:#f1f3f6;color:#6b7280;text-align:center;padding:36px 8px;font-size:12px;font-family:var(--mc-font)}
+/* The drop indicator takes no layout space (4px box cancelled by the negative bottom margin, drawn centred on the gap): inserting it
+   must never shift the content under the pointer, otherwise a drop near an edge re-targets itself. */
+.mc-indicator{position:relative;z-index:6;height:4px;margin:0 0 -4px;transform:translateY(-2px);background:var(--mc-accent);border-radius:2px;pointer-events:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--mc-accent) 20%,transparent)}
+.mc-preview .mc-block,.mc-preview .mc-row{outline:none!important;cursor:default}

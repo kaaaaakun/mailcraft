@@ -1,0 +1,19 @@
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "dark-block-selected.png", "before_sha": "191d815db384c15b", "before_rerun_sha": "191d815db384c15b", "after_sha": "191d815db384c15b", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "dark-compact.png", "before_sha": "5b32916d3db6b551", "before_rerun_sha": "5b32916d3db6b551", "after_sha": "5b32916d3db6b551", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "dark-preview-mobile.png", "before_sha": "f6f8b5a271e0a3be", "before_rerun_sha": "f6f8b5a271e0a3be", "after_sha": "f6f8b5a271e0a3be", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "dark-row-selected.png", "before_sha": "b3c3f78bd1e0911a", "before_rerun_sha": "b3c3f78bd1e0911a", "after_sha": "b3c3f78bd1e0911a", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "dark-rows-tab.png", "before_sha": "a07b51406ddc145a", "before_rerun_sha": "a07b51406ddc145a", "after_sha": "a07b51406ddc145a", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "dark-stacked.png", "before_sha": "e54ef01f87375982", "before_rerun_sha": "e54ef01f87375982", "after_sha": "e54ef01f87375982", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "dark-wide.png", "before_sha": "23df60f1c6d4de11", "before_rerun_sha": "23df60f1c6d4de11", "after_sha": "23df60f1c6d4de11", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "light-block-selected.png", "before_sha": "8ab9c0189420847f", "before_rerun_sha": "8ab9c0189420847f", "after_sha": "8ab9c0189420847f", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "light-compact.png", "before_sha": "bdb583d799638d08", "before_rerun_sha": "bdb583d799638d08", "after_sha": "bdb583d799638d08", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "light-preview-mobile.png", "before_sha": "3a5a6b2eb79590fb", "before_rerun_sha": "2ecb8a6b0ca0fc9e", "after_sha": "2ecb8a6b0ca0fc9e", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "light-row-selected.png", "before_sha": "ec26f5d5b5c5a6ef", "before_rerun_sha": "465e73e00a70bf3f", "after_sha": "ec26f5d5b5c5a6ef", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "light-rows-tab.png", "before_sha": "0ef2c71a66fe1324", "before_rerun_sha": "0ef2c71a66fe1324", "after_sha": "0ef2c71a66fe1324", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "light-stacked.png", "before_sha": "6626db520bd7f9b6", "before_rerun_sha": "6626db520bd7f9b6", "after_sha": "6626db520bd7f9b6", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "screenshot", "name": "light-wide.png", "before_sha": "7aaf9084229c13ef", "before_rerun_sha": "7aaf9084229c13ef", "after_sha": "7aaf9084229c13ef", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "css", "name": "dist/mailcraft.css", "before_sha": "00b900c0eb3102e1", "after_sha": "00b900c0eb3102e1", "identical": true}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "e2e", "name": "interactions-real", "browser": "chromium", "passed": 78, "failed": 0}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "e2e", "name": "dnd-real", "browser": "chromium", "passed": 59, "failed": 0}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "e2e", "name": "layout-real", "browser": "chromium", "passed": 33, "failed": 0}
+{"ts": "2026-12-10T02:34:52+09:00", "check": "unit", "name": "vitest", "passed": 214, "failed": 0}
