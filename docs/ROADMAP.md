@@ -12,12 +12,14 @@
 | 🔄 レビュー中 | #10 エディタ操作の修正・a11y |
 | 🚧 着手中(別エージェント) | **Phase 2 グループ A**: 0-6 split-render → 2-1 golden → 2-2 export-outlook → 2-5 export-dark-mode → 2-6 export-options(`src/core/render*` を所有) |
 | 🚧 着手中(別エージェント) | **埋め込み SDK** `feat/embed-sdk`(Unlayer 互換の初期化・iframe 埋め込み・postMessage ブリッジ)。§5 Phase 7 の 7-0 |
-| 🔄 PR 作成済み | **1-5 preview-iframe**(`feat/preview-iframe`。書き出し HTML を sandbox iframe で表示、端末プリセット・ダーク表示シミュレーション・受信箱の見え方・102KB 警告。プレーンテキストのタブは 2-3 待ちの差し込み口のみ) |
+| ✅ マージ済み | **1-5 preview-iframe**(#28) |
+| 🔄 PR 作成済み | **preview-checks**(`feat/preview-checks`。プレビューのプレーンテキストタブ(2-3 の `renderPlainText`)と送信前チェックの UI(2-4 の `auditDesign`: キャンバスのバッジ・チェックタブ・問題箇所へ移動・ライブ再計算・`editor.audit()`・SDK の `audit()`)) |
 | 🔄 PR 作成済み | **0-3 split-editor + 0-5 split-styles**(`refactor/split-editor`。1 本にまとめた。分割後のファイル一覧は ARCHITECTURE.md「エディタのモジュール構成」) |
 | 🔄 PR 作成済み | **1-6 list-view**(`feat/list-view`。左サイドバーの「リスト表示」タブ + キャンバス下のパンくず) |
 | 🔄 PR 作成済み | **1-7 clipboard-shortcuts**(`feat/clipboard-shortcuts`。ブロック / 行のコピー・切り取り・貼り付け、`Ctrl/Cmd+D`、Esc の段階的な解除、`?` のショートカット一覧) |
 | 🔄 PR 作成済み | **1-3 history-labels**(`feat/history-labels`。undo ステップのラベル(差分から自動推定)、undo/redo の tooltip、履歴ポップオーバーで任意の時点へ移動、`onHistoryChange` / `getHistory()` / `goToHistory()`、埋め込み SDK の `history:changed`) |
 | 🔄 PR 作成済み | **1-4 text-toolbar**(`feat/text-toolbar`。浮動書式バー・リンクポップオーバー・プレースホルダ。U3 / U4 に対応) |
+| 🔄 PR 作成済み | **1-1 block-inserter**(`feat/block-inserter`。`+` ボタン・検索付き挿入ポップオーバー・クリック追加の位置とスクロール。U1 の `+` 部分と U2 を解消。`/` は 1-2) |
 | 🔄 PR 作成済み | **1-8 layout-touch**(`feat/layout-touch`。狭い stacked のボトムシート、compact のパレット・フライアウト、タッチ / ペンの Pointer Events D&D) |
 | ⏳ 未着手 | 上記以外 |
 
@@ -126,8 +128,8 @@
 | プレーンテキスト | ✅ `exportPlainText` [U8] | — | ✅ `renderPlainText`(2-3) | 中 | 2-3 |
 | 画像 / PDF / ZIP 書き出し | ✅ Cloud API 経由 [U13] 💰 | — | ❌ | 小(ホスト側で可能) | 対象外 |
 | AMP | ✅ Carousel [U2] | — | ❌ | 小 | 対象外 |
-| 送信前チェック(監査) | ✅ `audit()`、alt 不足・リンク不足、`setValidator` で追加 [U17] 💰 | — | ❌(`validateDesign` は構造の検証のみ) | **大** | 2-4 |
-| プレビュー | ✅ desktop / tablet / mobile、`previewHtml` 差し替え、実クライアントのスクショ(有料)[U23] | ✅ プレビュー | 🔄 書き出し HTML を sandbox iframe で(desktop / tablet / mobile + 回転、ダーク表示シミュレーション、102KB 警告)。1-5 PR | 小 | 1-5 |
+| 送信前チェック(監査) | ✅ `audit()`、alt 不足・リンク不足、`setValidator` で追加 [U17] 💰 | — | 🔄 `auditDesign`(2-4)+ エディタのバッジ・チェックタブ・`editor.audit()`(preview-checks PR) | 小 | 2-4 |
+| プレビュー | ✅ desktop / tablet / mobile、`previewHtml` 差し替え、実クライアントのスクショ(有料)[U23] | ✅ プレビュー | ✅ 書き出し HTML を sandbox iframe で(desktop / tablet / mobile + 回転、ダーク表示シミュレーション、102KB 警告、プレーンテキストタブ) | 小 | 1-5 |
 | テスト送信 | ✅ サーバー API [U24] | — | ❌ | 中 | 6-4 |
 | 構造の検証(安全性) | — | — | ✅ `validateDesign` / `normalizeDesign` / JSON Schema / サニタイザ(#9) | **Mailcraft が先行** | — |
 
@@ -319,7 +321,7 @@ flowchart LR
 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1-1 | `feat/block-inserter` | ブロック間・空の列・行間にホバーで出る **`+` ボタン** と、検索付きの **挿入ポップオーバー**(ブロック / 行レイアウト / 将来のパターン タブ)。クリック追加は「選択中ブロックの直後」に入れ、追加後は **スクロールして選択** | `src/editor/inserter.ts`(新), `src/editor/canvas.ts`(`+` の差し込み), `styles/inserter.css`(新。`styles/index.css` に `@import` 1 行), i18n キー追加 | 0-3, 0-5, 0-7 | マウスだけ・キーボードだけ(`Tab`→`Enter`、矢印で候補選択、`Esc` で閉じる)の両方で 7 種のブロックと 1〜4 列の行を挿入できる。390px でも挿入位置が画面内に表示される(U1, U2)。e2e 追加 | G1-A |
+| 1-1 | `feat/block-inserter` 🔄 | ブロック間・空の列・行間にホバーで出る **`+` ボタン** と、検索付きの **挿入ポップオーバー**(ブロック / 行レイアウト / 将来のパターン タブ)。クリック追加は「選択中ブロックの直後」に入れ、追加後は **スクロールして選択** | `src/editor/inserter.ts`(新), `src/editor/canvas.ts`(`+` の差し込み), `styles/inserter.css`(新。`styles/index.css` に `@import` 1 行), i18n キー追加 | 0-3, 0-5, 0-7 | マウスだけ・キーボードだけ(`Tab`→`Enter`、矢印で候補選択、`Esc` で閉じる)の両方で 7 種のブロックと 1〜4 列の行を挿入できる。390px でも挿入位置が画面内に表示される(U1, U2)。e2e 追加 | G1-A |
 | 1-2 | `feat/slash-command` | テキスト / 見出しの **空行で `/`** を打つと 1-1 のポップオーバーを開き、`/ima` のように絞り込み → Enter で **その位置でブロックを分割して挿入** | `src/editor/richtext.ts`, `src/editor/inserter.ts`(API 追加のみ) | 1-1 | IME 変換中は発火しない。`/` の後に Esc で文字がそのまま残る。日本語(`/がぞう` → 画像)でも検索できる | G1-A(1-1 の後) |
 | 1-3 | `feat/history-labels` | undo の各ステップに **ラベル**(「ボタンを追加」「行を削除」)を付け、ツールバーの undo/redo の tooltip と **履歴ポップオーバー**(一覧からその時点へ戻る)に出す。`onChange` に加え `onHistoryChange` を追加 | `src/core/store.ts`, `src/editor/toolbar.ts`(0-3 で分離した部分), i18n | 0-3 | 100 ステップの上限・800ms の coalesce を維持。ラベルは en / ja 両方。既存 API 互換 | G1-B |
 | 1-4 | `feat/text-toolbar` 🔄 | テキスト選択時の **浮動書式バー**(B / I / U / リンク / 文字色 / 揃え / マージタグ挿入の差し込み口)。リンクは `window.prompt` をやめ **ポップオーバー**(URL 検証メッセージ、新しいタブ、解除)。空のテキストは **プレースホルダ表示**(本文に初期文言を入れない) | `src/editor/text-toolbar.ts`(新), `src/editor/richtext.ts`, `src/editor/text-edit.ts`(テキストブロックの編集・貼り付け), `src/editor/panel.ts` の書式セクション(削除 or 縮小), 初期文言(実体は `src/i18n/{en,ja}.ts` の `defaultText`。`createBlock` が受け取る), `styles/text-toolbar.css` | 0-3, 0-5 | ツールバーはブロック外にはみ出さず、スクロールで追従。キーボード(`Ctrl+B/I/U/K`)対応。プレースホルダ文字は書き出し HTML に出ない(U3, U4) | G1-B |

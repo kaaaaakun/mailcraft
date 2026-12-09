@@ -7,7 +7,9 @@ import type { Actions } from './actions.js';
 import type { Chrome } from './chrome.js';
 import type { Dnd } from './dnd.js';
 import type { TextEditing } from './text-edit.js';
+import type { Inserter, InserterTab } from './inserter.js';
 import type { EditorCtx } from './context.js';
+import type { InsertAt } from './actions.js';
 
 /** The email canvas: rows, columns and blocks (rendered with the same code as the export), roving tab stop, link guards. */
 export function createCanvas(ctx: EditorCtx, deps: {
@@ -15,6 +17,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
   chrome: Pick<Chrome, 'actionBtns' | 'placeChrome'>;
   dnd: Pick<Dnd, 'handle'>;
   text: Pick<TextEditing, 'attachEditable'>;
+  inserter: Pick<Inserter, 'open'>;
   /** Image block ids with an upload in flight. */
   uploading: ReadonlySet<string>;
   renderToolbar(): void;
@@ -27,7 +30,50 @@ export function createCanvas(ctx: EditorCtx, deps: {
   const { attachEditable } = deps.text;
   const { uploading } = deps;
 
-  function renderBlock(b: Block): HTMLElement {
+  // ---------- inserter entry points (`+` buttons). Absolutely positioned: they never change the canvas layout (= the email). ----------
+  let lastPointer = ''; // pointerType of the last press: a touch opens the popover without focusing search (no virtual keyboard over it)
+  canvasWrap.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; }, true);
+  canvasWrap.addEventListener('keydown', () => { lastPointer = ''; }, true);
+  const ownSel = (ids: string[]) => store.selection.kind !== 'body' && ids.includes(store.selection.id);
+
+  function openAt(btn: HTMLElement, at: InsertAt, tab: InserterTab) {
+    // An edge strip is mouse-only (never a tab stop): on Esc focus goes back to its block, not to the strip (a focused strip would draw
+    // its round `+` over the block content).
+    const edge = btn.classList.contains('mc-ins-btn') ? btn.closest<HTMLElement>('.mc-block') : null;
+    deps.inserter.open(at, { anchor: btn, tab, focusSearch: lastPointer !== 'touch', focusDialog: true, ...(edge ? { returnFocus: edge } : {}) });
+  }
+  /** A `+` that opens the inserter. `focusable`: in the tab order (only around the selection, so Tab is not flooded). */
+  function insButton(cls: string, label: string, at: InsertAt, tab: InserterTab, focusable: boolean, key: string, ...kids: (Node | string)[]) {
+    return h('button', {
+      type: 'button', class: cls, title: label, 'aria-label': label, tabindex: focusable ? undefined : '-1', 'data-ins': key, // (buttons are tab stops by default; no tabindex="0" so the item roving stays the only explicit stop)
+      'on:click': (e: Event) => { e.stopPropagation(); openAt(e.currentTarget as HTMLElement, at, tab); },
+    }, ...(kids.length ? kids : [icon('plus', 14)]));
+  }
+  /**
+   * Between blocks (mouse): a hit strip just inside each block edge, `clamp(0, 50% - 2px, 4px)` of the block's height (every block
+   * has one at its top and one at its bottom, so the gap between two blocks is a 4px + 4px strip, and the middle 4px of even a thin
+   * spacer / divider stay clickable; see inserter.css). Hovering the strip reveals the round `+` and a guide line. Not a tab stop: keyboard and touch use the `+` in the
+   * selected block's toolbar.
+   */
+  const blockIns = (pos: 'before' | 'after', b: Block, colId: string, index: number) => {
+    const label = t(pos === 'after' ? 'insAddBlockAfter' : 'insAddBlockBefore', { name: t(BLOCK_LABEL[b.type]) });
+    return h('div', { class: `mc-ins mc-ins-blk mc-ins-${pos}` }, h('span', { class: 'mc-ins-line', 'aria-hidden': 'true' }),
+      insButton('mc-ins-btn', label, { kind: 'col', colId, index: pos === 'after' ? index + 1 : index }, 'blocks', false, `${pos}|${b.id}`, h('span', { class: 'mc-ins-dot', 'aria-hidden': 'true' }, icon('plus', 14))));
+  };
+  /** Between rows (mouse): a small `+` in the left page margin at the row edge, outside the email content. */
+  const rowIns = (pos: 'before' | 'after', row: Row, index: number, shown: boolean) => {
+    const label = t(pos === 'after' ? 'insAddRowAfter' : 'insAddRowBefore', { n: index + 1 });
+    return h('div', { class: `mc-ins mc-ins-row mc-ins-${pos}` + (shown ? ' mc-ins-near' : '') }, h('span', { class: 'mc-ins-line', 'aria-hidden': 'true' }),
+      insButton('mc-ins-rbtn', label, { kind: 'row', index: pos === 'after' ? index + 1 : index }, 'rows', false, `row-${pos}|${row.id}`, icon('plus', 12)));
+  };
+  /** The `+` at the end of the selected block's / row's floating toolbar (the right end stays on screen in narrow columns): the keyboard and touch entry point. */
+  const chromeIns = (label: string, at: InsertAt, tab: InserterTab, id: string) => {
+    const btn = insButton('mc-chrome-ins', label, at, tab, true, `chrome|${id}`, icon('plus', 15));
+    btn.dataset.act = 'insert'; // focus.ts restores focus to it across re-renders
+    return btn;
+  };
+
+  function renderBlock(b: Block, colId: string, index: number): HTMLElement {
     const selected = store.selection.kind === 'block' && store.selection.id === b.id;
     const content = h('div', { class: 'mc-block-content' });
     if (b.type === 'image' && !b.src) {
@@ -47,16 +93,24 @@ export function createCanvas(ctx: EditorCtx, deps: {
         selectBlock(b);
       },
     },
-      state.preview ? null : h('div', { class: 'mc-chrome' }, handle({ kind: 'move-block', id: b.id }, () => el), h('span', { class: 'mc-tag' }, t(BLOCK_LABEL[b.type])), ...actionBtns('block', b.id)),
-      content);
+      state.preview ? null : h('div', { class: 'mc-chrome' }, handle({ kind: 'move-block', id: b.id }, () => el), h('span', { class: 'mc-tag' }, t(BLOCK_LABEL[b.type])),
+        ...actionBtns('block', b.id), selected ? chromeIns(t('insAddBlockAfter', { name: t(BLOCK_LABEL[b.type]) }), { kind: 'col', colId, index: index + 1 }, 'blocks', b.id) : null),
+      content,
+      state.preview ? null : blockIns('before', b, colId, index),
+      state.preview ? null : blockIns('after', b, colId, index));
     return el;
   }
 
   function renderRowEl(row: Row, index: number): HTMLElement {
     const selected = store.selection.kind === 'row' && store.selection.id === row.id;
+    // keyboard reach: the `+` controls of a row are tab stops while the row or one of its blocks is selected
+    const near = ownSel([row.id, ...row.columns.flatMap((c) => c.blocks.map((b) => b.id))]);
     const cols = row.columns.map((col, i) => {
+      const empty = state.preview
+        ? h('div', { class: 'mc-empty-col' }, h('span', {}, t('dropBlockHere')))
+        : insButton('mc-empty-col', t('insAddToColumn'), { kind: 'col', colId: col.id, index: 0 }, 'blocks', near, `col|${col.id}`, icon('plus', 16), h('span', {}, t('insAddToColumn')));
       const colEl = h('div', { class: 'mc-col', 'data-col': col.id, style: `flex:${row.ratios[i]} 1 0` },
-        ...(col.blocks.length ? col.blocks.map(renderBlock) : [h('div', { class: 'mc-empty-col' }, icon('plus', 16), h('span', {}, t('dropBlockHere')))]));
+        ...(col.blocks.length ? col.blocks.map((b, j) => renderBlock(b, col.id, j)) : [empty]));
       return colEl;
     });
     const el: HTMLElement = h('div', {
@@ -65,8 +119,11 @@ export function createCanvas(ctx: EditorCtx, deps: {
     },
       // A strip in the left margin selects the row even when its columns are filled edge to edge (row padding 0).
       state.preview ? null : h('div', { class: 'mc-row-gutter', title: t('selectRow'), 'aria-hidden': 'true' }),
-      state.preview ? null : h('div', { class: 'mc-chrome mc-chrome-row' }, handle({ kind: 'move-row', id: row.id }, () => el), h('span', { class: 'mc-tag' }, t('rowName')), ...actionBtns('row', row.id)),
-      h('div', { class: 'mc-row-inner' + (row.stackOnMobile ? ' stack' : ''), style: `background:${row.backgroundColor || 'transparent'};padding:${paddingCss(row.padding)}` }, ...cols));
+      state.preview ? null : h('div', { class: 'mc-chrome mc-chrome-row' }, handle({ kind: 'move-row', id: row.id }, () => el), h('span', { class: 'mc-tag' }, t('rowName')),
+        ...actionBtns('row', row.id), selected ? chromeIns(t('insAddRowAfter', { n: index + 1 }), { kind: 'row', index: index + 1 }, 'rows', row.id) : null),
+      h('div', { class: 'mc-row-inner' + (row.stackOnMobile ? ' stack' : ''), style: `background:${row.backgroundColor || 'transparent'};padding:${paddingCss(row.padding)}` }, ...cols),
+      state.preview || index > 0 ? null : rowIns('before', row, index, near),
+      state.preview ? null : rowIns('after', row, index, near));
     return el;
   }
 
@@ -85,12 +142,25 @@ export function createCanvas(ctx: EditorCtx, deps: {
     canvas.style.cssText = `width:${state.device === 'mobile' ? 375 : d.body.contentWidth}px;background:${d.body.contentBackgroundColor};font-family:${d.body.fontFamily}`;
     canvas.setAttribute('role', 'group');
     canvas.setAttribute('aria-label', t('canvasLabel'));
-    canvas.replaceChildren(...(d.rows.length ? d.rows.map(renderRowEl) : [h('div', { class: 'mc-empty-canvas' }, h('span', { class: 'mc-empty-ico' }, icon('sparkle', 28)), h('strong', {}, t('emptyCanvasTitle')), h('span', {}, t('emptyCanvasHint')))]));
+    canvas.replaceChildren(...(d.rows.length ? d.rows.map(renderRowEl) : [h('div', { class: 'mc-empty-canvas' }, h('span', { class: 'mc-empty-ico' }, icon('sparkle', 28)), h('strong', {}, t('emptyCanvasTitle')), h('span', {}, t('emptyCanvasHint')),
+      state.preview ? null : insButton('mc-ins-cta', t('insFirstBlock'), { kind: 'row', index: 0 }, 'blocks', true, 'first', icon('plus', 16), h('span', {}, t('insFirstBlock'))))]));
+    // End-of-email appender: outside the email canvas (in the page), so it is never part of the email's look.
+    appender.hidden = state.preview || !d.rows.length;
+    appender.style.width = canvas.style.width;
+    appenderLabel.textContent = t('insAppend');
+    appender.title = t('insAppend');
     root.classList.toggle('mc-previewing', state.preview);
     applyRoving();
     deps.renderToolbar();
     placeChrome();
   }
+
+  const appenderLabel = h('span', {}, '');
+  const appender = h('button', {
+    type: 'button', class: 'mc-ins-append', 'data-ins': 'append',
+    'on:click': (e: Event) => { e.stopPropagation(); openAt(appender, { kind: 'row', index: store.design.rows.length }, 'blocks'); },
+  }, icon('plus', 16), appenderLabel);
+  page.append(appender);
 
   // Anchors must never navigate inside the editor (edit or preview, any button or modifier). Capture phase: the block click
   // handler stops propagation, so a bubbling listener on the canvas would never see the event.

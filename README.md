@@ -3,7 +3,8 @@
 A source-available, embeddable **drag & drop email editor** — free for noncommercial use ([PolyForm Noncommercial 1.0.0](LICENSE)), dependency-free and framework-agnostic. Its layout and interaction conventions (left tools palette with tiles, context-sensitive right properties panel, row layouts, selection toolbar, collapsible properties) are *inspired by* Unlayer; Mailcraft is **not affiliated with Unlayer** and shares no code, assets or branding with it.
 
 - 🧱 Rows → columns → blocks model (text, heading, image, button, divider, spacer, custom HTML)
-- 🖱️ Drag & drop from the palette, reorder blocks and rows, click-to-add
+- 🖱️ Drag & drop from the palette, reorder blocks and rows, click-to-add (lands right after the selected block and scrolls into view)
+- ➕ Insert in place: `+` on block edges (hover the edge), beside row edges, in the selected block's / row's toolbar, in empty columns and after the email open a searchable inserter (English / Japanese names, kana readings, typos; keyboard and touch friendly, bottom sheet on phones)
 - ✍️ Inline rich-text editing (bold / italic / underline / link / lists)
 - 📱 Real preview: the exported HTML in a sandboxed iframe (no scripts) with Desktop / Tablet 768 / Mobile 375 + rotate, simulated dark mode, inbox subject/preheader row and HTML size with a Gmail 102 KB clipping warning
 - ↩️ Undo / redo (Ctrl+Z / Ctrl+Shift+Z)
@@ -134,7 +135,7 @@ editor.getResolvedLayout();                         // what is in effect right n
 
 - `split` forces the wide 3-pane layout; `compact` and `stacked` force those layouts regardless of width.
 - Invalid values are ignored (never thrown), e.g. an unknown `mode`, non-numeric widths, or `compact < stacked` breakpoints.
-- `sidebars.left: false` hides the palette. Click-to-add and drag-from-palette are then **not available**; the host has to provide its own way to add content (or load designs). `sidebars.right: false` hides the properties panel.
+- `sidebars.left: false` hides the palette. Click-to-add and drag-from-palette are then **not available**, but the canvas `+` inserter still is. `sidebars.right: false` hides the properties panel.
 - The resolved arrangement is exposed as `data-layout="wide|compact|stacked"` on `.mc-root`, so host CSS can react to it. Layout changes never re-render the canvas or lose the selection.
 - Without `ResizeObserver` (old browsers, jsdom) the editor falls back to re-measuring on window `resize`, and to `wide` when the width is unknown.
 - **Default behavior change (1-8).** With the defaults, an embedded editor now (a) shows the properties panel as a bottom sheet in a stacked container <= 600px, and (b) in the compact arrangement shows only tabs in the rail and opens the palette as a flyout, where the tiles used to be always visible. To keep the previous behavior pass `layout: { breakpoints: { sheet: 0 }, paletteFlyout: false }` (either one alone opts out of just that part). `SHEET_BREAKPOINT` (600) is exported from `src/editor/layout.ts` for UI that should switch at the same width.
@@ -335,6 +336,21 @@ Guide (Japanese, with diagrams, the protocol and an Unlayer migration table): [d
 
 ## Pre-send checklist (audit)
 
+In the editor the checks run live: a badge in the bottom-right corner of the canvas shows the error / warning count and opens the **Checks** tab of the preview, where each issue (grouped by severity, with a "how to fix" hint) jumps to its row or block. The preview also has a **Plain text** tab (`renderPlainText`, line width 60 / 72 / 78 / no wrapping, copy button).
+
+```ts
+const editor = createEditor(el, {
+  audit: { subject: () => subjectInput.value, disable: { 'unsubscribe-missing': true } }, // or `false` to hide badge + tab
+  onAudit: (issues) => { sendButton.disabled = issues.some((i) => i.severity === 'error'); }, // after each (debounced) run
+});
+const issues = editor.audit();                 // run now (sync), editor locale + the options above
+const forSend = editor.audit({ subject: 'Autumn sale' }); // per-call overrides
+// embed SDK: const { issues, counts } = await mailcraft.audit({ subject: 'Autumn sale' });
+```
+
+Messages are plain text that can contain user content: render them with `textContent`, never `innerHTML`. `onAudit` is first called right after `createEditor` returns; a function `subject` is re-read every second. Severity colors come from the theme variables `--mc-danger` / `--mc-warning` / `--mc-success` (plus `-ink`, `-soft`, `-line`, `-contrast`), derived per theme for WCAG AA contrast.
+
+
 `auditDesign(design, options)` returns a list of issues to fix before sending (DOM-free, works in Node):
 
 ```ts
@@ -501,6 +517,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `Ctrl/Cmd+D` | Duplicate the selected block or row and select the copy (verbatim, unlike a paste: see below) |
 | `?` (`Shift+/`, or however your layout types `?`, e.g. AltGr) | Open the keyboard shortcuts dialog (modal: the rest of the editor is `inert` while it is open; it stays within the viewport and scrolls) (keys shown as ⌘ / ⌥ / ⇧ on Apple devices, Ctrl / Alt / Shift elsewhere). Not while typing |
 | `Tab` | Moves into the canvas (one tab stop), then through the toolbar and panel |
+| `Tab` → `Enter` (on a selected block / row) | Reaches the `+` at the end of its floating toolbar (or the "Add block or row" button after the email) and opens the inserter. In the inserter: type to search, `Up`/`Down`/`Left`/`Right` choose (grid), `Enter` adds, `Tab` cycles search / tabs, `Esc` closes and returns focus to the `+`. The new block is selected, focused, scrolled into view and announced |
 | `Arrow keys`, `Home`, `End` (on a focused block or row) | Move the selection through rows and blocks in document order; focus follows |
 | `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
 | `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |

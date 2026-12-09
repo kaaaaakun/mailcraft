@@ -274,6 +274,7 @@ for (const mode of ['light', 'dark']) {
   check(`5 [${mode}] a press outside closes it`, !(await p.isVisible('[data-row-layout="1:1"]')));
   // mouse HTML5 drag from the flyout still works and closes it
   await p.click('.mc-tab[data-tab=content]'); await wait(p);
+  await p.locator('.mc-block').nth(1).scrollIntoViewIfNeeded(); // the tile click above scrolled to the new block (1-1: palette adds are revealed)
   const t = await p.locator('[data-block-type=button]').boundingBox();
   const c = await p.locator('.mc-block').nth(1).boundingBox();
   const n1 = (await order(p)).length;
