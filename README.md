@@ -65,6 +65,7 @@ interface EditorOptions {
   design?: Design;
   onChange?: (design: Design) => void;
   imageUploader?: (file: File) => Promise<string>;
+  maxImageBytes?: number;                        // upload size limit, default 5 MB
   theme?: Partial<MailcraftTheme>;
   locale?: string;
   messages?: Record<string, Partial<Messages>>;
@@ -256,6 +257,21 @@ Copy `node_modules/mailcraft/dist/mailcraft.umd.cjs` and `mailcraft.css` to your
 </script>
 ```
 
+### Unlayer-style embed SDK (`mailcraft.init`)
+
+An adapter over `createEditor` with an API that feels familiar to Unlayer users: `mailcraft.init({ id, displayMode, appearance, locale })`, `loadDesign`, `saveDesign(cb)`, `exportHtml(cb)` (also promise-based), `addEventListener('editor:ready' | 'design:loaded' | 'design:updated')` (debounced), `registerCallback('image', (file, done) => ...)`, `setAppearance`, `setLocale`, `showPreview`, `undo` / `redo`. Optional `isolation: 'iframe'` runs the editor in an iframe (same or another origin) over a versioned, origin-checked postMessage protocol. In the UMD build the global is available as both `Mailcraft` and `mailcraft`.
+
+```html
+<script src="mailcraft.umd.js"></script>
+<script>
+  const editor = mailcraft.init({ id: 'editor-container', displayMode: 'email', locale: 'ja' });
+  editor.addEventListener('design:updated', ({ design }) => save(design));
+  editor.exportHtml((data) => send(data.html));
+</script>
+```
+
+Guide (Japanese, with diagrams, the protocol and an Unlayer migration table): [docs/EMBEDDING.md](docs/EMBEDDING.md). Demo: `examples/embed.html`.
+
 ## Security notes
 
 Design JSON is treated as **untrusted input** by the renderer. What happens to each part (all of it runs without a DOM, so it works the same in the browser, Node and workers):
@@ -284,6 +300,25 @@ const html = renderHtml(design!);                                   // default: 
 What this does **not** do: it does not check that merge tags resolve, that remote images exist or are not tracking pixels, or that the email is accepted by your ESP; and `trustedHtml: true` removes the HTML-block guarantee entirely. The sanitizer is an allow-list tokenizer, not a full HTML parser; it re-serializes only what it understands, so output is balanced by construction.
 
 `designJsonSchema` (JSON Schema draft 2020-12) and [docs/for-ai.md](docs/for-ai.md) describe the format for tools and LLMs.
+
+## Keyboard shortcuts
+
+Shortcuts apply while focus is inside the editor (or, when nothing is focused, while the last click / focus was in that editor, so several editors on one page do not interfere). Inside text inputs / textareas the browser's own undo and caret keys are kept. While editing text on the canvas, `Delete` / `Backspace` and `Alt+Up` / `Alt+Down` stay native text editing, but `Ctrl/Cmd+Z` / `Y` use the editor's undo / redo (the text edit is part of the editor history).
+
+| Keys | Action |
+|---|---|
+| `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+Y` | Undo, redo, redo (editor history; also while editing canvas text, but not in text inputs) |
+| `Delete` / `Backspace` | Delete the **selected** block or row (a focused but unselected one is never deleted). Only when focus is on the canvas (the selected block / row or its toolbar), on nothing, or on the editor itself after a click in the canvas area. Not while typing, not from panel / sidebar / top-bar controls, and not after clicking their empty space |
+| `Esc` | Deselect (the right panel returns to the email settings); also ends text editing |
+| `Tab` | Moves into the canvas (one tab stop), then through the toolbar and panel |
+| `Arrow keys`, `Home`, `End` (on a focused block or row) | Move the selection through rows and blocks in document order; focus follows |
+| `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
+| `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |
+| `Alt+Up` / `Alt+Down` | Move the selected block (within its column) or row up / down. Same focus rule as `Delete`; not while editing text or in form fields (there `Option+Up/Down` keeps its native caret movement) |
+| Sidebar tabs: `Left`/`Right` (or `Up`/`Down`), `Home`, `End` | Switch between Content and Rows |
+| Number fields: `Up`/`Down`, `Shift+Up`/`Down` | Step by 1 step / 10 steps; the value is clamped on blur or `Enter` |
+
+Moves, additions and deletions are announced through an `aria-live` region (localized). Image uploads accept PNG, JPEG, GIF and WebP up to `maxImageBytes` (default 5 MB, checked before `imageUploader` runs); rejections and uploader errors (including a returned URL that is not a safe image source, e.g. `javascript:` or an SVG data URL) are shown inline in the properties panel for panel uploads, and as an editor notice (`role="alert"`, closes after 8 s or via its × button) for files dropped from the OS.
 
 ## Email client compatibility
 

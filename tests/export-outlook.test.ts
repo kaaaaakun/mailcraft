@@ -28,6 +28,17 @@ describe('Outlook (MSO) document head', () => {
     expect(htmlProblems(html)).toEqual([]);
     expect(count(html, '<!--[if mso]>') + count(html, '<!--[if !mso]>')).toBe(count(html, '<![endif]-->'));
   });
+  it('the MSO font rule targets only renderer-owned cells, so inline fonts set by authors still win', () => {
+    const t = createBlock('text') as Extract<Block, { type: 'text' }>;
+    t.html = '<p>a <span style="font-family:Georgia, serif">serif</span> <font face="Courier New">mono</font></p>';
+    const out = renderHtml(one(t));
+    const msoStyles = [...out.matchAll(/<!--\[if mso\]>[\s\S]*?<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('');
+    // every rule that sets font-family must use only the .mc-font class selector (never span / p / a / div / font ...)
+    const fontRules = [...msoStyles.matchAll(/([^{}]+)\{[^}]*font-family[^}]*\}/g)].map((m) => m[1].trim());
+    expect(fontRules).toEqual(['.mc-font']);
+    expect(out).toContain('<span style="font-family:Georgia, serif">serif</span>');
+    expect(out).toContain('<tr><td class="mc-font" style="padding:');
+  });
   it('MSO font stack drops CSS-only system font keywords and anything outside the safe charset', () => {
     expect(msoFontStack("-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif")).toBe("'Segoe UI', Roboto, sans-serif");
     expect(msoFontStack('Arial;}</style><script>')).toBe('Arialstylescript');
@@ -114,7 +125,25 @@ describe('VML bulletproof buttons', () => {
     expect(Number(m[2])).toBeLessThanOrEqual(300 - 40);
     expect(Number(m[3])).toBe(50);
   });
+  it('transparent backgrounds become filled="f" (no solid black in Outlook)', () => {
+    for (const bg of ['transparent', 'rgba(0,0,0,0)', 'rgb(0 0 0 / 0%)', '#0000', '#11223300', 'hsla(0, 0%, 0%, 0)']) {
+      const html = renderHtml(one(btn({ backgroundColor: bg })));
+      expect(html, bg).toContain('stroke="f" filled="f">');
+      expect(html, bg).not.toContain('fillcolor=');
+    }
+    expect(renderHtml(one(btn({ backgroundColor: 'rgba(0,0,0,0.5)' })))).toContain('fillcolor="#000000"');
+  });
+  it('width is clamped to the column even when the column is narrower than the button height', () => {
+    const d = one(btn({ fontSize: 60, innerPaddingY: 60, text: 'x' }), [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], 200);
+    const m = /style="height:(\d+)px;v-text-anchor:middle;width:(\d+)px;"/.exec(renderHtml(d))!;
+    expect(Number(m[1])).toBeGreaterThan(16);
+    expect(Number(m[2])).toBe(1); // column 16px - 40px block padding -> 1px available
+  });
   it('VML colors are converted to #rrggbb', () => {
+    expect(vmlColor('hsl(0.5turn, 50%, 50%)')).toBe('#40bfbf');
+    expect(vmlColor('hsl(3.14159rad, 50%, 50%)')).toBe('#40bfbf');
+    expect(vmlColor('hsl(200grad 50% 50%)')).toBe('#40bfbf');
+    expect(vmlColor('hsl(180deg, 50%, 50%)')).toBe('#40bfbf');
     expect(vmlColor('#abc')).toBe('#aabbcc');
     expect(vmlColor('#AABBCC80')).toBe('#aabbcc');
     expect(vmlColor('rgb(220, 38, 38)')).toBe('#dc2626');
@@ -122,8 +151,10 @@ describe('VML bulletproof buttons', () => {
     expect(vmlColor('hsl(0, 100%, 50%)')).toBe('#ff0000');
     expect(vmlColor('navy')).toBe('navy');
   });
-  it('estimates CJK labels wider than latin ones', () => {
+  it('estimates CJK and upper-case / wide labels wider than lower-case ones', () => {
     expect(estimateTextWidth('特典を受け取る', 16)).toBeGreaterThan(estimateTextWidth('Claim it', 16));
+    expect(estimateTextWidth('SUBSCRIBE NOW', 16)).toBeGreaterThan(estimateTextWidth('subscribe now', 16));
+    expect(estimateTextWidth('WWW', 10)).toBeGreaterThanOrEqual(Math.ceil(3 * 0.95 * 10));
   });
   it('the canvas (no export context) has no MSO markup', () => {
     expect(renderBlockContent(btn())).not.toContain('<!--');

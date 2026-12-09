@@ -44,6 +44,7 @@ Design
 | `src/core/render/mso.ts` | Outlook(Word エンジン)用の部品: `msoOnly` / `notMso` 条件コメント、`<head>` の `OfficeDocumentSettings`、VML 用の色変換、ボタン幅の見積もり |
 | `src/core/render/block.ts` / `render/blocks/*.ts` | `renderBlockContent`(キャンバスと書き出しで共通)と、ブロック種ごとの HTML(1 種 1 ファイル) |
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式) |
+| `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
 | `src/core/sanitize-html.ts` | DOM 非依存の allow-list HTML サニタイザ `sanitizeHtml(html, 'rich' \| 'html')`。トークナイズして allow-list のタグ・属性・CSS だけを再シリアライズする。属性値の文字参照は HTML 仕様どおりに decode してから検証する(`&num=20` のような `;` なしの参照は decode しない)。`rich` は text ブロック用、`html` は Custom HTML ブロック用(table 等も保持)。html ブロックで除去されるもの(MSO 条件コメント、`<style>`、`class`/`id`、`cid:` や相対 URL、`*\|UNSUB\|*` 形式のマージタグ等)は README の Security notes を参照 |
 | `src/core/sanitize.ts` | `sanitizeRichText`(エディタ canvas 用の公開名)。中身は `sanitizeHtml` への委譲で DOM 非依存。canvas と export は同じ実装を通る |
@@ -51,6 +52,8 @@ Design
 | `src/core/schema.ts` | `designJsonSchema`(JSON Schema draft 2020-12。範囲は `validate.ts` の `LIMITS` と共通) |
 | `src/editor/editor.ts` | キャンバス描画、D&D、キーボード操作、左サイドバー(コンテンツ / 行のタブ)と右コンテキストパネル(全体設定 / プロパティ) |
 | `src/editor/panel.ts` | プロパティパネル(アコーディオン式セクション) |
+| `src/editor/upload.ts` | 画像アップロードの検証(`IMAGE_TYPES`、`maxImageBytes` の解決、型/サイズチェック)。パネルと OS ドロップで共用 |
+| `src/editor/richtext.ts` | contenteditable が出す HTML の整形(`cleanRichHtml`)、貼り付けの正規化(`normalizePasted`)、キャレット位置の保存・復元。安全性は `sanitize.ts` 側 |
 | `src/editor/color.ts` | 色のパース・WCAG コントラスト・OKLCH 計算(ブランドカラー導出用の純関数) |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
@@ -207,6 +210,8 @@ Design
 
 - 条件コメント・VML は **レンダラが生成したものだけ**。ユーザー入力(text / html ブロック)のコメントは従来どおり `sanitizeHtml` が除去する(`trustedHtml: true` を除く)。
 - VML に入る値はすべて `esc()` 済み(ラベル・URL・色・フォント)か数値。URL は `safeUrl` を通す(不正なら `#`)。`<head>` の MSO 用 `<style>` に入るフォント名は検証済み + 文字種フィルタ(`msoFontStack`)。
+- MSO 用 `<style>` のフォント指定(`!important`)は、レンダラが付けた `.mc-font` クラス(ブロックの `<td>` と VML の `<center>`)だけが対象。作成者が text / html ブロックの中で指定したフォント(`<span style="font-family:…">`、`<font face>`)は Outlook でもそのまま効く。
+- 透明なボタン背景(`transparent`、alpha 0)は VML で `filled="f"`(塗らない)にする。VML の幅は列幅を超えない。
 
 ### ダークモード
 
@@ -255,6 +260,9 @@ createSampleDesign('en'|'ja') ─┴─▶ renderHtml() ─▶ tests/golden/__ou
                                         └─ サイズ < 102KB(Gmail のクリップ閾値)
 ```
 
-- 出力を意図して変えたときは `npx vitest run tests/golden.test.ts -u` で更新し、`__output__/*.html` の差分を PR でレビューしてもらう。
+- 出力を意図して変えたときは `npx vitest run tests/golden.test.ts -u` で更新し、**コミット前に必ず `git diff tests/golden/__output__` を自分で読む**(`-u` は差分を無条件に受け入れるので、意図しない変化もそのまま通ってしまう)。その差分を PR でレビューしてもらう。
+- `__output__/*.html` は読みやすさのため `<tr` と `<!--[if` の直前に改行を入れた形(`pretty()`)で保存している。製品の出力は変えていない。改行の挿入は可逆なので、比較はバイト単位のまま(`unpretty(pretty(html)) === html` もテストしている)。
+- fixture には、壊れた / 攻撃的なデザイン(`malformed.json`: 不正な色・数値・型、未知のブロック、`<script>` 入りの文字列)と、`trustedHtml: true` の書き出し(`blocks-trusted-html`)も含めている。正規化や trusted 経路の変化も golden の差分に出る。
+- `htmlProblems` は「Outlook から見た HTML」(`[if mso]` の中身を出し、`[if !mso]` 部分を消したもの)のタグの釣り合いも確認する。ゴーストテーブルや VML の閉じ忘れを検出するため。
 - 見た目の確認: `npm i --no-save playwright-core && node tests/e2e/export-shots.mjs` で `__output__` の HTML を Chromium で 700px / 600px / 375px 幅に描画し、`docs/images/export/*.png` に保存する(画像は `img.example.com` をローカルのプレースホルダ SVG に差し替えるのでネット不要)。
 ブラウザでの D&D は Playwright(headless Chromium)で確認済み。

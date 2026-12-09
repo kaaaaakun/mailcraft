@@ -1,0 +1,41 @@
+{"ts":"2026-12-09T17:15:01.932Z","name":"globals: window.mailcraft.init + Mailcraft.init","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:01.996Z","name":"inline: editor:ready","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:02.003Z","name":"inline: design:loaded","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:02.070Z","name":"inline: 6 rows on canvas","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:02.282Z","name":"inline: exportHtml","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:02.289Z","name":"inline: html:exported event","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:02.685Z","name":"inline: design:updated (debounced) after palette click","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:02.739Z","name":"inline: saveDesign","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:02.913Z","name":"inline: loadDesign from storage","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:02.918Z","name":"inline: saved design (+1 block) restored","ok":true,"info":"16"}
+{"ts":"2026-12-09T17:15:02.997Z","name":"inline: preview iframe is sandboxed","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:03.854Z","name":"inline: preview closed","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:04.118Z","name":"inline: setLocale(ja)","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:04.262Z","name":"inline: no page errors","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:04.714Z","name":"iframe same-origin: editor:ready","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:04.720Z","name":"iframe same-origin: design:loaded","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:04.859Z","name":"iframe same-origin: 6 rows inside frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:04.862Z","name":"iframe same-origin: iframe src","ok":true,"info":"http://localhost:4180/examples/embed-frame.html"}
+{"ts":"2026-12-09T17:15:05.268Z","name":"iframe same-origin: design:updated crosses the frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:05.334Z","name":"iframe same-origin: exportHtml","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:05.342Z","name":"iframe same-origin: exported HTML is a document","ok":true,"info":"<!DOCTYPE html>\n<html lang=\"en"}
+{"ts":"2026-12-09T17:15:06.074Z","name":"iframe same-origin: no page errors","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:06.516Z","name":"iframe srcdoc: editor:ready","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:06.525Z","name":"iframe srcdoc: design:loaded","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:06.657Z","name":"iframe srcdoc: 6 rows inside frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:06.660Z","name":"iframe srcdoc: iframe src","ok":true,"info":"srcdoc"}
+{"ts":"2026-12-09T17:15:07.052Z","name":"iframe srcdoc: design:updated crosses the frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:07.118Z","name":"iframe srcdoc: exportHtml","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:07.127Z","name":"iframe srcdoc: exported HTML is a document","ok":true,"info":"<!DOCTYPE html>\n<html lang=\"en"}
+{"ts":"2026-12-09T17:15:07.875Z","name":"iframe srcdoc: no page errors","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:08.331Z","name":"iframe cross-origin: editor:ready","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:08.336Z","name":"iframe cross-origin: design:loaded","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:08.472Z","name":"iframe cross-origin: 6 rows inside frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:08.475Z","name":"iframe cross-origin: iframe src","ok":true,"info":"http://127.0.0.1:4181/examples/embed-frame.html"}
+{"ts":"2026-12-09T17:15:08.868Z","name":"iframe cross-origin: design:updated crosses the frame","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:08.934Z","name":"iframe cross-origin: exportHtml","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:08.940Z","name":"iframe cross-origin: exported HTML is a document","ok":true,"info":"<!DOCTYPE html>\n<html lang=\"en"}
+{"ts":"2026-12-09T17:15:09.789Z","name":"iframe cross-origin: no page errors","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:12.434Z","name":"disallowed host: ready rejects (timeout)","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:12.439Z","name":"disallowed host: never ready","ok":true,"info":""}
+{"ts":"2026-12-09T17:15:12.549Z","name":"disallowed host: frame did not mount the editor","ok":true,"info":""}

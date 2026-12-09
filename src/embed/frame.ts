@@ -1,0 +1,93 @@
+/**
+ * Iframe-side bootstrap for `isolation: 'iframe'`. Call `startFrame` in the page the host loads as `frameUrl`
+ * (see examples/embed-frame.html). It announces itself with `hello`, waits for the host's `init`, mounts the editor
+ * and then serves requests / forwards events. See docs/EMBEDDING.md for the sequence.
+ */
+import { BACKEND_METHODS, createBackend, type Backend, type BackendMethod } from './backend.js';
+import { isChannelId, Peer } from './protocol.js';
+import type { MailcraftSerializableOptions } from './types.js';
+
+export const FRAME_NAME_PREFIX = 'mailcraft:';
+/** Requests the host may send to the frame. */
+export const FRAME_METHODS = ['init', 'destroy', ...BACKEND_METHODS] as const;
+/** Requests the frame may send to the host. */
+export const HOST_METHODS = ['callback:image'] as const;
+/** Events the frame may send to the host. */
+export const FRAME_EVENTS = ['design:loaded', 'design:updated', 'layout:changed'] as const;
+
+export interface StartFrameOptions {
+  /**
+   * Origins of host pages allowed to drive this editor, e.g. `['https://app.example.com']`.
+   * Required. `'*'` accepts any embedding page and is an explicit, documented opt-in (anyone could then read designs).
+   */
+  allowedOrigins: string[] | '*';
+  /** Where to mount. Default: `document.body` (made full-height). */
+  container?: HTMLElement;
+  /** Channel id. Default: read from `window.name` (`mailcraft:<id>`), which the host sets on the iframe. */
+  channel?: string;
+  /** Timeout for requests to the host (image upload). Default 120000. */
+  timeoutMs?: number;
+}
+
+export interface FrameHandle {
+  /** Resolves once the host's `init` has mounted the editor. */
+  readonly ready: Promise<void>;
+  destroy(): void;
+}
+
+const normOrigin = (o: string): string => { try { return new URL(o).origin; } catch { return o; } };
+
+export function startFrame(opts: StartFrameOptions): FrameHandle {
+  if (typeof window === 'undefined' || window.parent === window) throw new Error('mailcraft.startFrame must run inside an iframe');
+  const origins = opts.allowedOrigins === '*' ? '*' : (Array.isArray(opts.allowedOrigins) ? opts.allowedOrigins.map(normOrigin) : []);
+  if (origins !== '*' && origins.length === 0) throw new Error('mailcraft.startFrame: allowedOrigins is required');
+  const channel = opts.channel ?? (window.name.startsWith(FRAME_NAME_PREFIX) ? window.name.slice(FRAME_NAME_PREFIX.length) : '');
+  if (!isChannelId(channel)) throw new Error('mailcraft.startFrame: missing or invalid channel id');
+
+  let container = opts.container;
+  if (!container) {
+    document.documentElement.style.height = '100%';
+    document.body.style.cssText += ';margin:0;height:100%';
+    container = document.body;
+  }
+  let backend: Backend | null = null;
+  let resolveReady!: () => void;
+  const ready = new Promise<void>((r) => { resolveReady = r; });
+
+  const peer: Peer = new Peer({
+    channel,
+    target: () => window.parent,
+    origins,
+    methods: FRAME_METHODS,
+    timeoutMs: opts.timeoutMs ?? 120_000,
+    onRequest: (method, params) => {
+      if (method === 'init') {
+        if (backend) throw new Error('already initialized');
+        const options = (typeof params.options === 'object' && params.options !== null ? params.options : {}) as MailcraftSerializableOptions;
+        backend = createBackend(container!, options, {
+          emit: (event, data) => peer.emit(event, data),
+          uploadImage: async (file) => {
+            const res = await peer.request<{ url?: unknown }>('callback:image', { file });
+            if (!res || typeof res.url !== 'string') throw new Error('image callback returned no url');
+            return res.url;
+          },
+        });
+        resolveReady();
+        return { initial: backend.initial };
+      }
+      if (method === 'destroy') { handle.destroy(); return { ok: true }; }
+      if (!backend) throw new Error('not initialized');
+      return backend.handlers[method as BackendMethod](params);
+    },
+  });
+
+  // Before the handshake we do not know which allowed origin embeds us; post to each (non-matching ones are dropped by the browser).
+  if (origins === '*') peer.hello('*');
+  else for (const o of origins) peer.hello(o);
+
+  const handle: FrameHandle = {
+    ready,
+    destroy: () => { backend?.destroy(); backend = null; setTimeout(() => peer.close(), 0); /* let the destroy response go out */ },
+  };
+  return handle;
+}
