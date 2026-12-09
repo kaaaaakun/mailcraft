@@ -19,7 +19,9 @@
  * Every step is linear in the input size (no per-link rescans, tracked line widths, Map lookups for footnotes), so a
  * huge or hostile design costs about as much as rendering its HTML; there is no separate size cap.
  */
-import { safeImgSrc, safeUrl } from '../safe.js';
+import { getBlockDef } from '../blocks/registry.js';
+import type { PlainTextEnv } from '../blocks/types.js';
+import { safeUrl } from '../safe.js';
 import { decodeAttrEntities, sanitizeHtml } from '../sanitize-html.js';
 import type { Block, Design } from '../types.js';
 import { normalizeDesign } from '../validate.js';
@@ -388,33 +390,15 @@ function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline'>>, li
     });
     return out;
   };
-  switch (b.type) {
-    case 'heading':
-      return headingLines(b.text, b.level, o.headings, o.width);
-    case 'text':
-      return paras(htmlToParas(sanitizeHtml(b.html, 'rich'), links));
-    case 'html':
-      return paras(htmlToParas(sanitizeHtml(b.html, 'html'), links));
-    case 'button': {
-      const label = b.text.replace(/\s+/g, ' ').trim();
-      const href = safeUrl(b.href);
-      const target = href && href !== '#' ? showUrl(href) : '';
-      if (!label && !target) return [];
-      return formatPara({ text: [label ? `[${label}]` : '', target].filter(Boolean).join(' '), first: '', rest: '' }, o.width);
-    }
-    case 'image': {
-      if (!safeImgSrc(b.src)) return []; // the HTML export drops it too
-      const alt = b.alt.replace(/\s+/g, ' ').trim();
-      const href = safeUrl(b.href);
-      const link = href && href !== '#' ? links.ref(href) : '';
-      if (!alt && !link) return [];
-      return formatPara({ text: [alt ? `[${alt}]` : '', link].filter(Boolean).join(' '), first: '', rest: '' }, o.width);
-    }
-    case 'divider':
-      return ['-'.repeat(o.width > 0 ? Math.min(o.width, 40) : 40)];
-    case 'spacer':
-      return [];
-  }
+  const env: PlainTextEnv = {
+    width: o.width,
+    paras: (html, profile) => paras(htmlToParas(sanitizeHtml(html, profile), links)),
+    heading: (text, level) => headingLines(text, level, o.headings, o.width),
+    line: (text) => formatPara({ text, first: '', rest: '' }, o.width),
+    link: (href) => links.ref(href),
+    showUrl,
+  };
+  return getBlockDef(b.type as string)?.plainText(b, env) ?? [];
 }
 
 /**

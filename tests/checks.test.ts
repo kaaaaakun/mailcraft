@@ -151,6 +151,73 @@ describe('editor checks', () => {
     expect(seen).toHaveLength(3); // the debounced run finds nothing new
   });
 
+  it('onAudit that changes the design and calls audit() still ends with the final result delivered', async () => {
+    vi.useFakeTimers();
+    const seen: AuditIssue[][] = [];
+    let fixed = false;
+    ed = createEditor(el, {
+      design: flawed(), locale: 'en',
+      onAudit: (issues) => {
+        seen.push(issues);
+        if (!fixed && issues.some((i) => i.code === 'preheader-missing')) {
+          fixed = true; // the host auto-fills the preheader, then reads the checks again
+          const d = ed.getDesign(); d.body.preheader = 'Fresh arrivals'; ed.loadDesign(d);
+          expect(ed.audit().some((i) => i.code === 'preheader-missing')).toBe(false);
+        }
+      },
+    });
+    await Promise.resolve(); await Promise.resolve();
+    expect(seen).toHaveLength(2); // initial result, then the follow-up with the host's change
+    expect(seen[1].some((i) => i.code === 'preheader-missing')).toBe(false);
+    vi.advanceTimersByTime(AUDIT_DEBOUNCE_MS * 2);
+    expect(seen).toHaveLength(2); // nothing stale left behind
+  });
+
+  it('a host that changes the result on every call: 3 follow-ups, then at most one notification per debounce', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    ed = createEditor(el, {
+      design: flawed(), locale: 'en',
+      onAudit: () => {
+        calls++;
+        const d = ed.getDesign(); d.body.preheader = d.body.preheader ? '' : 'x'; ed.loadDesign(d); ed.audit(); // flips every time
+      },
+    });
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(calls).toBe(4); // 1 + 3 microtask follow-ups
+    for (let k = 1; k <= 3; k++) {
+      vi.advanceTimersByTime(AUDIT_DEBOUNCE_MS - 1);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      expect(calls).toBe(4 + k - 1); // throttled: nothing before the debounce elapses
+      vi.advanceTimersByTime(1);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      expect(calls).toBe(4 + k); // ... then exactly one
+    }
+  });
+
+  for (const steps of [4, 6, 10]) {
+    it(`a host that auto-fixes in ${steps} steps (each changing the result) gets the final result delivered`, async () => {
+      vi.useFakeTimers();
+      const seen: AuditIssue[][] = [];
+      let done = 0;
+      ed = createEditor(el, {
+        design: flawed(), locale: 'en',
+        onAudit: (issues) => {
+          seen.push(issues);
+          if (done < steps) { done++; const d = ed.getDesign(); d.body.preheader = d.body.preheader ? '' : 'Fresh arrivals'; ed.loadDesign(d); ed.audit(); }
+        },
+      });
+      for (let r = 0; r < steps + 2; r++) { for (let i = 0; i < 10; i++) await Promise.resolve(); vi.advanceTimersByTime(AUDIT_DEBOUNCE_MS); }
+      expect(done).toBe(steps);
+      expect(seen).toHaveLength(steps + 1);
+      const final = seen[seen.length - 1];
+      expect(final).toEqual(ed.audit());
+      expect(final.some((i) => i.code === 'preheader-missing')).toBe(steps % 2 === 0); // flawed() starts without a preheader
+      vi.advanceTimersByTime(AUDIT_DEBOUNCE_MS * 3);
+      expect(seen).toHaveLength(steps + 1);
+    });
+  }
+
   it("README pattern: onAudit may call editor.audit() (no recursion, one call per change)", async () => {
     vi.useFakeTimers();
     const sendBtn = document.createElement('button');

@@ -43,7 +43,9 @@ Design
 | `src/core/render/dark.ts` | ダークモード: `dark` 色を持つ要素に生成クラス `mc-dkN` を付け、`<head>` に `@media (prefers-color-scheme:dark)` と `[data-ogsc]`/`[data-ogsb]` の上書きを出す |
 | `src/core/render/report.ts` | `renderHtmlWithReport`: HTML + バイト数 + 警告(Gmail の 102KB クリップ) |
 | `src/core/render/mso.ts` | Outlook(Word エンジン)用の部品: `msoOnly` / `notMso` 条件コメント、`<head>` の `OfficeDocumentSettings`、VML 用の色変換、ボタン幅の見積もり |
-| `src/core/render/block.ts` / `render/blocks/*.ts` | `renderBlockContent`(キャンバスと書き出しで共通)と、ブロック種ごとの HTML(1 種 1 ファイル) |
+| `src/core/render/block.ts` / `render/blocks/index.ts` | `renderBlockContent`(キャンバスと書き出しで共通)。ブロック種ごとの HTML は登録表の定義(`src/core/blocks/*.ts`)から引く |
+| `src/core/blocks/*` | **ブロックの登録表**(内部、ROADMAP 0-7)。`registry.ts`(type → 定義)、`types.ts`(`BlockDefinition`)、`fields.ts`(正規化の部品と `LIMITS`)、1 種 1 ファイルの定義(`text.ts` … `html.ts`)。詳細は「ブロックの登録表」 |
+| `src/core/ids.ts` | `uid` / `pad`(`defaults.ts` から re-export) |
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式)。各ステップにラベル(`HistoryLabel`)と時刻、`goTo(index)`(連続 undo/redo を 1 回の通知で)、`subscribeHistory`、ラベル推定のフック `labeler` |
 | `src/editor/history.ts` | undo ステップのラベル推定 `inferLabel(before, after, selection)`(差分から「ボタンを追加」「行を削除」「色を変更」…。呼び出し側は何も渡さなくてよい)、表示用の翻訳 `formatLabel`、ツールバーの履歴ボタンとポップオーバー(listbox) |
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
@@ -113,6 +115,45 @@ Design
 - 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。リスト表示(タブが開いているときだけ。`none` = テキスト入力は 1 フレーム 1 回にまとめる)とステータスバー(`statusBar: false` なら無し)は **すべての** 変更通知の後に、`withFocus` の外で再描画する。どちらも自分の要素内のフォーカスを ID / 階層キーで自前で戻す(位置番号で戻す `withFocus` だと並べ替え後に別ノードへ飛ぶため)。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
 - 共有の可変状態は `ctx.state`(`device` / `preview` / `focusTextId` / `focusOverride`)だけ。ドラッグ状態は `dnd.ts`、サイドバーのタブは `sidebar.ts`、アップロード中の ID は `image-upload.ts` が持つ。
 - 新しい UI 部品は新しいファイル(`createX(ctx, deps)`)として作り、`editor.ts` には組み立ての数行だけを足す。CSS は `styles/<部品>.css` を作り `styles/index.css` に `@import` を 1 行足す(`layout.css` に上書きされる必要がある場合は `layout.css` より前、それ以外は末尾)。
+
+## ブロックの登録表 (`src/core/blocks`, ROADMAP 0-7) 🧱
+
+ブロック種ごとの分岐(`switch (b.type)`)を、**1 種 = 1 つの定義オブジェクト** に集めた。core もエディタも、種類ごとの処理は登録表から引く。
+定義には **書き出しに必要なもの**(既定値・正規化・HTML・plaintext・表示名・アイコン)だけを置く。JSON Schema の文面とプロパティパネルの宣言は、`renderHtml` だけを使うサーバー側のバンドルに入らないように別の表へ分けた(PR #39 のレビュー)。それでも定義オブジェクトと参照の分だけ、renderHtml だけのバンドル(minify 後)は main ef2808f の 37,067 B から 37,951 B に増える(+884 B、+2.4%。gzip は +約 0.4KB)。`tests/bundle.test.ts` で main + 3% 以下を確認する。Rolldown がモジュールごとに残すパスのコメントは置き場所で長さが変わるので、取り除いてから測る(基準値 36,657 B)。
+
+```
+                    src/core/blocks/registry.ts
+                    BUILTIN_BLOCKS = [text, heading, image, button, divider, spacer, html]
+                                │  (type → BlockDefinition の Map。並び順 = パレット・schema の順)
+        ┌───────────────┬───────┴───────┬──────────────────┐
+  defaults.createBlock  validate         render/blocks      render/plaintext
+   def.create(id)       def.normalize    def.render(b, x)   def.plainText(b, env)
+                        (fieldReader)
+  editor/panel.ts : BLOCK_ICON / BLOCK_LABEL = def.icon / def.label からの派生ビュー
+
+  別の表(Record<BlockType, …>。項目が欠けるとコンパイルエラー。登録表との一致はテストでも確認):
+    src/core/blocks/schemas.ts   BLOCK_SCHEMAS  ← 各定義ファイルの `<type>Schema`   → schema.ts だけが使う
+    src/editor/block-panels.ts   BLOCK_PANELS   ← パネルの宣言(セクション / 部品)  → panel.ts が部品を生成
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `type` / `label` / `icon` | 種類名、表示名の i18n キー、`editor/icons.ts` のアイコン名 |
+| `create(id, labels)` | 既定値(キーの並び = 保存される JSON の並び) |
+| `normalize(f, base, d)` | `f` は `fieldReader`(`num` / `str` / `color` / `enum` / `dark`)。id・padding は共通処理で検証済みのものが `base` に入る |
+| `render(b, x, trustedHtml)` | HTML。`x`(書き出しの文脈)が無いときはキャンバス用の素の HTML |
+| `plainText(b, env)` | text/plain の行。`env` が段落化・見出し・折り返し・リンク表記を提供するので、定義は renderer を import しない(循環しない) |
+| `<type>Schema`(定義ファイルの別 export) | JSON Schema のプロパティと説明。範囲は `LIMITS` を共有。normalize と同じファイルに置き、食い違いを防ぐ |
+| `BLOCK_PANELS[type]`(editor 側) | プロパティパネルの宣言(セクション id・タイトル・部品 `text` / `number` / `color` / `align` / `select` / `upload` / `hint`)。DOM は panel.ts が作る。間隔(padding)セクションは全種共通で panel.ts が足す |
+
+- **組み込みブロックを 1 種足すには**: `src/core/blocks/<type>.ts`(定義と `<type>Schema`)を 1 つ書き、`BUILTIN_BLOCKS` に 1 行、`BLOCK_SCHEMAS` と `BLOCK_PANELS` に 1 項目ずつ足す(+ `types.ts` の型と i18n の表示名)。後の 2 つは忘れるとコンパイルエラーになる。
+- **依存は一方向**: 定義 → `fields` / `ids` / `render/mso` / `render/dark` / `safe` / `sanitize-html`。登録表を import するのは利用側だけ。副作用 import に頼らない(配列から Map を作る)ので、バンドラーが登録を落とすことはない。
+- **出力は 1 バイトも変えていない**: ゴールデン(HTML / plaintext)、`designJsonSchema`、`createBlock` / `normalizeBlock` の結果とエラー、パネルの DOM を、移行前の main と突き合わせて確認した。パネルの DOM は `tests/golden/__panel__/*.html` に固定している。
+- **まだ登録表を通っていないもの**(後続の PR):
+  - `auditDesign`: 種類ごとのチェックが、共通の補助関数(`add` / コントラスト / リンク検査)と絡んでいる。3-3 の `audit.checks` フックでまとめて扱う予定。
+  - `editor/canvas.ts`(画像のプレースホルダ)、`editor/palette.ts`(種類の一覧)、`editor/inserter.ts`(#30。`BLOCK_ICON` / `BLOCK_LABEL` を読む)は、この PR では触らず、次の PR で `blockTypes()` / 定義へ寄せる。
+  - `list-view.ts` の要約、`text-edit.ts` / `text-toolbar.ts` / `clipboard.ts` の text・heading 専用処理。いずれも未知の種類では何もしないので、新しい種類を足しても壊れない。
+- **公開(Phase 3)に向けて**: 形はそのまま `registerBlock()` で受け付けられるようにしてある(`types.ts` は DOM 非依存)。公開 API の案は ROADMAP 3-1 / 3-2 を参照。
 
 ## ブロックインサーター (`inserter.ts`, ROADMAP 1-1)
 
@@ -470,7 +511,16 @@ starterTemplates[i].create({ locale, brand })
 - リンクの色は `color:inherit`。テキストブロックの色(とそのダーク色)をリンクも引き継ぐので、ダークモードでも読める。
 - 画像は使わない(ホストする画像が無くても見た目が完成する)。リンクと個人情報はすべてマージタグ。
 - 依存は一方向: `templates/` → `core/`。core は templates を import しない(`createSampleDesign` は `templates/sample.ts` にあり、`src/index.ts` が re-export する)。
-- tree-shaking: 文言表は `create()` の中で組み立てる(モジュール読み込み時に何も実行しない)。レジストリは `/* @__PURE__ */` 付き。メイン入口はレジストリを出さず、`mailcraft/templates`(`dist/templates.js` / `.cjs`、`vite build --mode lib-templates`)から出す。`renderHtml` / `createEditor` だけを使うアプリにはテンプレートの文面が入らない(`tests/bundle.test.ts` で回帰を防ぐ)。
+- tree-shaking: 文言表は `create()` の中で組み立てる(モジュール読み込み時に何も実行しない)。レジストリは `/* @__PURE__ */` 付き。メイン入口はレジストリを出さず、`mailcraft/templates` から出す。
+- dist の構成(`npm run build:lib`。#38):
+
+  | ビルド | 出力 | 中身 |
+  | --- | --- | --- |
+  | `--mode lib`(ES、2 入口を 1 回で) | `mailcraft.js` / `templates.js` / `shared.js` / `mailcraft.css` | 両方の入口が使うコード(`core/defaults`、サンプルの `product-launch` と `kit.ts`)は `shared.js` に 1 回だけ入る。以前は両方のファイルに同じコードが入っていた |
+  | `--mode lib-umd` | `mailcraft.umd.cjs` | `<script>` と `require('mailcraft')` 用。UMD は入口を 1 つしか持てないので、すべてを 1 ファイルに含む |
+  | `--mode lib-templates` | `templates.cjs` | `require('mailcraft/templates')` 用。UMD のファイルとはチャンクを共有できないので、自己完結にしている(重複するのは約 15KB。CJS で両方を読む場合だけ) |
+  | `tsc -p tsconfig.build.json` | `*.d.ts` | `moduleResolution: node10` は `exports` を読まないので、`package.json` の `typesVersions` で `mailcraft/templates` → `dist/templates/index.d.ts` を案内する |
+`renderHtml` / `createEditor` だけを使うアプリにはテンプレートの文面が入らない(`tests/bundle.test.ts` で回帰を防ぐ)。
 
 ```
 src/index.ts ──▶ core/* , editor/* , templates/sample.ts ─▶ starters/launch.ts   (サンプル 1 種だけ)
