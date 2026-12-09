@@ -77,7 +77,7 @@
 | D4a | 「AI 感」の項目 **1・3・4・6・7・8** を実施する | [#2 本文のチェック](https://github.com/kaaaaakun/mailcraft/issues/2) | ✅ | 未 |
 | D4b | 項目 **5**(サンプル文面の差し替え)にもチェックがあるが、#3 で **後回し** | [#2](https://github.com/kaaaaakun/mailcraft/issues/2), [#3](https://github.com/kaaaaakun/mailcraft/issues/3#issuecomment-6603481509) | ✅(後回し) | 保留 |
 | D4c | 項目 **2**「既定アクセントを彩度を抑えたニュートラル寄りにし、プリセットを複数用意」。**オーナーはチェックしていない**(不採用の可能性あり)。#1 の「色は引数で渡す」との関係も未整理 | [#2-2](https://github.com/kaaaaakun/mailcraft/issues/2) | ❓ | 未(着手しない) |
-| D5 | 実施順は「効果大・コスト小から」(Issue #2 の提案: 2・4・6・7 → 1・3 → 5・8)。オーナーは質問 3 に未回答。項目 2 は ❓ のため外して読む | [#2](https://github.com/kaaaaakun/mailcraft/issues/2) 本文の提案 | 🟡 | — |
+| D5 | 実施順は「効果大・コスト小から」。Issue #2 の提案は「2・4・6・7 から始め、方向性が決まったら 1・3」まで。「→ 5・8」(第 3 波)は **本書の補完**。オーナーは質問 3 に未回答。項目 2 は ❓ のため外して読む | [#2](https://github.com/kaaaaakun/mailcraft/issues/2) 本文の提案 + 本書の補完 | 🟡 | — |
 | D6a | パネルの文字 12–13px、行高 24–28px、ラベルと入力の間を詰める | [#2-6 のチェック](https://github.com/kaaaaakun/mailcraft/issues/2) | ✅ | 未 |
 | D6b | **密度オプション**(`compact` / `comfortable`)を提供する。#2-6 の本文は「検討」止まりで、質問 4(提供するか)は未回答 | [#2-6](https://github.com/kaaaaakun/mailcraft/issues/2), [#4](https://github.com/kaaaaakun/mailcraft/issues/4) 案 2 | 🟡 | 未 |
 | D7 | サンプルメールの差し替えは **後回し**(今回はスコープ外) | [#3](https://github.com/kaaaaakun/mailcraft/issues/3#issuecomment-6603481509) | ✅ | 保留 |
@@ -91,7 +91,7 @@
 | D14a | パレットで **リスト表示を選べる** | [#2-1 のチェック](https://github.com/kaaaaakun/mailcraft/issues/2) | ✅ | 未 |
 | D14b | **リスト既定 + タイル切替**(左ペインが広いときはタイル) | [#6](https://github.com/kaaaaakun/mailcraft/issues/6) 本文の推薦 | 🟡 | 未 |
 | D15a | パレットを **見出しでグループ化** し、状態(ホバー・選択)を明確にする | [#2-1 のチェック](https://github.com/kaaaaakun/mailcraft/issues/2), [#1](https://github.com/kaaaaakun/mailcraft/issues/1#issuecomment-6602891421)(A) | ✅ | 未 |
-| D15b | グループ名と分類。#6 の推薦は **基本 / メディア / 高度**。実装済みブロックだけなら **基本 / 高度** の 2 つでも足りる(#6 本文の注記)。どちらにするかは質問 2 で未回答 | [#6](https://github.com/kaaaaakun/mailcraft/issues/6) 本文 | 🟡 | 未 |
+| D15b | グループ名と分類。オーナーがチェックした #2 項目 1 の案文に「(基本 / メディア / 高度)」が含まれ、#6 の推薦も同じ。ただし #6 本文は「実装済みブロックだけなら **基本 / 高度** の 2 つでも足りる」と注記しており、メディア系ブロックは未実装。2 つで始めるか 3 つにするかは #6 質問 2 で未回答のため 🟡 | [#2-1](https://github.com/kaaaaakun/mailcraft/issues/2) 案文, [#6](https://github.com/kaaaaakun/mailcraft/issues/6) 本文 | 🟡(3 分類の案文自体は #2-1 でチェック済み) | 未 |
 | D16a | アイコンは 16px / 24px で線幅を最適化。**選択中だけアクセント色** | [#2-3 のチェック](https://github.com/kaaaaakun/mailcraft/issues/2) | ✅ | 未 |
 | D16b | ホバー時もアクセント色。色つき背景バブルは **テーマプリセットとしてのみ** 提供(質問 3 は未回答) | [#6](https://github.com/kaaaaakun/mailcraft/issues/6) 本文の推薦 | 🟡 | 未 |
 | D17 | 検索・お気に入りは **ブロックが増えてから**(質問 4 は未回答) | [#6](https://github.com/kaaaaakun/mailcraft/issues/6) 本文の推薦 | 🟡 | 保留 |
@@ -120,7 +120,8 @@
 
 - ✅ **左 = A**: 小さめの文字、見出しでグループ化、`T` `H` `B` などのショートカット表示(Issue #1 の A の説明)。
 - ✅ **右 = C**: Issue #1 の C の説明にある「アコーディオン式プロパティ」。
-- ✅ **色 = B のような感じ、色はホストが引数で渡す**: ブランドの色が UI にほんのり乗る。色そのものはライブラリが決めない。
+- ✅ **色はブランドカラーを引数で渡し、B みたいな感じにする**(コメントの範囲のみ)。
+- 🟡 解釈(オーナー未確認): 「B みたいな感じ」がどの程度の色づけか(Issue #1 の B は暖色の背景・色分けアイコン・カード型パネル)は決まっていない。ホストが色を渡さないときの既定色(現行 `#2f6fed`)を変えるかも ❓(D4c / O5)。
 - 🟡 **引数の形**: PR #8(experimental)は `theme.brand = { primary, secondary, normal }` の 3 色を提案している。3 色という形と役割分担は **PR #8 の提案** で、Issue #1 のコメントには書かれていない。PR #8 の派生表:
   - `primary` = ブロック選択枠・フォーカスリング・主ボタン/アクティブなトグル・タブ・ドロップ位置
   - `secondary` = 行の選択枠とクローム・バッジ/タグ・タイルのアイコン色・タイルの hover 面
@@ -133,7 +134,7 @@
 
 | 項目 | 内容(Issue 本文の案) | 状態 | 波(🟡 提案) |
 | --- | --- | --- | --- |
-| 1 | 均一なタイルをやめ、見出しでグループ化。リスト表示も選べる。状態(ホバー・選択)を明確に | ✅ | 第 2 波 |
+| 1 | 均一なタイルをやめ、見出しでグループ化(基本 / メディア / 高度)。使用頻度の高いものを上に。リスト表示も選べる。状態(ホバー・選択)を明確に | ✅(グループ名と並び順の細部は D15b・O15) | 第 2 波 |
 | 2 | 既定のアクセントを **彩度を抑えたニュートラル寄り** に。アクセントは控えめな 1 色。プリセットを複数用意 | ❓ 未チェック | (着手しない) |
 | 3 | アイコンを 16px / 24px で線幅を最適化。選択中だけアクセント色 | ✅ | 第 2 波 |
 | 4 | 「〜してください」系の説明文を削る。空状態・初回だけ表示し、手がかりはツールチップとショートカットへ | ✅ | 第 1 波 |
@@ -144,12 +145,12 @@
 
 ```
  第1波 (効果大・コスト小)   第2波 (効果大・コスト中)   第3波
- +----------------------+   +----------------------+   +----------------------+
- | 4 wording            |-->| 1 grouping           |-->| 5 sample (on hold)   |
- | 6 density            |   | 3 icons              |   | 8 details            |
- | 7 demo UI            |   |                      |   |                      |
- +----------------------+   +----------------------+   +----------------------+
- ※ 波の分け方は Issue #2 本文の提案 (🟡)。項目 2 (色) は ❓ のため外している。
+ +--------------------+   +--------------------+   +--------------------+
+ | 4 文言             |-->| 1 階層・グループ   |-->| 5 サンプル(保留)   |
+ | 6 文字・行高       |   | 3 アイコン         |   | 8 ディテール       |
+ | 7 デモ UI          |   |                    |   |                    |
+ +--------------------+   +--------------------+   +--------------------+
+ ※ 第 1・2 波は Issue #2 本文の提案 (🟡)、第 3 波は本書の補完。項目 2 (色) は ❓ のため外している。
 ```
 
 補足:
@@ -218,10 +219,10 @@ createEditor(el, {
 
 #### PR #8 の実際の挙動(推薦との食い違い)
 
-PR #8(`feat(theme): brand colors ... [experimental]`、head `043982a`)の本文と `theme.ts` による:
+PR #8(`feat(theme): brand colors ... [experimental]`、head `1f120ec`)の本文と `theme.ts` による:
 
 - **警告の出し方**: コントラスト不足は `getTheme().warnings`(と `getBrandPalette().warnings`)に入るだけで、**`console.warn` は呼ばない**。デモの Brand ポップオーバーに表示する。推薦の「開発時に console 警告」とは違う。
-- **ダークモードの補正**: ダークでは同じ 3 色から明度を再配置し、`primary` / `secondary` を **パネル上 4.5:1 まで持ち上げる**。これは色の **自動補正** で、推薦の「自動補正しない」とは逆。
+- **ダークモードの補正**: **brand モード(`brand.*` を指定したとき)だけ**、ダークでは同じ 3 色から明度を再配置し、`primary` / `secondary` を **パネル上 4.5:1 まで持ち上げる**。これは色の **自動補正** で、推薦の「自動補正しない」とは逆。`brand` を使わない素の `accent` は、ダークでも指定どおりの色(従来どおり)。
 - **ライトモード**: 指定色が低コントラストでも色は変えず警告のみ(タブ/トグルの文字だけ `--mc-accent-ink` で補正)。
 - PR #8 自身も、この点(警告のみか自動補正か、通知方法、ダークで明るくするか)を Issue #4 への論点として挙げている。
 
@@ -256,7 +257,7 @@ PR #8(`feat(theme): brand colors ... [experimental]`、head `043982a`)の本文�
 | 見出しでグループ化 | セクション見出しでまとめる。ホバー・選択の状態差を明確に | #2-1, #1(A) | ✅ | 未 |
 | リスト表示 | リスト表示を選べる | #2-1 | ✅ | 未 |
 | 既定の表示形式 | **リスト既定**、トグルで **タイル**。左ペインが広いときはタイル | #6 推薦 / 質問 1 | 🟡 | 未 |
-| グループ名 | 推薦は **基本**(テキスト・見出し・画像・ボタン・区切り線・スペーサー)/ **メディア** / **高度**(HTML)。実装済みブロックだけなら基本 / 高度の 2 つでも足りる | #6 推薦 / 質問 2 | 🟡 | 未 |
+| グループ名 | **基本**(テキスト・見出し・画像・ボタン・区切り線・スペーサー)/ **メディア** / **高度**(HTML)。この 3 分類は #2 項目 1 のチェック済み案文にも含まれる。実装済みブロックだけなら基本 / 高度の 2 つでも足りる(#6 の注記) | #2-1 案文, #6 推薦 / 質問 2 | 🟡 | 未 |
 | アイコン | 16 / 24px で線幅最適化、選択中だけアクセント色 | #2-3 | ✅ | 未 |
 | アイコン(続き) | ホバー時もアクセント色。色つきバブルはプリセットのみ | #6 推薦 / 質問 3 | 🟡 | 未 |
 | 検索・お気に入り・最近使った | ブロックが増えてから | #6 推薦 / 質問 4 | 🟡 | 保留 |
@@ -301,7 +302,7 @@ PR #8(`feat(theme): brand colors ... [experimental]`、head `043982a`)の本文�
 | O12 | クリックで追加したときの位置(#6 質問 5)。現行挙動を維持するか | [#6] | オーナー判断待ち |
 | O13 | 行レイアウト(1〜4 列)をパレットのどこに置くか(#6 質問 6) | [#6] | オーナー判断待ち |
 | O14 | ショートカットキーの割り当て(衝突しないキー、修飾キーの扱い、IME 中の無効化) | [#2-8] | 未決(実装時に提案) |
-| O15 | 並び順: 使用頻度順(固定)か最近使った順(動的)か | [#6] | 未決 |
+| O15 | 並び順: #2 項目 1 のチェック済み案文は「使用頻度の高いものを上に」。それを固定順で実現するか、最近使った順(動的)にするか | [#2-1][#6] | 未決(方向は #2-1) |
 | O16 | タイル/リストの「広い」とみなす左ペイン幅のしきい値、トグル状態の保存先 | [#6] | 未決 |
 | O17 | プロパティ(C)のアコーディオンの開閉状態を保持するか | [#1] | 未決(実装時に提案) |
 | O18 | サンプルメール一式(#3 の論点すべて) | [#3] | 保留 |
@@ -316,12 +317,13 @@ PR #8(`feat(theme): brand colors ... [experimental]`、head `043982a`)の本文�
 
 | PR | 内容 | 主に触るファイル |
 | --- | --- | --- |
-| #8 | ブランドカラー(D3a ✅ / D3b 🟡、D10 ❓ を含む。experimental) | `src/editor/theme.ts`, `src/editor/color.ts`(新規), `src/editor/styles.css`, `src/editor/editor.ts`, `src/index.ts`, `demo/main.ts`, `index.html`, `README.md`, `docs/ARCHITECTURE.md`, `tests/brand-theme.test.ts`, `tests/color.test.ts` |
-| #9 | レンダラの堅牢化・検証 | `src/core/*` |
-| #10 | エディタ操作の修正・a11y | `src/editor/{editor,panel,styles.css}`, `src/i18n/*` |
+| #8 | ブランドカラー(D3a ✅ / D3b 🟡、D10 ❓ を含む。experimental) | `src/editor/theme.ts`, `src/editor/color.ts`(新規), `src/editor/styles.css`, `src/editor/editor.ts`, `src/index.ts`, `demo/main.ts`, `index.html`, `README.md`, `docs/ARCHITECTURE.md`, `docs/design-proposals/brand-theme/*.png`, `tests/brand-theme.test.ts`, `tests/color.test.ts` |
+| #9 | レンダラの堅牢化・検証 | `src/core/*`(`render` / `safe` / `sanitize` / `sanitize-html` / `schema` / `types` / `validate`), `src/editor/editor.ts`, `src/i18n/{en,ja}.ts`, `src/index.ts`, `README.md`, `docs/ARCHITECTURE.md`, `docs/for-ai.md`, `llms.txt`, `package.json`, `tests/*`(core / editor / security / sanitize-html / validate / helpers) |
+| #10 | エディタ操作の修正・a11y | `src/editor/{editor,panel,richtext,upload}.ts`, `src/editor/styles.css`, `src/i18n/{en,ja}.ts`, `README.md`, `docs/ARCHITECTURE.md`, `tests/interactions.test.ts`, `tests/e2e/interactions-real.mjs` |
 
 `styles.css` / `editor.ts` / `panel.ts` / `src/index.ts` / `README.md` はほぼ全ての UI 作業が触る **衝突しやすいファイル** です。
-以下の PR は、#8 と #10 が **マージされた後** に着手する前提で組んでいます(WORKFLOW.md §2)。
+#8・#9・#10 はいずれも `editor.ts` / `src/index.ts`(#9・#8)/ i18n(#9・#10)/ `README.md` / `docs/ARCHITECTURE.md` を触るため、互いにも衝突しうる。
+以下の PR は、#8・#9・#10 が **マージされた後** に着手する前提で組んでいます(WORKFLOW.md §2)。
 
 ### 4.2 推奨する順序と PR 分割
 
@@ -355,9 +357,9 @@ PR #8(`feat(theme): brand colors ... [experimental]`、head `043982a`)の本文�
 | P9 `feat/layout-*` | フライアウト / ボトムシート / リサイズ / タッチ DnD | #5 ✅ | `src/editor/layout.ts`, `styles/layout.css`(タッチ DnD は `dnd` 部分) | P8 | P4 |
 
 並列化のポイント:
-- **i18n ファイル** は P3・P6 の両方が触る。P6 は「キーの追加のみ」に限定し、P3 のマージ後に `origin/main` を merge して解消する。
-- **`editor.ts` / `panel.ts`** は P3・P6・P7・P8 と #10 が触る。P3 は hint の数行だけに限定する。
-- **`src/index.ts`** は export の追加が衝突しやすい。各 PR は 1 行追加に留める。
+- **i18n ファイル** は #9・#10 と P3・P6 が触る。P6 は「キーの追加のみ」に限定し、P3 のマージ後に `origin/main` を merge して解消する。
+- **`editor.ts` / `panel.ts`** は P3・P6・P7・P8 と #8・#9・#10 が触る。P3 は hint の数行だけに限定する。
+- **`src/index.ts`** は #8・#9 と P2 などの export 追加が衝突しやすい。各 PR は 1 行追加に留める。
 - P4(CSS 分割)を入れないまま P5〜P7 を並列にすると、全員が `styles.css` を触って衝突する。P4 は小さく早く入れる。
 - 🟡 / ❓ を含む PR(P2、P5 の密度オプション、P6 の既定表示など)は、オーナーの判断が出るまでマージしない(WORKFLOW.md §5・§7)。
 - UI が変わる PR(P1, P3, P5〜P9)は、WORKFLOW.md §3 に従い実ブラウザのスクリーンショットを PR に載せる。
@@ -370,3 +372,4 @@ PR #8(`feat(theme): brand colors ... [experimental]`、head `043982a`)の本文�
 | --- | --- |
 | 2026-11-03 | 初版。Issue #1〜#6 の議論を記録 |
 | 2026-12-10 | PR #11 レビュー対応。「推薦案をすべて採用」の記述を削除(該当する回答が無いため)。状態を ✅ / 🟡 / ❓ に分け、✅ にはオーナーのコメント/チェックへのリンクを付けた。#2 項目 2 を ❓、#4・#6 の推薦を 🟡 に変更。D10 を PR #8 の実際の挙動に合わせて ❓ にした。`primary` / `secondary` / `normal` の出典を PR #8 に訂正。D19 の現行挙動、P2・P3 の所有範囲、PR #8 のファイル一覧を修正 |
+| 2026-12-10 | PR #11 再レビュー対応。2.1 の ✅ からコメントに無い解釈を分離、PR #8 の参照を 1f120ec に更新(ダークの持ち上げは brand モードのみ)、4.1 の #9 / #10 のファイル一覧を補完、#2 項目 1 の案文(3 分類・使用頻度順)を D15b / O15 に注記、第 3 波を本書の補完と明記 |
