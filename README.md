@@ -331,7 +331,7 @@ const forSend = editor.audit({ subject: 'Autumn sale' }); // per-call overrides
 // embed SDK: const { issues, counts } = await mailcraft.audit({ subject: 'Autumn sale' });
 ```
 
-Messages are plain text that can contain user content: render them with `textContent`, never `innerHTML`.
+Messages are plain text that can contain user content: render them with `textContent`, never `innerHTML`. `onAudit` is first called right after `createEditor` returns; a function `subject` is re-read every second. Severity colors come from the theme variables `--mc-danger` / `--mc-warning` / `--mc-success` (plus `-ink`, `-soft`, `-line`, `-contrast`), derived per theme for WCAG AA contrast.
 
 
 `auditDesign(design, options)` returns a list of issues to fix before sending (DOM-free, works in Node):

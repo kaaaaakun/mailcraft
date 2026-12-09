@@ -175,7 +175,10 @@ Design
 
 - メッセージ・`params` にはユーザーの内容(リンクの文言・URL)がそのまま入るので、**すべて `textContent` で描画**する(`innerHTML` は使わない。テストと e2e で `<img onerror>` が文字列のままであることを確認)。
 - 「直し方」の文言は i18n の `ckFix-<code>`(en / ja、全コード分。テストで網羅を確認)。
-- 件名はデザイン JSON に無いので、`audit.subject`(文字列か関数)を渡したときだけ確認する。渡されていなければタブにその旨を表示する。
+- 件名はデザイン JSON に無いので、`audit.subject`(文字列か関数)を渡したときだけ確認する。渡されていなければタブにその旨を表示する。関数の場合は 1 秒ごとに値を見て、変わっていれば再計算する(デザインを編集しなくてもバッジと `onAudit` が追従する)。
+- `onAudit` の初回はエディタ作成直後の microtask で呼ぶ(`createEditor` が返った後なので、コールバック内でエディタのインスタンスを使える)。`editor.audit()` を引数なしで呼ぶとエディタ自身のチェックとして実行され、バッジと `onAudit` も更新される。引数付きは一回限りの結果を返すだけ(`undefined` の項目は「指定なし」扱い)。
+- 重大度の色はテーマ変数 `--mc-danger` / `--mc-warning` / `--mc-success`(と `-contrast` / `-ink` / `-soft` / `-line`)を使う。`theme.ts` がライト / ダーク / ブランドの背景ごとに導出し、`-ink` はパネルと `-soft` の両方に対して 4.5:1 以上、塗りの上の文字(`-contrast`)も 4.5:1 以上(unit テストと `checks-real` のダーク表示で確認)。通知(`notices.css`)とプレビューのサイズ表示も同じ変数に揃えた。
+- プリヘッダーの入力欄は `data-field="body.preheader"`(`panel.ts`)で探す(ラベル文言には依存しない)。
 - `audit: false` でバッジとタブを出さない(`audit()` と `onAudit` は使える)。ツールバー(`toolbar.ts`)には手を入れず、入口はバッジ(`.mc-center` に追加)とプレビュー内のタブ。
 - 埋め込み SDK: `audit(opts)` をメソッドの allow-list(`BACKEND_METHODS`)に追加。postMessage 越しの引数は `subject` / `locale` / `disable`(既知のコードの `true` のみ)/ `placeholders`(文字列のみ、件数・長さ制限)だけを通す。
 

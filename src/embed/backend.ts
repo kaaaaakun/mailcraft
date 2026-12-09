@@ -133,9 +133,10 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
   /** `audit` params arrive over postMessage: only plain, typed fields are passed on (no functions, no message templates). */
   const audit = (p: Record<string, unknown>): AuditResult => {
     const o: Partial<AuditOptions> = {};
-    if (typeof p.subject === 'string') o.subject = p.subject.slice(0, 1000);
+    // (a generous cap only against absurd payloads: any real subject keeps its length, so subject-long reports it correctly)
+    if (typeof p.subject === 'string') o.subject = p.subject.slice(0, 100_000);
     if (typeof p.locale === 'string') o.locale = p.locale.slice(0, 35);
-    if (Array.isArray(p.placeholders)) o.placeholders = p.placeholders.filter((x): x is string => typeof x === 'string').slice(0, 100).map((x) => x.slice(0, 200));
+    if (Array.isArray(p.placeholders)) o.placeholders = p.placeholders.slice(0, 100).filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 200));
     if (isObj(p.disable)) {
       const d: Partial<Record<AuditCode, boolean>> = {};
       for (const code of AUDIT_CODES) if (p.disable[code] === true) d[code] = true;

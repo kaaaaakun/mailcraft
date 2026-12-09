@@ -52,7 +52,9 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
   /** Run `auditDesign` on the current design with the editor's options (+ per-call overrides). */
   function audit(extra: Partial<AuditOptions> = {}): AuditIssue[] {
     const { subject: _s, ...rest } = cfg;
-    return auditDesign(store.design, { ...rest, locale: ctx.i18n.locale, subject: subjectOf(cfg), ...extra });
+    // `undefined` in the overrides means "not given" (keeps the configured value); pass `subject: ''` to check an empty subject
+    const given = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) as Partial<AuditOptions>;
+    return auditDesign(store.design, { ...rest, locale: ctx.i18n.locale, subject: subjectOf(cfg), ...given });
   }
 
   const badge = h('button', { type: 'button', class: 'mc-ck-badge', 'data-checks-badge': '', 'on:click': () => deps.openPreview('checks') });
@@ -79,16 +81,23 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
     badge.replaceChildren(...parts.filter((p): p is HTMLElement => !!p));
   }
 
-  /** Re-run now (skips work when neither the design nor the locale / subject changed, unless `force`). */
-  function run(force = false): AuditIssue[] {
+  let destroyed = false;
+  const notify = () => { if (!destroyed) options.onAudit?.(issues.map((i) => ({ ...i, params: { ...i.params } }))); };
+  const keyOf = () => `${ctx.i18n.locale}|${subjectOf(cfg) ?? '\u0000'}|${JSON.stringify(store.design)}`;
+
+  /**
+   * Re-run now: refreshes the badge and calls `onAudit` (skips the work when neither the design nor the locale / subject
+   * changed, unless `force`). `silent` skips `onAudit` (used for the first run, whose notification is deferred).
+   */
+  function run(force = false, silent = false): AuditIssue[] {
     clearTimeout(timer);
     timer = undefined;
-    const key = `${ctx.i18n.locale}|${subjectOf(cfg) ?? ''}|${JSON.stringify(store.design)}`;
+    const key = keyOf();
     if (!force && key === lastKey) return issues;
     lastKey = key;
     issues = audit();
     if (enabled) renderBadge();
-    options.onAudit?.(issues.map((i) => ({ ...i, params: { ...i.params } })));
+    if (!silent) notify();
     return issues;
   }
   /** Debounced re-run after a design change. */
@@ -122,8 +131,7 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
     }
     if (i.path === 'body.preheader') {
       store.select({ kind: 'body' });
-      const label = ctx.t('fPreheader');
-      const input = Array.from(panel.querySelectorAll<HTMLInputElement>('input[type="text"]')).find((n) => n.closest('label, .mc-field')?.textContent?.includes(label));
+      const input = panel.querySelector<HTMLInputElement>('[data-field="body.preheader"]'); // stable hook set by panel.ts
       input?.scrollIntoView?.({ block: 'center' });
       input?.focus();
     }
@@ -161,7 +169,18 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
     return h('div', { class: 'mc-ck', 'data-checks': '' }, head, ...notes, ...groups);
   }
 
-  if (enabled || options.onAudit) run();
+  const active = enabled || !!options.onAudit;
+  if (active) {
+    run(false, true);
+    // The first onAudit call is deferred until createEditor has returned, so the callback can use the editor instance.
+    queueMicrotask(notify);
+  }
+  // A function `subject` lives outside the editor (e.g. the host's subject input): poll it so the badge / onAudit follow it.
+  const SUBJECT_POLL_MS = 1000;
+  let lastSubject = subjectOf(cfg);
+  const poll = active && typeof cfg.subject === 'function'
+    ? setInterval(() => { const s = subjectOf(cfg); if (s !== lastSubject) { lastSubject = s; run(); } }, SUBJECT_POLL_MS)
+    : undefined;
 
   return {
     enabled,
@@ -174,7 +193,7 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
     counts: () => countAuditIssues(issues),
     /** Re-label after `setLocale` (messages are localized by auditDesign). */
     relocalize: () => run(true),
-    destroy: () => { clearTimeout(timer); badge.remove(); },
+    destroy: () => { destroyed = true; clearTimeout(timer); clearInterval(poll); badge.remove(); },
   };
 }
 export type Checks = ReturnType<typeof createChecks>;

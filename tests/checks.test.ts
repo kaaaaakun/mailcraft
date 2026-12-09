@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auditDesign, createBlock, createRow, createEditor, createMailcraft, createSampleDesign, locales, renderPlainText, type AuditIssue, type Design, type EditorInstance, type EditorOptions } from '../src';
 import { AUDIT_CODES } from '../src/core/audit';
+import { contrastRatio } from '../src/core/color';
+import { resolveTheme } from '../src/editor/theme';
 import { AUDIT_DEBOUNCE_MS } from '../src/editor/checks';
 import { PLAIN_TEXT_WIDTHS } from '../src/editor/preview';
 import { en } from '../src/i18n/en';
@@ -20,6 +22,21 @@ function flawed(): Design {
   if (btn?.type === 'button') btn.href = '';
   return d;
 }
+
+describe('theme: status colors', () => {
+  const panelOf = (t: ReturnType<typeof resolveTheme>) => t.vars['--mc-panel'];
+  for (const [name, input] of [['light', {}], ['dark', { mode: 'dark' }], ['dark brand', { mode: 'dark', brand: { normal: '#334155' } }], ['light brand', { brand: { normal: '#f5f0e8' } }]] as const) {
+    it(`${name}: ink >= 4.5:1 on panel and soft surface; text on the solid fill >= 4.5:1`, () => {
+      const t = resolveTheme(input as never);
+      for (const k of ['danger', 'warning', 'success']) {
+        const v = (s: string) => t.vars[`--mc-${k}${s}`];
+        expect(contrastRatio(v('-ink'), panelOf(t)), `${k} ink/panel`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(v('-ink'), v('-soft')), `${k} ink/soft`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(v('-contrast'), v('')), `${k} contrast/solid`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
+});
 
 describe('i18n: fix hints exist for every audit code', () => {
   it('en / ja have a ckFix-<code> hint for each code', () => {
@@ -97,13 +114,18 @@ describe('editor checks', () => {
     expect(sub.textContent).toContain(en['ckFix-subject-missing']);
     qa<HTMLButtonElement>('.mc-ck-item').find((i) => i.dataset.code === 'preheader-missing')!.click();
     expect(q('.mc-panel')!.dataset.view).toBe('body');
+    expect(document.activeElement?.getAttribute('data-field')).toBe('body.preheader'); // stable hook, not label text
   });
 
-  it('re-runs live (debounced) after edits and calls onAudit', () => {
+  it('re-runs live (debounced) after edits and calls onAudit; the first call comes after createEditor returns', async () => {
     vi.useFakeTimers();
     const seen: AuditIssue[][] = [];
-    mount({ onAudit: (i) => seen.push(i) });
-    expect(seen).toHaveLength(1); // initial run
+    let edInside: unknown = 'unset';
+    ed = createEditor(el, { design: flawed(), locale: 'en', onAudit: (i) => { seen.push(i); if (edInside === 'unset') edInside = typeof ed?.audit; } });
+    expect(seen).toHaveLength(0); // deferred
+    await Promise.resolve();
+    expect(seen).toHaveLength(1);
+    expect(edInside).toBe('function'); // the instance is usable inside the first callback
     const before = Number(badge().dataset.errors);
     const d = ed.getDesign();
     const btn = d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((b) => b.type === 'button');
@@ -113,9 +135,33 @@ describe('editor checks', () => {
     vi.advanceTimersByTime(AUDIT_DEBOUNCE_MS + 10);
     expect(Number(badge().dataset.errors)).toBe(before - 1);
     expect(seen).toHaveLength(2);
-    ed.audit(); // explicit calls do not trigger onAudit
     vi.advanceTimersByTime(AUDIT_DEBOUNCE_MS * 3);
     expect(seen).toHaveLength(2); // selection changes alone (same design) do not re-run
+    ed.audit(); // without overrides: an explicit run of the editor's checks -> onAudit
+    expect(seen).toHaveLength(3);
+    ed.audit({ subject: 'x' }); // with overrides: a one-off result, no onAudit
+    expect(seen).toHaveLength(3);
+  });
+
+  it('a function subject is polled: badge + onAudit follow the host field without a design edit', async () => {
+    vi.useFakeTimers();
+    let subject = '';
+    const seen: AuditIssue[][] = [];
+    mount({ audit: { subject: () => subject }, onAudit: (i) => seen.push(i) });
+    await Promise.resolve();
+    const has = () => seen[seen.length - 1].some((i) => i.code === 'subject-missing');
+    expect(has()).toBe(true);
+    const warnings = Number(badge().dataset.warnings);
+    subject = 'Autumn sale';
+    vi.advanceTimersByTime(1100);
+    expect(has()).toBe(false);
+    expect(Number(badge().dataset.warnings)).toBe(warnings - 1);
+  });
+
+  it('subject: undefined in audit() overrides keeps the configured subject; "" checks an empty one', () => {
+    mount({ audit: { subject: '' } });
+    expect(ed.audit({ subject: undefined }).some((i) => i.code === 'subject-missing')).toBe(true);
+    expect(ed.audit({ locale: 'ja', subject: undefined }).some((i) => i.code === 'subject-missing')).toBe(true);
   });
 
   it('subject as a function is read on every run; locale switch relocalizes', () => {

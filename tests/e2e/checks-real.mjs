@@ -130,5 +130,31 @@ const badgeData = (p) => p.$eval('[data-checks-badge]', (e) => ({ ...e.dataset, 
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- 4 severity colors meet WCAG AA in the light and dark themes
+for (const mode of ['light', 'dark']) {
+  const { p, ctx } = await fresh(flawed(), `?mode=${mode}`);
+  await tick(p, 600);
+  // contrast of an element's text color against its effective background (walks up through transparent backgrounds)
+  const contrastOf = (sel) => p.$$eval(sel, (els) => els.map((e) => {
+    const parse = (c) => { const m = c.match(/[\d.]+/g).map(Number); return { r: m[0], g: m[1], b: m[2], a: m.length > 3 ? m[3] : 1 }; };
+    let bg = null; for (let n = e; n && !bg; n = n.parentElement) { const c = parse(getComputedStyle(n).backgroundColor); if (c.a > 0.99) bg = c; }
+    const fg = parse(getComputedStyle(e).color);
+    const L = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+    const a = L(fg), b2 = L(bg || { r: 255, g: 255, b: 255 });
+    return +((Math.max(a, b2) + 0.05) / (Math.min(a, b2) + 0.05)).toFixed(2);
+  }));
+  const badge = await contrastOf('[data-checks-badge]');
+  const pills = await contrastOf('.mc-ck-count');
+  check(`4 ${mode}: badge text >= 4.5:1`, badge.every((r) => r >= 4.5), badge);
+  check(`4 ${mode}: count pills >= 4.5:1`, pills.length > 0 && pills.every((r) => r >= 4.5), pills);
+  await p.click('[data-checks-badge]'); await p.waitForSelector('.mc-ck'); await tick(p);
+  const titles = await contrastOf('.mc-ck-gtitle span:first-of-type');
+  const tab = await contrastOf('.mc-pv-tabcount');
+  check(`4 ${mode}: group titles >= 4.5:1`, titles.length > 0 && titles.every((r) => r >= 4.5), titles);
+  check(`4 ${mode}: tab count >= 4.5:1`, tab.every((r) => r >= 4.5), tab);
+  if (mode === 'dark') { await shot(p, '07-checks-dark'); await p.keyboard.press('Escape'); await tick(p); await shot(p, '08-badge-dark'); }
+  await ctx.close();
+}
+
 await b.close();
 console.log(fails ? `${fails} FAILED` : 'ALL PASS'); process.exit(fails ? 1 : 0);
