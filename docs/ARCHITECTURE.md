@@ -36,7 +36,10 @@ Design
 | `src/core/types.ts` | JSON スキーマ(型) |
 | `src/core/defaults.ts` | ブロック/行の初期値、サンプル |
 | `src/core/ops.ts` | 移動・複製・削除などの純粋関数(テスト容易) |
-| `src/core/render.ts` | JSON → メール HTML(DOM 不要、Node でも動く)。入力は `normalizeDesign` を通し、text ブロックは常に、Custom HTML ブロックは既定でサニタイズする(`renderHtml(d, { trustedHtml: true })` のときだけ html ブロックを素通し) |
+| `src/core/render.ts` | 書き出しの公開窓口(re-export のみ)。実装は `src/core/render/*` |
+| `src/core/render/document.ts` | `renderHtml`: JSON → メール HTML(DOM 不要、Node でも動く)。doctype・`<head>`・外枠テーブル。入力は `normalizeDesign` を通し、text ブロックは常に、Custom HTML ブロックは既定でサニタイズする(`renderHtml(d, { trustedHtml: true })` のときだけ html ブロックを素通し) |
+| `src/core/render/row.ts` | 1 行(列のテーブル)の HTML |
+| `src/core/render/block.ts` / `render/blocks/*.ts` | `renderBlockContent`(キャンバスと書き出しで共通)と、ブロック種ごとの HTML(1 種 1 ファイル) |
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式) |
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
@@ -157,7 +160,20 @@ Design
 
 ```bash
 npm run typecheck   # 型
-npm test            # core / editor smoke / D&D / theme / i18n / layout(jsdom)
+npm test            # core / editor smoke / D&D / theme / i18n / layout(jsdom)+ 書き出しのゴールデンテスト
 npm run build       # デモのビルド
 ```
+
+### 書き出し HTML のゴールデンテスト
+
+```
+tests/golden/fixtures/*.json  ─┐
+createSampleDesign('en'|'ja') ─┴─▶ renderHtml() ─▶ tests/golden/__output__/<name>.html と 1 バイト単位で比較
+                                        │
+                                        ├─ htmlProblems(): parse5 で WHATWG のパースエラー 0 件 / タグの開閉の釣り合い / <!--[if]--> と <![endif]--> の数
+                                        └─ サイズ < 102KB(Gmail のクリップ閾値)
+```
+
+- 出力を意図して変えたときは `npx vitest run tests/golden.test.ts -u` で更新し、`__output__/*.html` の差分を PR でレビューしてもらう。
+- 見た目の確認: `npm i --no-save playwright-core && node tests/e2e/export-shots.mjs` で `__output__` の HTML を Chromium で 700px / 600px / 375px 幅に描画し、`docs/images/export/*.png` に保存する(画像は `img.example.com` をローカルのプレースホルダ SVG に差し替えるのでネット不要)。
 ブラウザでの D&D は Playwright(headless Chromium)で確認済み。

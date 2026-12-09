@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "body": { "backgroundColor": "#f3f4f6", "contentBackgroundColor": "#ffffff", "contentWidth": 640, "fontFamily": "Georgia, 'Times New Roman', serif", "preheader": "" },
+  "rows": [
+    { "id": "r_two", "ratios": [1, 1], "backgroundColor": "#fef3c7", "padding": { "top": 12, "right": 12, "bottom": 12, "left": 12 }, "stackOnMobile": true,
+      "columns": [
+        { "id": "c_two_a", "blocks": [ { "id": "b_two_a", "type": "heading", "text": "Left half", "level": 2, "fontSize": 22, "color": "#92400e", "align": "left", "padding": { "top": 8, "right": 8, "bottom": 8, "left": 8 } } ] },
+        { "id": "c_two_b", "blocks": [ { "id": "b_two_b", "type": "text", "html": "<p style=\"margin:0\">Right half with <a href=\"https://example.com/a?x=1&amp;y=2\">a link</a>.</p>", "color": "#78350f", "fontSize": 15, "lineHeight": 1.5, "align": "left", "padding": { "top": 8, "right": 8, "bottom": 8, "left": 8 } } ] }
+      ] },
+    { "id": "r_12", "ratios": [1, 2], "backgroundColor": "", "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 }, "stackOnMobile": true,
+      "columns": [
+        { "id": "c_12_a", "blocks": [ { "id": "b_12_a", "type": "text", "html": "<p style=\"margin:0\">One third</p>", "color": "#333333", "fontSize": 14, "lineHeight": 1.6, "align": "center", "padding": { "top": 10, "right": 10, "bottom": 10, "left": 10 } } ] },
+        { "id": "c_12_b", "blocks": [ { "id": "b_12_b", "type": "text", "html": "<p style=\"margin:0\">Two thirds of the content width.</p>", "color": "#333333", "fontSize": 14, "lineHeight": 1.6, "align": "left", "padding": { "top": 10, "right": 10, "bottom": 10, "left": 10 } } ] }
+      ] },
+    { "id": "r_four", "ratios": [1, 1, 1, 1], "backgroundColor": "#e0f2fe", "padding": { "top": 8, "right": 8, "bottom": 8, "left": 8 }, "stackOnMobile": false,
+      "columns": [
+        { "id": "c_f1", "blocks": [ { "id": "b_f1", "type": "heading", "text": "1", "level": 3, "fontSize": 20, "color": "#0c4a6e", "align": "center", "padding": { "top": 6, "right": 6, "bottom": 6, "left": 6 } } ] },
+        { "id": "c_f2", "blocks": [ { "id": "b_f2", "type": "heading", "text": "2", "level": 3, "fontSize": 20, "color": "#0c4a6e", "align": "center", "padding": { "top": 6, "right": 6, "bottom": 6, "left": 6 } } ] },
+        { "id": "c_f3", "blocks": [] },
+        { "id": "c_f4", "blocks": [ { "id": "b_f4", "type": "heading", "text": "4", "level": 3, "fontSize": 20, "color": "#0c4a6e", "align": "center", "padding": { "top": 6, "right": 6, "bottom": 6, "left": 6 } } ] }
+      ] },
+    { "id": "r_21", "ratios": [2, 1], "backgroundColor": "", "padding": { "top": 16, "right": 16, "bottom": 16, "left": 16 }, "stackOnMobile": true,
+      "columns": [
+        { "id": "c_21_a", "blocks": [
+          { "id": "b_21_a1", "type": "heading", "text": "Wide column", "level": 2, "fontSize": 24, "color": "#111111", "align": "left", "padding": { "top": 0, "right": 10, "bottom": 6, "left": 0 } },
+          { "id": "b_21_a2", "type": "text", "html": "<p style=\"margin:0\">Text <b>bold</b> and <i>italic</i>.</p><ul><li>One</li><li>Two</li></ul>", "color": "#374151", "fontSize": 15, "lineHeight": 1.6, "align": "left", "padding": { "top": 0, "right": 10, "bottom": 0, "left": 0 } }
+        ] },
+        { "id": "c_21_b", "blocks": [
+          { "id": "b_21_b1", "type": "button", "text": "Go", "href": "https://example.com/go", "backgroundColor": "#16a34a", "color": "#ffffff", "borderRadius": 4, "fontSize": 15, "innerPaddingY": 10, "innerPaddingX": 20, "align": "center", "padding": { "top": 10, "right": 0, "bottom": 10, "left": 0 } }
+        ] }
+      ] }
+  ]
+}
