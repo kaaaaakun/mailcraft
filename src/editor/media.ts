@@ -145,6 +145,8 @@ export interface MemoryMediaOptions {
   initial?: MediaAsset[];
   /** Simulated upload time in ms (progress is reported in steps). Default 0. */
   latencyMs?: number;
+  /** Measure the natural size of uploads (needs a real browser; waits up to 1 s otherwise). Default true. */
+  measure?: boolean;
 }
 
 /**
@@ -180,7 +182,7 @@ export function createMemoryMediaAdapter(opts: MemoryMediaOptions = {}): MediaAd
       }
       const url = await readAsDataUrl(file);
       if (signal?.aborted) throw aborted();
-      const size = await measureImage(url, 1000);
+      const size = opts.measure === false ? undefined : await measureImage(url, 1000);
       const asset: MediaAsset = { id: `mem-${Date.now().toString(36)}-${++seq}`, url, name: file.name, size: file.size, type: file.type || undefined, createdAt: new Date().toISOString(), ...(size ?? {}) };
       assets.unshift(asset);
       return asset;

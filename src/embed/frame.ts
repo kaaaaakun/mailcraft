@@ -6,13 +6,14 @@
 import { BACKEND_METHODS, createBackend, type Backend, type BackendMethod } from './backend.js';
 import { isChannelId, Peer } from './protocol.js';
 import { MailcraftError } from './errors.js';
+import { createMediaProxy, MEDIA_FRAME_EVENTS, MEDIA_HOST_METHODS } from './media-proxy.js';
 import type { MailcraftSerializableOptions } from './types.js';
 
 export const FRAME_NAME_PREFIX = 'mailcraft:';
 /** Requests the host may send to the frame. */
 export const FRAME_METHODS = ['init', 'destroy', ...BACKEND_METHODS] as const;
 /** Requests the frame may send to the host. */
-export const HOST_METHODS = ['callback:image'] as const;
+export const HOST_METHODS = ['callback:image', ...MEDIA_HOST_METHODS] as const;
 /** Events the frame may send to the host. */
 export const FRAME_EVENTS = ['design:loaded', 'design:updated', 'layout:changed', 'history:changed'] as const;
 
@@ -56,6 +57,7 @@ export function startFrame(opts: StartFrameOptions): FrameHandle {
     container = document.body;
   }
   let backend: Backend | null = null;
+  let media: ReturnType<typeof createMediaProxy> | null = null;
   let resolveReady!: () => void;
   const ready = new Promise<void>((r) => { resolveReady = r; });
 
@@ -64,13 +66,19 @@ export function startFrame(opts: StartFrameOptions): FrameHandle {
     target: () => window.parent,
     origins,
     methods: FRAME_METHODS,
+    events: MEDIA_FRAME_EVENTS,
+    onEvent: (event, data) => { if (event === 'media:progress') media?.onProgress(data); },
     timeoutMs: opts.timeoutMs ?? 120_000,
     onRequest: (method, params) => {
       if (method === 'init') {
         if (backend) throw new Error('already initialized');
         const options = (typeof params.options === 'object' && params.options !== null ? params.options : {}) as MailcraftSerializableOptions;
+        // The host has a MediaAdapter: the editor gets a proxy to it (only the capabilities the host announced).
+        const caps = typeof params.media === 'object' && params.media !== null ? params.media as Record<string, unknown> : null;
+        media = caps ? createMediaProxy(peer, { delete: caps.delete === true, update: caps.update === true }) : null;
         backend = createBackend(container!, options, {
           emit: (event, data) => peer.emit(event, data),
+          media: media?.adapter,
           uploadImage: async (file) => {
             const res = await peer.request<{ url?: unknown }>('callback:image', { file });
             if (!res || typeof res.url !== 'string') throw new Error('image callback returned no url');
