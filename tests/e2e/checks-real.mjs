@@ -122,6 +122,21 @@ const badgeData = (p) => p.$eval('[data-checks-badge]', (e) => ({ ...e.dataset, 
   await tick(p, 600);
   check('3 ja badge label', (await badgeData(p)).label.includes('送信前チェック'));
   await shot(p, '05-badge-stacked-ja');
+  // stacked: the area scrolls; the badge must stay in view (sticky in the visible part of the canvas), not scroll away
+  const where = () => p.evaluate(() => {
+    const m = document.querySelector('.mc-main'), bd = document.querySelector('[data-checks-badge]').getBoundingClientRect();
+    const mr = m.getBoundingClientRect(), cv = document.querySelector('.mc-canvas-wrap').getBoundingClientRect();
+    return { layout: document.querySelector('.mc-root').dataset.layout, scrollTop: m.scrollTop, badgeTop: Math.round(bd.top), mainTop: Math.round(mr.top), mainBottom: Math.round(mr.bottom), canvasTop: Math.round(cv.top), canvasRight: Math.round(cv.right), badgeRight: Math.round(bd.right) };
+  });
+  const w0 = await where();
+  check('3 stacked: badge at the top-right of the canvas, not overlapping the strip above', w0.layout === 'stacked' && w0.badgeTop >= w0.canvasTop && w0.badgeRight <= w0.canvasRight + 1, w0);
+  await p.evaluate(() => { const m = document.querySelector('.mc-main'); m.scrollTop = Math.min(m.scrollHeight - m.clientHeight, 900); });
+  await tick(p);
+  const w1 = await where();
+  check('3 stacked: badge stays in view after scrolling into the email', w1.scrollTop > 200 && w1.badgeTop >= w1.mainTop && w1.badgeTop + 30 <= w1.mainBottom, w1);
+  await shot(p, '09-badge-stacked-scrolled');
+  await p.click('[data-checks-badge]'); await p.waitForSelector('.mc-ck'); await p.keyboard.press('Escape'); await tick(p);
+  await p.evaluate(() => { document.querySelector('.mc-main').scrollTop = 0; }); await tick(p);
   await p.click('[data-checks-badge]'); await p.waitForSelector('.mc-ck'); await tick(p);
   check('3 ja messages + fix hints', (await p.textContent('.mc-ck')).includes('直し方'));
   await shot(p, '06-checks-ja');

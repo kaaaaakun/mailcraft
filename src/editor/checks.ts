@@ -84,13 +84,24 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
   let destroyed = false;
   let notifying = false; // re-entrancy guard: onAudit is never invoked synchronously from inside itself
   let notified: string | null = null; // the issues last sent to onAudit (serialized), to notify only on real changes
-  const notify = () => {
+  // Follow-up notifications in a row (see below) are capped so a host that changes the result on every call cannot
+  // keep the microtask queue busy forever; the next edit / poll / audit() notifies normally again.
+  const MAX_FOLLOW_UPS = 3;
+  let followUps = 0;
+  const notify = (followUp = false) => {
     if (destroyed || notifying || !options.onAudit) return;
+    if (!followUp) followUps = 0;
     const sig = JSON.stringify(issues);
     if (sig === notified) return;
     notified = sig;
     notifying = true;
     try { options.onAudit(issues.map((i) => ({ ...i, params: { ...i.params } }))); } finally { notifying = false; }
+    // The callback may have changed the design and called audit(): that run updated `issues` (and cancelled the debounced
+    // run) while the guard suppressed its notification. Deliver the newer result right after this call returns.
+    if (!destroyed && JSON.stringify(issues) !== notified && followUps < MAX_FOLLOW_UPS) {
+      followUps++;
+      queueMicrotask(() => notify(true));
+    }
   };
   const keyOf = () => `${ctx.i18n.locale}|${subjectOf(cfg) ?? '\u0000'}|${JSON.stringify(store.design)}`;
 
@@ -184,7 +195,7 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
   if (active) {
     run(true);
     // The first onAudit call is deferred until createEditor has returned, so the callback can use the editor instance.
-    queueMicrotask(notify);
+    queueMicrotask(() => notify());
   }
   // A function `subject` lives outside the editor (e.g. the host's subject input): poll it so the badge / onAudit follow it.
   const SUBJECT_POLL_MS = 1000;
