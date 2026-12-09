@@ -1,0 +1,13 @@
+import { newCtx, normalizeBlock } from '../validate.js';
+import type { Block } from '../types.js';
+import { renderNormalizedBlock } from './blocks/index.js';
+import type { RenderOptions } from './shared.js';
+
+/**
+ * Inner HTML of a block (without the surrounding padding cell). Shared by the exporter and the editor canvas.
+ * Every field is coerced / validated first (see `normalizeBlock`), `text` HTML and the `html` block are sanitized.
+ */
+export function renderBlockContent(b: Block, opts: Pick<RenderOptions, 'trustedHtml'> = {}): string {
+  const nb = normalizeBlock(b, newCtx());
+  return nb ? renderNormalizedBlock(nb, !!opts.trustedHtml) : '';
+}
