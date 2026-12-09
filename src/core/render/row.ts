@@ -1,5 +1,6 @@
 import { esc } from '../safe.js';
 import type { Design, Row } from '../types.js';
+import type { BlockRegistry } from '../blocks/custom-types.js';
 import { renderNormalizedBlock } from './blocks/index.js';
 import { classAttr, type DarkSink } from './dark.js';
 import { MSO_FONT_CLASS, msoOnly } from './mso.js';
@@ -17,7 +18,7 @@ const TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
  *   fixed-width cells around the divs (`<!--[if mso]>`).
  * - `stackOnMobile: false`: a plain table with percentage cells (never stacks; works everywhere incl. Outlook).
  */
-export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkSink): string {
+export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkSink, reg?: BlockRegistry): string {
   const total = row.ratios.reduce((a, b) => a + b, 0) || 1;
   const inner = Math.max(1, d.body.contentWidth - row.padding.left - row.padding.right);
   const font = d.body.fontFamily;
@@ -27,7 +28,7 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
     const blocks = row.columns[ci].blocks
       .map((b) => {
         const width = Math.max(1, colPx[ci] - b.padding.left - b.padding.right);
-        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};">${renderNormalizedBlock(b, trustedHtml, { width, fontFamily: font, dark })}</td></tr>`;
+        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};">${renderNormalizedBlock(b, trustedHtml, { width, fontFamily: font, dark }, reg)}</td></tr>`;
       })
       .join('');
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${blocks || `<tr><td style="font-size:0;line-height:0;">&nbsp;</td></tr>`}</table>`;

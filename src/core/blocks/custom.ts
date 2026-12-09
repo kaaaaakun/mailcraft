@@ -1,0 +1,445 @@
+/**
+ * Custom blocks (ROADMAP Phase 3, stage 1): `defineBlocks([...])` turns plugin definitions into a `BlockRegistry` that is
+ * passed per editor / per render (`createEditor(el, { blocks })`, `renderHtml(d, { blocks })`, `renderPlainText`,
+ * `auditDesign`). Nothing is registered globally, so two editors (or tenants) on one page never see each other's blocks.
+ *
+ * Safety model (docs/PLUGINS.md):
+ *  - attrs are normalized from the declared `attributes` before `render` / `plainText` / `audit` see them;
+ *  - `render` returns `SafeHtml` built with `ctx.html\`...\`` (every interpolated value is escaped) and the ctx helpers;
+ *    plain strings are not accepted;
+ *  - the result is sanitized with the Custom HTML allow-list unless the HOST lists the type in `trustedBlocks`. Markup
+ *    that the sanitizer would remove but email clients need (Outlook conditional comments, VML buttons, dark-mode classes)
+ *    only comes from ctx helpers, as "islands" substituted after sanitizing, so plugins never write `<!--[if mso]>`;
+ *  - icons are a small allow-listed SVG subset (or a built-in icon name).
+ * Everything here is DOM-free (runs in Node). The render path only needs the `BlockRegistry` interface (custom-types.ts),
+ * so renderHtml-only bundles do not include this file.
+ */
+import { pad } from '../ids.js';
+import { classAttr } from '../render/dark.js';
+import { msoOnly, notMso } from '../render/mso.js';
+import { paddingCss, type ExportCtx } from '../render/shared.js';
+import { esc, isSafeColor, safeImgSrc, safeUrl } from '../safe.js';
+import { sanitizeHtml } from '../sanitize-html.js';
+import type { Align, ButtonBlock, CustomBlock, ImageBlock, Padding } from '../types.js';
+import { buttonBlock } from './button.js';
+import { ALIGNS, err, fColor, fieldReader, fNum, fStr, isObj, newCtx, type Ctx, type Obj } from './fields.js';
+import { imageBlock } from './image.js';
+import type { PlainTextEnv } from './types.js';
+import type { BlockRegistry, CompiledBlock, CustomAuditFinding, IconShape } from './custom-types.js';
+
+export type { BlockRegistry, CompiledBlock, CustomAuditFinding, IconShape } from './custom-types.js';
+
+/** A string, or one per language (`{ en: 'Countdown', ja: 'カウントダウン' }`). */
+export type LocalizedText = string | { readonly [lang: string]: string };
+
+/** Declared attribute. Values are coerced / clamped / allow-listed like the built-in blocks' fields. */
+export type AttributeSpec =
+  | { type: 'string'; default?: string; /** Default 5000 characters. */ maxLength?: number }
+  | { type: 'number'; default?: number; min?: number; max?: number; /** Round to an integer (default true). */ integer?: boolean }
+  | { type: 'boolean'; default?: boolean }
+  | { type: 'color'; default?: string; /** Allow '' (no color). */ allowEmpty?: boolean }
+  /** A link / image URL: http(s), mailto, tel, #, /path or {{merge_tag}}; anything else becomes the default. */
+  | { type: 'url'; default?: string }
+  | { type: 'enum'; options: readonly string[]; default?: string };
+
+export type Attrs = Record<string, string | number | boolean>;
+
+/** A control in the properties panel (labels are text, per language). `key` is the attribute it edits. */
+export type CustomPanelField =
+  | { kind: 'text' | 'url' | 'textarea'; key: string; label: LocalizedText; placeholder?: LocalizedText }
+  | { kind: 'number'; key: string; label: LocalizedText; min?: number; max?: number; step?: number }
+  | { kind: 'color'; key: string; label: LocalizedText }
+  | { kind: 'toggle'; key: string; label: LocalizedText }
+  | { kind: 'select'; key: string; label: LocalizedText; options: readonly (readonly [string, LocalizedText])[] }
+  | { kind: 'align'; key: string; label?: LocalizedText }
+  | { kind: 'hint'; text: LocalizedText };
+
+export interface CustomPanelSection {
+  /** Stable id (keeps the user's collapsed state). */
+  id: string;
+  title: LocalizedText;
+  fields: readonly CustomPanelField[];
+}
+
+/** Markup made only by `ctx.html` and the ctx helpers (plain strings are rejected). */
+export interface SafeHtml { readonly __mcSafe: true }
+
+export interface BoxOptions {
+  backgroundColor?: string;
+  color?: string;
+  /** Pixels; a number = all sides. */
+  padding?: number | Partial<Padding>;
+  align?: Align;
+  borderRadius?: number;
+  /** Colors in dark mode (export only). */
+  dark?: { backgroundColor?: string; color?: string };
+}
+export interface ButtonOptions {
+  text: string; href: string;
+  backgroundColor?: string; color?: string; borderRadius?: number; fontSize?: number;
+  paddingX?: number; paddingY?: number; align?: Align;
+  dark?: { backgroundColor?: string; color?: string };
+}
+export interface ImageOptions { src: string; alt: string; href?: string; widthPercent?: number; align?: Align }
+
+/** What `render` gets besides the attrs. */
+export interface CustomRenderCtx {
+  /** Tagged template: `ctx.html\`<p style="color:${color}">${text}</p>\``. Values are escaped; SafeHtml / arrays are inserted. */
+  html(strings: TemplateStringsArray, ...values: unknown[]): SafeHtml;
+  /** Escape for text or a quoted attribute. */
+  esc(v: unknown): string;
+  /** A safe link URL (http(s), mailto, tel, #, /path, {{merge_tag}}) or `fallback` (default '#'). Interpolate it with `html`. */
+  url(v: unknown, fallback?: string): string;
+  /** A safe image source (http(s), /path, {{merge_tag}}, raster data URL) or ''. */
+  imageSrc(v: unknown): string;
+  /** A validated CSS color or `fallback`. */
+  color(v: unknown, fallback: string): string;
+  /** The built-in, Outlook-proof button (VML for Outlook on export, dark-mode colors). */
+  button(o: ButtonOptions): SafeHtml;
+  /** The built-in image (pixel width for Outlook on export, optional link). */
+  image(o: ImageOptions): SafeHtml;
+  /** A full-width table cell with background / text color / padding / radius and dark-mode colors around `content`. */
+  box(o: BoxOptions, content: SafeHtml): SafeHtml;
+  /** Shown only by Outlook (Word engine) / hidden from it. */
+  mso(content: SafeHtml): SafeHtml;
+  notMso(content: SafeHtml): SafeHtml;
+  /** True when rendering the export (false on the editor canvas). */
+  readonly export: boolean;
+  /** Width in px available to the block (export: column width minus padding; canvas: content width). */
+  readonly width: number;
+  /** The email's validated font stack. */
+  readonly fontFamily: string;
+}
+
+export interface CustomPlainTextCtx {
+  readonly width: number;
+  /** One wrapped line. */
+  line(text: string): string[];
+  /** A heading in the configured style. */
+  heading(text: string, level?: 1 | 2 | 3): string[];
+  /** Inline "(url)" or a footnote marker, per the `links` option. */
+  link(href: string): string;
+  /** Sanitized rich HTML as wrapped paragraphs. */
+  paragraphs(html: string): string[];
+}
+
+export interface CustomAuditCtx {
+  /** Report a finding (shown as a `block-custom` issue; message is plain text). */
+  report(severity: 'error' | 'warning' | 'info', message: LocalizedText): void;
+  /** Audit language ("en", "ja"). */
+  readonly locale: string;
+}
+
+export interface CustomBlockDefinition<A extends Attrs = Attrs> {
+  /** Namespaced: `vendor/name` (lowercase letters, digits, dashes), e.g. "acme/countdown". */
+  type: string;
+  title: LocalizedText;
+  description?: LocalizedText;
+  /** Extra search words for the inserter and `/` (any language). */
+  keywords?: readonly string[];
+  /** A built-in icon name ("image", "button", "sparkle", ...) or 24x24 SVG content using path / circle / rect / line / polyline / polygon / ellipse. */
+  icon?: string;
+  /** Version of the attrs shape (default 1). Blocks saved with an older `v` go through `migrate` before use. */
+  version?: number;
+  migrate?(attrs: Record<string, unknown>, fromVersion: number): Record<string, unknown>;
+  attributes: { [K in keyof A]: AttributeSpec };
+  /** Padding of a new block (default 10px 20px). */
+  padding?: Partial<Padding>;
+  panel?: readonly CustomPanelSection[];
+  render(attrs: A, ctx: CustomRenderCtx): SafeHtml;
+  plainText?(attrs: A, ctx: CustomPlainTextCtx): string | readonly string[];
+  audit?(attrs: A, ctx: CustomAuditCtx): void;
+}
+
+export interface DefineBlocksOptions {
+  /**
+   * Types whose `render` output is NOT sanitized (decided by the host, never by the plugin). Only for plugins you wrote
+   * or audited: they can then emit any markup.
+   */
+  trustedBlocks?: readonly string[];
+}
+
+import { CUSTOM_TYPE_RE } from '../validate.js';
+export { CUSTOM_TYPE_RE };
+
+// ---- localized text ---------------------------------------------------------------------------------------------
+
+/** Exact locale (pt-BR) -> language (pt) -> en -> first one written. */
+export function pickText(v: LocalizedText | undefined, locale: string): string {
+  if (v === undefined || v === null) return '';
+  if (typeof v === 'string') return v;
+  const lang = locale.split('-')[0];
+  for (const k of [locale, lang, 'en']) if (typeof v[k] === 'string') return v[k];
+  const first = Object.values(v).find((x) => typeof x === 'string');
+  return first ?? '';
+}
+
+// ---- icons ------------------------------------------------------------------------------------------------------
+
+const ICON_TAGS = new Set(['path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse']);
+const ICON_ATTRS = new Set(['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'width', 'height', 'points', 'opacity', 'stroke-width', 'fill', 'stroke']);
+const ICON_VALUE = /^[0-9a-zA-Z .,\-+#%]*$/;
+const ICON_PAINT = /^(none|currentColor)$/;
+
+/** Parse an SVG fragment into allow-listed shapes; `null` if anything else is in it (scripts, handlers, hrefs, styles...). */
+export function parseIcon(svg: string): IconShape[] | null {
+  if (typeof svg !== 'string' || svg.length > 4000) return null;
+  const out: IconShape[] = [];
+  const re = /<([a-z]+)((?:\s+[a-z][a-z0-9-]*\s*=\s*"[^"<>]*")*)\s*\/>|(\s+)/gy;
+  let m: RegExpExecArray | null;
+  let pos = 0;
+  while (pos < svg.length) {
+    re.lastIndex = pos;
+    m = re.exec(svg);
+    if (!m) return null;
+    pos = re.lastIndex;
+    if (m[3]) continue;
+    if (!ICON_TAGS.has(m[1])) return null;
+    const attrs: Record<string, string> = {};
+    for (const a of m[2].matchAll(/([a-z][a-z0-9-]*)\s*=\s*"([^"]*)"/g)) {
+      const [, k, v] = a;
+      if (!ICON_ATTRS.has(k) || !ICON_VALUE.test(v)) return null;
+      if ((k === 'fill' || k === 'stroke') && !ICON_PAINT.test(v)) return null;
+      attrs[k] = v;
+    }
+    out.push({ tag: m[1], attrs });
+  }
+  return out.length && out.length <= 32 ? out : null;
+}
+
+// ---- attributes -------------------------------------------------------------------------------------------------
+
+const specDefault = (s: AttributeSpec): string | number | boolean => {
+  switch (s.type) {
+    case 'number': return s.default ?? (s.min !== undefined && s.min > 0 ? s.min : 0);
+    case 'boolean': return s.default ?? false;
+    case 'enum': return s.default ?? s.options[0];
+    default: return s.default ?? '';
+  }
+};
+
+function normAttr(c: Ctx, raw: Obj, key: string, s: AttributeSpec, path: string): string | number | boolean {
+  const d = specDefault(s);
+  switch (s.type) {
+    case 'string': {
+      const v = fStr(c, raw, key, path, d as string);
+      const max = s.maxLength ?? 5000;
+      if (v.length > max) { err(c, `${path}.${key}`, `longer than ${max} characters; cut`); return v.slice(0, max); }
+      return v;
+    }
+    case 'number': return fNum(c, raw, key, path, [s.min ?? -1e9, s.max ?? 1e9], d as number, s.integer !== false);
+    case 'boolean': {
+      const v = raw[key];
+      if (v === undefined) return d;
+      if (typeof v === 'boolean') return v;
+      err(c, `${path}.${key}`, 'expected a boolean');
+      return d;
+    }
+    case 'color': return fColor(c, raw, key, path, d as string, !!s.allowEmpty);
+    case 'url': {
+      const v = fStr(c, raw, key, path, d as string);
+      if (v === '' || safeUrl(v) || safeImgSrc(v)) return v.trim();
+      err(c, `${path}.${key}`, 'unsafe URL scheme; default used');
+      return d;
+    }
+    case 'enum': {
+      const v = raw[key];
+      if (v === undefined) return d;
+      if (typeof v === 'string' && s.options.includes(v)) return v;
+      err(c, `${path}.${key}`, `must be one of ${s.options.join(', ')}`);
+      return d;
+    }
+  }
+}
+
+// ---- SafeHtml ---------------------------------------------------------------------------------------------------
+
+/** Built per render call: owns the island table and the random token so attr values cannot forge islands. */
+class Builder {
+  readonly islands: string[] = [];
+  readonly token = `mcisl${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}x`;
+  readonly made = new WeakMap<object, string>();
+  safe(s: string): SafeHtml { const o = Object.freeze({ __mcSafe: true as const }); this.made.set(o, s); return o; }
+  str(v: unknown): string {
+    if (v === null || v === undefined || v === false) return '';
+    if (Array.isArray(v)) return v.map((x) => this.str(x)).join('');
+    if (typeof v === 'object' && this.made.has(v)) return this.made.get(v)!;
+    return esc(v);
+  }
+  /** Trusted markup: replaced after sanitizing. */
+  island(open: string, content?: SafeHtml, close = ''): SafeHtml {
+    const i = this.islands.push(open, close) - 2;
+    return this.safe(`${this.token}${i}_${content ? this.str(content) : ''}${this.token}${i + 1}_`);
+  }
+  finish(s: string): string {
+    return s.replace(new RegExp(`${this.token}(\\d+)_`, 'g'), (_, n: string) => this.islands[+n] ?? '');
+  }
+}
+
+const isInsideTag = (s: string) => s.lastIndexOf('<') > s.lastIndexOf('>');
+
+function renderCtx(bd: Builder, x: ExportCtx | undefined, width: number): CustomRenderCtx {
+  const box = (o: BoxOptions, content: SafeHtml) => {
+    const bg = isSafeColor(o.backgroundColor) ? o.backgroundColor.trim() : '';
+    const color = isSafeColor(o.color) ? o.color.trim() : '';
+    const p = typeof o.padding === 'number' ? pad(o.padding, o.padding, o.padding, o.padding) : { ...pad(0, 0, 0, 0), ...(o.padding ?? {}) };
+    for (const k of ['top', 'right', 'bottom', 'left'] as const) p[k] = Math.max(0, Math.min(200, Math.round(Number(p[k]) || 0)));
+    const align = ALIGNS.includes(o.align as Align) ? o.align : 'left';
+    const radius = Math.max(0, Math.min(100, Math.round(Number(o.borderRadius) || 0)));
+    const dk = o.dark && x ? x.dark.add({ backgroundColor: isSafeColor(o.dark.backgroundColor) ? o.dark.backgroundColor : undefined, color: isSafeColor(o.dark.color) ? o.dark.color : undefined }) : undefined;
+    const style = `${bg ? `background-color:${esc(bg)};` : ''}${color ? `color:${esc(color)};` : ''}padding:${paddingCss(p)};${radius ? `border-radius:${radius}px;` : ''}text-align:${align};`;
+    return bd.island(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td${classAttr(dk)} align="${align}"${bg ? ` bgcolor="${esc(bg)}"` : ''} style="${style}">`, content, '</td></tr></table>');
+  };
+  return {
+    html: (strings, ...values) => {
+      let s = strings[0];
+      values.forEach((v, i) => {
+        // SafeHtml (islands) only in text position: inside a tag it would break out of the attribute
+        if (v && typeof v === 'object' && bd.made.has(v) && isInsideTag(s)) throw new TypeError('mailcraft: SafeHtml cannot be used inside a tag or attribute');
+        s += bd.str(v) + strings[i + 1];
+      });
+      return bd.safe(s);
+    },
+    esc,
+    url: (v, fallback = '#') => safeUrl(v) || fallback,
+    imageSrc: (v) => safeImgSrc(v),
+    color: (v, fallback) => (isSafeColor(v) ? v.trim() : fallback),
+    button: (o) => {
+      const raw: Obj = { text: o.text, href: o.href, backgroundColor: o.backgroundColor, color: o.color, borderRadius: o.borderRadius, fontSize: o.fontSize, innerPaddingX: o.paddingX, innerPaddingY: o.paddingY, align: o.align, dark: o.dark };
+      const def = buttonBlock.create('b', {});
+      const c = newCtx();
+      const b = buttonBlock.normalize(fieldReaderOf(c, raw), { id: 'b', type: 'button', padding: def.padding }, def) as ButtonBlock;
+      return bd.island(buttonBlock.render(b, x, false));
+    },
+    image: (o) => {
+      const def = imageBlock.create('i', {});
+      const b = imageBlock.normalize(fieldReaderOf(newCtx(), { src: o.src, alt: o.alt, href: o.href ?? '', widthPercent: o.widthPercent, align: o.align }), { id: 'i', type: 'image', padding: def.padding }, def) as ImageBlock;
+      return bd.island(imageBlock.render(b, x, false));
+    },
+    box,
+    mso: (content) => bd.island(msoOnly(bd.str(content))),
+    notMso: (content) => bd.island(notMso(bd.str(content))),
+    export: !!x,
+    width,
+    fontFamily: x?.fontFamily ?? '',
+  };
+}
+
+const fieldReaderOf = (c: Ctx, o: Obj) => fieldReader(c, o, 'block');
+
+// ---- compile ----------------------------------------------------------------------------------------------------
+
+function fail(type: unknown, msg: string): never {
+  throw new TypeError(`mailcraft defineBlocks: ${typeof type === 'string' ? `"${type.slice(0, 80)}": ` : ''}${msg}`);
+}
+
+function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
+  if (!def || typeof def !== 'object') fail(undefined, 'a definition must be an object');
+  const { type } = def;
+  if (typeof type !== 'string' || !CUSTOM_TYPE_RE.test(type)) fail(type, 'type must be namespaced "vendor/name" (lowercase letters, digits, dashes)');
+  if (typeof def.render !== 'function') fail(type, 'render(attrs, ctx) is required');
+  if (!def.title || (typeof def.title !== 'string' && typeof def.title !== 'object')) fail(type, 'title is required');
+  if (!isObj(def.attributes)) fail(type, 'attributes must be an object');
+  for (const [k, s] of Object.entries(def.attributes)) {
+    if (!isObj(s) || !['string', 'number', 'boolean', 'color', 'url', 'enum'].includes(s.type as string)) fail(type, `attribute "${k}": unknown type`);
+    if (s.type === 'enum' && (!Array.isArray(s.options) || !s.options.length)) fail(type, `attribute "${k}": enum needs options`);
+  }
+  const version = Number.isInteger(def.version) && def.version! > 0 ? def.version! : 1;
+  let iconShapes: IconShape[] | null = null;
+  let iconName = 'sparkle';
+  if (typeof def.icon === 'string') {
+    if (/^[a-zA-Z]+$/.test(def.icon)) iconName = def.icon;
+    else if (!(iconShapes = parseIcon(def.icon))) fail(type, 'icon: only path / circle / rect / line / polyline / polygon / ellipse with geometry attributes are allowed');
+  }
+  const specs = Object.entries(def.attributes) as [string, AttributeSpec][];
+  const defaults = (): Attrs => Object.fromEntries(specs.map(([k, s]) => [k, specDefault(s)]));
+
+  /** Migrate (older `v`) and normalize. Never throws: a failing migrate keeps the stored attrs. */
+  const attrsOf = (b: CustomBlock, c: Ctx = newCtx(), path = 'block'): Attrs => {
+    let raw: Obj = isObj(b.attrs) ? b.attrs : {};
+    const from = typeof b.v === 'number' ? b.v : 1;
+    if (from < version && typeof def.migrate === 'function') {
+      try { const m = def.migrate(structuredClone(raw), from); if (isObj(m)) raw = m; } catch { err(c, `${path}.attrs`, 'migrate failed; attrs used as stored'); }
+    }
+    return Object.fromEntries(specs.map(([k, s]) => [k, normAttr(c, raw, k, s, `${path}.attrs`)]));
+  };
+
+  const html = (b: CustomBlock, x: ExportCtx | undefined, canvasWidth = 600): string => {
+    const bd = new Builder();
+    let out = '';
+    try {
+      const r = def.render(attrsOf(b) as never, renderCtx(bd, x, x?.width ?? canvasWidth));
+      if (!r || typeof r !== 'object' || !bd.made.has(r)) throw new TypeError('render must return ctx.html`...` (or a ctx helper result)');
+      out = bd.made.get(r)!;
+    } catch (e) {
+      if (typeof console !== 'undefined') console.error(`mailcraft: render of "${type}" failed`, e);
+      return '';
+    }
+    return bd.finish(trusted ? out : sanitizeHtml(out, 'html'));
+  };
+
+  return {
+    type, version, trusted,
+    title: def.title, description: def.description, keywords: [...(def.keywords ?? [])].filter((k) => typeof k === 'string'),
+    icon: iconShapes ?? iconName,
+    panel: def.panel ?? [],
+    attributes: def.attributes,
+    create: (id) => ({ id, type: type as CustomBlock['type'], padding: { ...pad(10, 20, 10, 20), ...(def.padding ?? {}) }, ...(version > 1 ? { v: version } : {}), attrs: defaults() }),
+    attrs: attrsOf,
+    html,
+    plainText(b, env) {
+      if (typeof def.plainText !== 'function') return [];
+      try {
+        const r = def.plainText(attrsOf(b) as never, {
+          width: env.width, line: env.line, link: env.link,
+          heading: (t, level = 2) => env.heading(t, level),
+          paragraphs: (h) => env.paras(h, 'rich'),
+        });
+        const lines = typeof r === 'string' ? env.line(r) : Array.isArray(r) ? r.filter((l) => typeof l === 'string') : [];
+        return lines.flatMap((l) => l.split(/\r?\n/));
+      } catch { return []; }
+    },
+    audit(b, locale) {
+      if (typeof def.audit !== 'function') return [];
+      const out: CustomAuditFinding[] = [];
+      try {
+        def.audit(attrsOf(b) as never, {
+          locale,
+          report: (severity, message) => { if (['error', 'warning', 'info'].includes(severity)) out.push({ severity, message: pickText(message, locale).slice(0, 500) }); },
+        });
+      } catch { /* a failing audit hook never breaks the checks */ }
+      return out;
+    },
+  };
+}
+
+/**
+ * Compile plugin block definitions into a registry for `createEditor({ blocks })`, `renderHtml(d, { blocks })`,
+ * `renderPlainText(d, { blocks })` and `auditDesign(d, { blocks })`. Throws a TypeError for an invalid definition or a
+ * duplicate type (a developer error: better at startup than a silently missing block).
+ */
+export function defineBlocks(defs: readonly CustomBlockDefinition<any>[], opts: DefineBlocksOptions = {}): BlockRegistry {
+  if (!Array.isArray(defs)) throw new TypeError('mailcraft defineBlocks: expected an array of block definitions');
+  const trusted = new Set(Array.isArray(opts.trustedBlocks) ? opts.trustedBlocks : []);
+  const map = new Map<string, CompiledBlock>();
+  for (const d of defs) {
+    const c = compile(d, false);
+    if (map.has(c.type)) fail(c.type, 'defined twice');
+    map.set(c.type, trusted.has(c.type) ? compile(d, true) : c);
+  }
+  return Object.freeze({
+    get: (type: string) => map.get(type),
+    types: () => [...map.keys()],
+    __mcRegistry: true as const,
+  });
+}
+
+/** Normalize a whole custom block (migrated + validated attrs, current `v`), e.g. before saving. Unknown types are returned as they are. */
+export function normalizeCustomBlock(b: CustomBlock, reg: BlockRegistry | undefined, c: Ctx = newCtx(), path = 'block'): CustomBlock {
+  const def = reg?.get(b.type);
+  if (!def) return b;
+  const { v: _v, ...rest } = b;
+  return { ...rest, ...(def.version > 1 ? { v: def.version } : {}), attrs: def.attrs(b, c, path) };
+}
+
+export type { PlainTextEnv };

@@ -42,7 +42,7 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
   const dark = createDarkSink(darkOn);
   const bodyCls = dark.add({ backgroundColor: d.body.dark?.backgroundColor });
   const contentCls = dark.add({ backgroundColor: d.body.dark?.contentBackgroundColor });
-  const rows = d.rows.map((r) => renderRow(r, d, trusted, dark)).join(nl);
+  const rows = d.rows.map((r) => renderRow(r, d, trusted, dark, opts.blocks)).join(nl);
 
   const ind = nl ? '  ' : '';
   const css = [
