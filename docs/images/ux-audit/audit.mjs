@@ -1,11 +1,13 @@
-// UX audit driver. Usage: OUT=dir node audit.mjs (from a dir with playwright-core resolvable via NODE_PATH)
+// UX audit driver (see docs/ROADMAP.md §3.1). Usage: copy to the repo root (so playwright-core resolves), then
+//   OUT=dir [CHROME=/path/to/chrome] node audit-tmp.mjs   (dev server on http://localhost:5199/)
+// Without CHROME, playwright-core's own Chromium is used (`npx playwright-core install chromium`).
 import { chromium } from 'playwright-core';
 import { mkdirSync, appendFileSync } from 'node:fs';
 const OUT = process.env.OUT; mkdirSync(OUT, { recursive: true });
 const BASE = 'http://localhost:5199/';
 const LOG = `${OUT}/audit-log.jsonl`;
 const log = (step, data = {}) => { const r = { ts: new Date().toISOString(), step, ...data }; appendFileSync(LOG, JSON.stringify(r) + '\n'); console.log(JSON.stringify(r)); };
-const b = await chromium.launch({ executablePath: process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell' });
+const b = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 const mk = async (vp, q = '', locale = 'ja-JP', keep = false) => {
   const ctx = await b.newContext({ viewport: vp, locale });
   const p = await ctx.newPage();
@@ -50,7 +52,7 @@ if (src && tgt) {
 }
 // 7. select text block & edit
 const tb = await p.$('.mc-block [data-editable]');
-if (tb) { await tb.click(); await p.waitForTimeout(200); await shot(p, '07-text-selected'); await (await p.$('.mc-block [data-editable]')).click(); await p.waitForTimeout(150); await shot(p, '08-text-editing'); log('text-select', { floatingFormatBar: await count(p, '.mc-rich, .mc-tool-btn'), panel: await p.evaluate(() => document.querySelector('.mc-panel')?.dataset.view) }); }
+if (tb) { await tb.click(); await p.waitForTimeout(200); await shot(p, '07-text-selected'); await (await p.$('.mc-block [data-editable]')).click(); await p.waitForTimeout(150); await shot(p, '08-text-editing'); log('text-select', { panelFormatButtons: await count(p, '.mc-rich, .mc-tool-btn'), panel: await p.evaluate(() => document.querySelector('.mc-panel')?.dataset.view) }); }
 // 9. select image block
 const img = await p.$('.mc-block img');
 if (img) { await img.click(); await p.waitForTimeout(200); await shot(p, '09-image-selected'); log('image-panel', { fields: await p.$$eval('.mc-panel .mc-field-label', (els) => els.map((e) => e.textContent.trim())) }); }

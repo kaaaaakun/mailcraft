@@ -1,8 +1,20 @@
 # 🗺️ Mailcraft ロードマップ — 「Unlayer を置き換えられる」×「メール版 WordPress」
 
 > 作成: 2026-12-10 / 状態: **提案(🟡 オーナー未承認)**。この文書は計画であり、ここに書いた API 名・PR 名はすべて仮です。
-> 実装に入る前に、各フェーズの「オーナー判断」欄を確認してください(WORKFLOW.md §7)。
-> 前提: open PR **#10**(エディタ操作の修正・a11y)と **#8**(ブランドカラー)はマージ済みとみなします。
+> 実装に入る前に、§7「オーナー判断が必要な論点」を確認してください(設計判断は WORKFLOW.md §7、運用上の確認範囲は WORKFLOW.md §6)。
+> 前提: PR **#10**(エディタ操作の修正・a11y)はマージ済みとみなします(#8 ブランドカラー・#9 レンダラ堅牢化はマージ済み)。
+
+### 進捗状況(2026-12-10 時点)
+
+| 状態 | 項目 |
+| --- | --- |
+| ✅ マージ済み | #7 作業規約 / #8 ブランドカラー / #9 レンダラ堅牢化・検証 / #11 デザイン要件 / #13 本ロードマップ初版 |
+| 🔄 レビュー中 | #10 エディタ操作の修正・a11y |
+| 🚧 着手中(別エージェント) | **Phase 2 グループ A**: 0-6 split-render → 2-1 golden → 2-2 export-outlook → 2-5 export-dark-mode → 2-6 export-options(`src/core/render*` を所有) |
+| 🚧 着手中(別エージェント) | **埋め込み SDK** `feat/embed-sdk`(Unlayer 互換の初期化・iframe 埋め込み・postMessage ブリッジ)。§5 Phase 7 の 7-0 |
+| ⏳ 未着手 | 上記以外 |
+
+> 着手中の項目が所有するファイル(`src/core/render*`、埋め込み SDK の新規ファイル)を他の PR で触らないこと。
 
 ## 目次
 
@@ -148,12 +160,14 @@
 
 ### 3.1 方法
 
-- 対象: PR #10 の head(`917f0f6`、#10 マージ後の UI に相当)を `npx vite --port 5199` で起動。
+- 対象: PR #10 の監査時点の head(`917f0f6`、#10 マージ後の UI に相当)を `npx vite --port 5199` で起動。
+  注: これは現在の #10 head(`26d80cc`)ではなく、#9(レンダラ堅牢化)と #8(ブランドカラー)も含みません。UI の傾向をつかむための監査で、細部は現在の main と異なる場合があります。
 - 操作: `playwright-core` + headless Chromium で自動操作し、スクリーンショットと JSON Lines ログを保存。
   スクリプトは [`docs/images/ux-audit/audit.mjs`](images/ux-audit/audit.mjs)、ログは [`audit-log.jsonl`](images/ux-audit/audit-log.jsonl)(1 操作 = 1 行)。
+  ログの `text-select.panelFormatButtons` は **右パネルの書式ボタン** の数です(浮動バーではありません。初版では `floatingFormatBar` という誤解を招く名前だったため改名)。
 - 画面幅: 1440 / 1024 / 768 / 390px、ロケール ja、ライト / ダーク。
 
-再現手順:
+再現手順(Chromium は `npx playwright-core install chromium` で入れるか、`CHROME=/path/to/chrome` で指定):
 
 ```bash
 npm ci && npm i --no-save playwright-core
@@ -172,6 +186,7 @@ fuser -k 5199/tcp                          # 停止 (pkill -f は使わない)
 | 03 | 「テキスト」をクリックで追加 | ![](images/ux-audit/03-add-text-click.png) |
 | 04 | テキスト内で `/画像` と入力(何も起きない) | ![](images/ux-audit/04-slash-attempt.png) |
 | 05 | ボタンをドラッグ中(挿入線) | ![](images/ux-audit/05-dnd-indicator.png) |
+| 06 | ドロップ後(紺の行に既定の青ボタン) | ![](images/ux-audit/06-dnd-dropped.png) |
 | 08 | テキスト編集中(書式は右パネル) | ![](images/ux-audit/08-text-editing.png) |
 | 10 | ボタン選択時のプロパティ | ![](images/ux-audit/10-button-selected.png) |
 | 12 | 「モバイル」切替(編集キャンバスが狭くなるだけ) | ![](images/ux-audit/12-mobile-preview-mode.png) |
@@ -230,7 +245,7 @@ flowchart LR
 
 - Phase 1 と Phase 2 は **触るファイルが違う**(1 = `src/editor/*`、2 = `src/core/render*`)ので、Phase 0 の後は **並列** に進められます。
 - Phase 5(メディア)は要件書 [`docs/requirements/image-storage.md`](requirements/image-storage.md) が先行しており、ライブラリ側 API の PR は Phase 3 を待たずに着手可能です(ただし `panel.ts` の画像欄を触るため 1-4 とは順番を調整)。
-- 4・5・6 は互いに並列にできます(所有ファイルを分ける。§6)。
+- 4・5・6 は **大半を並列** にできます。ただし `src/core/types.ts` を触る 4-1 / 4-3 / 4-6 / 5-1 / 6-3 だけは 1 本ずつ順番に入れます(§6.2)。
 
 ### 4.1 目標アーキテクチャ(Phase 3 完了時点)
 
@@ -274,8 +289,8 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- | --- |
 | 0-1 | `chore/eslint` | ESLint(flat config + typescript-eslint の type-aware ルール)を devDependency で導入。`npm run lint` を追加 | `package.json`, `package-lock.json`, `eslint.config.js`(新), 既存の違反修正は **自動修正できる範囲のみ** | #8 #10 マージ | `npm run lint` が 0 error。ランタイム依存は 0 のまま(`dependencies` 無し)。CI への追加は 0-4 で行う | G0-A |
 | 0-2 | `chore/ts-stricter` | `noUncheckedIndexedAccess` / `exactOptionalPropertyTypes` / `noImplicitOverride` / `noFallthroughCasesInSwitch` を有効化し、出た型エラーを直す | `tsconfig.json`, `src/core/*`(型修正のみ) | 0-1 | typecheck 通過。`src/core` の公開型(`dist/index.d.ts`)に互換性のない変更が無い | G0-A(0-1 の後) |
-| 0-3 | `refactor/split-editor` | `editor.ts`(約 860 行)を `canvas.ts` / `dnd.ts` / `keyboard.ts` / `selection.ts` / `sidebar.ts` / `focus.ts` に分割。ロジックは移動のみ | `src/editor/editor.ts` → 新ファイル群 | 0-1 | 既存の jsdom テスト・`tests/e2e/*-real.mjs` が全て無変更で通る。`editor.ts` は 250 行以下 | G0-B(単独で先に) |
-| 0-4 | `chore/ci-lint-e2e` | CI に `npm run lint` を追加。E2E 用の共通ヘルパー(`tests/e2e/lib.mjs`: ブラウザパス解決・JSON Lines ログ・スクショ)と `npm run e2e` | `.github/workflows/ci.yml`, `tests/e2e/lib.mjs`(新), `package.json` scripts | 0-1 | CI 緑。e2e スクリプトが `CHROME` / `BASE_URL` を共通で受け取る。**ワークフロー変更なのでオーナー確認**(権限・シークレットは追加しない) | G0-C |
+| 0-3 | `refactor/split-editor` | `editor.ts`(約 860 行)を `canvas.ts` / `dnd.ts` / `keyboard.ts` / `selection.ts` / `sidebar.ts` / `toolbar.ts` / `focus.ts` に分割。ロジックは移動のみ | `src/editor/editor.ts` → 新ファイル群 | 0-1 | 既存の jsdom テスト・`tests/e2e/*-real.mjs` が全て無変更で通る。`editor.ts` は 250 行以下 | G0-B(単独で先に) |
+| 0-4 | `chore/ci-lint-e2e` | CI に `npm run lint` を追加。E2E 用の共通ヘルパー(`tests/e2e/lib.mjs`: ブラウザパス解決・JSON Lines ログ・スクショ)と `npm run e2e` | `.github/workflows/ci.yml`, `tests/e2e/lib.mjs`(新), `package.json` scripts | 0-1 | CI 緑。e2e スクリプトが `CHROME` / `BASE_URL` を共通で受け取る。ワークフロー変更の確認範囲は WORKFLOW.md §6 に従う。`permissions:` の拡大・シークレットの追加はしない | G0-C |
 | 0-5 | `refactor/split-styles` | `styles.css` を役割別に分割(REQUIREMENTS-design.md の P4 と同一) | `src/editor/styles.css` → `src/editor/styles/*.css` | — | 見た目のピクセル差分なし(e2e のスクショ比較) | G0-C |
 | 0-6 | `refactor/split-render` | `render.ts` を `render/document.ts` / `render/row.ts` / `render/blocks/*.ts` に分割(出力文字列は 1 バイトも変えない) | `src/core/render.ts` → `src/core/render/*` | 0-2 | サンプル + fixture の `renderHtml` 出力がスナップショットと完全一致 | G0-B と並列可(core のみ) |
 | 0-7 | `refactor/block-registry-internal` | ブロックごとの分岐(`BLOCK_ICON` / `BLOCK_LABEL` / panel の switch / render の switch / defaults / validate)を **内部の登録表** に集約。公開はまだしない | `src/core/registry.ts`(新), `src/core/defaults.ts`, `src/core/validate.ts`, `src/editor/panel.ts` の分岐部分, `src/editor/icons.ts` | 0-3, 0-6 | 新しいブロック種を追加するのに触るファイルが「1 ファイル + 登録 1 行」になる。全テスト通過 | 単独 |
@@ -299,7 +314,7 @@ flowchart LR
 | 1-1 | `feat/block-inserter` | ブロック間・空の列・行間にホバーで出る **`+` ボタン** と、検索付きの **挿入ポップオーバー**(ブロック / 行レイアウト / 将来のパターン タブ)。クリック追加は「選択中ブロックの直後」に入れ、追加後は **スクロールして選択** | `src/editor/inserter.ts`(新), `src/editor/canvas.ts`(`+` の差し込み), `styles/inserter.css`(新), i18n キー追加 | 0-3, 0-5, 0-7 | マウスだけ・キーボードだけ(`Tab`→`Enter`、矢印で候補選択、`Esc` で閉じる)の両方で 7 種のブロックと 1〜4 列の行を挿入できる。390px でも挿入位置が画面内に表示される(U1, U2)。e2e 追加 | G1-A |
 | 1-2 | `feat/slash-command` | テキスト / 見出しの **空行で `/`** を打つと 1-1 のポップオーバーを開き、`/ima` のように絞り込み → Enter で **その位置でブロックを分割して挿入** | `src/editor/richtext.ts`, `src/editor/inserter.ts`(API 追加のみ) | 1-1 | IME 変換中は発火しない。`/` の後に Esc で文字がそのまま残る。日本語(`/がぞう` → 画像)でも検索できる | G1-A(1-1 の後) |
 | 1-3 | `feat/history-labels` | undo の各ステップに **ラベル**(「ボタンを追加」「行を削除」)を付け、ツールバーの undo/redo の tooltip と **履歴ポップオーバー**(一覧からその時点へ戻る)に出す。`onChange` に加え `onHistoryChange` を追加 | `src/core/store.ts`, `src/editor/toolbar.ts`(0-3 で分離した部分), i18n | 0-3 | 100 ステップの上限・800ms の coalesce を維持。ラベルは en / ja 両方。既存 API 互換 | G1-B |
-| 1-4 | `feat/text-toolbar` | テキスト選択時の **浮動書式バー**(B / I / U / リンク / 文字色 / 揃え / マージタグ挿入の差し込み口)。リンクは `window.prompt` をやめ **ポップオーバー**(URL 検証メッセージ、新しいタブ、解除)。空のテキストは **プレースホルダ表示**(本文に初期文言を入れない) | `src/editor/text-toolbar.ts`(新), `src/editor/richtext.ts`, `src/editor/panel.ts` の書式セクション(削除 or 縮小), `src/core/defaults.ts` の初期文言, `styles/text-toolbar.css` | 0-3, 0-5 | ツールバーはブロック外にはみ出さず、スクロールで追従。キーボード(`Ctrl+B/I/U/K`)対応。プレースホルダ文字は書き出し HTML に出ない(U3, U4) | G1-B |
+| 1-4 | `feat/text-toolbar` | テキスト選択時の **浮動書式バー**(B / I / U / リンク / 文字色 / 揃え / マージタグ挿入の差し込み口)。リンクは `window.prompt` をやめ **ポップオーバー**(URL 検証メッセージ、新しいタブ、解除)。空のテキストは **プレースホルダ表示**(本文に初期文言を入れない) | `src/editor/text-toolbar.ts`(新), `src/editor/richtext.ts`, `src/editor/panel.ts` の書式セクション(削除 or 縮小), 初期文言(実体は `src/i18n/{en,ja}.ts` の `defaultText`。`createBlock` が受け取る), `styles/text-toolbar.css` | 0-3, 0-5 | ツールバーはブロック外にはみ出さず、スクロールで追従。キーボード(`Ctrl+B/I/U/K`)対応。プレースホルダ文字は書き出し HTML に出ない(U3, U4) | G1-B |
 | 1-5 | `feat/preview-iframe` | プレビューを **書き出し HTML を iframe(`sandbox`)で表示** する方式に変更。幅プリセット(デスクトップ 600+ / タブレット / モバイル 375)、**ダーク表示シミュレーション**、プレーンテキスト表示タブ(2-3 の後)、HTML サイズ表示(102KB 警告) | `src/editor/preview.ts`(新), `src/editor/toolbar.ts`, `styles/preview.css` | 0-3, 0-5 | モバイル幅で `stackOnMobile` の行が縦積みになることを iframe 内で確認できる(U6)。iframe は `sandbox` で script 不可 | G1-C |
 | 1-6 | `feat/list-view` | **リストビュー**(行 → 列 → ブロックのツリー)とステータスバーの **パンくず**。ツリーで選択・ドラッグ並べ替え・名前表示 | `src/editor/list-view.ts`(新), `src/editor/statusbar.ts`(新), `styles/list-view.css` | 0-3, 0-5 | キーボードで WAI-ARIA tree として操作できる。キャンバスとの選択同期(U8) | G1-C |
 | 1-7 | `feat/clipboard-shortcuts` | ブロック / 行の **コピー&ペースト**(`Ctrl+C/V`、Design JSON 断片をクリップボードへ。別エディタ間でも可)、`Ctrl+D` 複製、`?` で **ショートカット一覧** | `src/editor/keyboard.ts`, `src/editor/shortcuts-help.ts`(新) | 0-3 | 貼り付けたブロックは ID を振り直し、`normalizeDesign` を通る(不正 JSON を拒否)。テキスト編集中は通常のコピペ | G1-A と並列可(keyboard.ts のみ) |
@@ -309,7 +324,7 @@ flowchart LR
 ```
  Phase 0 完了
    │
-   ├─ G1-A: 1-1 inserter ──> 1-2 slash        (+ 1-7 clipboard は keyboard.ts のみで並列)
+   ├─ G1-A: 1-1 inserter ──> 1-2 slash (1-4 のマージ後: richtext.ts)   (+ 1-7 clipboard は keyboard.ts のみで並列)
    ├─ G1-B: 1-3 history ──> 1-9 revisions      1-4 text-toolbar (別ファイル)
    ├─ G1-C: 1-5 preview-iframe   1-6 list-view
    └─ G1-D: 1-8 layout-touch
@@ -338,7 +353,7 @@ flowchart LR
 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 3-1 | `feat/register-block` | 0-7 の登録表を公開: `registerBlock({ type, title, icon, category, defaults, render, validate, controls, keywords, i18n })`。Design JSON を `version: 2` にし **未知のブロックを捨てずに保持**(マイグレーション `1 → 2`) | `src/core/registry.ts`, `src/core/types.ts`, `validate.ts`, `schema.ts`, `src/index.ts` | Phase 0・2-1 | カスタムブロックがパレット・`/`・`+`・書き出し・監査に自動で出る。未登録の type を読み込んでも消えない(安全なプレースホルダ表示)。`render` の戻り値もサニタイズ可能(オプション) | G3-A |
+| 3-1 | `feat/register-block` | 0-7 の登録表を公開: `registerBlock({ type, title, icon, category, defaults, render, validate, controls, keywords, i18n })`。Design JSON を `version: 2` にし **未知のブロックを捨てずに保持**(マイグレーション `1 → 2`) | `src/core/registry.ts`, `src/core/types.ts`, `validate.ts`, `schema.ts`, `src/index.ts` | Phase 0・2-1・1-1・1-2(`+` / `/` に出すため) | カスタムブロックがパレット・`/`・`+`・書き出し・監査に自動で出る。未登録の type を読み込んでも消えない(安全なプレースホルダ表示)。`render` の戻り値もサニタイズ可能(オプション) | G3-A |
 | 3-2 | `feat/property-controls` | プロパティ部品を公開: `color` / `number` / `align` / `text` / `url` / `select` / `toggle` / `image` / `padding`。`registerControl(name, factory)` で独自エディタ(Unlayer の custom property editor 相当) | `src/editor/controls/*.ts`(panel.ts から抽出), `src/editor/panel.ts` | 0-7 | 組み込みブロックのパネルもこの部品だけで組まれている | G3-A(3-1 と別ファイル) |
 | 3-3 | `feat/hooks` | `addFilter` / `addAction`(`@wordpress/hooks` と同じ考え方、依存なしの自作): `render.block`, `render.document`, `editor.blockAdded`, `palette.items`, `audit.checks` など | `src/core/hooks.ts`(新), 呼び出し点(1 行ずつ) | 3-1 | フィルタの例外はエディタを落とさず `onError` へ。優先度順に実行 | G3-B |
 | 3-4 | `feat/plugin-bundle` | `createEditor({ plugins: [ { name, blocks, controls, filters, messages } ] })` でまとめて登録。プラグインの i18n 辞書をマージ | `src/editor/plugins.ts`(新), `src/i18n/index.ts` | 3-1〜3-3 | サンプルプラグイン(例: 「カウントダウン画像」)を `demo/` に同梱し e2e で確認 | 単独 |
@@ -364,7 +379,7 @@ flowchart LR
 | 5-1 | `feat/image-storage-api` | `src/editor/storage/*`(新), `src/core/types.ts`(`assetId` 任意項目), `src/index.ts` | #9 #10(済), 1-4 との順番調整(`panel.ts` の画像欄) | G5-A |
 | 5-2 | `feat/image-storage-server` | `server/` のみ(参考サーバー + MinIO compose + 適合スイート) | なし | **G5-A と並列(server/ のみ)** |
 | 5-3 | `feat/image-library-modal` | `src/editor/media-library.ts`(新), i18n, `demo/` | 5-1 | 単独 |
-| 5-4 | `ci/minio-e2e` | `.github/workflows/*`(非必須ジョブ、オーナー承認済み) | 5-2 | 単独 |
+| 5-4 | `ci/minio-e2e` | `.github/workflows/*`(非必須ジョブ、オーナー承認済み。`ci/` 接頭辞が WORKFLOW.md §1 に無い間は `chore/minio-e2e` とする) | 5-2 | 単独 |
 | 5-5 | `feat/image-editor` | 切り抜き・リサイズ・フォーカルポイント(canvas で処理しアップロード経路に流す) | 5-3 | 単独(将来) |
 
 ### Phase 6 — マージタグ・表示条件・特殊リンク
@@ -381,7 +396,8 @@ flowchart LR
 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 7-1 | `feat/react-wrapper` | `mailcraft/react`: `<MailcraftEditor ref onReady onChange design … />`。React は **peerDependency**(コアは依存 0 のまま) | `packages/react/*`(新) または `src/react/*` + 別エントリ, `vite.config.ts`, `package.json` exports | 3-4 | StrictMode の二重マウントで二重生成しない。SSR で import しても落ちない | G7-A |
+| 7-0 | `feat/embed-sdk` 🚧 | **着手中(別エージェント)**。Unlayer 互換の初期化 API(`init` 相当)、iframe 埋め込み、postMessage ブリッジ(`loadDesign` / `exportHtml` / イベント) | SDK の新規ファイル(詳細は当該 PR) | — | 当該 PR の受け入れ条件に従う。7-1 はこの SDK の上に乗せる | 単独 |
+| 7-1 | `feat/react-wrapper` | `mailcraft/react`: `<MailcraftEditor ref onReady onChange design … />`。React は **peerDependency**(コアは依存 0 のまま) | `packages/react/*`(新) または `src/react/*` + 別エントリ, `vite.config.ts`, `package.json` exports | 3-4, 7-0 | StrictMode の二重マウントで二重生成しない。SSR で import しても落ちない | G7-A |
 | 7-2 | `feat/headless-entry` | `mailcraft/core`(DOM 不要: `renderHtml` / `renderText` / `validateDesign` / `auditDesign` / registry)を別エントリで | `package.json` exports, `vite.config.ts` | 2-4 | Node 単体で import でき、`document` を参照しない(テストで保証) | G7-A(7-1 と exports を共有するので順番) |
 | 7-3 | `feat/mcp-server` | MCP サーバー(`tools/mcp/`): `create_design` / `add_block` / `update_block` / `render_html` / `audit_design` / `list_blocks`。`designJsonSchema` と `docs/for-ai.md` を流用 | `tools/mcp/*`(新) | 7-2 | Claude 等から「ニュースレターを作って」→ 監査 0 エラーの HTML まで到達。サーバーはキー等を持たない | G7-B |
 | 7-4 | `feat/ai-hooks` | エディタ内 AI は **ホスト提供のコールバック** で: `ai: { rewrite(text, tone), altText(imageUrl), generateSection(prompt) }`。ベンダー非依存 | `src/editor/ai.ts`(新), `text-toolbar.ts`(メニュー追加) | 1-4 | 未指定なら UI を出さない。生成結果は必ず `normalizeDesign` / サニタイザを通る | G7-B |
@@ -398,7 +414,8 @@ flowchart LR
 | | 0-3 split-editor | 0-5 split-styles | 0-6 split-render | 1-1 inserter | 1-3 history | 1-4 text-toolbar | 1-5 preview | 1-6 list-view | 1-8 layout-touch | 2-2 outlook | 2-3 plaintext | 2-4 audit |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | **0-3** | — | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ✅ | ✅ | ⚠️(UI 部) |
-| **1-1** | | | | — | ✅ | ⚠️ `canvas.ts` を少し共有(後発が merge) | ✅ | ✅ | ⚠️ `dnd` | ✅ | ✅ | ✅ |
+| **1-1** | | | | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **1-2** | | | | ⚠️ 1-1 に依存 | ✅ | ⚠️ `richtext.ts` を共有 → 1-4 の後 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **1-4** | | | | | ✅ | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **2-2** | | | | | | | | | | — | ✅ | ✅ |
 
@@ -407,11 +424,15 @@ flowchart LR
 ```
  波 1 (Phase 0): [0-1 eslint] → 並列 { 0-2 ts-stricter , 0-3 split-editor , 0-5 split-styles }
  波 2          : 並列 { 0-4 ci-lint-e2e , 0-6 split-render } → 0-7 block-registry-internal
+ ※ Phase 2 グループ A(0-6 → 2-1 → 2-2 → 2-5 → 2-6)は 🚧 別エージェントが着手中。下の波ではその順番を前提にしている
  波 3 (P1+P2)  : 並列 { 1-1 inserter , 1-3 history , 1-5 preview , 2-1 golden }
- 波 4          : 並列 { 1-2 slash , 1-4 text-toolbar , 1-6 list-view , 2-2 outlook , 2-3 plaintext }
- 波 5          : 並列 { 1-7 clipboard , 1-8 layout-touch , 1-9 revisions , 2-4 audit , 2-5 dark }
+ 波 4          : 並列 { 1-4 text-toolbar , 1-6 list-view , 2-2 outlook , 2-3 plaintext }
+ 波 5          : 並列 { 1-2 slash (1-4 の後: richtext.ts) , 1-7 clipboard , 1-8 layout-touch , 1-9 revisions , 2-4 audit , 2-5 dark }
+ 波 5b         : 2-6 export-options (2-5 の後: render/document.ts)
  波 6 (P3)     : 3-1 register-block ‖ 3-2 controls → 3-3 hooks → 3-4 plugins → 並列 { 3-5 blocks-* … }
- 波 7 (P4-6)   : 並列 { 4-x (G4-A/B/C) , 5-x (image-storage) , 6-x (G6-A/B) }
+ 波 7 (P4-6)   : 並列 { 4-2 patterns , 4-4 gallery , 4-5 style-variations , 5-2 server , 5-3 media-modal , 6-1 merge-tags , 6-2 special-links , 6-4 send-test }
+               + 直列(src/core/types.ts を触る): 4-1 global-styles → 4-3 synced → 4-6 locking → 5-1 storage-api → 6-3 conditions
+                 (順番は入れ替えてよいが、同時に 2 本を開かない。前の PR のマージ後に origin/main を merge してから着手)
  波 8 (P7)     : 7-1 react → 7-2 headless ‖ 7-3 mcp ‖ 7-4 ai-hooks
 ```
 
@@ -424,7 +445,7 @@ flowchart LR
 | `src/editor/icons.ts` | アイコン追加は末尾に追記のみ |
 | `src/core/types.ts` / `validate.ts` / `schema.ts` | フィールド追加は **任意項目** で。同時に 2 つの PR で触らない(Phase 4・6 は順番に) |
 | `README.md` / `docs/ARCHITECTURE.md` | 自分の節だけ編集。目次の並べ替えをしない |
-| `.github/workflows/*` | オーナー確認が必要(WORKFLOW.md §7) |
+| `.github/workflows/*` | 確認範囲は WORKFLOW.md §6 に従う。`permissions:` の拡大・シークレットの追加はしない。同時に 2 本の PR で同じワークフローを触らない |
 
 ---
 
@@ -523,3 +544,4 @@ flowchart LR
 | 日付 | 内容 |
 | --- | --- |
 | 2026-12-10 | 初版(機能ギャップ表、UX 監査、Phase 0〜7 の作業項目) |
+| 2026-12-10 | #13 レビュー対応: 進捗状況(Phase 2 グループ A・埋め込み SDK が着手中)を追加、波とファイル所有の矛盾(1-2/1-4 の `richtext.ts`、Phase 4〜6 の `types.ts`)を解消、§6.1 の表を修正、0-3 に `toolbar.ts`、1-4 の初期文言の場所、3-1 の依存、2-6 の波、ワークフロー変更の確認範囲の参照先(WORKFLOW.md §6)、監査スクリプトのブラウザパス・ログのキー名、画像 06 を追加 |
