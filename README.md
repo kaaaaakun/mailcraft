@@ -77,7 +77,7 @@ interface EditorOptions {
 interface EditorInstance {
   getDesign(): Design;
   loadDesign(design: Design): void;
-  exportHtml(opts?: { title?: string }): string;
+  exportHtml(opts?: { title?: string; trustedHtml?: boolean }): string; // other Export options pass through at runtime
   undo(): void; redo(): void;
   setTheme(theme: Partial<MailcraftTheme>): void;
   getTheme(): ResolvedTheme;                      // resolved theme incl. derived `vars`, `palette`, `warnings`
@@ -91,7 +91,7 @@ interface EditorInstance {
 }
 ```
 
-Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
+Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `renderHtmlWithReport`, `GMAIL_CLIP_BYTES`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
 
 ## Layout
 
@@ -215,6 +215,49 @@ import { renderHtml, createSampleDesign } from 'mailcraft';   // or: const { ren
 const html = renderHtml(designJson);                          // or renderHtml(createSampleDesign())
 ```
 
+### Export options
+
+`renderHtml(design, options)`. `editor.exportHtml(options)` passes the object through at runtime, but its TypeScript type
+currently only lists `title` / `trustedHtml`; from TypeScript use `renderHtml(editor.getDesign(), options)` for the full
+`RenderOptions` type:
+
+| option | default | |
+| --- | --- | --- |
+| `title` | `''` | `<title>` and the `aria-label` of the email wrapper (use the subject line) |
+| `lang` | `design.body.lang`, else `'en'` | `<html lang>` and the wrapper `lang` (BCP 47; invalid values fall back) |
+| `dir` | `design.body.dir`, else `'ltr'` | `'ltr'`, `'rtl'` or `'auto'` |
+| `preheader` | `design.body.preheader` | hidden inbox preview text (escaped) |
+| `colorScheme` | `'auto'` | `color-scheme` meta: `'auto'` = `'light dark'` if `body.dark` has a background color, else `'light'`; or `'light'`, `'light dark'`, `'light only'`. With `'light'` / `'light only'` no dark overrides are emitted |
+| `minify` | `false` | drop the renderer's own newlines / indentation (user content untouched) |
+| `headHtml` | none | extra markup appended to `<head>` verbatim (web-font `<link>`, ESP tags). **Trusted input only, not sanitized** |
+| `trustedHtml` | `false` | emit Custom HTML blocks verbatim (see Security notes) |
+
+`renderHtmlWithReport(design, options)` returns `{ html, bytes, warnings }`; `warnings` contains `{ code: 'gmail-clip' }`
+when the HTML is larger than `GMAIL_CLIP_BYTES` (102KB), above which Gmail clips the message.
+
+### Dark mode
+
+Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, contentBackgroundColor}`,
+`row.dark.backgroundColor`, `text.dark.color`, `heading.dark.color`, `button.dark.{backgroundColor, color}`,
+`divider.dark.color`.
+
+- **When they apply.** Dark support is declared (`color-scheme: light dark`) when `body.dark` has a background color, or
+  when you pass `colorScheme: 'light dark'`. Otherwise (`'light'`, `'light only'`, or `'auto'` without a dark body
+  background) the output declares `color-scheme: light` and **no dark overrides are emitted** (row / block dark colors are
+  ignored), so the email keeps its designed colors.
+- **How.** `!important` overrides in `@media (prefers-color-scheme: dark)` (Apple Mail, iOS Mail, Outlook for Mac / iOS /
+  Android, ...), plus `[data-ogsc]` / `[data-ogsb]` rules aimed at Outlook.com / the new Outlook. The `data-ogsc` /
+  `data-ogsb` attributes are **undocumented Outlook.com behavior and not verified** by this project; treat that part as
+  best effort. Gmail does not support `prefers-color-scheme` and applies its own color inversion.
+- **Uncolored text.** When dark support is declared, clients switch their default text / link colors to light ones. The
+  exporter therefore pins the light defaults (`color:#000000` on the wrapper, `#0000ee` for links), so text without a
+  color (e.g. in Custom HTML) stays readable on light backgrounds. On a dark background, give such blocks a dark color.
+- **Limits.** `text.dark.color` / `heading.dark.color` set the color of the block element only. Elements inside rich text
+  that have their own inline color (`<a style="color:…">`, `<span style="color:…">`, e.g. an "Unsubscribe" link) keep
+  their light-mode color in dark mode. The VML button (Outlook for Windows) has no dark colors. The editor UI does not
+  edit these fields yet (set them in the design JSON). `editor.exportHtml()`'s TypeScript type still lists only
+  `title` / `trustedHtml` (other options pass through at runtime).
+
 ### Plain `<script>` tag (UMD)
 
 Copy `node_modules/mailcraft/dist/mailcraft.umd.cjs` and `mailcraft.css` to your static assets (rename the script to `.js` if your server does not serve `.cjs` as JavaScript):
@@ -248,7 +291,7 @@ Guide (Japanese, with diagrams, the protocol and an Unlayer migration table): [d
 Design JSON is treated as **untrusted input** by the renderer. What happens to each part (all of it runs without a DOM, so it works the same in the browser, Node and workers):
 
 - **Every field is validated before it reaches the output.** Numbers (font sizes, paddings, `widthPercent`, `contentWidth`, ratios, ...) are coerced to finite numbers and clamped; `align` and `level` are allow-listed (`level` is 1 to 3); colors must be hex / `rgb()` / `rgba()` / `hsl()` / `hsla()` / a basic color name / `transparent`; `body.fontFamily` must be a plain font stack (letters, numbers, spaces, commas, quotes, dashes, dots). Invalid values fall back to the defaults instead of being emitted.
-- **Plain-text fields are HTML-escaped** (`heading.text`, `button.text`, `image.alt`, `body.preheader`, the `title` option). **URLs** (`href`, `image.src`) are scheme-allow-listed (`http(s)`, `mailto`, `tel`, `#`, root-relative `/path` (not `//host` or `/\host`), `{{merge_tag}}`; images may also be base64 png/jpeg/gif/webp); `javascript:`, `data:text/html`, SVG data URLs, entity- or whitespace-obfuscated schemes are dropped.
+- **Plain-text fields are HTML-escaped** (`heading.text`, `button.text`, `image.alt`, `body.preheader`, the `title` and `preheader` options). `lang` / `dir` / `colorScheme` are allow-listed. The `headHtml` option is emitted verbatim (developer configuration only). **URLs** (`href`, `image.src`) are scheme-allow-listed (`http(s)`, `mailto`, `tel`, `#`, root-relative `/path` (not `//host` or `/\host`), `{{merge_tag}}`; images may also be base64 png/jpeg/gif/webp); `javascript:`, `data:text/html`, SVG data URLs, entity- or whitespace-obfuscated schemes are dropped.
 - **Rich text (`text` blocks) is always sanitized** with a tag / attribute / CSS-property allow-list, both in the exported HTML and on the editor canvas (same implementation: `sanitizeHtml`). Script, style, svg, math, iframe, forms, event handlers and unsafe URLs are removed.
 - **The Custom HTML (`html`) block is sanitized by default** with a more permissive allow-list that keeps table / layout markup and safe inline styles. The editor canvas always shows the sanitized version. Concretely, the default output **removes**:
   - HTML comments, including Outlook MSO conditional comments (`<!--[if mso]>...<![endif]-->`) together with their content;
@@ -287,14 +330,44 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
 | `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |
 | `Alt+Up` / `Alt+Down` | Move the selected block (within its column) or row up / down. Same focus rule as `Delete`; not while editing text or in form fields (there `Option+Up/Down` keeps its native caret movement) |
-| Sidebar tabs: `Left`/`Right` (or `Up`/`Down`), `Home`, `End` | Switch between Content and Rows |
+| Sidebar tabs: `Left`/`Right` (or `Up`/`Down`), `Home`, `End` | Switch between Content, Rows and List view |
+| List view (tree): `Up` / `Down`, `Home` / `End` | Move focus between visible rows, columns and blocks (focus only; the selection does not change) |
+| List view: `Right` / `Left` | Expand a closed node / go to its first child; collapse an open node / go to its parent |
+| List view: `Enter` / `Space` | Select the row or block on the canvas (focus stays in the tree); on a column, expand / collapse it |
+| List view: `Alt+Shift+Up` / `Alt+Shift+Down` | Move the focused row, or block within its column, up / down (one undo step; nothing at the edge) |
+| List view: `Esc` | Deselect without leaving the tree; in the compact layout, close the list view overlay |
 | Number fields: `Up`/`Down`, `Shift+Up`/`Down` | Step by 1 step / 10 steps; the value is clamped on blur or `Enter` |
 
 Moves, additions and deletions are announced through an `aria-live` region (localized). Image uploads accept PNG, JPEG, GIF and WebP up to `maxImageBytes` (default 5 MB, checked before `imageUploader` runs); rejections and uploader errors (including a returned URL that is not a safe image source, e.g. `javascript:` or an SVG data URL) are shown inline in the properties panel for panel uploads, and as an editor notice (`role="alert"`, closes after 8 s or via its × button) for files dropped from the OS.
 
+### List view and breadcrumb
+
+The left sidebar has a third tab, **List view**: an outline of the email as a tree of rows → columns → blocks, each with its icon and a readable name (block type plus the first words of its content, e.g. `Text: Welcome to…`; names are plain text, markup is never rendered). Clicking a node (or `Enter`) selects it on the canvas and scrolls it into view; selecting on the canvas highlights the node, expands its parents and scrolls the tree to it. Rows and blocks can be dragged within the tree (blocks also into another column or an empty column; a tree drag can also be dropped on the canvas), or moved with `Alt+Shift+Up/Down`; every move is one undo step. Nodes can be collapsed and expanded.
+
+Under the canvas a status bar shows the selection path, `Body › Row 2 › Column 1 › Button`. `Body`, `Row n` and the block crumb select that level; the column crumb is informational (columns have no settings of their own, they belong to the row). The status bar is hidden in preview.
+
+In the wide layout the list view uses the sidebar width. In the compact layout (icon rail) it opens as an overlay next to the rail, so the canvas keeps its width; close it with its × button, `Esc` or another tab. In the stacked layout it is a short, independently scrolling tree in the top strip.
+
 ## Email client compatibility
 
-Output is table-based with inline styles and a small `@media` block for mobile stacking. Image `width` uses percentages, which Outlook (Word engine) may ignore. Always test in your target clients.
+The exported HTML follows the usual "bulletproof" email patterns:
+
+- Table-based layout (`role="presentation"`), inline styles, a small `<style>` block with resets and an `@media` rule.
+- **Multi-column rows** (`stackOnMobile: true`) are hybrid columns: `display:inline-block` divs with a pixel `max-width`
+  (they wrap on narrow screens even without media query support), wrapped in an Outlook-only "ghost" table with fixed
+  pixel cells (`<!--[if mso]>`). Rows with `stackOnMobile: false` are plain percentage tables.
+- **Outlook (Windows, Word engine)**: `xmlns:v` / `xmlns:o` on `<html>`, `OfficeDocumentSettings` with `PixelsPerInch` 96,
+  `mso-line-height-rule:exactly`, a font stack without `-apple-system`, **VML `v:roundrect` buttons** (with the HTML button
+  as fallback for every other client), spacers as table cells.
+- **Images** get a pixel `width` attribute computed from the column width (Outlook ignores percentages), `border="0"`,
+  `display:block` and a fluid `max-width` style.
+- The preheader is hidden and padded with invisible filler characters so the inbox preview does not pull in body text.
+- `color-scheme` / `supported-color-schemes` meta, optional dark-mode colors (see Dark mode), configurable `lang` / `dir`,
+  and a `role="article"` wrapper with `aria-roledescription="email"` for screen readers.
+
+All conditional comments and VML are generated by the renderer; comments in user HTML are still stripped (see Security notes).
+Golden outputs for several designs are in `tests/golden/__output__/` and screenshots in `docs/images/export/`.
+Always test in your target clients (e.g. Litmus / Email on Acid).
 
 ## Roadmap
 
@@ -302,7 +375,6 @@ Output is table-based with inline styles and a small `@media` block for mobile s
 - Templates gallery & merge-tag picker
 - Social / menu / video blocks
 - Per-block mobile visibility
-- Outlook VML buttons
 - React / Vue wrappers
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works.

@@ -1,0 +1,21 @@
+{
+  "version": 7,
+  "body": { "backgroundColor": "red;}</style><script>alert(1)</script>", "contentWidth": "99999", "fontFamily": "x;}</style><script>", "preheader": "<img src=x onerror=alert(1)>" },
+  "rows": [
+    { "id": "dup", "ratios": [1, "two", -5], "backgroundColor": "url(javascript:alert(1))", "padding": 9999, "stackOnMobile": "yes",
+      "columns": [
+        { "id": "dup", "blocks": [
+          { "type": "text", "html": "<p onclick=\"x()\">hi<script>alert(1)</script><a href=\"javascript:alert(1)\">x</a><!--[if mso]><b>mso</b><![endif]--></p>", "fontSize": "huge", "color": "expression(alert(1))" },
+          { "type": "heading", "text": "</h1><script>alert(1)</script>", "level": 7 },
+          { "type": "image", "src": "data:image/svg+xml;base64,PHN2Zz4=", "alt": "\"><svg onload=1>" },
+          { "type": "button", "text": "<![endif]--><script>alert(1)</script>", "href": "  JaVaScRiPt:alert(1)", "backgroundColor": "rgba(0,0,0,0)", "borderRadius": 1e9 },
+          { "type": "video", "src": "x" },
+          null,
+          { "type": "html", "html": "<iframe src=\"https://evil.test\"></iframe><table><tr><td style=\"position:fixed\">cell</td></tr></table>" }
+        ] },
+        "not a column"
+      ] },
+    "not a row",
+    { "ratios": [], "columns": [] }
+  ]
+}

@@ -77,7 +77,7 @@ describe('createEditor (jsdom smoke test)', () => {
       expect(left().querySelector('[data-block-type="text"]')).not.toBeNull();
       expect(right().querySelector('[data-block-type]')).toBeNull();
       expect(right().dataset.view).toBe('body');
-      expect(left().querySelectorAll('[data-tab]')).toHaveLength(2);
+      expect(left().querySelectorAll('[data-tab]')).toHaveLength(3); // content, rows, list view
     });
 
     it('switches the right panel to properties on selection and back to body on deselect, keeping the left palette', () => {

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "body": { "backgroundColor": "#f3f4f6", "contentBackgroundColor": "#ffffff", "contentWidth": 600, "fontFamily": "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif", "preheader": "" },
+  "rows": [
+    { "id": "r1", "ratios": [1], "backgroundColor": "", "padding": { "top": 16, "right": 0, "bottom": 16, "left": 0 }, "stackOnMobile": true,
+      "columns": [ { "id": "c1", "blocks": [
+        { "id": "b_btn", "type": "button", "text": "Only the button has dark colors", "href": "https://example.com/", "backgroundColor": "#2f6fed", "color": "#ffffff", "borderRadius": 6, "fontSize": 16, "innerPaddingY": 12, "innerPaddingX": 28, "align": "center", "padding": { "top": 10, "right": 20, "bottom": 10, "left": 20 },
+          "dark": { "backgroundColor": "#8ab4ff", "color": "#000000" } },
+        { "id": "b_html", "type": "html", "html": "<p>Plain custom html without a color, and a <a href=\"https://example.com/\">link</a>.</p><table><tr><td>Custom HTML cell</td></tr></table>", "padding": { "top": 0, "right": 20, "bottom": 10, "left": 20 } }
+      ] } ] }
+  ]
+}

@@ -19,6 +19,8 @@ import { createChrome } from './chrome.js';
 import { createDnd } from './dnd.js';
 import { createPalette } from './palette.js';
 import { createSidebar } from './sidebar.js';
+import { createListView } from './list-view.js';
+import { createStatusbar } from './statusbar.js';
 import { createCanvas } from './canvas.js';
 import { createInserter } from './inserter.js';
 import { createKeyboard } from './keyboard.js';
@@ -82,12 +84,13 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const canvas = h('div', { class: 'mc-canvas' });
   const page = h('div', { class: 'mc-page' }, canvas);
   const canvasWrap = h('div', { class: 'mc-canvas-wrap' }, page);
+  const center = h('div', { class: 'mc-center' }, canvasWrap); // + the status bar (statusbar.ts) below the canvas
   const toolbar = h('div', { class: 'mc-toolbar' });
   const sidebar = h('aside', { class: 'mc-sidebar' });
   const panel = h('aside', { class: 'mc-panel' });
   const notices = h('div', { class: 'mc-notices' });
   const live = h('div', { class: 'mc-live', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
-  const root = h('div', { class: 'mc-root', tabindex: '0' }, toolbar, h('div', { class: 'mc-main' }, sidebar, canvasWrap, panel), notices, live);
+  const root = h('div', { class: 'mc-root', tabindex: '0' }, toolbar, h('div', { class: 'mc-main' }, sidebar, center, panel), notices, live);
   const ctx: EditorCtx = {
     store, options,
     dom: { root, toolbar, sidebar, panel, canvasWrap, page, canvas, indicator, notices, live },
@@ -110,7 +113,10 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const tb = createToolbar(ctx, { renderAll });
   const chrome = createChrome(ctx, { actions });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
-  const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }) });
+  const listView = createListView(ctx, { actions, dnd, announce: notice.announce, onRequestClose: () => sb.closeList() });
+  const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }), listView });
+  const status = createStatusbar(ctx, { announce: notice.announce });
+  center.append(status.el);
   const inserter = createInserter(ctx, { actions });
   const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, renderToolbar: tb.render });
 
@@ -129,6 +135,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       sb.render();
       renderPanelEl();
     });
+    status.render();
   }
 
   const unsubscribe = store.subscribe((scope) => {
@@ -140,6 +147,9 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       }
       else if (scope === 'canvas') cv.render();
     });
+    // Outside withFocus: both keep focus on their own node / crumb across re-renders (any scope: text edits update names).
+    sb.renderList();
+    status.render();
     options.onChange?.(structuredClone(store.design));
   });
 
