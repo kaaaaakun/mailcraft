@@ -19,6 +19,9 @@
     "*": {
       "templates": [
         "./dist/templates/index.d.ts"
+      ],
+      "react": [
+        "./dist/react/index.d.ts"
       ]
     }
   },
@@ -43,6 +46,16 @@
         "default": "./dist/templates.cjs"
       }
     },
+    "./react": {
+      "import": {
+        "types": "./dist/react/index.d.ts",
+        "default": "./dist/react.js"
+      },
+      "require": {
+        "types": "./dist/react/index.d.cts",
+        "default": "./dist/react.cjs"
+      }
+    },
     "./style.css": "./dist/mailcraft.css",
     "./dist/mailcraft.css": "./dist/mailcraft.css",
     "./package.json": "./package.json"
@@ -58,11 +71,23 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:lib": "vite build --mode lib && vite build --mode lib-umd && vite build --mode lib-templates && tsc -p tsconfig.build.json && node scripts/dts-dual.mjs",
+    "build:lib": "vite build --mode lib && vite build --mode lib-umd && vite build --mode lib-templates && vite build --mode lib-react && tsc -p tsconfig.build.json && node scripts/dts-dual.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check:types": "attw --pack . --entrypoints . ./templates",
+    "check:types": "attw --pack . --entrypoints . ./templates ./react",
     "prepare": "npm run build:lib"
+  },
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   },
   "keywords": [
     "email",
@@ -70,12 +95,18 @@
     "drag-and-drop",
     "unlayer",
     "newsletter",
+    "react",
     "html-email"
   ],
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "jsdom": "^29.1.1",
     "parse5": "^8.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitest": "^5.1.0"
