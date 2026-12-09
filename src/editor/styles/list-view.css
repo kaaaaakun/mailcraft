@@ -1,0 +1,61 @@
+/* List view (list-view.ts: the outline tree in the left sidebar's "List view" tab) and the status bar breadcrumb (statusbar.ts).
+   Comes after layout.css in index.css, so the compact / stacked rules for these parts live here too. */
+
+/* ---------- centre column: canvas + status bar ---------- */
+.mc-center{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.mc-center>.mc-canvas-wrap{min-height:0}
+
+/* ---------- list view panel ---------- */
+.mc-lv-panel{padding:10px 8px 16px}
+.mc-lv-head{display:none;align-items:center;justify-content:space-between;gap:8px;padding:2px 4px 8px}
+.mc-lv-head-title{font-size:13px}
+.mc-lv-close{border:0;background:transparent;color:var(--mc-muted);font:inherit;font-size:18px;line-height:1;width:28px;height:28px;border-radius:6px;cursor:pointer}
+.mc-lv-close:hover{background:var(--mc-hover);color:var(--mc-text)}
+.mc-lv-hint{margin:0 4px 10px}
+.mc-lv-empty{margin:4px}
+.mc-lv-tree,.mc-lv-group{list-style:none;margin:0;padding:0}
+.mc-lv-node{position:relative;outline:none}
+.mc-lv-line{display:flex;align-items:center;gap:6px;min-height:30px;padding:3px 8px 3px calc(4px + var(--mc-lv-depth,0) * 16px);border-radius:6px;cursor:pointer;user-select:none;color:var(--mc-text)}
+.mc-lv-line>.mc-ico-wrap{color:var(--mc-icon)}
+.mc-lv-line:hover{background:var(--mc-hover)}
+.mc-lv-node[data-kind=column]>.mc-lv-line{color:var(--mc-muted)}
+.mc-lv-node.selected>.mc-lv-line{background:var(--mc-accent-soft);color:var(--mc-accent-ink);font-weight:600}
+.mc-lv-node.selected>.mc-lv-line>.mc-ico-wrap{color:var(--mc-accent-ink)}
+.mc-lv-node:focus-visible>.mc-lv-line{box-shadow:inset 0 0 0 2px var(--mc-accent)}
+.mc-lv-toggle{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none;color:var(--mc-muted);border-radius:4px;transition:transform .12s}
+.mc-lv-toggle:not(.mc-lv-leaf):hover{background:var(--mc-hover);color:var(--mc-text)}
+.mc-lv-node[aria-expanded=true]>.mc-lv-line>.mc-lv-toggle{transform:rotate(90deg)}
+.mc-lv-node[aria-expanded=false]>.mc-lv-group{display:none}
+.mc-lv-name{display:flex;align-items:baseline;gap:6px;min-width:0;flex:1;white-space:nowrap}
+.mc-lv-title{flex:none}
+.mc-lv-detail{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--mc-muted);font-weight:400;font-size:12px}
+.mc-lv-node[draggable=true]>.mc-lv-line{cursor:grab}
+.mc-lv-dragging .mc-lv-line{cursor:grabbing}
+/* drop indicators (data-drop set while dragging inside the tree) */
+.mc-lv-node[data-drop=before]::before,.mc-lv-node[data-drop=after]::after{content:'';position:absolute;left:4px;right:4px;height:3px;border-radius:2px;background:var(--mc-accent);pointer-events:none;z-index:1}
+.mc-lv-node[data-drop=before]::before{top:-1px}
+.mc-lv-node[data-drop=after]::after{bottom:-2px}
+.mc-lv-node[data-drop=inside]>.mc-lv-line{box-shadow:inset 0 0 0 2px var(--mc-accent);background:var(--mc-accent-soft)}
+
+/* ---------- status bar ---------- */
+.mc-statusbar{flex:none;display:flex;align-items:center;min-height:30px;padding:0 12px;border-top:1px solid var(--mc-border);background:var(--mc-panel);overflow-x:auto;white-space:nowrap}
+.mc-crumbs{display:flex;align-items:center;list-style:none;margin:0;padding:0;font-size:12px}
+.mc-crumbs li{display:flex;align-items:center}
+.mc-crumb-sep{color:var(--mc-muted);padding:0 4px}
+.mc-crumb{border:0;background:transparent;font:inherit;color:var(--mc-muted);padding:3px 6px;border-radius:4px}
+button.mc-crumb{cursor:pointer}
+button.mc-crumb:hover{background:var(--mc-hover);color:var(--mc-text)}
+button.mc-crumb[aria-current]{color:var(--mc-text);font-weight:600}
+.mc-crumb-static{opacity:.8}
+.mc-root.mc-previewing .mc-statusbar{display:none}
+
+/* ---------- compact: the list view opens as an overlay beside the icon rail (the canvas keeps its width) ---------- */
+.mc-root[data-layout=compact] .mc-sidebar[data-active-tab=list]{position:relative}
+.mc-root[data-layout=compact] .mc-sidebar[data-active-tab=list] .mc-panel-scroll{position:absolute;top:0;bottom:0;left:100%;width:min(300px,calc(100vw - 120px));z-index:20;background:var(--mc-panel);border-right:1px solid var(--mc-border);box-shadow:6px 0 24px rgba(16,24,40,.14)}
+.mc-root[data-layout=compact] .mc-sidebar[data-active-tab=list] .mc-lv-head{display:flex}
+.mc-root[data-layout=compact] .mc-sidebar[data-active-tab=list] .mc-lv-hint{display:block}
+
+/* ---------- stacked: a short scrolling tree in the top strip ---------- */
+.mc-root[data-layout=stacked] .mc-center{flex:none}
+.mc-root[data-layout=stacked] .mc-sidebar[data-active-tab=list] .mc-panel-scroll{flex:1;overflow-x:hidden;overflow-y:auto;max-height:260px}
+.mc-root[data-layout=stacked] .mc-sidebar[data-active-tab=list] .mc-lv-hint{display:none}
