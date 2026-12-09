@@ -1,7 +1,8 @@
 import { esc } from '../safe.js';
 import type { Design, Row } from '../types.js';
 import { renderNormalizedBlock } from './blocks/index.js';
-import { backdrops, classAttr, darkDefaults, inherits, isDarkBg, rowBackdrop, type DarkSink } from './dark.js';
+import { backdrops, classAttr, darkDefaults, isDarkBg, rowBackdrop, type DarkSink } from './dark.js';
+import { inherits } from './inherits.js';
 import { MSO_FONT_CLASS, msoOnly } from './mso.js';
 import { paddingCss, pct } from './shared.js';
 

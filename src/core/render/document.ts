@@ -1,7 +1,8 @@
 import { esc } from '../safe.js';
 import { LANG_RE, normalizeDesign } from '../validate.js';
 import type { Design } from '../types.js';
-import { backdrops, classAttr, createDarkSink, darkDefaults, inherits, isDarkBg, LIGHT_LINK, LIGHT_TEXT } from './dark.js';
+import { backdrops, classAttr, createDarkSink, darkDefaults, isDarkBg, LIGHT_LINK, LIGHT_TEXT } from './dark.js';
+import { inherits } from './inherits.js';
 import { msoHead } from './mso.js';
 import { renderRow } from './row.js';
 import type { RenderOptions } from './shared.js';
@@ -44,7 +45,7 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
   // actually dark, the wrapper's inherited color switches to light (`!important` beats the inline light-mode
   // `color:#000000`). Registered after the rows so that their class numbers do not change. Links: rule in the main
   // <style> below, before the rows' own `.mc-dkN a` rules (same specificity, so a row's rule wins inside the row).
-  // Only when something inherits them (Custom HTML / links without a color, see `inherits`).
+  // Only when something inherits them (Custom HTML, image alt text, links without a color; see render/inherits.ts).
   const need = inherits(d.rows);
   const wrap = darkOn && isDarkBg(backdrops(d.body).contentDark) ? darkDefaults(d.body, backdrops(d.body).contentDark) : null;
   const wrapCls = dark.add({ color: need.text ? wrap?.text : '' });

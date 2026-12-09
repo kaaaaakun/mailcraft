@@ -40,13 +40,15 @@ describe('bundle size: starter templates tree-shake', () => {
   // path-comment-stripped, minified again with Vite's own `minifySync` (Oxc; compress + mangle, like esbuild / terser)
   // and gzipped with the platform `CompressionStream('gzip')` (default level, so ~zlib -6).
   //
-  // Re-measure: `npx vitest run tests/bundle.test.ts` prints `render-only: … B minified, … B gzip`; take the value on
+  // Re-measure: `npx vitest run tests/bundle.test.ts` prints `render-only: … B minified, … B gzip` (stdout; also the
+  // assertion message when it fails); take the value on
   // the commit you baseline against (from the repo root), and note the reason below. Raise it only on purpose (a
   // renderer feature), never because editor-only data (panel declarations, schema text, templates) leaked in; the content
   // checks below catch those too. Re-measure when bumping Vite / Rolldown / Oxc.
   //
   // Baseline = main 9370a5b: 35,450 B minified / 13,313 B gzip (after #54, which brought in core/color.ts for the
-  // painted-luminance dark defaults). Issue #59 (`inherits`) adds ~165 B gzip, within the tolerance.
+  // painted-luminance dark defaults). Issue #59 (`inherits` + per-block `inheritsColor`) adds ~250 B gzip, within the
+  // tolerance (13,559 B at 2c8dd82 + #60).
   const RENDER_ONLY_GZIP_BASELINE = 13_313;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
@@ -54,8 +56,10 @@ describe('bundle size: starter templates tree-shake', () => {
     for (const c of ['secStyle', 'fFontSize', 'Rich-text HTML; sanitized on render']) expect(code, c).not.toContain(c);
     const min = minifySync('render-only.js', code, { compress: true, mangle: true }).code;
     const gz = await gzipSize(min);
-    console.info(`render-only: ${new TextEncoder().encode(min).length} B minified, ${gz} B gzip (budget ${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)})`);
-    expect(gz).toBeLessThanOrEqual(Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE));
+    const msg = `render-only: ${new TextEncoder().encode(min).length} B minified, ${gz} B gzip (budget ${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)})`;
+    // vitest swallows console output of passing tests; write to stdout directly (no @types/node: reached via globalThis).
+    (globalThis as { process?: { stdout?: { write(s: string): void } } }).process?.stdout?.write(`${msg}\n`);
+    expect(gz, msg).toBeLessThanOrEqual(Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE));
   }, 60_000);
 
   it('createEditor only: no template copy', async () => {

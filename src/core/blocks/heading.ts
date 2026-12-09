@@ -16,6 +16,7 @@ export const headingBlock = defineBlock<HeadingBlock>({
   render: (b, x) =>
     `<h${b.level}${classAttr(MSO_FONT_CLASS, x?.dark.add({ color: b.dark?.color }))} style="margin:0;font-size:${b.fontSize}px;line-height:1.3;font-weight:700;color:${esc(b.color)};text-align:${b.align};">${esc(b.text)}</h${b.level}>`,
   plainText: (b, env) => env.heading(b.text, b.level),
+  inheritsColor: () => ({}), // own color, escaped text (no links)
 });
 
 /** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */

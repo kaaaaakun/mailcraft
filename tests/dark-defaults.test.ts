@@ -31,8 +31,10 @@ function darkView(html: string, marker: string, dark = true): View {
   const linkRules: [string, string][] = [];
   const linkCss = dark ? css : css.replace(/@media \(prefers-color-scheme:dark\)\{[\s\S]*?\}\s*\}/g, '');
   for (const m of linkCss.matchAll(/(?<!\] )\.(mc-wrap|mc-dk\d+) a\{color:([^;]+);\}/g)) linkRules.push([m[1], m[2]]);
-  const p = [...doc.querySelectorAll('p')].find((x) => x.textContent?.includes(marker))!;
-  const a = p.querySelector('a')!;
+  // marker: text of a <p> (its first <a> is the link), or `img:<alt>` (alt text; inside an image link it takes the link color)
+  const img = marker.startsWith('img:') ? doc.querySelector(`img[alt="${marker.slice(4)}"]`) : null;
+  const p = img ?? [...doc.querySelectorAll('p')].find((x) => x.textContent?.includes(marker))!;
+  const a = img ? img.closest('a') : p.querySelector('a');
   const chain = (el: Element | null) => { const out: Element[] = []; for (; el; el = el.parentElement) out.push(el); return out; };
   const inline = (el: Element, prop: string) => new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'i').exec(el.getAttribute('style') ?? '')?.[1].trim();
   let text = '#000000';
@@ -45,9 +47,13 @@ function darkView(html: string, marker: string, dark = true): View {
     const c = [...el.classList].map((k) => clsBg.get(k)).find(Boolean) ?? inline(el, 'background-color') ?? (el.getAttribute('bgcolor') || undefined);
     if (c && !/^transparent$/i.test(c)) { bg = c; break; }
   }
-  const anc = chain(a);
   let link = '#0000ee';
-  for (const [cls, color] of linkRules) if (anc.some((el) => el.classList.contains(cls))) link = color;
+  if (a) {
+    const anc = chain(a);
+    for (const [cls, color] of linkRules) if (anc.some((el) => el.classList.contains(cls))) link = color;
+    link = inline(a, 'color') ?? link;
+  }
+  if (img && a) text = link; // alt text inside a link
   return { text, link, bg };
 }
 
@@ -155,3 +161,50 @@ describe('dark-mode defaults only where something inherits them (issue #59)', ()
     expect(html).toMatch(/class="mc-wrap" style="color:#000000;"/);
   });
 });
+
+describe('image alt text and sanitized link colors (PR #60 review)', () => {
+  const imageDesign = (body: Partial<Design['body']>, row: Partial<Design['rows'][number]> = {}, href = '') => {
+    const d = createDesign();
+    d.body = { ...d.body, ...body };
+    const r = { ...createRow(), ...row };
+    r.columns[0].blocks.push({ ...(createBlock('image') as Extract<Block, { type: 'image' }>), src: 'https://cdn.example.org/a.png', alt: 'ALT TEXT', href });
+    d.rows = [r];
+    return d;
+  };
+  const cases: [string, Design, string][] = [
+    ['alt on dark content #111111', imageDesign({ dark: { contentBackgroundColor: '#111111' } }), '#ffffff'],
+    ['alt on a dark row #222222 in a white card', imageDesign({ dark: { backgroundColor: '#000000' } }, { dark: { backgroundColor: '#222222' } }), '#ffffff'],
+    ['linked image alt on dark content', imageDesign({ dark: { contentBackgroundColor: '#111111' } }, {}, 'https://e.com/p'), '#8ab4f8'],
+    ['alt on a light row in dark content', imageDesign({ dark: { contentBackgroundColor: '#111111' } }, { dark: { backgroundColor: '#eeeeee' } }), '#000000'],
+  ];
+  for (const [name, d, color] of cases) {
+    it(`image alt text (images blocked) stays readable: ${name}`, () => {
+      const v = darkView(renderHtml(d), 'img:ALT TEXT');
+      expect(v.text).toBe(color);
+      expect(contrastRatio(v.text, v.bg), JSON.stringify(v)).toBeGreaterThanOrEqual(4.5);
+      expect(darkView(renderHtml(d), 'img:ALT TEXT', false).text).toBe(d.rows[0].columns[0].blocks[0].type === 'image' && (d.rows[0].columns[0].blocks[0] as { href: string }).href ? '#0000ee' : '#000000');
+    });
+  }
+  it('an image without alt adds nothing', () => {
+    const d = imageDesign({ dark: { contentBackgroundColor: '#111111' } });
+    (d.rows[0].columns[0].blocks[0] as { alt: string }).alt = '';
+    expect(renderHtml(d)).not.toMatch(/mc-dk\d+\{color:|8ab4f8/);
+  });
+  for (const style of ['color:var(--brand)', 'color:currentColor', 'color: VAR(--x) ']) {
+    it(`a link whose color the sanitizer drops (${style}) gets the dark link default`, () => {
+      const d = createDesign();
+      d.body.dark = { contentBackgroundColor: '#111111' };
+      const r = createRow();
+      r.columns[0].blocks.push({ ...(createBlock('text') as Extract<Block, { type: 'text' }>), html: `<p>${MARK} <a href="https://e.com" style="${style}">x</a></p>` });
+      d.rows = [r];
+      const v = darkView(renderHtml(d), MARK);
+      expect(v.link).toBe('#8ab4f8');
+      expect(contrastRatio(v.link, v.bg)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+  it('every registered block declares inheritsColor (a new block type cannot be missed)', async () => {
+    const { blockDefs } = await import('../src/core/blocks/registry');
+    for (const def of blockDefs()) expect(typeof def.inheritsColor, def.type).toBe('function');
+  });
+});
+
