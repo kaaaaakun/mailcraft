@@ -123,6 +123,8 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     }) as MailcraftInstance['exportHtml'],
     undo: () => call<void>('undo'),
     redo: () => call<void>('redo'),
+    getHistory: () => call('getHistory'),
+    goToHistory: (index) => call<void>('goToHistory', { index }),
 
     setLocale: async (code) => { await call('setLocale', { locale: code }); locale = code; },
     setTheme: (theme) => call<void>('setTheme', { theme }),

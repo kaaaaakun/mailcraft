@@ -16,6 +16,7 @@
 | 🔄 PR 作成済み | **0-3 split-editor + 0-5 split-styles**(`refactor/split-editor`。1 本にまとめた。分割後のファイル一覧は ARCHITECTURE.md「エディタのモジュール構成」) |
 | 🔄 PR 作成済み | **1-6 list-view**(`feat/list-view`。左サイドバーの「リスト表示」タブ + キャンバス下のパンくず) |
 | 🔄 PR 作成済み | **1-7 clipboard-shortcuts**(`feat/clipboard-shortcuts`。ブロック / 行のコピー・切り取り・貼り付け、`Ctrl/Cmd+D`、Esc の段階的な解除、`?` のショートカット一覧) |
+| 🔄 PR 作成済み | **1-3 history-labels**(`feat/history-labels`。undo ステップのラベル(差分から自動推定)、undo/redo の tooltip、履歴ポップオーバーで任意の時点へ移動、`onHistoryChange` / `getHistory()` / `goToHistory()`、埋め込み SDK の `history:changed`) |
 | 🔄 PR 作成済み | **1-4 text-toolbar**(`feat/text-toolbar`。浮動書式バー・リンクポップオーバー・プレースホルダ。U3 / U4 に対応) |
 | ⏳ 未着手 | 上記以外 |
 

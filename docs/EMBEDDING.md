@@ -157,6 +157,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `saveDesign(cb?)` | `Promise<Design>` | Unlayer 互換のコールバックも可 |
 | `exportHtml(cb?, opts?)` / `exportHtml(opts?)` | `Promise<{ html, design, warnings }>` | `opts`: `title`, `trustedHtml` |
 | `undo()` / `redo()` | `Promise<void>` | |
+| `getHistory()` / `goToHistory(index)` | `Promise` | undo 履歴(翻訳済みラベル・時刻、古い順)と適用済みの数 / 指定位置へ移動(0 = 読み込んだ時点) |
 | `setLocale(code)` / `setTheme(partial)` / `setAppearance({ theme })` / `setLayout(partial)` / `getLayout()` | `Promise` | |
 | `showPreview('desktop' \| 'mobile' \| { device })` / `hidePreview()` | | 書き出し HTML を `sandbox=""` の iframe でオーバーレイ表示(スクリプト不可)。Esc で閉じる |
 | `on(ev, fn)` → `off()` / `off(ev, fn)` | | `addEventListener` / `removeEventListener` は別名 |
@@ -183,6 +184,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `design:updated` | `{ type, design }` | ユーザー操作の変更後(デバウンス)。`loadDesign` では発火しない。`type` は下表 |
 | `html:exported` | `{ html, design, warnings }` | `exportHtml` の完了時 |
 | `layout:changed` | `{ layout }` | ペイン配置(wide / compact / stacked)の切替時 |
+| `history:changed` | `{ history }` | undo 履歴の変化時(新しい手順・undo・redo・移動・読み込み)。`history` は `getHistory()` と同じ形。連続入力でまとめられた変更では発火しない |
 | `error` | `{ message }` | 起動失敗・不正メッセージの破棄など、呼び出し元に返せないエラー |
 
 `design:updated` の `type`(Unlayer と同じ名前)。デバウンス中に複数の変更があった場合は、上の行ほど優先して 1 つを報告します。
@@ -265,9 +267,9 @@ ASCII 版:
 
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
-| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` |
+| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` |
 | Frame → Host (req) | `callback:image` |
-| Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` |
+| Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` `history:changed` |
 
 ### 4.3 セキュリティ上の約束
 
