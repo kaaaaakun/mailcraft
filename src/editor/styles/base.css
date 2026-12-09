@@ -1,0 +1,15 @@
+/* Mailcraft editor chrome: root tokens and base rules. All colors come from --mc-* custom properties (see theme.ts). */
+.mc-root{
+  --mc-accent:#2f6fed;--mc-accent-contrast:#fff;--mc-bg:#eef0f3;--mc-panel:#fff;--mc-border:#e2e5ea;--mc-text:#1d2330;--mc-muted:#6b7280;--mc-radius:8px;
+  --mc-font:Inter,-apple-system,'Segoe UI',Roboto,'Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,sans-serif;
+  --mc-accent-soft:color-mix(in srgb,var(--mc-accent) 12%,var(--mc-panel));
+  --mc-hover:color-mix(in srgb,var(--mc-text) 6%,transparent);
+  --mc-accent-line:color-mix(in srgb,var(--mc-accent) 45%,transparent);
+  --mc-input:color-mix(in srgb,var(--mc-text) 3%,var(--mc-panel));
+  --mc-secondary:var(--mc-accent);--mc-secondary-contrast:var(--mc-accent-contrast);--mc-secondary-soft:var(--mc-accent-soft);--mc-secondary-line:var(--mc-accent-line);
+  --mc-icon:var(--mc-muted);--mc-icon-hover:var(--mc-accent);--mc-accent-ink:var(--mc-accent);
+  display:flex;flex-direction:column;height:100%;min-height:480px;background:var(--mc-bg);color:var(--mc-text);
+  font:13px/1.45 var(--mc-font);outline:none;box-sizing:border-box;-webkit-font-smoothing:antialiased}
+.mc-root *{box-sizing:border-box}
+.mc-ico-wrap{display:inline-flex;align-items:center;justify-content:center;flex:none;line-height:0}
+.mc-ico{display:block}

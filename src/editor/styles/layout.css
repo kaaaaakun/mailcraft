@@ -1,0 +1,33 @@
+/* Pane arrangements (layout-controller.ts sets data-layout on the root): compact and stacked overrides. Must stay after the area files. */
+/* Layouts are chosen from the editor's own width (data-layout on the root, set in JS), never from the viewport. */
+
+/* compact: the palette becomes a narrow icon rail (one column of tiles), the properties panel is a bit slimmer */
+.mc-root[data-layout=compact] .mc-sidebar{width:92px}
+.mc-root[data-layout=compact] .mc-panel{width:min(var(--mc-right-w,320px),288px)}
+.mc-root[data-layout=compact] .mc-tab span:last-child{display:none}
+.mc-root[data-layout=compact] .mc-tab{padding:12px 4px 10px}
+.mc-root[data-layout=compact] .mc-sidebar .mc-hint{display:none}
+.mc-root[data-layout=compact] .mc-sidebar .mc-panel-inner{padding:10px 8px}
+.mc-root[data-layout=compact] .mc-sidebar .mc-palette,.mc-root[data-layout=compact] .mc-sidebar .mc-palette-rows{grid-template-columns:1fr;gap:6px}
+.mc-root[data-layout=compact] .mc-sidebar .mc-item{min-height:68px;padding:10px 4px 8px;gap:6px}
+.mc-root[data-layout=compact] .mc-sidebar .mc-item-label{font-size:11px}
+.mc-root[data-layout=compact] .mc-canvas-wrap{padding:36px 16px 48px}
+
+/* stacked: palette strip on top, canvas, then the context panel; the whole area scrolls */
+.mc-root[data-layout=stacked] .mc-main{flex-direction:column;overflow-y:auto}
+.mc-root[data-layout=stacked] .mc-sidebar{width:100%;border-right:0;border-bottom:1px solid var(--mc-border);flex-direction:row;align-items:stretch}
+.mc-root[data-layout=stacked] .mc-sidebar .mc-tabs{flex-direction:column;border-bottom:0;border-right:1px solid var(--mc-border);padding:0;width:84px}
+.mc-root[data-layout=stacked] .mc-sidebar .mc-tab{flex:1;border-bottom:0;border-left:2px solid transparent;margin:0;padding:6px 2px}
+.mc-root[data-layout=stacked] .mc-sidebar .mc-tab.on{border-left-color:var(--mc-accent)}
+.mc-root[data-layout=stacked] .mc-sidebar .mc-panel-scroll{overflow-x:auto;overflow-y:hidden;min-width:0}
+.mc-root[data-layout=stacked] .mc-sidebar .mc-panel-inner{padding:10px 12px}
+.mc-root[data-layout=stacked] .mc-sidebar .mc-hint{display:none}
+.mc-root[data-layout=stacked] .mc-sidebar .mc-palette,.mc-root[data-layout=stacked] .mc-sidebar .mc-palette-rows{display:flex;gap:8px;width:max-content}
+.mc-root[data-layout=stacked] .mc-sidebar .mc-item{width:84px;min-height:72px;flex:none}
+.mc-root[data-layout=stacked] .mc-canvas-wrap{padding:36px 12px 24px;flex:none;min-height:420px;overflow-x:auto}
+.mc-root[data-layout=stacked] .mc-page{padding:20px 10px 28px}
+.mc-root[data-layout=stacked] .mc-panel{width:100%;border-left:0;border-top:1px solid var(--mc-border);flex:none}
+.mc-root[data-layout=stacked] .mc-panel .mc-panel-scroll{overflow:visible}
+.mc-root[data-layout=stacked] .mc-tb-text>span:not(.mc-ico-wrap){display:none}
+.mc-root[data-layout=stacked] .mc-tb-text{padding:0 8px}
+.mc-root[data-layout=stacked] .mc-toolbar{padding:0 8px}
