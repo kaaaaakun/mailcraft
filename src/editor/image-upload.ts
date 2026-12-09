@@ -2,25 +2,54 @@ import { findBlock } from '../core/ops.js';
 import { safeImgSrc } from '../core/safe.js';
 import type { Block } from '../core/types.js';
 import { formatBytes, resolveMaxBytes, validateImageFile, type UploadResult } from './upload.js';
+import { mediaErrorCode, sanitizeAsset, type MediaAsset, type MediaUploadOptions } from './media.js';
 import type { EditorCtx } from './context.js';
 
 const readAsDataUrl = (f: File) =>
   new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(f); });
 
-/** Image upload flow (validation + `imageUploader` / data URL), shared by the properties panel and OS file drops. Pure checks live in upload.ts. */
+/**
+ * Image upload flow, shared by the properties panel, OS file drops and the Media Library dialog. One path:
+ *   validate (type / size, upload.ts) -> `options.media.upload` (with progress / cancel) | `imageUploader` | data URL
+ *   -> the URL must pass `safeImgSrc` (javascript:, SVG data URLs ... count as a failed upload, not an empty image).
+ */
 export function createImageUpload(ctx: EditorCtx, deps: { rerenderCanvas(): void; showNotice(msgs: string[]): void }) {
   const { store, options, t } = ctx;
   /** Image block ids with an upload in flight (the canvas shows a spinner placeholder for them). */
   const uploading = new Set<string>();
   const maxImageBytes = resolveMaxBytes(options.maxImageBytes);
+  /** Every upload in flight (aborted on destroy). */
+  const inflight = new Set<AbortController>();
 
-  /** Validate, upload (uploader errors / rejections are caught) and normalise to a result with a localized message. */
-  async function uploadFile(file: File): Promise<UploadResult> {
+  /** Validate, upload (errors / rejections are caught) and normalise to a result with a localized message. */
+  async function uploadFile(file: File, o: MediaUploadOptions = {}): Promise<UploadResult & { asset?: MediaAsset }> {
     const params = { name: file.name, max: formatBytes(maxImageBytes) };
     const bad = validateImageFile(file, maxImageBytes);
     if (bad) return { ok: false, error: bad, message: t(bad, params) };
+    const media = options.media;
+    if (media) {
+      const ac = new AbortController();
+      inflight.add(ac);
+      const onAbort = () => ac.abort();
+      o.signal?.addEventListener('abort', onAbort, { once: true });
+      if (o.signal?.aborted) ac.abort();
+      try {
+        const asset = sanitizeAsset(await media.upload(file, { onProgress: o.onProgress, signal: ac.signal }));
+        if (asset) return { ok: true, src: asset.url, asset };
+      } catch (e) {
+        const code = ac.signal.aborted ? 'aborted' : mediaErrorCode(e);
+        if (code === 'aborted') return { ok: false, error: 'uploadErrAborted', message: t('uploadErrAborted', params) };
+        if (code === 'unsupported_type') return { ok: false, error: 'uploadErrType', message: t('uploadErrType', params) };
+        if (code === 'too_large') return { ok: false, error: 'uploadErrSize', message: t('uploadErrSize', params) };
+        if (code === 'unauthorized' || code === 'forbidden') return { ok: false, error: 'uploadErrFailed', message: t('mediaErrAuth') };
+        if (code === 'network') return { ok: false, error: 'uploadErrFailed', message: t('mediaErrNetwork') };
+      } finally {
+        inflight.delete(ac);
+        o.signal?.removeEventListener('abort', onAbort);
+      }
+      return { ok: false, error: 'uploadErrFailed', message: t('uploadErrFailed', params) };
+    }
     try {
-      // A URL the renderer would drop (javascript:, svg data URL, ...) counts as a failed upload, not an empty image.
       const src = safeImgSrc(await (options.imageUploader ?? readAsDataUrl)(file));
       if (src) return { ok: true, src };
     } catch { /* fall through to the generic failure */ }
@@ -44,6 +73,6 @@ export function createImageUpload(ctx: EditorCtx, deps: { rerenderCanvas(): void
     })).then(() => { if (errors.length) { deps.rerenderCanvas(); deps.showNotice(errors); } });
   }
 
-  return { uploading, maxImageBytes, uploadFile, uploadInto };
+  return { uploading, maxImageBytes, uploadFile, uploadInto, destroy: () => { for (const ac of inflight) ac.abort(); inflight.clear(); } };
 }
 export type ImageUpload = ReturnType<typeof createImageUpload>;

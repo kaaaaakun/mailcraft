@@ -5,6 +5,7 @@
     ?mode=iframe                    editor inside an iframe (examples/embed-frame.html, same origin)
     ?mode=iframe&frame=<url>        ... or a frame page on another origin
     ?mode=srcdoc                    editor inside a same-origin srcdoc iframe built from scriptUrl + styleUrl
+    &media=1                        Media Library with an adapter in the host page (proxied into the iframe)
   See docs/EMBEDDING.md.
 -->
 <html lang="en">
@@ -57,8 +58,22 @@
     logEl.scrollTop = logEl.scrollHeight;
   };
 
+  // ?media=1: a Media Library adapter that lives in THIS page (the host). With isolation 'iframe' the editor frame reaches it
+  // over postMessage (media:list / media:upload with progress / media:abort / media:delete). A real app would use its own
+  // API here, e.g. examples/media-s3-presigned.js. Every call is logged below.
+  let media;
+  if (q.get('media') === '1') {
+    const mem = Mailcraft.createMemoryMediaAdapter({ latencyMs: 600 });
+    media = {
+      list: (p) => { log('media:list', { query: p.query || '', cursor: p.cursor || null }); return mem.list(p); },
+      upload: (file, o) => { log('media:upload', { name: file.name, size: file.size, isFile: file instanceof File }); return mem.upload(file, o).then((a) => { log('media:uploaded', { id: a.id }); return a; }, (e) => { log('media:upload:error', { code: e.code }); throw e; }); },
+      delete: (id) => { log('media:delete', { id }); return mem.delete(id); },
+    };
+  }
+
   // Unlayer-style: mailcraft.init({ id, displayMode, appearance, locale, ... })
   const editor = mailcraft.init({
+    media,
     id: 'editor-container',
     displayMode: 'email',
     locale: 'en',

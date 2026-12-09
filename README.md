@@ -487,6 +487,29 @@ Merge tags. Naming: `*_url` are absolute URLs without a trailing slash; `site_ur
 
 Screenshots: `docs/images/templates/` (regenerate with `npx tsx tests/e2e/template-shots.mts`).
 
+## Media Library
+
+Pass a `media` adapter and the editor gets a WordPress-style **Media Library**: a dialog with a thumbnail grid (lazy loading, paging with a cursor, search), upload by button or drag & drop with progress and cancel, alt text editing and delete. It opens from the image block's properties ("Choose from library") and from empty image placeholders; choosing an image sets `src`, `alt` and a width that never upscales, as one undo step. It is keyboard and screen-reader friendly (modal dialog, listbox grid with arrow keys, Enter to use, Esc to close, focus returned) and becomes a bottom sheet on narrow screens. Without `media` the plain upload field stays as before.
+
+```ts
+import { createEditor, createMemoryMediaAdapter, MediaError, type MediaAdapter } from 'mailcraft';
+
+const media: MediaAdapter = {
+  list: ({ cursor, query, limit, signal }) => api.list({ cursor, query, limit }, signal), // -> { items: MediaAsset[], nextCursor? }
+  upload: (file, { onProgress, signal }) => api.upload(file, onProgress, signal),          // -> MediaAsset { id, url, name, width?, height?, ... }
+  delete: (id) => api.remove(id),                       // optional
+  update: (id, { alt }) => api.patch(id, { alt }),      // optional (alt text kept with the asset)
+};
+createEditor(el, { media });   // or createMemoryMediaAdapter() for a quick test
+```
+
+- Throw `new MediaError(code)` (`unsupported_type`, `too_large`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) to get a translated message; server messages are never shown.
+- Everything an adapter returns is treated as untrusted: URLs must pass the same check as `image.src` (https/http or PNG/JPEG/GIF/WebP data URLs; anything else drops the item), names are rendered with `textContent` and stripped of control / bidi characters, and lengths and counts are capped. Files are checked (type, `maxImageBytes`) before `upload` runs.
+- The demo uses an IndexedDB adapter (`demo/media-idb.ts`, `?media=0` turns it off). An S3 / R2 presigned-URL adapter (docs only, no credentials): [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js).
+- With the embed SDK the adapter always lives in the host page; with `isolation: 'iframe'` the editor frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.5).
+
+![Media Library](docs/images/media/01-desktop-selected.png)
+
 ## Security notes
 
 Design JSON is treated as **untrusted input** by the renderer. What happens to each part (all of it runs without a DOM, so it works the same in the browser, Node and workers):
