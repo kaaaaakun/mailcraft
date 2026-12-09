@@ -6,6 +6,8 @@ export { locales, createI18n } from './i18n/index.js';
 export type { Messages, MessageKey, I18n } from './i18n/index.js';
 export { renderHtml, renderHtmlWithReport, GMAIL_CLIP_BYTES } from './core/render.js';
 export type { RenderOptions, RenderReport, RenderWarning } from './core/render.js';
+export { renderPlainText } from './core/render/plaintext.js';
+export type { PlainTextOptions } from './core/render/plaintext.js';
 export { validateDesign, normalizeDesign } from './core/validate.js';
 export type { ValidationError, ValidationResult } from './core/validate.js';
 export { sanitizeHtml } from './core/sanitize-html.js';
@@ -22,3 +24,6 @@ export { checkContrast, parseColor, normalizeColor } from './editor/color.js';
 export type { ContrastResult } from './editor/color.js';
 export { mailcraft, createMailcraft, init, startFrame, MailcraftError } from './embed/index.js';
 export type * from './embed/index.js';
+/** Pre-send checklist (roadmap 2-4). */
+export { auditDesign, countAuditIssues, AUDIT_CODES, AUDIT_LIMITS } from './core/audit.js';
+export type { AuditIssue, AuditOptions, AuditSeverity, AuditCode } from './core/audit.js';
