@@ -258,11 +258,22 @@ async function selectWord(p, n = 0, kind = 'text') {
   await tick(p, 250);
   g = await geom(p);
   check('T6 after scrolling it follows the text and goes back above', g.placement === 'above' && !g.overlap && g.inside, g);
-  const before = g.t.top;
-  await p.evaluate(() => { document.querySelector('.mc-canvas-wrap').scrollTop -= 60; });
+  // Follow scroll: compare the toolbar's movement with the selection's, using the scroll distance actually applied. (The old
+  // check assumed 60px of room above; after the #34 sample redesign the first text block sits near the top, so scrollTop hit 0
+  // after the previous step and nothing moved at all. Scroll whichever way has room, by a distance that keeps the placement.)
+  const before = g;
+  const applied = await p.evaluate(() => {
+    const w = document.querySelector('.mc-canvas-wrap');
+    const from = w.scrollTop;
+    w.scrollTop = from >= 40 ? from - 40 : from + 30;
+    return w.scrollTop - from;
+  });
   await tick(p, 250);
   g = await geom(p);
-  check('T6 follows scroll (moved with the text)', Math.abs(g.t.top - before - 60) < 3, { before, after: g.t.top });
+  const dSel = g.r.top - before.r.top;
+  const dBar = g.t.top - before.t.top;
+  check('T6 scroll actually applied', Math.abs(applied) >= 20, { applied });
+  check('T6 follows scroll (moves exactly with the text)', Math.abs(dBar - dSel) < 2 && Math.abs(dSel + applied) < 2 && g.placement === before.placement && !g.overlap && g.inside, { applied, dSel, dBar, placement: g.placement });
   // selection near the right edge: clamped horizontally inside the canvas area
   await p.setViewportSize({ width: 900, height: 700 }); await tick(p, 300);
   g = await geom(p);
