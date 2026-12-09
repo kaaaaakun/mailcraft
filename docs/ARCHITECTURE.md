@@ -443,7 +443,16 @@ starterTemplates[i].create({ locale, brand })
 - リンクの色は `color:inherit`。テキストブロックの色(とそのダーク色)をリンクも引き継ぐので、ダークモードでも読める。
 - 画像は使わない(ホストする画像が無くても見た目が完成する)。リンクと個人情報はすべてマージタグ。
 - 依存は一方向: `templates/` → `core/`。core は templates を import しない(`createSampleDesign` は `templates/sample.ts` にあり、`src/index.ts` が re-export する)。
-- tree-shaking: 文言表は `create()` の中で組み立てる(モジュール読み込み時に何も実行しない)。レジストリは `/* @__PURE__ */` 付き。メイン入口はレジストリを出さず、`mailcraft/templates`(`dist/templates.js` / `.cjs`、`vite build --mode lib-templates`)から出す。`renderHtml` / `createEditor` だけを使うアプリにはテンプレートの文面が入らない(`tests/bundle.test.ts` で回帰を防ぐ)。
+- tree-shaking: 文言表は `create()` の中で組み立てる(モジュール読み込み時に何も実行しない)。レジストリは `/* @__PURE__ */` 付き。メイン入口はレジストリを出さず、`mailcraft/templates` から出す。
+- dist の構成(`npm run build:lib`。#38):
+
+  | ビルド | 出力 | 中身 |
+  | --- | --- | --- |
+  | `--mode lib`(ES、2 入口を 1 回で) | `mailcraft.js` / `templates.js` / `shared.js` / `mailcraft.css` | 両方の入口が使うコード(`core/defaults`、サンプルの `product-launch` と `kit.ts`)は `shared.js` に 1 回だけ入る。以前は両方のファイルに同じコードが入っていた |
+  | `--mode lib-umd` | `mailcraft.umd.cjs` | `<script>` と `require('mailcraft')` 用。UMD は入口を 1 つしか持てないので、すべてを 1 ファイルに含む |
+  | `--mode lib-templates` | `templates.cjs` | `require('mailcraft/templates')` 用。UMD のファイルとはチャンクを共有できないので、自己完結にしている(重複するのは約 15KB。CJS で両方を読む場合だけ) |
+  | `tsc -p tsconfig.build.json` | `*.d.ts` | `moduleResolution: node10` は `exports` を読まないので、`package.json` の `typesVersions` で `mailcraft/templates` → `dist/templates/index.d.ts` を案内する |
+`renderHtml` / `createEditor` だけを使うアプリにはテンプレートの文面が入らない(`tests/bundle.test.ts` で回帰を防ぐ)。
 
 ```
 src/index.ts ──▶ core/* , editor/* , templates/sample.ts ─▶ starters/launch.ts   (サンプル 1 種だけ)

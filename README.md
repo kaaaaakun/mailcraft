@@ -399,7 +399,8 @@ Contrast uses the same color parser and WCAG formula as the editor's `checkContr
 
 Eight ready-made, accessible designs (English and Japanese copy) to start from. They need no DOM and can be used on a
 server too. They live in a separate entry, `mailcraft/templates`, so apps that only render or embed the editor do not
-ship the template copy (`createSampleDesign()` stays in the main entry):
+ship the template copy (`createSampleDesign()` stays in the main entry). Types resolve with every `moduleResolution`
+(`bundler`, `node16` / `nodenext`, and `node10` through `typesVersions`):
 
 ```js
 import { starterTemplates, createFromTemplate } from 'mailcraft/templates';
@@ -455,10 +456,10 @@ Merge tags. Naming: `*_url` are absolute URLs without a trailing slash; `site_ur
 | `{{order_number}}` | Order number | #10482 | order-receipt |
 | `{{order_date}}` | Order date (formatted) | October 3, 2026 | order-receipt |
 | `{{order_url}}` | Order details page | https://shop.northwind.test/orders/10482 | order-receipt |
-| `{{order_subtotal}}` | Subtotal (formatted with currency) | $159.00 | order-receipt |
+| `{{order_subtotal}}` | Subtotal (formatted with currency) | $89.00 | order-receipt |
 | `{{order_shipping}}` | Shipping cost | Free | order-receipt |
-| `{{order_tax}}` | Tax | $12.72 | order-receipt |
-| `{{order_total}}` | Order total | $171.72 | order-receipt |
+| `{{order_tax}}` | Tax | $7.12 | order-receipt |
+| `{{order_total}}` | Order total | $96.12 | order-receipt |
 | `{{item_name}}` | Line item name (repeat the row with your ESP loop) | Merino crew sweater | order-receipt |
 | `{{item_details}}` | Line item variant / quantity | Size M · Charcoal · Qty 1 | order-receipt |
 | `{{item_price}}` | Line item price | $89.00 | order-receipt |
