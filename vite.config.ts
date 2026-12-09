@@ -6,7 +6,13 @@ const UMD_ALIAS = 'if(typeof window!=="undefined"&&window.Mailcraft&&!window.mai
 export default defineConfig(({ mode }) => ({
   base: './',
   build:
-    mode === 'lib'
+    mode === 'lib-templates'
+      ? {
+          // Second library entry `mailcraft/templates` (ES + CJS; UMD supports one entry only). Runs after `--mode lib`.
+          lib: { entry: 'src/templates/index.ts', fileName: (format: string) => (format === 'es' ? 'templates.js' : 'templates.cjs'), formats: ['es', 'cjs'] },
+          emptyOutDir: false,
+        }
+      : mode === 'lib'
       ? {
           lib: { entry: 'src/index.ts', name: 'Mailcraft', fileName: 'mailcraft', formats: ['es', 'umd'] },
           emptyOutDir: true,

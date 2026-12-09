@@ -2,10 +2,11 @@ import { pad } from '../../core/defaults.js';
 import type { Design } from '../../core/types.js';
 import { ACCENTS, base, button, C, footer, header, heading, link, paras, row, text, type Lang, type TemplateCopy } from '../kit.js';
 
-const T: TemplateCopy<{
+/** Copy tables, built on demand (no work at module load, so unused templates tree-shake). */
+const T = (): TemplateCopy<{
   preheader: string; title: string; intro: string; stepsTitle: string; steps: [string, string][]; cta: string; help: string;
   reason: string; preferences: string; unsubscribe: string; address: string;
-}> = {
+}> => ({
   en: {
     preheader: 'Your account is ready. Here are three quick steps to get the most out of it.',
     title: 'Welcome aboard, {{first_name}}',
@@ -17,7 +18,7 @@ const T: TemplateCopy<{
       ['3. Create your first project', 'Start from a template or a blank page. You can change everything later.'],
     ],
     cta: 'Finish setting up',
-    help: `Questions? Read our ${link('{{help_url}}', 'getting started guide')} or just reply to this email. A real person will answer.`,
+    help: `Questions? Read our ${link('{{support_url}}', 'getting started guide')} or just reply to this email. A real person will answer.`,
     reason: 'You are receiving this email because you created an account with {{company_name}}.',
     preferences: 'Email preferences',
     unsubscribe: 'Unsubscribe',
@@ -34,16 +35,16 @@ const T: TemplateCopy<{
       ['3. 最初のプロジェクトを作成', 'テンプレートからでも白紙からでも始められます。あとから自由に変更できます。'],
     ],
     cta: '設定を完了する',
-    help: `ご不明な点は ${link('{{help_url}}', 'はじめてガイド')} をご覧いただくか、このメールにそのままご返信ください。担当者がお答えします。`,
+    help: `ご不明な点は${link('{{support_url}}', 'はじめてガイド')}をご覧いただくか、このメールにそのままご返信ください。担当者がお答えします。`,
     reason: 'このメールは、{{company_name}} のアカウントを作成された方にお送りしています。',
     preferences: '配信設定',
     unsubscribe: '配信停止',
     address: '{{company_name}} &middot; {{company_address}}',
   },
-};
+});
 
 export function welcome(lang: Lang, brand = '{{company_name}}'): Design {
-  const t = T[lang];
+  const t = T()[lang];
   const a = ACCENTS.blue;
   const d = base(lang, t.preheader);
   d.rows.push(

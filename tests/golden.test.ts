@@ -10,7 +10,7 @@
  * still byte-exact; the product output itself is not changed.
  */
 import { describe, expect, it } from 'vitest';
-import { createSampleDesign } from '../src/core/defaults';
+import { createSampleDesign } from '../src/templates/sample';
 import { createFromTemplate } from '../src/templates';
 import { renderHtml, type RenderOptions } from '../src/core/render';
 import type { Design } from '../src/core/types';

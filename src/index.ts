@@ -13,7 +13,9 @@ export type { ValidationError, ValidationResult } from './core/validate.js';
 export { sanitizeHtml } from './core/sanitize-html.js';
 export type { SanitizeProfile } from './core/sanitize-html.js';
 export { designJsonSchema } from './core/schema.js';
-export { createDesign, createSampleDesign, createBlock, createRow } from './core/defaults.js';
+export { createDesign, createBlock, createRow } from './core/defaults.js';
+// The sample is built from a starter template; the full template registry is the `mailcraft/templates` entry.
+export { createSampleDesign } from './templates/sample.js';
 export type * from './core/types.js';
 export { defaultLayout } from './editor/layout.js';
 export type { MailcraftLayout, MailcraftLayoutInput, LayoutMode, ResolvedLayout } from './editor/layout.js';
@@ -27,6 +29,3 @@ export type * from './embed/index.js';
 /** Pre-send checklist (roadmap 2-4). */
 export { auditDesign, countAuditIssues, AUDIT_CODES, AUDIT_LIMITS } from './core/audit.js';
 export type { AuditIssue, AuditOptions, AuditSeverity, AuditCode } from './core/audit.js';
-/** Starter templates (roadmap Phase 4). */
-export { starterTemplates, getStarterTemplate, createFromTemplate } from './templates/index.js';
-export type { StarterTemplate, StarterTemplateCategory, StarterTemplateOptions, LocalizedText } from './templates/index.js';

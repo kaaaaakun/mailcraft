@@ -4,7 +4,8 @@
  * The fixture list is explicit (not a glob) so a fixture added later for the HTML goldens does not need a .txt at once.
  */
 import { describe, expect, it } from 'vitest';
-import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
+import { createBlock, createDesign, createRow } from '../src/core/defaults';
+import { createSampleDesign } from '../src/templates/sample';
 import { displayWidth, renderPlainText, type PlainTextOptions } from '../src/core/render/plaintext';
 import type { Block, Design } from '../src/core/types';
 import { HOSTILE } from './helpers/hostile';

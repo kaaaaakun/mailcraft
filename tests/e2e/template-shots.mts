@@ -7,24 +7,25 @@ import { chromium } from 'playwright-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderHtml } from '../../src/core/render.js';
-import { starterTemplates } from '../../src/templates/index.js';
+import { starterTemplates, TEMPLATE_MERGE_TAGS } from '../../src/templates/index.js';
 
 const OUT = process.env.OUT ?? 'docs/images/templates';
-// English: desktop + mobile, light + dark. Japanese: desktop light only (keeps the committed images small); ALL=1 shoots every variant.
+// Committed set (kept small, PR #34 review): en desktop light, en mobile dark, ja desktop light = 3 per template, JPEG q70.
+// ALL=1 shoots every variant; PNG=1 writes PNG instead.
 const ALL = process.env.ALL === '1';
-const wanted = (lang: string, label: string, scheme: string) => ALL || lang === 'en' || (label === 'desktop' && scheme === 'light');
+const EXT = process.env.PNG === '1' ? 'png' : 'jpg';
+const wanted = (lang: string, label: string, scheme: string) =>
+  ALL || (label === 'desktop' && scheme === 'light') || (lang === 'en' && label === 'mobile' && scheme === 'dark');
 const SAMPLE: Record<'en' | 'ja', Record<string, string>> = {
-  en: {
-    first_name: 'Alex', company_name: 'Northwind', company_address: '500 Market Street, San Francisco, CA 94105', email: 'alex@example.com',
-    order_number: '#10482', order_date: 'October 3, 2026', shipping_name: 'Alex Morgan', shipping_address: '42 Elm Road, Portland, OR 97205',
-    card_last4: '4242', event_address: '88 Harbor Way, San Francisco', request_time: 'October 3, 2026, 9:41 am (UTC)',
-    request_device: 'Chrome on macOS', request_location: 'Lisbon, Portugal', reset_url: 'https://northwind.test/reset/7f3a9c',
-  },
+  en: Object.fromEntries(Object.entries(TEMPLATE_MERGE_TAGS).map(([k, v]) => [k, v.example])),
   ja: {
+    ...Object.fromEntries(Object.entries(TEMPLATE_MERGE_TAGS).map(([k, v]) => [k, v.example])),
     first_name: 'さくら', company_name: 'Northwind', company_address: '〒100-0005 東京都千代田区丸の内1-1-1', email: 'sakura@example.com',
     order_number: '#10482', order_date: '2026年10月3日', shipping_name: '佐藤 さくら', shipping_address: '〒150-0001 東京都渋谷区神宮前1-2-3',
     card_last4: '4242', event_address: '東京都港区海岸1-2-3', request_time: '2026年10月3日 9:41(日本時間)',
-    request_device: 'macOS の Chrome', request_location: '東京都', reset_url: 'https://northwind.test/reset/7f3a9c',
+    request_device: 'macOS の Chrome', request_location: '東京都',
+    item_name: 'メリノウールのクルーネックニット', item_details: 'サイズ M・チャコール・数量 1', item_price: '9,790円',
+    order_subtotal: '23,210円', order_shipping: '無料', order_tax: '2,110円', order_total: '23,210円',
   },
 };
 
@@ -46,9 +47,9 @@ for (const t of starterTemplates) {
         const p = await ctx.newPage();
         await p.route(/^(?!about:|data:)/, (r) => r.abort());
         await p.setContent(html, { waitUntil: 'load' });
-        const name = `${t.id}-${lang}-${label}${scheme === 'dark' ? '-dark' : ''}.png`;
+        const name = `${t.id}-${lang}-${label}${scheme === 'dark' ? '-dark' : ''}.${EXT}`;
         const overflow = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        await p.screenshot({ path: join(OUT, name), fullPage: true });
+        await p.screenshot({ path: join(OUT, name), fullPage: true, ...(EXT === 'jpg' ? { type: 'jpeg', quality: 70 } : {}) });
         console.log(`${name}${overflow > 0 ? `  WARN horizontal overflow ${overflow}px` : ''}`);
         index.push(name);
         await ctx.close();

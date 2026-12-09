@@ -2,23 +2,24 @@ import { pad } from '../../core/defaults.js';
 import type { Design } from '../../core/types.js';
 import { ACCENTS, base, button, C, footer, header, heading, link, row, text, type Lang, type TemplateCopy } from '../kit.js';
 
-const T: TemplateCopy<{
+/** Copy tables, built on demand (no work at module load, so unused templates tree-shake). */
+const T = (): TemplateCopy<{
   preheader: string; eyebrow: string; title: string; intro: string; facts: [string, string][]; rsvp: string; rsvpNote: string;
   agendaTitle: string; agenda: [string, string][]; speakers: string; calendar: string;
   reason: string; preferences: string; unsubscribe: string; address: string;
-}> = {
+}> => ({
   en: {
-    preheader: 'Join us on October 24 for an evening of talks, demos and good conversation. Seats are limited.',
+    preheader: 'Join us on Thursday, October 22 for an evening of talks, demos and good conversation. Seats are limited.',
     eyebrow: 'YOU ARE INVITED',
     title: 'Product Night 2026',
     intro: 'Dear {{first_name}}, we would love to see you at our annual Product Night. Hear what our team has been building, try the new features before anyone else and meet other customers over dinner.',
     facts: [
-      ['Date', 'Thursday, October 24<br>6:30 pm &ndash; 9:30 pm'],
+      ['Date', 'Thursday, October 22<br>6:30 pm &ndash; 9:30 pm'],
       ['Location', 'The Glasshouse<br>{{event_address}}'],
       ['Dress code', 'Smart casual<br>Dinner and drinks included'],
     ],
     rsvp: 'RSVP now',
-    rsvpNote: 'Please reply by October 17. Seats are limited to 120 guests.',
+    rsvpNote: 'Please reply by October 15. Seats are limited to 120 guests.',
     agendaTitle: 'Agenda',
     agenda: [
       ['6:30 pm', 'Welcome drinks and live demos'],
@@ -33,17 +34,17 @@ const T: TemplateCopy<{
     address: '{{company_name}} &middot; {{company_address}}',
   },
   ja: {
-    preheader: '10月24日、トーク・デモ・交流の夕べにご招待します。お席に限りがあります。',
+    preheader: '10月22日(木)、トーク・デモ・交流の夕べにご招待します。お席に限りがあります。',
     eyebrow: 'ご招待',
     title: 'プロダクトナイト 2026',
-    intro: '{{first_name}} 様、毎年恒例のプロダクトナイトにぜひお越しください。チームが取り組んできた新機能をいち早く体験いただけるほか、ディナーを囲んで他のお客様とも交流いただけます。',
+    intro: '{{first_name}} さん、毎年恒例のプロダクトナイトにぜひお越しください。チームが取り組んできた新機能をいち早く体験いただけるほか、ディナーを囲んで他のお客様とも交流いただけます。',
     facts: [
-      ['日時', '10月24日(木)<br>18:30〜21:30'],
+      ['日時', '10月22日(木)<br>18:30〜21:30'],
       ['会場', 'ザ・グラスハウス<br>{{event_address}}'],
       ['服装', 'スマートカジュアル<br>お食事・お飲み物つき'],
     ],
     rsvp: '出欠を回答する',
-    rsvpNote: '10月17日までにご回答ください。定員は120名です。',
+    rsvpNote: '10月15日までにご回答ください。定員は120名です。',
     agendaTitle: 'プログラム',
     agenda: [
       ['18:30', 'ウェルカムドリンク・デモ展示'],
@@ -57,11 +58,11 @@ const T: TemplateCopy<{
     unsubscribe: '配信停止',
     address: '{{company_name}} &middot; {{company_address}}',
   },
-};
+});
 
 /** Event invitation: title, date / place / dress code, RSVP, agenda, calendar link, footer. */
 export function eventInvitation(lang: Lang, brand = '{{company_name}}'): Design {
-  const t = T[lang];
+  const t = T()[lang];
   const a = ACCENTS.blue;
   const d = base(lang, t.preheader);
   const panel = '#0f1b3d';

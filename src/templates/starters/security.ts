@@ -2,10 +2,11 @@ import { pad } from '../../core/defaults.js';
 import type { Design } from '../../core/types.js';
 import { ACCENTS, base, button, C, footer, header, heading, link, paras, row, text, type Lang, type TemplateCopy } from '../kit.js';
 
-const T: TemplateCopy<{
+/** Copy tables, built on demand (no work at module load, so unused templates tree-shake). */
+const T = (): TemplateCopy<{
   preheader: string; title: string; intro: string; cta: string; expiry: string; fallback: string; detailsTitle: string;
   details: [string, string][]; notYou: string; tip: string; reason: string; preferences: string; address: string;
-}> = {
+}> => ({
   en: {
     preheader: 'Use this link within 60 minutes to choose a new password. If this was not you, you can ignore this email.',
     title: 'Reset your password',
@@ -36,11 +37,11 @@ const T: TemplateCopy<{
     preferences: 'メールの配信設定',
     address: '{{company_name}} &middot; {{company_address}}',
   },
-};
+});
 
 /** Password reset / security notice (transactional): CTA, expiry, plain-URL fallback, request details, "not you?". */
 export function passwordReset(lang: Lang, brand = '{{company_name}}'): Design {
-  const t = T[lang];
+  const t = T()[lang];
   const a = ACCENTS.slate;
   const d = base(lang, t.preheader);
   const muted = { color: C.muted, dark: { color: C.dark.muted } };

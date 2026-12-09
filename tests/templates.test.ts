@@ -4,7 +4,7 @@
  * clean pre-send audit (`auditDesign`: no errors, no warnings, no infos).
  */
 import { describe, expect, it } from 'vitest';
-import { createFromTemplate, getStarterTemplate, starterTemplates } from '../src/templates';
+import { createFromTemplate, createSampleDesign, getStarterTemplate, starterTemplates, TEMPLATE_MERGE_TAGS, type StarterTemplateId } from '../src/templates';
 import { renderHtml } from '../src/core/render';
 import { validateDesign } from '../src/core/validate';
 import { contrastRatio, parseColor } from '../src/core/color';
@@ -29,6 +29,8 @@ describe('starter templates: registry', () => {
     expect(Object.isFrozen(starterTemplates)).toBe(true);
     expect(getStarterTemplate('welcome')?.category).toBe('onboarding');
     expect(createFromTemplate('nope')).toBeNull();
+    const id: StarterTemplateId = 'order-receipt'; // the id union gives completion
+    expect(getStarterTemplate(id)?.transactional).toBe(true);
   });
 
   it('returns a fresh design with new ids on every call; brand option; unknown locale falls back to English', () => {
@@ -37,7 +39,8 @@ describe('starter templates: registry', () => {
     expect(a.rows[0].id).not.toBe(b.rows[0].id);
     a.rows.pop();
     expect(createFromTemplate('welcome')!.rows.length).toBe(b.rows.length);
-    expect(JSON.stringify(createFromTemplate('welcome', { brand: 'Acme' }))).toContain('"text":"Acme"');
+    expect(JSON.stringify(createFromTemplate('welcome', { brand: 'Acme' }))).toContain('>Acme</p>');
+    expect(renderHtml(createFromTemplate('welcome', { brand: 'A&B <i>x</i>' })!)).toContain('A&amp;B &lt;i&gt;x&lt;/i&gt;');
     expect(renderHtml(createFromTemplate('welcome', { locale: 'fr' })!)).toBe(renderHtml(createFromTemplate('welcome', { locale: 'en' })!));
     expect(createFromTemplate('welcome', { locale: 'ja-JP' })!.body.lang).toBe('ja');
   });
@@ -64,9 +67,10 @@ describe('starter templates: every template and language', () => {
       expect(json).not.toMatch(/example\.(com|net|org)|lorem|href=\\"#\\"/i);
       for (const m of json.matchAll(/href=\\"([^"\\]*)/g)) expect(m[1], 'link').toMatch(/^\{\{[a-z_]+\}\}/);
 
-      // the declared merge tags are exactly the ones used
+      // the declared merge tags are exactly the ones used, and every one is documented
       const used = new Set([...json.matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/g)].map((m) => m[1]));
       expect([...used].sort()).toEqual([...t.mergeTags].sort());
+      for (const tag of used) expect(Object.keys(TEMPLATE_MERGE_TAGS), tag).toContain(tag);
 
       // footer: preferences link always; unsubscribe link for marketing email; sender address
       expect(json).toContain('{{preferences_url}}');
@@ -76,6 +80,10 @@ describe('starter templates: every template and language', () => {
       // accessibility: one h1, readable font sizes, alt text on any image, button labels
       const bs = blocksOf(d);
       expect(bs.filter(({ b }) => b.type === 'heading' && b.level === 1)).toHaveLength(1);
+      // heading outline: starts with the h1, never skips a level (h1 -> h3)
+      const levels = bs.flatMap(({ b }) => (b.type === 'heading' ? [b.level] : []));
+      expect(levels[0]).toBe(1);
+      levels.forEach((l, i) => i && expect(l, `outline ${levels.join('')}`).toBeLessThanOrEqual(levels[i - 1] + 1));
       for (const { b } of bs) {
         if ('fontSize' in b) expect(b.fontSize, `${b.type} font size`).toBeGreaterThanOrEqual(14);
         if (b.type === 'image') expect(b.alt.trim()).not.toBe('');
@@ -115,3 +123,19 @@ function checkContrast(d: Design, r: Row, b: Block, mode: 'light' | 'dark') {
   const ratio = contrastRatio(fg, back);
   expect(ratio, `${mode} ${b.type} ${fg} on ${back}`).toBeGreaterThanOrEqual(large ? 3 : 4.5);
 }
+
+describe('merge tags and the sample', () => {
+  it('every documented merge tag is used by some template, with en / ja descriptions and an example', () => {
+    const used = new Set(starterTemplates.flatMap((t) => [...t.mergeTags]));
+    for (const [k, v] of Object.entries(TEMPLATE_MERGE_TAGS)) {
+      expect(used.has(k as never), k).toBe(true);
+      expect(v.description.en && v.description.ja && v.example).toBeTruthy();
+    }
+  });
+
+  it('createSampleDesign is the product-launch template with the MAPLE & CO. brand (also exported from the main entry)', async () => {
+    const main = await import('../src');
+    expect(main.createSampleDesign).toBe(createSampleDesign);
+    expect(renderHtml(createSampleDesign('ja'))).toBe(renderHtml(createFromTemplate('product-launch', { locale: 'ja', brand: 'MAPLE & CO.' })!));
+  });
+});

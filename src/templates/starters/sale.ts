@@ -2,20 +2,21 @@ import { pad } from '../../core/defaults.js';
 import type { Design } from '../../core/types.js';
 import { ACCENTS, base, button, C, footer, header, heading, row, text, type Lang, type TemplateCopy } from '../kit.js';
 
-const T: TemplateCopy<{
+/** Copy tables, built on demand (no work at module load, so unused templates tree-shake). */
+const T = (): TemplateCopy<{
   preheader: string; banner: string; title: string; percent: string; sub: string; codeLabel: string; code: string; expiry: string;
   cta: string; picksTitle: string; picks: [string, string, string][]; terms: string;
   reason: string; preferences: string; unsubscribe: string; address: string;
-}> = {
+}> => ({
   en: {
     preheader: '48 hours only: 30% off everything with your personal code.',
-    banner: 'MEMBERS-ONLY SALE &middot; ENDS SUNDAY AT MIDNIGHT',
+    banner: 'MEMBERS-ONLY SALE &middot; ENDS SUNDAY 11:59 PM',
     title: 'A little thank-you, {{first_name}}',
     percent: '30% OFF',
     sub: 'Everything in store, including new arrivals. For the next 48 hours only.',
     codeLabel: 'Your code',
     code: 'THANKYOU30',
-    expiry: 'Valid until Sunday 23:59. One use per customer.',
+    expiry: 'Valid until Sunday 11:59 pm. One use per customer.',
     cta: 'Shop the sale',
     picksTitle: 'Customer favorites',
     picks: [
@@ -31,13 +32,13 @@ const T: TemplateCopy<{
   },
   ja: {
     preheader: '48時間限定:あなた専用のコードで全品30%オフ。',
-    banner: '会員限定セール &middot; 日曜 24時まで',
+    banner: '会員限定セール &middot; 日曜 23:59まで',
     title: '{{first_name}} さんへ、日頃の感謝をこめて',
     percent: '30%オフ',
     sub: '新作を含む全商品が対象です。これから48時間だけの特別セールです。',
     codeLabel: 'あなたのクーポンコード',
     code: 'THANKYOU30',
-    expiry: '有効期限:日曜 23:59 まで。お一人様1回限り。',
+    expiry: '有効期限:日曜 23:59まで。お一人様1回限り。',
     cta: 'セール会場へ',
     picksTitle: '人気のアイテム',
     picks: [
@@ -51,11 +52,11 @@ const T: TemplateCopy<{
     unsubscribe: '配信停止',
     address: '{{company_name}} &middot; {{company_address}}',
   },
-};
+});
 
 /** Sale / coupon: banner, big discount, coupon code panel, CTA, three picks, terms, footer. */
 export function saleCoupon(lang: Lang, brand = '{{company_name}}'): Design {
-  const t = T[lang];
+  const t = T()[lang];
   const a = ACCENTS.rose;
   const d = base(lang, t.preheader);
   d.rows.push(

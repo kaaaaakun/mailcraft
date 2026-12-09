@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
+import { createBlock, createDesign, createRow } from '../src/core/defaults';
+import { createSampleDesign } from '../src/templates/sample';
 import { duplicateBlock, findBlock, insertBlock, moveBlock, moveRow, setRowLayout } from '../src/core/ops';
 import { renderHtml, safeUrl } from '../src/core/render';
 import { safeImgSrc } from '../src/core/safe';

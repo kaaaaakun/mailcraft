@@ -2,11 +2,12 @@ import { pad } from '../../core/defaults.js';
 import type { Design } from '../../core/types.js';
 import { ACCENTS, base, button, C, footer, header, heading, link, row, text, type Lang, type TemplateCopy } from '../kit.js';
 
-const T: TemplateCopy<{
+/** Copy tables, built on demand (no work at module load, so unused templates tree-shake). */
+const T = (): TemplateCopy<{
   preheader: string; heroTitle: string; heroText: string; heroCta: string; intro: string;
   features: [string, string][]; offerTitle: string; offerText: string; offerCta: string;
   reason: string; preferences: string; unsubscribe: string; address: string;
-}> = {
+}> => ({
   en: {
     preheader: 'Fresh picks for the season, plus 20% off this week.',
     heroTitle: 'The autumn collection is here',
@@ -45,14 +46,14 @@ const T: TemplateCopy<{
     unsubscribe: '配信停止',
     address: '{{company_name}} &middot; {{company_address}}',
   },
-};
+});
 
 /**
  * Product launch / new collection: header, dark hero with CTA, intro, three features, an offer panel, footer.
  * (Also `createSampleDesign`: keep the row / block order stable, editor tests and docs refer to it.)
  */
 export function productLaunch(lang: Lang, brand = '{{company_name}}'): Design {
-  const t = T[lang];
+  const t = T()[lang];
   const a = ACCENTS.emerald;
   const d = base(lang, t.preheader);
   const hero = '#14231c';
@@ -65,7 +66,7 @@ export function productLaunch(lang: Lang, brand = '{{company_name}}'): Design {
     ]], { bg: hero, padding: pad(44, 16, 44, 16) }),
     row([1], [[text(t.intro, { fontSize: 17, padding: pad(4, 24, 4, 24) })]], { padding: pad(28, 0, 8, 0) }),
     row([1, 1, 1], t.features.map(([h, p]) => [
-      heading(h, { level: 3, fontSize: 18, padding: pad(12, 16, 4, 16) }),
+      heading(h, { level: 2, fontSize: 18, padding: pad(12, 16, 4, 16) }),
       text(p, { fontSize: 15, color: C.muted, dark: { color: C.dark.muted }, padding: pad(0, 16, 12, 16) }),
     ]), { padding: pad(8, 8, 16, 8) }),
     row([1, 2], [

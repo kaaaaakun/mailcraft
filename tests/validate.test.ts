@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
+import { createBlock, createDesign, createRow } from '../src/core/defaults';
+import { createSampleDesign } from '../src/templates/sample';
 import { renderHtml } from '../src/core/render';
 import { designJsonSchema, normalizeDesign, validateDesign } from '../src';
-import { createEditor, starterTemplates } from '../src';
+import { createEditor } from '../src';
+import { starterTemplates } from '../src/templates';
 import { ALL_HOSTILE } from './helpers/hostile';
 import forAiMd from '../docs/for-ai.md?raw';
 import llmsTxt from '../llms.txt?raw';

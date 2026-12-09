@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
+import { createBlock, createDesign, createRow } from '../src/core/defaults';
+import { createSampleDesign } from '../src/templates/sample';
 import { GMAIL_CLIP_BYTES, renderHtml, renderHtmlWithReport } from '../src/core/render';
 import { utf8Bytes } from '../src/core/render/report';
 import { designJsonSchema } from '../src/core/schema';

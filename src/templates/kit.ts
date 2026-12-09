@@ -42,8 +42,6 @@ export const ACCENTS = {
   slate: { bg: '#1f2937', darkBg: '#374151', text: '#1f2937', darkText: '#e5e7eb', tint: '#f3f4f6', darkTint: '#232833' },
 } satisfies Record<string, Accent>;
 
-// Function declarations (hoisted): the copy tables of the starters call these at module load, and
-// core/defaults.ts -> starters/launch.ts -> kit.ts -> core/defaults.ts is an import cycle (createSampleDesign).
 
 /** `<a>` that takes the color of its text block (so the block's dark-mode color applies to links too). */
 export function link(href: string, text: string): string {
@@ -117,9 +115,15 @@ export function base(lang: Lang, preheader: string): Design {
   return d;
 }
 
+/** Brand name as a bold text line (a text logo, not a heading: the email's h1 comes first in the outline). */
+export function brandLine(brand: string, accent: Accent, align: Align = 'left'): TextBlock {
+  return text(`<p style="margin:0;font-weight:700">${escText(brand)}</p>`, { fontSize: 18, align, color: accent.text, dark: { color: accent.darkText }, padding: pad(4, 24, 4, 24) });
+}
+const escText = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 /** Brand line at the top (text logo: no image to host). */
 export function header(brand: string, accent: Accent, align: Align = 'left', tagline?: string): Row {
-  const blocks: Block[] = [heading(brand, { level: 3, fontSize: 18, align, color: accent.text, dark: { color: accent.darkText }, padding: pad(4, 24, 4, 24) })];
+  const blocks: Block[] = [brandLine(brand, accent, align)];
   if (tagline) blocks.push(text(tagline, { fontSize: 14, align, color: C.muted, dark: { color: C.dark.muted }, padding: pad(0, 24, 4, 24) }));
   return row([1], [blocks], { padding: pad(24, 0, 12, 0) });
 }

@@ -1,7 +1,4 @@
 import type { Block, BlockType, Design, Padding, Row } from './types.js';
-// Lazy use only (inside createSampleDesign): the templates build on the helpers below.
-import { langOf } from '../templates/kit.js';
-import { productLaunch } from '../templates/starters/launch.js';
 
 export function uid(prefix = 'mc'): string {
   const rnd =
@@ -72,12 +69,4 @@ export function createDesign(): Design {
     },
     rows: [],
   };
-}
-
-/**
- * The demo / sample design: the "product-launch" starter template (`src/templates`) with the brand "MAPLE & CO.".
- * `locale` only picks the copy ("en" or "ja"). Links and personal data are `{{merge_tags}}`.
- */
-export function createSampleDesign(locale: string = 'en'): Design {
-  return productLaunch(langOf(locale), 'MAPLE & CO.');
 }

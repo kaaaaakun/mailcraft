@@ -2,10 +2,11 @@ import { pad } from '../../core/defaults.js';
 import type { Design } from '../../core/types.js';
 import { ACCENTS, base, button, C, footer, header, heading, link, row, text, type Lang, type TemplateCopy } from '../kit.js';
 
-const T: TemplateCopy<{
+/** Copy tables, built on demand (no work at module load, so unused templates tree-shake). */
+const T = (): TemplateCopy<{
   preheader: string; title: string; intro: string; newTitle: string; news: [string, string][]; giftTitle: string; gift: string;
   cta: string; optOut: string; reason: string; preferences: string; unsubscribe: string; address: string;
-}> = {
+}> => ({
   en: {
     preheader: 'A lot has changed since your last visit, and we saved you a welcome-back gift.',
     title: 'We miss you, {{first_name}}',
@@ -44,11 +45,11 @@ const T: TemplateCopy<{
     unsubscribe: '配信停止',
     address: '{{company_name}} &middot; {{company_address}}',
   },
-};
+});
 
 /** Re-engagement ("we miss you"): what is new, a gift, CTA and an easy, friendly opt-out. */
 export function reEngagement(lang: Lang, brand = '{{company_name}}'): Design {
-  const t = T[lang];
+  const t = T()[lang];
   const a = ACCENTS.amber;
   const d = base(lang, t.preheader);
   d.rows.push(
@@ -65,7 +66,7 @@ export function reEngagement(lang: Lang, brand = '{{company_name}}'): Design {
     row([1], [[
       heading(t.giftTitle, { level: 2, fontSize: 22, align: 'center', padding: pad(4, 24, 4, 24) }),
       text(t.gift, { fontSize: 16, align: 'center', padding: pad(4, 32, 8, 32) }),
-      button(t.cta, '{{shop_url}}/welcome-back', a, { fontSize: 17, padding: pad(12, 24, 4, 24) }),
+      button(t.cta, '{{site_url}}/welcome-back', a, { fontSize: 17, padding: pad(12, 24, 4, 24) }),
     ]], { bg: a.tint, darkBg: a.darkTint, padding: pad(24, 0, 24, 0) }),
     row([1], [[text(t.optOut, { fontSize: 15, align: 'center', color: C.muted, dark: { color: C.dark.muted }, padding: pad(20, 32, 4, 32) })]]),
     footer(t),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
+import { createBlock, createDesign, createRow } from '../src/core/defaults';
+import { createSampleDesign } from '../src/templates/sample';
 import { renderBlockContent, renderHtml } from '../src/core/render';
 import { sanitizeRichText } from '../src/core/sanitize';
 import { sanitizeHtml } from '../src/core/sanitize-html';
