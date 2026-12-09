@@ -29,6 +29,7 @@ import { createSidebar } from './sidebar.js';
 import { createListView } from './list-view.js';
 import { createStatusbar } from './statusbar.js';
 import { createCanvas } from './canvas.js';
+import { createInserter } from './inserter.js';
 import { createKeyboard } from './keyboard.js';
 import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
@@ -158,7 +159,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }), listView });
   const status = createStatusbar(ctx, { announce: notice.announce });
   if (options.statusBar !== false) center.append(status.el);
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, uploading: upload.uploading, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const inserter = createInserter(ctx, { actions });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
 
   /** Text color swatches: the host's brand colors as given (not the dark-mode-adapted chrome tones), else the resolved palette. */
@@ -240,6 +242,6 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     getResolvedLayout: () => layout.getResolvedLayout(),
     // without overrides: the editor's own check run (refreshes the badge and calls onAudit); with overrides: a one-off result
     audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run()),
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

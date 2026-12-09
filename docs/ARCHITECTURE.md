@@ -65,13 +65,14 @@ Design
 | `src/editor/clipboard.ts` | ブロック / 行のコピー・切り取り・貼り付け。`text/plain` の JSON 封筒 `{"mailcraft":1,"kind","data"}` の生成と、信頼しない入力としての解析(`parseClip`: サイズ上限 → JSON → `validateDesign` → 再サニタイズ → ID 振り直し)、選択位置への挿入(`insertClip`)、Clipboard API が拒否されたときのメモリ内クリップボード |
 | `src/editor/shortcuts-help.ts` | `?` で開くショートカット一覧ダイアログ(`role="dialog"`・`aria-modal`・フォーカストラップ・Esc / 背景クリックで閉じてフォーカスを戻す)。一覧の定義 `SHORTCUT_GROUPS` と OS 別のキー表記(⌘ / Ctrl) |
 | `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
-| `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボードで共用 |
+| `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボード / インサーターで共用。挿入は `insertBlockAt(type, at)` / `insertRowAt(ratios, at)`(`InsertAt` = 列内の位置 or 行間)に集約し、選択・必要時だけスクロール(`reveal`)・位置付きの読み上げまで行う。パレットのクリック追加は「選択中ブロックの直後 → 選択中の行の後 → 末尾」 |
 | `src/editor/toolbar.ts` | 上部バー(undo/redo — tooltip と aria-label に「元に戻す: ボタンを追加」—、履歴ボタン、編集キャンバスのデスクトップ/モバイル幅の切替、プレビューを開くボタン) |
 | `src/editor/checks.ts` | 送信前チェックの UI: キャンバス右下のバッジ、プレビューの「チェック」タブの一覧、問題箇所への移動、ライブ再計算(`auditDesign` を使用)。詳細は「送信前チェックの UI」 |
 | `src/editor/preview.ts` | プレビューダイアログ(1-5)。**書き出し HTML** を sandbox 付き iframe に表示。端末プリセット・回転・ダーク表示シミュレーション・受信箱の見え方・HTML サイズ(102KB 警告)。純関数(`buildPreviewDoc` / `htmlBytes` / `sizeLevel` / `inboxInfo`)は再利用可。詳細は「プレビュー」 |
 | `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs: コンテンツ / 行 / リスト表示)/ 追加タイル(ブロック・行レイアウト) |
 | `src/editor/list-view.ts` | リスト表示(行 → 列 → ブロックの WAI-ARIA tree)。名前は `DOMParser` の不活性文書で平文化して `textContent` で描画。キャンバスとの選択同期、キーボード操作、ツリー内 D&D(`core/ops` の `moveBlock` / `moveRow`、`actions.moveItem`) |
 | `src/editor/statusbar.ts` | キャンバス下のステータスバー(選択位置のパンくず `Body › Row n › Column n › Block`) |
+| `src/editor/inserter.ts` | ブロックインサーター(1-1): キャンバスの `+` から開く検索付きポップオーバー(ブロック / 行レイアウト / パターン(予定)タブ、390px 未満相当の幅ではボトムシート)。検索の純関数 `searchItems` / `foldSearch` / `inserterItems`(英日ラベル・かな読み・別名・ASCII のタイプミス許容)。スラッシュコマンド(1-2)向けに `open(at, { query, focusSearch: false })` / `setQuery` / `handleKey` / `close` を返す |
 | `src/editor/text-edit.ts` | テキスト / 見出しブロックの編集化(`attachEditable`。キャンバスから 1 行で呼ぶ)、contenteditable → design への同期、空ブロックのプレースホルダ(`data-empty` / `data-placeholder`)、安全な貼り付け(見出しはプレーンテキスト) |
 | `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。将来のマージタグ用)。IME 変換中は状態を凍結 |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`imageUploader` / data URL、アップロード中の表示)。検証の純関数は `upload.ts` |
@@ -84,7 +85,7 @@ Design
 | `src/editor/color.ts` | OKLCH 計算(ブランドカラー導出用の純関数)。色のパースと WCAG コントラストは `core/color.ts` を再 export |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` / `inserter` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
 | `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
@@ -101,7 +102,8 @@ Design
  (上部バー)     ├ palette.ts  ├ chrome.ts (浮動ツールバー)  (document keydown)  (ResizeObserver)   (読み上げ / 通知)  (パンくず)
                │ (追加タイル)  ├ dnd.ts   (D&D, ハンドル)
                └ list-view.ts ├ text-edit.ts (contenteditable 同期・貼り付け・プレースホルダ)
-                (アウトライン)  └ text-toolbar.ts (浮動書式バー・リンク / 色ポップオーバー。.mc-canvas-wrap に配置)
+                (アウトライン)  ├ text-toolbar.ts (浮動書式バー・リンク / 色ポップオーバー。.mc-canvas-wrap に配置)
+                              └ inserter.ts (`+` から開く挿入ポップオーバー → actions.insertBlockAt / insertRowAt)
         keyboard.ts (keydown に加え copy / cut / paste も受ける) ├ clipboard.ts (封筒の生成・検証・挿入)
                                                           └ shortcuts-help.ts (`?` のダイアログ)
         共通: actions.ts (追加 / 削除 / 複製 / 移動 / 選択)  focus.ts (再描画をまたぐフォーカス)  image-upload.ts
@@ -147,9 +149,37 @@ Design
 - **出力は 1 バイトも変えていない**: ゴールデン(HTML / plaintext)、`designJsonSchema`、`createBlock` / `normalizeBlock` の結果とエラー、パネルの DOM を、移行前の main と突き合わせて確認した。パネルの DOM は `tests/golden/__panel__/*.html` に固定している。
 - **まだ登録表を通っていないもの**(後続の PR):
   - `auditDesign`: 種類ごとのチェックが、共通の補助関数(`add` / コントラスト / リンク検査)と絡んでいる。3-3 の `audit.checks` フックでまとめて扱う予定。
-  - `editor/canvas.ts`(画像のプレースホルダ)と `editor/palette.ts`(種類の一覧)は #30 が編集中のため、マージ後に `blockTypes()` / 定義へ寄せる。
+  - `editor/canvas.ts`(画像のプレースホルダ)、`editor/palette.ts`(種類の一覧)、`editor/inserter.ts`(#30。`BLOCK_ICON` / `BLOCK_LABEL` を読む)は、この PR では触らず、次の PR で `blockTypes()` / 定義へ寄せる。
   - `list-view.ts` の要約、`text-edit.ts` / `text-toolbar.ts` / `clipboard.ts` の text・heading 専用処理。いずれも未知の種類では何もしないので、新しい種類を足しても壊れない。
 - **公開(Phase 3)に向けて**: 形はそのまま `registerBlock()` で受け付けられるようにしてある(`types.ts` は DOM 非依存)。公開 API の案は ROADMAP 3-1 / 3-2 を参照。
+
+## ブロックインサーター (`inserter.ts`, ROADMAP 1-1)
+
+```
+ canvas.ts が描く入口(すべて absolute 配置 = メールの見た目・レイアウトは変えない)
+   ・各ブロックの上端 (+ before) / 下端 (+ after)  … マウス用。縁の内側に幅 64px・高さ clamp(0, 50% - 2px, 4px) の当たり判定
+       (ブロック間は 4px + 4px。薄いブロックでも中央 4px 以上は奪わず、4px 未満のブロックは帯なし)。帯にホバーしたときだけ丸い + が
+       出てクリックできる。帯はフォーカスを受けない(Esc で閉じるとフォーカスはそのブロックへ戻る)
+   ・行の上下端の + … キャンバスの左外(ページ余白)。メールの中身には重ならない
+   ・選択中のブロック / 行の浮動ツールバーの + (data-act="insert") … キーボード (Tab → Enter) とタッチの入口
+   ・空の列 (button.mc-empty-col) / 空のキャンバス (最初のブロックを追加) / メールの後 (.mc-ins-append, ページ側)
+        │ open(at: InsertAt, { anchor, tab, focusSearch })
+        ▼
+ popover (role=dialog)  検索 (role=combobox + aria-activedescendant) / タブ (blocks | rows | patterns) / listbox
+        │ Enter・クリック・タップ
+        ▼
+ actions.insertBlockAt / insertRowAt ─▶ store.change (undo 1 段) ─▶ 選択 + フォーカス + 見えていなければスクロール + 読み上げ
+```
+
+- **InsertAt**: `{ kind: 'col', colId, index }`(ブロックは列のその位置へ、行レイアウトはその列の行の直後へ)/ `{ kind: 'row', index }`(行間。ブロックは 1 列の新しい行になる)。開いている間にデザインが変わって列が消えた場合は末尾に入れる(`resolveAt`)。
+- **キーボード**: キャンバスのロービング(1 タブストップ)は維持する。縁の `+` と行の `+` は `tabindex=-1`(マウス用)で、キーボードは選択中のブロック / 行の **浮動ツールバーの `+`**(ツールバーの末尾。狭い列でツールバーが左にはみ出しても右端は画面内に残るため)から開く。空の列のボタンは、その行か行内のブロックが選択中のときだけタブ順に入る。末尾の「ブロックや行を追加」ボタンは常にタブストップ。ポップオーバー内は `Tab` で検索 → タブ → (シートでは閉じる)を巡回、矢印はグリッド移動(ブロック 3 列 / 行 2 列、グループをまたぐ)、文字入力中の `←→` はキャレット、矢印を使った後は候補移動。`Esc` は開いた `+` へフォーカスを戻す。ポップオーバー内の **すべての** keydown を `stopPropagation` する(既定動作は止めない)ので、どの要素にフォーカスがあってもエディタのショートカット(Esc の選択解除・Delete・`?`・Ctrl+Z など)には届かない。件数・「結果なし」は常設の visually-hidden な `role=status` で読み上げる。
+- **検索**: `foldSearch` で NFKC・小文字化・カタカナ→ひらがな・空白除去してから、ラベル完全一致 > 前方一致 > 部分一致 > ASCII の部分列(タイプミス)で採点。ラベルは **内蔵の全言語** から取るので UI 言語に関係なく「画像」「image」「がぞう」が通る。先頭の `/` は無視(1-2 用)。メタデータは既存の `BLOCK_ICON` / `BLOCK_LABEL` / `LAYOUTS` から読む(登録表 0-7 は未導入)。
+- **狭い画面・タッチ**: エディタ幅または画面幅が `SHEET_BREAKPOINT`(600px、`layout.ts`。プロパティのボトムシートと同じ)未満ならボトムシート(`aria-modal`、背景を暗くして背景のスクロールをロック、幅はエディタのコンテナに合わせる、挿入位置がシートの上に見えるようスクロール)。タッチで開いたときはダイアログ本体にフォーカスする(スクリーンリーダーはダイアログに入り、ソフトキーボードは出ない)。
+- **スクロール**: 挿入後・シート表示時のスクロールは `scrollWithinEditor`(エディタ内のスクロール領域だけを動かす)。`scrollIntoView` はホストページの `overflow:hidden` の親までスクロールしてエディタ全体をずらすため使わない。
+- **プロパティのボトムシート(#35)との重なり**: 挿入シート(z-index 40、背景 39)はプロパティシート(30)の上に出る。プロパティシートの状態(peek / half)は変えず、Esc は挿入シートだけを閉じて(キーは外へ伝播させない)ツールバーの `+` にフォーカスを戻す。
+- **D&D との共存**: ドラッグ中(内部ドラッグは `dnd.ts` の `mc:dragstart` / `mc:dragend` で、マウスもタッチ / ペンも同じ。OS からのファイルだけは HTML5 の `dragenter` → `drop` / `dragend` で検知)は `.mc-ins-dragging` で `+` を `pointer-events:none` にし、ドロップ判定(`dnd.ts`)に一切影響させない。開いていたポップオーバーは閉じ、`onCancel` を呼ぶ(開き直し時も前の要求の `onCancel` を呼ぶ)。
+- **安全性**: 検索語は `textContent` でのみ表示(`h()` は文字列を HTML として解釈しない)。
+- テスト: `tests/inserter.test.ts`(検索の純関数・挿入位置・キーボード・API)、実ブラウザ `tests/e2e/inserter-real.mjs`(マウスのみ・キーボードのみ・390px タッチ、結果は JSON Lines にも出力)。スクリーンショット: `docs/images/inserter/`。
 
 ## 設計の判断メモ
 
@@ -241,12 +271,12 @@ Design
 - **CSS は `data-layout` 属性だけ**を見ます(旧 `@media (max-width:820px)` は廃止)。そのため広い画面の狭いカラムに置いても縦積みになります。
 - レイアウト変更では **再レンダリングしません**。属性と CSS 変数(`--mc-left-w` / `--mc-right-w`)を書き換えるだけなので、選択・スクロール・フォーカス・パレットの DOM はそのままです。
 - `compact` は左サイドバーをタブだけの細いレールにし、Content / Rows のタブで **パレットのフライアウト**(レールの右に重なるオーバーレイ。キャンバス幅は変わらない)を開きます。開閉は `layout-controller.ts`(サイドバーの `data-flyout` と、タブの `aria-expanded`)。sidebar.ts / palette.ts は変更せず、イベントの委譲だけで扱います。`layout.paletteFlyout: false` で従来の「タイルが常に見える細いレール」に戻せます(root に `data-palette-flyout="off"`)。
-- **ドラッグのライフサイクル**: `dnd.ts` は内部ドラッグ(パレットのタイル・ブロック / 行・リスト表示の項目)を、マウスの HTML5 でもタッチ / ペンの Pointer Events でも、root の `mc:dragstart` / `mc:dragend`(CustomEvent、`detail.input` が `html5` / `pointer`)で通知します。タッチでは `dragstart` が発火しないため、ドラッグに反応する部品(compact のフライアウトがポインタを通す処理、今後は挿入ボタンの「+」など)はこちらを購読します。OS からのファイルのドラッグは内部ドラッグではないので発火しません。
+- **ドラッグのライフサイクル**: `dnd.ts` は内部ドラッグ(パレットのタイル・ブロック / 行・リスト表示の項目)を、マウスの HTML5 でもタッチ / ペンの Pointer Events でも、root の `mc:dragstart` / `mc:dragend`(CustomEvent、`detail.input` が `html5` / `pointer`)で通知します。タッチでは `dragstart` が発火しないため、ドラッグに反応する部品(compact のフライアウトがポインタを通す処理、挿入ボタンの「+」を無効にしてポップオーバーを閉じる処理)はこちらを購読します。OS からのファイルのドラッグは内部ドラッグではないので発火しません。
 
 ```
  mouse ──HTML5 dragstart──┐                     ┌─> layout-controller: フライアウトを pointer-events:none(html5 は dragstart の直後)
                           ├─> dnd.begin() ──mc:dragstart──┤
- touch/pen ──長押し / ハンドル──┘                     └─> (inserter など)
+ touch/pen ──長押し / ハンドル──┘                     └─> inserter: ポップオーバーを閉じ「+」を inert に(mc:dragend で戻す)
  drop / cancel / Esc ──> dnd.clearDrag() ──mc:dragend──> フライアウトを閉じる
 ```
 - `stacked` かつ幅 `<= breakpoints.sheet`(既定 600、0 で無効)では右パネルが **ボトムシート**(`bottom-sheet.ts`、root の `data-sheet`)になります。シートの高さは `--mc-sheet-h`、`.mc-main` の下余白も同じ値にして、選択中の項目をシートの上の見える帯へスクロールできるようにしています。
