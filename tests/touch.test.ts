@@ -360,7 +360,7 @@ describe('touch drag & drop', () => {
     expect(host.querySelector('.mc-lifted')).toBeNull();
     vi.advanceTimersByTime(LONG_PRESS_MS + 10);
     expect(src.classList.contains('mc-lifted')).toBe(true);
-    expect(q('.mc-touch-ghost').textContent).toContain(en.blockHeading);
+    expect(q('.mc-touch-ghost').textContent).toContain(src.getAttribute('aria-label')!); // the item's name
     expect(q('.mc-live').textContent).toContain('picked up');
     under = blocks[2];
     const mv = ptr(document, 'pointermove', { x: 20, y: 190 }); // over the 2nd hero block, lower half
