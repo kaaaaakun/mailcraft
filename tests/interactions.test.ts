@@ -47,6 +47,19 @@ describe('B1: keyboard shortcuts survive re-renders', () => {
     expect(blocks().length).toBe(n);
   });
 
+  it('restores focus to the equivalent element when ids contain ":" (allowed by validateDesign)', () => {
+    const d = createSampleDesign();
+    d.rows.forEach((r, i) => { r.id = `row:${i}:x`; r.columns.forEach((c, j) => c.blocks.forEach((b, k) => { b.id = `blk:${i}:${j}:${k}`; })); });
+    mount({ design: d });
+    expect(ed.getDesign().rows[0].id).toBe('row:0:x'); // kept by normalizeDesign
+    q('.mc-row[data-id="row:0:x"]').click();
+    const down = () => q('.mc-row[data-id="row:0:x"] > .mc-chrome [data-act="down"]');
+    down().focus();
+    down().click();
+    expect(ed.getDesign().rows[1].id).toBe('row:0:x');
+    expect(document.activeElement).toBe(down()); // not the row itself (the fallback when the key cannot be resolved)
+  });
+
   it('keeps focus in the panel after a row-layout button re-renders the panel', () => {
     mount();
     q('.mc-row').click();
@@ -680,6 +693,17 @@ describe('B5: image upload validation', () => {
     selectImage();
     await choose(uploadInput(), file('b.png', 'image/png'));
     expect(q('.mc-panel .mc-upload-error')).not.toBeNull();
+  });
+
+  it('treats an uploader URL that the renderer would drop (javascript:, svg data URL) as a failed upload', async () => {
+    for (const bad of ['javascript:alert(1)', 'data:image/svg+xml;base64,PHN2Zy8+', '   ']) {
+      mount({ design: undefined, imageUploader: async () => bad });
+      selectImage();
+      await choose(uploadInput(), file('a.png', 'image/png'));
+      expect(q('.mc-panel .mc-upload-error').textContent).toContain('a.png');
+      expect(imageSrc()).toBe('');
+      ed.destroy(); host.replaceChildren();
+    }
   });
 
   it('OS file drop: non-images / oversize files create no block and show a notice; valid images become blocks with a pending state', async () => {

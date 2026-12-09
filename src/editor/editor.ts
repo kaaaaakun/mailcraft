@@ -3,6 +3,7 @@ import { duplicateBlock, duplicateRow, findBlock, insertBlock, insertRow, moveBl
 import { renderBlockContent, renderHtml, paddingCss } from '../core/render.js';
 import { sanitizeRichText } from '../core/sanitize.js';
 import { EditorStore } from '../core/store.js';
+import { safeImgSrc } from '../core/safe.js';
 import { normalizeDesign } from '../core/validate.js';
 import type { Block, BlockType, Design, Row } from '../core/types.js';
 import { h } from './dom.js';
@@ -12,7 +13,7 @@ import { BLOCK_ICON, BLOCK_LABEL, LAYOUTS, layoutPreview, renderPanel } from './
 import { caretOffset, cleanRichHtml, normalizePasted, setCaretOffset } from './richtext.js';
 import { formatBytes, resolveMaxBytes, validateImageFile, type UploadResult } from './upload.js';
 import { cloneLayout, defaultLayout, mergeLayout, resolveLayout, type MailcraftLayout, type MailcraftLayoutInput, type ResolvedLayout } from './layout.js';
-import { applyTheme, resolveTheme, type MailcraftTheme } from './theme.js';
+import { applyTheme, mergeThemeInput, resolveTheme, type BrandPalette, type MailcraftTheme, type ResolvedTheme } from './theme.js';
 import './styles.css';
 
 export interface EditorOptions {
@@ -43,7 +44,10 @@ export interface EditorInstance {
   redo(): void;
   /** Merge a partial theme into the current one and re-apply it. Does not touch the design. */
   setTheme(theme: Partial<MailcraftTheme>): void;
-  getTheme(): MailcraftTheme;
+  /** The resolved theme including derived tokens (`vars`, `palette`, `warnings`; these extra fields are @experimental, issue #4). Do not pass it back to `setTheme`: it contains all three brand colors and would switch on brand mode. */
+  getTheme(): ResolvedTheme;
+  /** @experimental (issue #4) The three resolved brand colors and their derived tints (for hosts and UI). */
+  getBrandPalette(): BrandPalette;
   /** Switch the UI language and re-render. */
   setLocale(locale: string): void;
   getLocale(): string;
@@ -80,7 +84,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   let focusTextId: string | null = null;
   let tab: Tab = 'content';
   let i18n: I18n = createI18n(options.locale, options.messages);
-  let userTheme: Partial<MailcraftTheme> = { ...(options.theme ?? {}) };
+  let userTheme: Partial<MailcraftTheme> = mergeThemeInput({}, options.theme);
   let layout: MailcraftLayout = mergeLayout(defaultLayout, options.layout);
   let containerWidth = 0;
   let resolved: ResolvedLayout = 'wide';
@@ -240,7 +244,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const FOCUSABLE = 'button, input, select, textarea, summary, [tabindex]';
   const regions: [string, HTMLElement][] = [['toolbar', toolbar], ['sidebar', sidebar], ['panel', panel]];
   interface FocusSnap { el: HTMLElement; key: string | null; caret: number | null }
-  const itemKey = (id: string) => `item:${id}`;
+  // Focus keys are `kind|id|extra`. `|` cannot appear in ids (validate.ts ID_RE allows `:` and `.`, so `:` must not be the separator).
+  const itemKey = (id: string) => `item|${id}`;
 
   function captureFocus(): FocusSnap | null {
     const a = document.activeElement as HTMLElement | null;
@@ -248,18 +253,18 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     let key: string | null = null;
     let caret: number | null = null;
     const ed = a.closest<HTMLElement>('[data-editable]');
-    if (ed && canvas.contains(ed) && isEditing(a)) { key = `ed:${ed.dataset.editable}`; caret = caretOffset(ed); }
+    if (ed && canvas.contains(ed) && isEditing(a)) { key = `ed|${ed.dataset.editable}`; caret = caretOffset(ed); }
     else if (canvas.contains(a)) {
       const item = a.closest<HTMLElement>('.mc-block, .mc-row');
       const act = a.closest<HTMLElement>('[data-act]')?.dataset.act;
-      if (item?.dataset.id) key = act && a !== item ? `act:${item.dataset.id}:${act}` : itemKey(item.dataset.id);
+      if (item?.dataset.id) key = act && a !== item ? `act|${item.dataset.id}|${act}` : itemKey(item.dataset.id);
     } else {
-      for (const [name, el] of regions) if (el.contains(a)) key = `r:${name}:${Array.from(el.querySelectorAll(FOCUSABLE)).indexOf(a)}`;
+      for (const [name, el] of regions) if (el.contains(a)) key = `r|${name}|${Array.from(el.querySelectorAll(FOCUSABLE)).indexOf(a)}`;
     }
     return { el: a, key, caret };
   }
   function resolveFocusKey(key: string): HTMLElement | null {
-    const [kind, a, b] = key.split(':');
+    const [kind, a, b] = key.split('|');
     const byId = (id: string) => canvas.querySelector<HTMLElement>(`:is(.mc-block, .mc-row)[data-id="${id}"]`);
     if (kind === 'item') return byId(a);
     if (kind === 'ed') { const e = getEditable(a); return e && isEditing(e) ? e : byId(canvas.querySelector(`[data-editable="${a}"]`)?.closest<HTMLElement>('.mc-block')?.dataset.id ?? a); }
@@ -287,7 +292,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       if (!el || document.activeElement !== el) root.focus({ preventScroll: true });
       return;
     }
-    if (snap?.caret != null && !override && key.startsWith('ed:')) setCaretOffset(el, snap.caret);
+    if (snap?.caret != null && !override && key.startsWith('ed|')) setCaretOffset(el, snap.caret);
   }
   function withFocus(fn: () => void) {
     const snap = captureFocus();
@@ -444,8 +449,9 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     const bad = validateImageFile(file, maxImageBytes);
     if (bad) return { ok: false, error: bad, message: t(bad, params) };
     try {
-      const src = await (options.imageUploader ?? readAsDataUrl)(file);
-      if (typeof src === 'string' && src) return { ok: true, src };
+      // A URL the renderer would drop (javascript:, svg data URL, ...) counts as a failed upload, not an empty image.
+      const src = safeImgSrc(await (options.imageUploader ?? readAsDataUrl)(file));
+      if (src) return { ok: true, src };
     } catch { /* fall through to the generic failure */ }
     return { ok: false, error: 'uploadErrFailed', message: t('uploadErrFailed', params) };
   }
@@ -844,10 +850,11 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     undo: () => store.undo(),
     redo: () => store.redo(),
     setTheme: (patch) => {
-      userTheme = { ...userTheme, ...patch };
+      userTheme = mergeThemeInput(userTheme, patch);
       applyTheme(root, resolveTheme(userTheme));
     },
     getTheme: () => resolveTheme(userTheme),
+    getBrandPalette: () => resolveTheme(userTheme).palette,
     setLocale: (code) => {
       i18n = createI18n(code, options.messages);
       root.lang = i18n.locale;
@@ -857,6 +864,6 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     setLayout: (patch) => { layout = mergeLayout(layout, patch); applyLayout(true); },
     getLayout: () => cloneLayout(layout),
     getResolvedLayout: () => resolved,
-    destroy: () => { unsubscribe(); clearTimeout(noticeTimer); cancelAnimationFrame(placeRaf); document.removeEventListener('keydown', onDocKeydown); document.removeEventListener('mousedown', onDocInteract, true); document.removeEventListener('focusin', onDocInteract, true); resizeObserver?.disconnect(); window.removeEventListener('resize', onWindowResize); document.removeEventListener('dragend', onDragEnd, true); document.removeEventListener('drop', onDragEnd); document.removeEventListener('dragover', onDocDragOver, true); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); clearTimeout(noticeTimer); cancelAnimationFrame(placeRaf); canvasWrap.removeEventListener('scroll', schedulePlace); document.removeEventListener('keydown', onDocKeydown); document.removeEventListener('mousedown', onDocInteract, true); document.removeEventListener('focusin', onDocInteract, true); resizeObserver?.disconnect(); window.removeEventListener('resize', onWindowResize); document.removeEventListener('dragend', onDragEnd, true); document.removeEventListener('drop', onDragEnd); document.removeEventListener('dragover', onDocDragOver, true); container.replaceChildren(); },
   };
 }
