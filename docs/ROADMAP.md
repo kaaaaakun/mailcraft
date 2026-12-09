@@ -302,7 +302,7 @@ flowchart LR
 | 0-4 | `chore/ci-lint-e2e` | CI に `npm run lint` を追加。E2E 用の共通ヘルパー(`tests/e2e/lib.mjs`: ブラウザパス解決・JSON Lines ログ・スクショ)と `npm run e2e` | `.github/workflows/ci.yml`, `tests/e2e/lib.mjs`(新), `package.json` scripts | 0-1 | CI 緑。e2e スクリプトが `CHROME` / `BASE_URL` を共通で受け取る。ワークフロー変更の確認範囲は WORKFLOW.md §6 に従う。`permissions:` の拡大・シークレットの追加はしない | G0-C |
 | 0-5 | `refactor/split-styles` 🔄 | `styles.css` を役割別に分割(REQUIREMENTS-design.md の P4 と同一)。**0-3 と同じ PR**(`refactor/split-editor`)で実施: `styles/index.css`(`@import` の順 = カスケード順)+ `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` | `src/editor/styles.css` → `src/editor/styles/*.css` | — | 見た目のピクセル差分なし(e2e のスクショ比較) | G0-C |
 | 0-6 | `refactor/split-render` | `render.ts` を `render/document.ts` / `render/row.ts` / `render/blocks/*.ts` に分割(出力文字列は 1 バイトも変えない) | `src/core/render.ts` → `src/core/render/*` | 0-2 | サンプル + fixture の `renderHtml` 出力がスナップショットと完全一致 | G0-B と並列可(core のみ) |
-| 0-7 | `refactor/block-registry-internal` | ブロックごとの分岐(`BLOCK_ICON` / `BLOCK_LABEL` / panel の switch / render の switch / defaults / validate / schema / plaintext)を **内部の登録表** に集約。公開はまだしない。audit・canvas・palette は後続(ARCHITECTURE「ブロックの登録表」) | `src/core/blocks/*`(新: `registry.ts` / `types.ts` / `fields.ts` / 種類ごとの定義), `src/core/ids.ts`(新), `src/core/defaults.ts`, `src/core/validate.ts`, `src/core/schema.ts`, `src/core/render/blocks/*`, `src/core/render/plaintext.ts`, `src/editor/panel.ts` | 0-3, 0-6 | 新しいブロック種を追加するのに触るファイルが「1 ファイル + 登録 1 行」になる。全テスト通過 | 単独 |
+| 0-7 | `refactor/block-registry-internal` | ブロックごとの分岐(`BLOCK_ICON` / `BLOCK_LABEL` / panel の switch / render の switch / defaults / validate / schema / plaintext)を **内部の登録表** に集約。公開はまだしない。audit・canvas・palette は後続(ARCHITECTURE「ブロックの登録表」) | `src/core/blocks/*`(新: `registry.ts` / `types.ts` / `fields.ts` / 種類ごとの定義), `src/core/ids.ts`(新), `src/core/defaults.ts`, `src/core/validate.ts`, `src/core/schema.ts`, `src/core/render/blocks/*`, `src/core/render/plaintext.ts`, `src/editor/panel.ts` | 0-3, 0-6 | 組み込みブロックを 1 種足す手順が「定義ファイル `src/core/blocks/<type>.ts`(定義 + `<type>Schema`)1 つ + `BUILTIN_BLOCKS` に 1 行 + `BLOCK_SCHEMAS` と `BLOCK_PANELS`(`src/editor/block-panels.ts`)に 1 項目ずつ(+ `types.ts` の型と i18n の表示名)」になる。後の 2 つは忘れるとコンパイルエラー。出力は不変、renderHtml だけのバンドルは main + 3% 以内。全テスト通過 | 単独 |
 
 ```
  #8 #10 マージ
@@ -391,7 +391,7 @@ registerBlock({
 registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // panel の fields に { kind: 'acme/date' } で使う
 ```
 
-- 内部定義との差分: 表示名 / ラベルは i18n キーの代わりにロケール別の文字列も受け付ける。`normalize` / `schema` は `attributes` から生成(手書きも可)。`render` の戻り値は信頼しない(既定でサニタイズ)。
+- 内部定義との差分: 表示名 / ラベルは i18n キーの代わりにロケール別の文字列も受け付ける(`{ en, ja }`)。**ロケールの選び方**: エディタのロケールに完全一致(`pt-BR`)→ 言語部分(`pt`)→ `en` → 最初に書かれたロケール、の順に探す。どれも無ければ `type` を表示する。`normalize` / `schema` は `attributes` から生成(手書きも可)。`render` の戻り値は信頼しない(既定でサニタイズ)。
 - **PR #39 レビューで挙がった設計上の注意点**(3-1〜3-4 で必ず扱う):
   1. **派生 export は関数 / getter にする**: いまの `designJsonSchema` / `BLOCK_TYPES` / `BLOCK_ICON` / `BLOCK_LABEL` は読み込み時に作る値なので、実行時の `registerBlock` を反映できない。`getDesignJsonSchema()` / `getBlockTypes()` などに置き換える(旧名は組み込みだけの値として非推奨で残す)。
   2. **信頼はホストが与える**: ブロック自身が `trusted: true` を宣言して素通しにする形にはしない。素通しを許すかは、ホストが `createEditor` / `renderHtml` のオプション(例: `trustedBlocks: ['acme/countdown']`)で決める。

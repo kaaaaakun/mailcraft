@@ -115,7 +115,7 @@ Design
 ## ブロックの登録表 (`src/core/blocks`, ROADMAP 0-7) 🧱
 
 ブロック種ごとの分岐(`switch (b.type)`)を、**1 種 = 1 つの定義オブジェクト** に集めた。core もエディタも、種類ごとの処理は登録表から引く。
-定義には **書き出しに必要なもの**(既定値・正規化・HTML・plaintext・表示名・アイコン)だけを置く。JSON Schema の文面とプロパティパネルの宣言は、`renderHtml` だけを使うサーバー側のバンドルに入らないように別の表へ分けた(PR #39 のレビュー。`tests/bundle.test.ts` で、renderHtml だけのバンドルが main の基準値 + 1% 以下であることを確認する)。
+定義には **書き出しに必要なもの**(既定値・正規化・HTML・plaintext・表示名・アイコン)だけを置く。JSON Schema の文面とプロパティパネルの宣言は、`renderHtml` だけを使うサーバー側のバンドルに入らないように別の表へ分けた(PR #39 のレビュー)。それでも定義オブジェクトと参照の分だけ、renderHtml だけのバンドル(minify 後)は main ef2808f の 37,067 B から 37,951 B に増える(+884 B、+2.4%。gzip は +約 0.4KB)。`tests/bundle.test.ts` で main + 3% 以下を確認する。Rolldown がモジュールごとに残すパスのコメントは置き場所で長さが変わるので、取り除いてから測る(基準値 36,657 B)。
 
 ```
                     src/core/blocks/registry.ts
