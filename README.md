@@ -215,6 +215,36 @@ import { renderHtml, createSampleDesign } from 'mailcraft';   // or: const { ren
 const html = renderHtml(designJson);                          // or renderHtml(createSampleDesign())
 ```
 
+### Plain-text version (multipart)
+
+`renderPlainText(design, options)` returns a `text/plain` alternative for `multipart/alternative` emails (no DOM needed):
+
+```js
+import { renderHtml, renderPlainText } from 'mailcraft';
+const html = renderHtml(design);
+const text = renderPlainText(design, { width: 78, links: 'inline' });
+// e.g. nodemailer: transporter.sendMail({ html, text, ... })
+```
+
+Rows and columns are linearized; headings are underlined (`===` / `---`); rich text and Custom HTML are sanitized first,
+then paragraphs, lists (`- ` / `1. `, continuation lines indented), quotes (`> `), table rows (`A | B`) and `<br>` are kept; links become
+`text (url)` (or footnotes `text [1]`); buttons become `[Label] url`; images their `[alt]`; `{{merge_tags}}` pass through.
+Lines are wrapped at `width` display columns (CJK = 2, Japanese is broken between characters but never before `、。」`
+or small kana) and URLs / merge tags are never split.
+
+| option | default | |
+| --- | --- | --- |
+| `width` | `78` | wrap column; `0` disables wrapping |
+| `links` | `'inline'` | `'inline'` = `text (url)`, `'footnotes'` = `text [1]` + numbered list at the end |
+| `headings` | `'underline'` | `'underline'`, `'uppercase'` or `'plain'` |
+| `includePreheader` | `false` | put the preheader at the top |
+| `newline` | `'\n'` | or `'\r\n'` (a bare CR in the content is normalized either way) |
+
+Content hidden in the HTML version (`display:none`, `opacity:0`, `max-height:0`, e.g. preheader padding or
+"mobile only" duplicates) and invisible filler characters (`&zwnj;`, `&#847;`, soft hyphens) are left out. List items
+keep their bullet / number (`<ol start>` / `type` are honored) even when they contain paragraphs, and table cells stay on
+one line. Conversion is linear in the input size, so large designs are safe to convert on a server.
+
 ### Export options
 
 `renderHtml(design, options)`. `editor.exportHtml(options)` passes the object through at runtime, but its TypeScript type
@@ -285,6 +315,52 @@ An adapter over `createEditor` with an API that feels familiar to Unlayer users:
 ```
 
 Guide (Japanese, with diagrams, the protocol and an Unlayer migration table): [docs/EMBEDDING.md](docs/EMBEDDING.md). Demo: `examples/embed.html`.
+
+## Pre-send checklist (audit)
+
+`auditDesign(design, options)` returns a list of issues to fix before sending (DOM-free, works in Node):
+
+```ts
+import { auditDesign, countAuditIssues } from 'mailcraft';
+
+const issues = auditDesign(editor.getDesign(), { locale: 'ja', subject: 'Autumn sale' });
+// [{ severity: 'warning', code: 'image-alt-missing', path: 'rows[1].columns[0].blocks[0]',
+//    rowId, columnId, blockId, params: {}, message: '画像に代替テキスト(alt)がありません…' }, ...]
+countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
+```
+
+| code | severity | check |
+| --- | --- | --- |
+| `empty-design` | error | no blocks |
+| `subject-missing` / `subject-long` | warning / info | only when `subject` (or `renderOptions.title`) is passed; > 60 characters |
+| `preheader-missing` / `preheader-long` | warning / info | empty; > 140 characters |
+| `size-gmail-clip` / `size-near-clip` | error / warning | exported HTML > 102KB (Gmail clips) / > 80KB |
+| `unsubscribe-missing` | warning | no link whose URL or text looks like an unsubscribe link (`{{unsubscribe_url}}`, `*\|UNSUB\|*`, "Unsubscribe", "配信停止", ...) |
+| `all-images` | warning | images but fewer than 50 visible characters |
+| `image-src-missing` | error | invalid / missing `src` (the image is dropped from the export) |
+| `image-alt-missing` / `image-link-alt-missing` | info / error | no `alt`: fine for a purely decorative image (`alt=""`), but a linked image then has no accessible name |
+| `image-data-url` / `image-too-large` | warning | base64 image (Gmail / Outlook.com do not show it) / embedded image > 50KB |
+| `image-insecure` / `link-insecure` | warning / info | `http://` image / link |
+| `link-empty` / `button-link-missing` | warning / error | link or button without a destination (`''`, `#`, or a URL the sanitizer removed, e.g. `javascript:`; the original href is in `params.href`) |
+| `link-unsupported` | warning (error on buttons) | href is another ESP's merge tag (`*\|UNSUB\|*`, `%%...%%`, `[unsubscribe]`, ...), removed on export: use `{{...}}` or a full URL |
+| `link-placeholder` | warning | link still points to `example.com` / `.net` / `.org` (the default button link), whatever the label |
+| `link-text-generic` | info | "click here", "こちら", ... |
+| `text-empty` / `default-text` | warning | empty heading / text / button label, or placeholder text left in (a fixed en / ja list of current and older defaults, Lorem ipsum, plus `options.placeholders`) |
+| `contrast-low` | warning (error < 2:1) | WCAG 2.x contrast of text / heading / button label against its background (4.5:1, 3:1 for large text) |
+| `font-small` | info (warning < 12px) | font size < 14px |
+| `dark-contrast-low` | warning | dark mode on: low contrast with the dark-mode colors |
+| `dark-html-uncolored` | warning | dark mode on: Custom HTML without its own color on a dark background (the exporter keeps it black) |
+| `dark-ignored` | info | dark-mode colors that are not used (no dark body background, or `colorScheme: 'light'`) |
+
+Options: `locale` (`'en'` / `'ja'`), `messages` (override templates by code, `{param}` placeholders), `subject`,
+`renderOptions` (the options you export with; size and dark-mode checks use them), `disable` (e.g.
+`{ 'unsubscribe-missing': true }` for transactional email), `placeholders` (your own sample texts). Issues are in
+document order, email-level issues first; `path` / `rowId` / `columnId` / `blockId` point at the element. Checks are
+heuristics: text colors inside rich text (`<span style="color">`) and remote image sizes are not checked.
+
+**`message` and `params` are plain text** and can contain user content verbatim (link text, URLs, `<`): show them with
+`textContent` (or escape them), never with `innerHTML`. String params are cut to 200 characters.
+Contrast uses the same color parser and WCAG formula as the editor's `checkContrast` (`src/core/color.ts`).
 
 ## Starter templates
 

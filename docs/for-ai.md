@@ -140,6 +140,12 @@ with `width height valign bgcolor cellpadding cellspacing border colspan rowspan
 - Put the unsubscribe link in a footer `text` block (`<a href="{{unsubscribe_url}}">`).
 - Use `html` blocks sparingly; prefer built-in blocks.
 
+## Plain-text part
+
+`renderPlainText(design)` produces the `text/plain` alternative from the same design (headings, paragraphs, lists, links as
+`text (url)`, buttons as `[Label] url`, image `alt` text). Give every image a meaningful `alt` and every button a clear label:
+that is what readers of the plain-text part see.
+
 ## Safety guarantees (what you do not have to worry about)
 
 The renderer never emits a field from the JSON without validation or escaping:
@@ -151,6 +157,13 @@ The renderer never emits a field from the JSON without validation or escaping:
 - Unknown block types are skipped; broken structure (no `body`, `rows` not an array, mismatched ratios) is repaired, never thrown.
 
 These guarantees concern output safety, not correctness: a design can be valid and still look bad. Validate then iterate.
+
+## Checking a design before sending
+
+`auditDesign(design, { locale, subject })` lists problems a human reviewer would flag: missing `alt`, links to `#`,
+placeholder text left in, missing preheader / unsubscribe link, low WCAG contrast, tiny fonts, oversized HTML (Gmail clips
+over 102KB), base64 images, `http://` URLs, unused or unreadable dark-mode colors. Run it on generated designs and fix every
+`error` and `warning` (each issue has a stable `code` and a `path` such as `rows[1].columns[0].blocks[2]`).
 
 ## Starting from a template
 

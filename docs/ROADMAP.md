@@ -119,7 +119,7 @@
 | HTML 書き出し | ✅ `exportHtml`(cleanup / minify / `outlookSupport` 既定 ON / `inlineStyles` / mergeTags)[U7] | — | ✅ table + インライン style、レスポンシブ、プリヘッダー | — | — |
 | Outlook(MSO / VML) | ✅ `outlookSupport` [U7] | — | ❌ MSO 条件コメント・VML ボタン・px 幅の img が無い | **大** | 2-2 |
 | ダークモード対応 | ❌(記載なし) | — | ❌ `color-scheme` meta 無し | 中 | 2-5 |
-| プレーンテキスト | ✅ `exportPlainText` [U8] | — | ❌ | 中 | 2-3 |
+| プレーンテキスト | ✅ `exportPlainText` [U8] | — | ✅ `renderPlainText`(2-3) | 中 | 2-3 |
 | 画像 / PDF / ZIP 書き出し | ✅ Cloud API 経由 [U13] 💰 | — | ❌ | 小(ホスト側で可能) | 対象外 |
 | AMP | ✅ Carousel [U2] | — | ❌ | 小 | 対象外 |
 | 送信前チェック(監査) | ✅ `audit()`、alt 不足・リンク不足、`setValidator` で追加 [U17] 💰 | — | ❌(`validateDesign` は構造の検証のみ) | **大** | 2-4 |
@@ -344,7 +344,7 @@ flowchart LR
 | 2-1 | `test/email-golden` | 書き出しの **ゴールデンファイル** テスト(fixture デザイン → HTML)、サイズ予算(サンプル < 102KB)、HTML の構文検査 | `tests/render-golden.test.ts`(新), `tests/fixtures/*.json`(新) | 0-6 | 以降の 2-x がすべてこのテストで差分を見せる | 先頭(単独) |
 | 2-2 | `feat/export-outlook` | **MSO 対応**: 列を `<!--[if mso]>` のゴーストテーブルで固定幅に、ボタンを **VML `v:roundrect`**(bulletproof)、`<img width="px">` を列幅から計算、`xmlns:v/o`・`OfficeDocumentSettings`(PixelsPerInch 96)、`mso-line-height-rule` | `src/core/render/row.ts`, `render/blocks/button.ts`, `render/blocks/image.ts`, `render/mso.ts`(新), `render/document.ts`(head のみ) | 2-1 | Outlook 2016+ 相当で列が崩れない(手動確認手順を docs に)。サニタイザが MSO コメントを **書き出し側の生成物としてのみ** 出す(ユーザー入力からは引き続き除去) | G2-A |
 | 2-3 | `feat/export-plaintext` | `renderText(design)`: プレーンテキスト版(見出し・リンク URL・ボタン → `[ラベル](URL)` 形式) | `src/core/render/text.ts`(新), `src/index.ts`(export 1 行) | 0-6 | マルチパートメール用に十分な可読性。fixture で確認 | G2-B |
-| 2-4 | `feat/design-audit` | `auditDesign(design)` → `{ level, code, path, message }[]`: alt 不足・空 / `#` リンク・初期文言の残り・プリヘッダー空・102KB 超過予測・低コントラスト文字・画像幅未指定。エディタに **送信前チェック** パネル(件数バッジ、クリックで該当ブロック選択) | `src/core/audit.ts`(新), `src/editor/audit-panel.ts`(新), i18n | 0-6(UI 部分は 0-3) | コアは DOM 非依存で Node から使える。各チェックに単体テスト(U4, U12) | G2-B |
+| 2-4 | `feat/design-audit`(🔄 コア `auditDesign` の PR 作成済み。UI は 1-5 プレビューの担当) | `auditDesign(design)` → `{ level, code, path, message }[]`: alt 不足・空 / `#` リンク・初期文言の残り・プリヘッダー空・102KB 超過予測・低コントラスト文字・画像幅未指定。エディタに **送信前チェック** パネル(件数バッジ、クリックで該当ブロック選択) | `src/core/audit.ts`(新), `src/editor/audit-panel.ts`(新), i18n | 0-6(UI 部分は 0-3) | コアは DOM 非依存で Node から使える。各チェックに単体テスト(U4, U12) | G2-B |
 | 2-5 | `feat/export-dark-mode` | `<meta name="color-scheme" content="light dark">` / `supported-color-schemes`、行・ブロック単位の **ダーク時の色**(任意)を `@media (prefers-color-scheme: dark)` と `[data-ogsc]` で出す | `src/core/render/document.ts`, `src/core/types.ts`(任意フィールド追加), `validate.ts`, `schema.ts` | 2-2(document.ts の head を共有するため後) | 既存デザインの出力はダーク指定が無ければ head 以外不変。Apple Mail / Outlook.com で確認手順 | G2-A(2-2 の後) |
 | 2-6 | `feat/export-options` | `exportHtml({ title, lang, dir, minify, headHtml })`、`<html lang>` をロケール / 指定値から設定、minify オプション | `src/core/render/document.ts`, `src/editor/editor.ts`(引数の受け渡し) | 2-5 | `lang` 既定はデザインの言語(未指定なら `en` のまま=互換) | G2-A(最後) |
 

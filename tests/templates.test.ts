@@ -1,13 +1,14 @@
 /**
  * Starter templates (src/templates, roadmap Phase 4): every template, in every language, is a valid, exportable,
- * accessible design. The full pre-send audit (`auditDesign`, PR #29) is run on them in the PR; here the checks that do
- * not depend on it: validation, HTML problems, size, merge tags, links, font sizes and WCAG contrast (light + dark).
+ * accessible design: validation, HTML problems, size, merge tags, links, font sizes, WCAG contrast (light + dark) and a
+ * clean pre-send audit (`auditDesign`: no errors, no warnings, no infos).
  */
 import { describe, expect, it } from 'vitest';
 import { createFromTemplate, getStarterTemplate, starterTemplates } from '../src/templates';
 import { renderHtml } from '../src/core/render';
 import { validateDesign } from '../src/core/validate';
-import { contrastRatio, parseColor } from '../src/editor/color';
+import { contrastRatio, parseColor } from '../src/core/color';
+import { auditDesign } from '../src/core/audit';
 import type { Block, Design, Row } from '../src/core/types';
 import { byteLength, htmlProblems } from './helpers/htmlCheck';
 
@@ -81,6 +82,11 @@ describe('starter templates: every template and language', () => {
         if (b.type === 'button') expect(b.text.trim().length).toBeGreaterThan(1);
       }
       for (const m of json.matchAll(/font-size:(\d+)px/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(14);
+
+      // the pre-send checklist finds nothing (transactional email has no unsubscribe link by design)
+      const issues = auditDesign(d, { subject: t.name[locale], disable: t.transactional ? { 'unsubscribe-missing': true } : {} });
+      expect(issues.map((i) => `${i.severity} ${i.code} ${i.path}`)).toEqual([]);
+      if (t.transactional) expect(auditDesign(d).map((i) => i.code)).toEqual([]); // the preferences link counts as one
 
       // WCAG contrast of every text / heading / button label, light and dark (>= 4.5:1, 3:1 for large text)
       for (const mode of ['light', 'dark'] as const) for (const { r, b } of bs) checkContrast(d, r, b, mode);

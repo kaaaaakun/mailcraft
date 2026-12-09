@@ -1,0 +1,45 @@
+MAPLE & CO.
+-----------
+
+The autumn collection is here
+=============================
+
+Warm textures, earthy tones and everyday pieces made to last. Discover what is
+new this season.
+
+[Shop the collection] {{shop_url}}/autumn
+
+Hi {{first_name}}, thanks for being part of our community. This season we
+focused on fewer, better pieces: soft wool knits, waxed-cotton outerwear and
+leather goods that age beautifully. Browse the lookbook
+({{shop_url}}/lookbook) to see them styled.
+
+Crafted locally
+---------------
+
+Every piece is made in small batches by partner studios near us.
+
+Built to last
+-------------
+
+Natural materials and honest construction for years of daily use.
+
+Free returns
+------------
+
+Changed your mind? Send it back within 30 days, no questions asked.
+
+20% off
+-------
+
+Use the code AUTUMN20 at checkout. Valid until Sunday on all full-price items.
+
+[Claim the offer] {{shop_url}}/offer
+
+----------------------------------------
+
+You are receiving this email because you subscribed to our newsletter.
+
+Email preferences ({{preferences_url}}) · Unsubscribe ({{unsubscribe_url}})
+
+{{company_name}} · {{company_address}}
