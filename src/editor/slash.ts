@@ -1,0 +1,254 @@
+import { findBlock, insertBlock, insertRow, removeBlock, removeRow } from '../core/ops.js';
+import { sanitizeRichText } from '../core/sanitize.js';
+import { createBlock, createRow } from '../core/defaults.js';
+import type { Block } from '../core/types.js';
+import type { Actions } from './actions.js';
+import type { EditorCtx } from './context.js';
+import { itemKey } from './focus.js';
+import type { Inserter, InserterItem } from './inserter.js';
+import { BLOCK_LABEL } from './panel.js';
+import { cleanRichHtml, isEmptyRich } from './richtext.js';
+
+/** Longest text typed after `/` that still counts as a search (past it, the user is just writing). */
+const MAX_QUERY = 32;
+const BLOCK_TAGS = /^(P|DIV|LI|UL|OL|H[1-6]|BLOCKQUOTE|PRE|TABLE|TR|TD)$/;
+
+/** Text that never counts as content when deciding whether `/` starts a line (zero-width characters, whitespace). */
+const blank = (s: string) => !s.replace(/[\s​‌‍﻿]/g, '');
+
+/**
+ * Whether the position (`node`, `offset`) is at the start of a line inside `root`: nothing but whitespace before it back to the
+ * start of the editable, a `<br>`, or the start / end of a block element (paragraph, list item ...). Pure DOM, exported for tests.
+ */
+export function atLineStart(root: Node, node: Node, offset: number): boolean {
+  let ctxNode: Node | null;
+  let prev: Node | null;
+  if (node.nodeType === Node.TEXT_NODE) {
+    if (!blank((node.textContent ?? '').slice(0, offset))) return false;
+    ctxNode = node.parentNode;
+    prev = node.previousSibling;
+  } else {
+    ctxNode = node;
+    prev = node.childNodes[offset - 1] ?? null;
+  }
+  while (ctxNode) {
+    for (; prev; prev = prev.previousSibling) {
+      const v = lineState(prev);
+      if (v === 'break') return true;
+      if (v === 'text') return false;
+    }
+    // reached the start of ctxNode: the editable itself or a paragraph / list item starts a line; an inline wrapper does not
+    if (ctxNode === root || (ctxNode.nodeType === Node.ELEMENT_NODE && BLOCK_TAGS.test(ctxNode.nodeName))) return true;
+    prev = ctxNode.previousSibling;
+    ctxNode = ctxNode.parentNode;
+  }
+  return false; // not inside root
+}
+/** What a node right before the position means: a line break (`<br>`, a block, an inline wrapper ending in a break), text, or nothing. */
+function lineState(n: Node): 'break' | 'text' | 'empty' {
+  if (n.nodeName === 'BR' || (n.nodeType === Node.ELEMENT_NODE && BLOCK_TAGS.test(n.nodeName))) return 'break';
+  if (n.nodeType === Node.ELEMENT_NODE) {
+    const brs = (n as Element).querySelectorAll('br, p, div, li');
+    if (brs.length) {
+      // an inline wrapper with a line break inside: only what follows the last one is on this line
+      const r = document.createRange();
+      r.setStartAfter(brs[brs.length - 1]);
+      r.setEnd(n, n.childNodes.length);
+      return blank(r.toString()) ? 'break' : 'text';
+    }
+    return blank(n.textContent ?? '') ? 'empty' : 'text';
+  }
+  if (n.nodeType === Node.TEXT_NODE) return blank(n.textContent ?? '') ? 'empty' : 'text';
+  return 'empty';
+}
+
+/**
+ * The `/` slash command (ROADMAP 1-2). In a text block being edited, typing `/` at the start of a line (or in an empty block) opens
+ * the inserter as an inline list at the caret; what follows the `/` filters it live. ↑↓ / Enter (or a click) inserts: an empty
+ * block is replaced, otherwise the new item goes right after the block. Esc, deleting the `/`, moving the caret before it, a click
+ * elsewhere or leaving the text closes the list and keeps the typed text as it is. IME composition never opens it, and keys used
+ * to compose (Enter, arrows) are left to the IME. While open, the editable is the combobox (`aria-expanded`, `aria-controls`,
+ * `aria-activedescendant`).
+ */
+export function createSlash(ctx: EditorCtx, deps: {
+  inserter: Pick<Inserter, 'open' | 'close' | 'isOpen' | 'setQuery' | 'handleKey' | 'controlsId'>;
+  actions: Pick<Actions, 'selectBlock' | 'reveal'>;
+  announce(msg: string): void;
+}) {
+  const { store, state, t } = ctx;
+  const { inserter, actions } = deps;
+
+  /** The active command: its editable, block and the position of the `/` (a live Range: it follows edits before it). */
+  let cur: { el: HTMLElement; id: string; slash: Range } | null = null;
+
+  /** Text between the `/` and the caret, or null when the command no longer applies (the `/` is gone, the caret moved before it ...). */
+  function currentQuery(): string | null {
+    if (!cur) return null;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+    const caret = sel.getRangeAt(0);
+    if (!cur.el.contains(caret.startContainer)) return null;
+    const r = document.createRange();
+    try {
+      r.setStart(cur.slash.startContainer, cur.slash.startOffset);
+      r.setEnd(caret.startContainer, caret.startOffset);
+    } catch { return null; }
+    if (r.collapsed) return null; // the caret is at / before the slash
+    const text = r.toString();
+    if (text[0] !== '/') return null;
+    const q = text.slice(1);
+    if (q.length > MAX_QUERY || /[\r\n]/.test(q) || /^\s/.test(q) || /\s{2}/.test(q)) return null;
+    if (r.cloneContents().querySelector?.('br')) return null; // a line break after the slash
+    return q;
+  }
+
+  function caretRect(): DOMRect | null {
+    if (!cur) return null;
+    const sel = window.getSelection();
+    const r = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : cur.slash.cloneRange();
+    let rect = typeof r.getBoundingClientRect === 'function' ? r.getBoundingClientRect() : null;
+    if (!rect || (!rect.width && !rect.height)) {
+      const s = cur.slash.cloneRange();
+      try { s.setEnd(s.startContainer, s.startOffset + 1); } catch { /* keep collapsed */ }
+      rect = typeof s.getBoundingClientRect === 'function' ? s.getBoundingClientRect() : null;
+    }
+    if (!rect || (!rect.width && !rect.height)) rect = cur.el.getBoundingClientRect();
+    return rect;
+  }
+
+  function setCombobox(el: HTMLElement, on: boolean) {
+    if (on) {
+      el.setAttribute('aria-haspopup', 'listbox');
+      el.setAttribute('aria-expanded', 'true');
+      el.setAttribute('aria-autocomplete', 'list');
+      el.setAttribute('aria-controls', inserter.controlsId);
+    } else {
+      el.setAttribute('aria-expanded', 'false');
+      el.removeAttribute('aria-controls');
+      el.removeAttribute('aria-activedescendant');
+      el.removeAttribute('aria-autocomplete');
+    }
+  }
+
+  /** End the command without touching the text (the inserter is closed by the caller or already closed). */
+  function end() {
+    if (!cur) return;
+    setCombobox(cur.el, false);
+    cur = null;
+  }
+  function cancel() {
+    if (!cur) return;
+    end();
+    if (inserter.isOpen()) inserter.close(); // its onCancel finds `cur` already cleared
+  }
+
+  function start(el: HTMLElement, id: string, slash: Range) {
+    if (cur) cancel();
+    cur = { el, id, slash };
+    const loc = findBlock(store.design, id);
+    if (!loc) { cur = null; return; }
+    setCombobox(el, true);
+    inserter.open({ kind: 'col', colId: loc.column.id, index: loc.index + 1 }, {
+      query: '', inline: true, focusSearch: false, anchor: caretRect, returnFocus: null,
+      onActive: (optId) => { if (!cur) return; if (optId) cur.el.setAttribute('aria-activedescendant', optId); else cur.el.removeAttribute('aria-activedescendant'); },
+      insert: (item) => run(item),
+      onCancel: () => end(),
+    });
+  }
+
+  /** Insert `item` for the active command as one undo step: drop the `/query` text, then replace the (now) empty block or insert after it. */
+  function run(item: InserterItem) {
+    if (!cur) return;
+    const { el, id } = cur;
+    // remove `/query` from the live text first (the design is updated from it below, in the same undo step)
+    const sel = window.getSelection();
+    const r = document.createRange();
+    try {
+      r.setStart(cur.slash.startContainer, cur.slash.startOffset);
+      if (sel && sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer)) r.setEnd(sel.getRangeAt(0).startContainer, sel.getRangeAt(0).startOffset);
+      else r.setEnd(cur.slash.startContainer, cur.slash.startOffset + 1);
+      r.deleteContents();
+    } catch { /* the text changed under us: insert after the block */ }
+    end();
+    const empty = isEmptyRich(el);
+    const html = empty ? '' : cleanRichHtml(sanitizeRichText(el.innerHTML));
+    const name = item.blockType ? BLOCK_LABEL[item.blockType] : 'rowName';
+    let newId = '';
+    let newBlock: Block | null = null;
+    store.change((d) => {
+      const loc = findBlock(d, id);
+      if (!loc) return;
+      if (loc.block.type === 'text') loc.block.html = html;
+      const rowIndex = d.rows.indexOf(loc.row);
+      if (item.blockType) {
+        const block = createBlock(item.blockType, { text: t('defaultText'), heading: t('defaultHeading'), button: t('defaultButton') });
+        newBlock = block;
+        newId = block.id;
+        if (empty) { removeBlock(d, id); insertBlock(d, loc.column.id, loc.index, block); } else insertBlock(d, loc.column.id, loc.index + 1, block);
+      } else if (item.ratios) {
+        const row = createRow(item.ratios);
+        newId = row.id;
+        const alone = loc.row.columns.length === 1 && loc.column.blocks.length === 1;
+        if (empty && alone) { removeRow(d, loc.row.id); insertRow(d, rowIndex, row); } else {
+          if (empty) removeBlock(d, id);
+          insertRow(d, rowIndex + 1, row);
+        }
+      }
+    }, { label: { key: 'histSlashInsert', name } });
+    if (!newId) return;
+    if (newBlock) {
+      const b = newBlock as Block;
+      if (b.type !== 'text') state.focusOverride = itemKey(b.id); // a text block takes the caret instead (selectBlock)
+      actions.selectBlock(b);
+    } else {
+      state.focusOverride = itemKey(newId);
+      store.select({ kind: 'row', id: newId });
+    }
+    actions.reveal(newId);
+    const total = (() => {
+      const loc = findBlock(store.design, newId);
+      if (loc) return { n: loc.index + 1, total: loc.column.blocks.length };
+      const rows = store.design.rows;
+      return { n: rows.findIndex((x) => x.id === newId) + 1, total: rows.length };
+    })();
+    deps.announce(t('annInserted', { name: t(name), ...total }));
+  }
+
+  /** Text blocks only (headings are one plain line; a `/` there is just a character). Called by text-edit for each live editable. */
+  function attach(el: HTMLElement, b: Block) {
+    if (b.type !== 'text') return;
+    el.setAttribute('aria-expanded', 'false');
+    el.setAttribute('aria-haspopup', 'listbox');
+    el.addEventListener('input', (e) => {
+      const ie = e as InputEvent;
+      if (cur && cur.el === el) {
+        const q = currentQuery();
+        if (q === null) cancel(); else inserter.setQuery(q);
+        return;
+      }
+      if (ie.isComposing || ie.inputType !== 'insertText' || ie.data !== '/') return;
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
+      const caret = sel.getRangeAt(0);
+      const node = caret.startContainer;
+      if (node.nodeType !== Node.TEXT_NODE || caret.startOffset < 1 || node.textContent?.[caret.startOffset - 1] !== '/') return;
+      if (!atLineStart(el, node, caret.startOffset - 1)) return; // mid-word, a URL, after other text on the line
+      const slash = document.createRange();
+      slash.setStart(node, caret.startOffset - 1);
+      slash.collapse(true);
+      start(el, b.id, slash);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (!cur || cur.el !== el || !inserter.isOpen()) return;
+      if (e.isComposing || e.keyCode === 229) return; // the IME owns Enter / arrows while composing
+      if (e.key === 'Tab') { cancel(); return; }
+      if (inserter.handleKey(e)) { e.preventDefault(); e.stopPropagation(); }
+    });
+    // the caret moved before the slash / out of the command (click, arrow keys that the list did not use)
+    el.addEventListener('keyup', () => { if (cur && cur.el === el && currentQuery() === null) cancel(); });
+    el.addEventListener('blur', () => { if (cur && cur.el === el) cancel(); });
+  }
+
+  return { attach, cancel, isActive: () => !!cur, destroy: () => cancel() };
+}
+export type Slash = ReturnType<typeof createSlash>;

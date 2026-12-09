@@ -19,7 +19,11 @@ export const editableId = (el: HTMLElement): string | null => el.dataset.editabl
  * In-canvas text editing: making text / heading blocks editable, syncing them back to the design, placeholders for empty
  * blocks and safe paste.
  */
-export function createTextEditing(ctx: EditorCtx, deps: { syncHistory(): void }) {
+export function createTextEditing(ctx: EditorCtx, deps: {
+  syncHistory(): void;
+  /** Called for every live (editable) text / heading element, after text-edit's own listeners: the `/` slash command hooks in here. */
+  onLiveEditable?(el: HTMLElement, b: Block): void;
+}) {
   const { store, state, t } = ctx;
   const { canvas, panel } = ctx.dom;
 
@@ -78,6 +82,7 @@ export function createTextEditing(ctx: EditorCtx, deps: { syncHistory(): void })
       el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) e.preventDefault(); });
       el.addEventListener('drop', (e) => e.preventDefault()); // dropped HTML would bring markup into a plain-text field
     }
+    deps.onLiveEditable?.(el, b);
     if (state.focusTextId === b.id) { state.focusTextId = null; queueMicrotask(() => el.focus()); }
   }
 

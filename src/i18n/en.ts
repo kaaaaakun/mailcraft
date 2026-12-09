@@ -176,6 +176,8 @@ export const en = {
   insKeysHint: '↑↓ choose · Enter add · Esc close',
   insClose: 'Close',
   annInserted: '{name} added ({n} of {total})',
+  // --- slash (1-2) ---
+  histSlashInsert: 'Insert {name} with /',
   // canvas
   dropBlockHere: 'Drop a block here',
   emptyCanvasTitle: 'Start building your email',

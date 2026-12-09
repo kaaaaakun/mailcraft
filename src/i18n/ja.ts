@@ -174,6 +174,8 @@ export const ja: Messages = {
   insKeysHint: '↑↓で選択・Enterで追加・Escで閉じる',
   insClose: '閉じる',
   annInserted: '{name}を追加しました({total}件中{n}番目)',
+  // --- slash (1-2) ---
+  histSlashInsert: '/ で{name}を挿入',
   dropBlockHere: 'ここにブロックをドロップ',
   emptyCanvasTitle: 'メールを作り始めましょう',
   emptyCanvasHint: 'コンテンツのツールや行レイアウトをここへドラッグするか、ツールをクリックして追加します。',

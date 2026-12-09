@@ -461,16 +461,22 @@ describe('popover keyboard', () => {
     expect(root.classList.contains('mc-ins-dragging')).toBe(false);
   });
 
-  it('becomes a bottom sheet below the properties sheet breakpoint (SHEET_BREAKPOINT), a popover at and above it', async () => {
+  it('is a bottom sheet exactly where the properties panel is (host layout.breakpoints.sheet, inclusive; 0 = never) (#47)', async () => {
     const { SHEET_BREAKPOINT } = await import('../src/editor/layout.js');
-    mount();
-    const root = q('.mc-root');
-    for (const [w, isSheet] of [[SHEET_BREAKPOINT - 1, true], [SHEET_BREAKPOINT, false]] as const) {
-      Object.defineProperty(root, 'clientWidth', { configurable: true, value: w });
-      q('.mc-ins-append').click();
-      expect(pop()!.classList.contains('mc-ins-sheet')).toBe(isSheet);
-      key(q('.mc-ins-input'), 'Escape');
-    }
+    const check = (layout: NonNullable<Parameters<typeof createEditor>[1]>['layout'], cases: [number, boolean][]) => {
+      mount(layout ? { layout } : {});
+      const root = q('.mc-root');
+      for (const [w, isSheet] of cases) {
+        Object.defineProperty(root, 'clientWidth', { configurable: true, value: w });
+        q('.mc-ins-append').click();
+        expect(pop()!.classList.contains('mc-ins-sheet'), `width ${w}`).toBe(isSheet);
+        key(q('.mc-ins-input'), 'Escape');
+      }
+      ed.destroy();
+    };
+    check(undefined, [[SHEET_BREAKPOINT - 1, true], [SHEET_BREAKPOINT, true], [SHEET_BREAKPOINT + 1, false]]);
+    check({ breakpoints: { sheet: 0 } }, [[390, false]]); // the host turned the sheet off: a popover even on a phone
+    check({ breakpoints: { sheet: 800 } }, [[700, true], [801, false]]);
   });
 
   it('follows the UI language', () => {
