@@ -1,0 +1,17 @@
+{"ts":"2026-12-09T17:04:10.343Z","step":"first-run","rows":6,"blocks":16,"paletteItems":7,"panelView":"body","toolbarButtons":5}
+{"ts":"2026-12-09T17:04:10.412Z","step":"palette-labels","labels":["テキスト","見出し","画像","ボタン","区切り線","余白","HTML"]}
+{"ts":"2026-12-09T17:04:10.425Z","step":"toolbar","labels":["元に戻す (Ctrl+Z)","やり直す (Ctrl+Shift+Z)","デスクトップ","モバイル","プレビュー"]}
+{"ts":"2026-12-09T17:04:11.491Z","step":"empty-canvas","emptyText":"メールを作り始めましょうコンテンツのツールや行レイアウトをここへドラッグするか、ツールをクリックして追加します。"}
+{"ts":"2026-12-09T17:04:12.089Z","step":"add-by-click","rows":1,"blocks":1,"selected":"props"}
+{"ts":"2026-12-09T17:04:12.529Z","step":"edit-state","active":"blk_1016d2c47b","ce":"true"}
+{"ts":"2026-12-09T17:04:12.983Z","step":"slash-insert","popup":0,"html":"<p style=\"margin:0\">ここに文章を入力してください…</p><p style=\"margin:0\">/画像</p>"}
+{"ts":"2026-12-09T17:04:15.147Z","step":"dnd","blocks":17}
+{"ts":"2026-12-09T17:04:15.953Z","step":"text-select","panelFormatButtons":8,"panel":"props"}
+{"ts":"2026-12-09T17:04:16.443Z","step":"button-panel","fields":["ラベル","リンクURL","背景色","文字色","文字サイズ","角の丸み","内側の余白(縦)","内側の余白(横)","配置","余白(px)"]}
+{"ts":"2026-12-09T17:04:16.868Z","step":"body-panel","fields":["コンテンツ幅","ページの背景色","コンテンツの背景色","フォント","プリヘッダー"]}
+{"ts":"2026-12-09T17:04:17.904Z","step":"errors","errs":[]}
+{"ts":"2026-12-09T17:04:19.114Z","step":"viewport","w":1024,"layout":"compact","hscroll":false,"docHeight":768}
+{"ts":"2026-12-09T17:04:20.317Z","step":"viewport","w":768,"layout":"stacked","hscroll":false,"docHeight":1024}
+{"ts":"2026-12-09T17:04:21.459Z","step":"viewport","w":390,"layout":"stacked","hscroll":false,"docHeight":844}
+{"ts":"2026-12-09T17:04:21.964Z","step":"phone-add","scrollY":0,"panelTop":1691.28125}
+{"ts":"2026-12-09T17:04:24.154Z","step":"export","bytes":8923,"mso":false,"vml":false,"colorScheme":false,"langJa":false,"imgPxWidth":false}

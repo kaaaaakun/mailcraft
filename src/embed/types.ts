@@ -1,0 +1,167 @@
+/**
+ * Public types of the embed SDK (`mailcraft.init` / `createMailcraft`). See docs/EMBEDDING.md.
+ * The instance API is the same for `isolation: 'none'` (editor mounted in the host page) and `isolation: 'iframe'`
+ * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
+ */
+import type { Design } from '../core/types.js';
+import type { ValidationError } from '../core/validate.js';
+import type { Messages } from '../i18n/index.js';
+import type { MailcraftLayout, MailcraftLayoutInput, ResolvedLayout } from '../editor/layout.js';
+import type { MailcraftTheme } from '../editor/theme.js';
+
+export type { ValidationError };
+
+/** Unlayer-style appearance. `theme` accepts our preset names plus Unlayer's names (`modern_dark`, `classic_light` ...). */
+export interface MailcraftAppearance {
+  theme?: 'light' | 'dark' | 'modern_light' | 'modern_dark' | 'classic_light' | 'classic_dark' | 'default' | Partial<MailcraftTheme>;
+}
+
+/** Options that can cross a postMessage boundary (structured-clone safe). */
+export interface MailcraftSerializableOptions {
+  /** Initial design. Validated + normalized (never throws); fixes are reported as `warnings` on `design:loaded`. */
+  design?: Design;
+  locale?: string;
+  messages?: Record<string, Partial<Messages>>;
+  theme?: Partial<MailcraftTheme>;
+  appearance?: MailcraftAppearance;
+  layout?: MailcraftLayoutInput;
+  /** Debounce for `design:updated`, in ms. Default 300. `0` emits on every change (still async). */
+  updateDebounceMs?: number;
+}
+
+export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
+  /** Unlayer's `displayMode`. Only `'email'` is supported; anything else throws. */
+  displayMode?: 'email';
+  /** Unlayer's `projectId`. Accepted for migration convenience and ignored (mailcraft needs no account). */
+  projectId?: number | string;
+  /** Upload callback, same as `registerCallback('image', ...)` but promise-style. Default: base64 data URL. */
+  imageUploader?: (file: File) => Promise<string>;
+}
+
+export interface MailcraftInlineOptions extends MailcraftInitOptionsBase {
+  /** Default. The editor is mounted directly into the container (shares the page's DOM / CSS / JS realm). */
+  isolation?: 'none';
+}
+
+export interface MailcraftIframeOptions extends MailcraftInitOptionsBase {
+  isolation: 'iframe';
+  /**
+   * URL of a page that runs `mailcraft.startFrame(...)` (see examples/embed-frame.html). May be cross-origin.
+   * Either this or `scriptUrl` (+ `styleUrl`) is required.
+   */
+  frameUrl?: string;
+  /** Alternative to `frameUrl`: build a same-origin `srcdoc` frame that loads this UMD script... */
+  scriptUrl?: string;
+  /** ...and this stylesheet (dist/mailcraft.css). */
+  styleUrl?: string;
+  /**
+   * Origin the frame must have. Default: the origin of `frameUrl` (or this page's origin for `srcdoc`).
+   * `'*'` disables the origin check; it is an explicit opt-in and not recommended.
+   */
+  frameOrigin?: string;
+  /** Request timeout in ms (default 10000). Image uploads are timed by the frame (`startFrame({ timeoutMs })`, default 120000). */
+  timeoutMs?: number;
+  /** How long to wait for the frame's `hello` + `init` (page load included). Default 30000. */
+  readyTimeoutMs?: number;
+  /** Extra attributes for the iframe (e.g. `title`, `allow`). `src` / `srcdoc` are managed by the SDK. */
+  iframeAttributes?: Record<string, string>;
+}
+
+export type MailcraftInitOptions = (MailcraftInlineOptions | MailcraftIframeOptions) & ({ container: HTMLElement; id?: string } | { id: string; container?: HTMLElement });
+
+export interface ExportWarning {
+  /** Stable machine-readable code. */
+  code: 'invalid-design' | 'data-image' | 'html-sanitized' | 'empty-design';
+  path?: string;
+  message: string;
+}
+
+export interface ExportHtmlOptions {
+  /** `<title>` of the exported document. */
+  title?: string;
+  /** Emit custom HTML blocks verbatim. Only for trusted authors (see README "Security notes"). */
+  trustedHtml?: boolean;
+}
+
+/** Same field names as Unlayer's `exportHtml` callback data (`design`, `html`) plus `warnings`. */
+export interface ExportHtmlResult {
+  html: string;
+  design: Design;
+  warnings: ExportWarning[];
+}
+
+export interface LoadDesignResult {
+  /** What `validateDesign` had to fix while loading (empty when the input was already valid). */
+  warnings: ValidationError[];
+}
+
+export interface MailcraftEventMap {
+  /** The editor is mounted and accepts calls. Fired once. Listeners added later are called immediately. */
+  'editor:ready': Record<string, never>;
+  /** `loadDesign` (or the initial `design` option) was applied. */
+  'design:loaded': { design: Design; warnings: ValidationError[] };
+  /** The user changed the design. Debounced (`updateDebounceMs`). Not fired for `loadDesign`. */
+  'design:updated': { design: Design };
+  /** `exportHtml` resolved. */
+  'html:exported': ExportHtmlResult;
+  /** The resolved pane arrangement changed (container resize / `setLayout`). */
+  'layout:changed': { layout: ResolvedLayout };
+  /** A transport / callback error that could not be returned to a caller (iframe mode). */
+  error: { message: string };
+}
+export type MailcraftEventName = keyof MailcraftEventMap;
+export type MailcraftListener<K extends MailcraftEventName> = (data: MailcraftEventMap[K]) => void;
+
+/** `registerCallback('image', fn)`. Unlayer form: call `done({ url })`; or return a URL / `{ url }` / a promise of either. */
+export type ImageCallback = (
+  file: { file: File; attachments: File[] },
+  done: (result: { url: string; progress?: number }) => void,
+) => void | string | { url: string } | Promise<string | { url: string }>;
+
+export interface MailcraftCallbackMap {
+  image: ImageCallback;
+}
+export type MailcraftCallbackName = keyof MailcraftCallbackMap;
+
+export type PreviewDevice = 'desktop' | 'mobile';
+
+export interface MailcraftInstance {
+  /** Resolves when `editor:ready` has fired; rejects if the frame failed to start. */
+  readonly ready: Promise<void>;
+  readonly isolation: 'none' | 'iframe';
+  /** The iframe in `isolation: 'iframe'` mode, otherwise `null`. */
+  readonly iframe: HTMLIFrameElement | null;
+
+  loadDesign(design: Design | unknown): Promise<LoadDesignResult>;
+  /** Unlayer-compatible: `saveDesign(cb)` and/or `await saveDesign()`. */
+  saveDesign(callback?: (design: Design) => void): Promise<Design>;
+  /** Unlayer-compatible: `exportHtml(cb, opts)` or `await exportHtml(opts)`. */
+  exportHtml(callback?: (data: ExportHtmlResult) => void, opts?: ExportHtmlOptions): Promise<ExportHtmlResult>;
+  exportHtml(opts?: ExportHtmlOptions): Promise<ExportHtmlResult>;
+  undo(): Promise<void>;
+  redo(): Promise<void>;
+
+  setLocale(locale: string): Promise<void>;
+  /** Merge a partial chrome theme (same as `createEditor().setTheme`). */
+  setTheme(theme: Partial<MailcraftTheme>): Promise<void>;
+  /** Unlayer-style: `setAppearance({ theme: 'dark' })`. */
+  setAppearance(appearance: MailcraftAppearance): Promise<void>;
+  setLayout(layout: MailcraftLayoutInput): Promise<void>;
+  getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
+
+  /** Read-only rendering of the current HTML in an overlay over the editor (sandboxed iframe, no scripts). */
+  showPreview(device?: PreviewDevice | { device?: PreviewDevice }): Promise<void>;
+  hidePreview(): void;
+
+  on<K extends MailcraftEventName>(event: K, fn: MailcraftListener<K>): () => void;
+  off<K extends MailcraftEventName>(event: K, fn: MailcraftListener<K>): void;
+  /** Unlayer alias of `on`. */
+  addEventListener<K extends MailcraftEventName>(event: K, fn: MailcraftListener<K>): void;
+  /** Unlayer alias of `off`. */
+  removeEventListener<K extends MailcraftEventName>(event: K, fn: MailcraftListener<K>): void;
+
+  registerCallback<K extends MailcraftCallbackName>(name: K, fn: MailcraftCallbackMap[K]): void;
+  unregisterCallback(name: MailcraftCallbackName): void;
+
+  destroy(): void;
+}

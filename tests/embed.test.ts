@@ -1,0 +1,497 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMailcraft, createSampleDesign, mailcraft, type MailcraftInstance } from '../src';
+import { collectExportWarnings, appearanceToTheme } from '../src/embed/backend';
+import { debounce } from '../src/embed/emitter';
+import { parseMessage, Peer, PROTOCOL, PROTOCOL_VERSION, TimeoutError } from '../src/embed/protocol';
+import { buildSrcdoc } from '../src/embed/host';
+import { startFrame } from '../src/embed/frame';
+import { runImageCallback } from '../src/embed/sdk';
+
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const clickTile = (root: HTMLElement, type: string) =>
+  Array.from(root.querySelectorAll<HTMLElement>('[data-block-type]')).find((i) => i.dataset.blockType === type)!.click();
+
+let el: HTMLElement;
+let inst: MailcraftInstance | null = null;
+beforeEach(() => { el = document.createElement('div'); el.id = 'editor-container'; document.body.append(el); });
+afterEach(() => { inst?.destroy(); inst = null; el.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe('mailcraft.init (inline)', () => {
+  it('mounts by id, fires editor:ready then design:loaded with validation warnings', async () => {
+    const seen: string[] = [];
+    const sample = createSampleDesign();
+    const bad = { ...sample, rows: [...sample.rows, 'junk'] } as never;
+    inst = mailcraft.init({ id: 'editor-container', design: bad, projectId: 123 });
+    inst.addEventListener('editor:ready', () => seen.push('ready'));
+    inst.on('design:loaded', (d) => seen.push(`loaded:${d.warnings.length}`));
+    await inst.ready;
+    await tick();
+    expect(seen).toEqual(['ready', 'loaded:1']);
+    expect(el.querySelector('.mc-root')).not.toBeNull();
+    // late listener for editor:ready is still called
+    const late = vi.fn();
+    inst.on('editor:ready', late);
+    await tick();
+    expect(late).toHaveBeenCalledOnce();
+  });
+
+  it('accepts a container element and rejects unknown containers / display modes', () => {
+    expect(() => createMailcraft({ id: 'nope' })).toThrow(/not found/);
+    expect(() => createMailcraft({ container: el, displayMode: 'web' as never })).toThrow(/displayMode/);
+    inst = createMailcraft({ container: el });
+    expect(inst.isolation).toBe('none');
+    expect(inst.iframe).toBeNull();
+  });
+
+  it('saveDesign / exportHtml support both callbacks (Unlayer) and promises', async () => {
+    inst = createMailcraft({ container: el, design: createSampleDesign() });
+    const cb = vi.fn();
+    const d = await inst.saveDesign(cb);
+    expect(cb).toHaveBeenCalledWith(d);
+    expect(d.rows).toHaveLength(6);
+
+    const exported = vi.fn();
+    inst.on('html:exported', exported);
+    const cb2 = vi.fn();
+    const r1 = await inst.exportHtml(cb2, { title: 'Hello' });
+    expect(cb2).toHaveBeenCalledWith(r1);
+    expect(r1.html).toContain('<title>Hello</title>');
+    expect(r1.design.rows).toHaveLength(6);
+    const r2 = await inst.exportHtml({ title: 'X' });
+    expect(r2.html).toContain('<title>X</title>');
+    expect(exported).toHaveBeenCalledTimes(2);
+  });
+
+  it('loadDesign validates and reports warnings; does not fire design:updated', async () => {
+    inst = createMailcraft({ container: el, updateDebounceMs: 0 });
+    const updated = vi.fn();
+    const loaded = vi.fn();
+    inst.on('design:updated', updated);
+    inst.on('design:loaded', loaded);
+    const res = await inst.loadDesign({ rows: 'nope' });
+    expect(res.warnings.length).toBeGreaterThan(0);
+    await tick();
+    expect(loaded).toHaveBeenCalledOnce();
+    expect(updated).not.toHaveBeenCalled();
+    expect((await inst.saveDesign()).rows).toEqual([]);
+  });
+
+  it('debounces design:updated', async () => {
+    vi.useFakeTimers();
+    inst = createMailcraft({ container: el, updateDebounceMs: 200 });
+    const updated = vi.fn();
+    inst.on('design:updated', updated);
+    clickTile(el, 'button');
+    clickTile(el, 'divider');
+    vi.advanceTimersByTime(150);
+    clickTile(el, 'spacer');
+    vi.advanceTimersByTime(150);
+    expect(updated).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60);
+    expect(updated).toHaveBeenCalledOnce();
+    const blocks = updated.mock.calls[0][0].design.rows.flatMap((r: { columns: { blocks: unknown[] }[] }) => r.columns.flatMap((c) => c.blocks));
+    expect(blocks).toHaveLength(3);
+  });
+
+  it('loadDesign cancels a pending design:updated', async () => {
+    vi.useFakeTimers();
+    inst = createMailcraft({ container: el, updateDebounceMs: 100 });
+    const updated = vi.fn();
+    inst.on('design:updated', updated);
+    clickTile(el, 'button');
+    await inst.loadDesign(createSampleDesign());
+    vi.advanceTimersByTime(500);
+    expect(updated).not.toHaveBeenCalled();
+  });
+
+  it('off / removeEventListener stop delivery; a throwing listener does not break others', async () => {
+    inst = createMailcraft({ container: el, updateDebounceMs: 0 });
+    const a = vi.fn(() => { throw new Error('boom'); });
+    const b = vi.fn();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    inst.on('design:updated', a);
+    const offB = inst.on('design:updated', b);
+    clickTile(el, 'button');
+    await tick();
+    expect(a).toHaveBeenCalledOnce();
+    expect(b).toHaveBeenCalledOnce();
+    offB();
+    inst.removeEventListener('design:updated', a);
+    clickTile(el, 'divider');
+    await tick();
+    expect(a).toHaveBeenCalledOnce();
+    expect(b).toHaveBeenCalledOnce();
+  });
+
+  it('passes setLocale / setAppearance / setTheme / setLayout through, undo/redo work', async () => {
+    inst = createMailcraft({ container: el, locale: 'en' });
+    await inst.setLocale('ja');
+    expect(el.querySelector('.mc-root')!.getAttribute('lang')).toBe('ja');
+    await inst.setAppearance({ theme: 'modern_dark' });
+    expect((el.querySelector('.mc-root') as HTMLElement).style.getPropertyValue('--mc-bg')).toBe('#14171d');
+    await inst.setTheme({ accent: '#ff0000' });
+    expect((el.querySelector('.mc-root') as HTMLElement).style.getPropertyValue('--mc-accent')).toBe('#ff0000');
+    await inst.setLayout({ mode: 'stacked' });
+    expect((await inst.getLayout()).resolved).toBe('stacked');
+    await expect(inst.setLocale(5 as never)).rejects.toThrow(/string/);
+    clickTile(el, 'button');
+    await inst.undo();
+    expect((await inst.saveDesign()).rows).toHaveLength(0);
+    await inst.redo();
+    expect((await inst.saveDesign()).rows).toHaveLength(1);
+  });
+
+  it('showPreview renders a sandboxed iframe overlay, hidePreview removes it', async () => {
+    inst = createMailcraft({ container: el, design: createSampleDesign(), locale: 'ja' });
+    await inst.showPreview('mobile');
+    const frame = el.querySelector<HTMLIFrameElement>('.mc-embed-preview iframe')!;
+    expect(frame.getAttribute('sandbox')).toBe('');
+    expect(frame.srcdoc).toContain('autumn collection');
+    expect(el.querySelector('[data-action=close]')!.textContent).toBe('プレビューを終了');
+    inst.hidePreview();
+    expect(el.querySelector('.mc-embed-preview')).toBeNull();
+  });
+
+  it('registerCallback validates its arguments', () => {
+    inst = createMailcraft({ container: el });
+    expect(() => inst!.registerCallback('selectImage' as never, (() => {}) as never)).toThrow(/unsupported/);
+    expect(() => inst!.registerCallback('image', 5 as never)).toThrow(/function/);
+  });
+
+  it('destroy empties the container and rejects later calls', async () => {
+    inst = createMailcraft({ container: el });
+    inst.destroy();
+    expect(el.children).toHaveLength(0);
+    await expect(inst.saveDesign()).rejects.toThrow(/destroyed/);
+    inst = null;
+  });
+});
+
+describe('helpers', () => {
+  it('runImageCallback accepts done(), a URL, { url } or a promise; ignores progress < 100; rejects empty results', async () => {
+    const f = new File(['x'], 'a.png');
+    await expect(runImageCallback((_d, done) => { done({ progress: 50, url: 'https://x/partial' }); done({ progress: 100, url: 'https://x/a' }); }, f)).resolves.toBe('https://x/a');
+    await expect(runImageCallback(() => 'https://x/b', f)).resolves.toBe('https://x/b');
+    await expect(runImageCallback(() => Promise.resolve({ url: 'https://x/c' }), f)).resolves.toBe('https://x/c');
+    await expect(runImageCallback(() => ({ url: '' }), f)).rejects.toThrow(/no url/);
+    await expect(runImageCallback(() => { throw new Error('upload failed'); }, f)).rejects.toThrow('upload failed');
+    await expect(runImageCallback((d) => Promise.reject(new Error(d.file.name)), f)).rejects.toThrow('a.png');
+  });
+
+  it('collectExportWarnings flags empty designs, data: images and sanitized custom HTML', () => {
+    const d = createSampleDesign();
+    const col = d.rows[0].columns[0];
+    col.blocks.push({ id: 'img1', type: 'image', src: 'data:image/png;base64,AAAA', alt: '', href: '', widthPercent: 100, align: 'center', padding: { top: 0, right: 0, bottom: 0, left: 0 } });
+    col.blocks.push({ id: 'h1', type: 'html', html: '<p>ok</p><script>x()</script>', padding: { top: 0, right: 0, bottom: 0, left: 0 } });
+    const codes = collectExportWarnings(d).map((w) => w.code);
+    expect(codes).toContain('data-image');
+    expect(codes).toContain('html-sanitized');
+    expect(collectExportWarnings(d, { trustedHtml: true }).map((w) => w.code)).not.toContain('html-sanitized');
+    expect(collectExportWarnings({ ...d, rows: [] }).map((w) => w.code)).toEqual(['empty-design']);
+  });
+
+  it('appearanceToTheme maps Unlayer theme names', () => {
+    expect(appearanceToTheme({ theme: 'modern_dark' })?.mode).toBe('dark');
+    expect(appearanceToTheme({ theme: 'classic_light' })?.mode).toBe('light');
+    expect(appearanceToTheme({ theme: { accent: '#000' } })).toEqual({ accent: '#000' });
+    expect(appearanceToTheme({ theme: 'weird' as never })).toBeUndefined();
+    expect(appearanceToTheme(undefined)).toBeUndefined();
+  });
+
+  it('debounce with 0ms coalesces into one microtask call', async () => {
+    const fn = vi.fn();
+    const d = debounce(fn, 0);
+    d.call(1); d.call(2); d.call(3);
+    expect(fn).not.toHaveBeenCalled();
+    await tick();
+    expect(fn).toHaveBeenCalledExactlyOnceWith(3);
+  });
+
+  it('buildSrcdoc escapes URLs and the origin', () => {
+    const html = buildSrcdoc('/a.js?x="><script>', '/s.css', 'https://h.example</script>');
+    expect(html).not.toContain('"><script>');
+    expect(html).not.toContain('</script>"');
+    expect(html).toContain('\\u003c/script\\u003e');
+  });
+});
+
+describe('protocol: parseMessage', () => {
+  const base = { mailcraft: PROTOCOL, v: PROTOCOL_VERSION, channel: 'abc' };
+  it('accepts well-formed messages', () => {
+    expect(parseMessage({ ...base, type: 'hello' }, 'abc')?.type).toBe('hello');
+    expect(parseMessage({ ...base, type: 'req', id: 'r1', method: 'saveDesign' }, 'abc')).toMatchObject({ params: {} });
+    expect(parseMessage({ ...base, type: 'res', id: 'r1', ok: false, error: 'x'.repeat(5000) }, 'abc')).toMatchObject({ ok: false });
+    expect((parseMessage({ ...base, type: 'res', id: 'r1', ok: false, error: 'x'.repeat(5000) }, 'abc') as { error: string }).error).toHaveLength(2000);
+    expect(parseMessage({ ...base, type: 'evt', event: 'design:updated', data: {} }, 'abc')?.type).toBe('evt');
+  });
+  it.each([
+    ['null', null],
+    ['string', 'hello'],
+    ['array', [1]],
+    ['wrong marker', { ...base, mailcraft: 'other', type: 'hello' }],
+    ['future version', { ...base, v: 2, type: 'hello' }],
+    ['other channel', { ...base, channel: 'zzz', type: 'hello' }],
+    ['unknown type', { ...base, type: 'eval' }],
+    ['req without id', { ...base, type: 'req', method: 'undo' }],
+    ['req bad id', { ...base, type: 'req', id: 'a b', method: 'undo' }],
+    ['req bad method', { ...base, type: 'req', id: 'r', method: 'x();' }],
+    ['req params array', { ...base, type: 'req', id: 'r', method: 'undo', params: [] }],
+    ['res without ok', { ...base, type: 'res', id: 'r' }],
+    ['evt bad name', { ...base, type: 'evt', event: '<x>' }],
+  ])('rejects %s', (_n, data) => {
+    expect(parseMessage(data, 'abc')).toBeNull();
+  });
+});
+
+/** A jsdom iframe window acts as the peer; incoming messages are simulated with MessageEvent. */
+function fakePeerWindow() {
+  const f = document.createElement('iframe');
+  document.body.append(f);
+  const win = f.contentWindow!;
+  const sent: { msg: Record<string, unknown>; origin: string }[] = [];
+  vi.spyOn(win, 'postMessage').mockImplementation(((msg: Record<string, unknown>, origin: string) => { sent.push({ msg, origin }); }) as never);
+  const deliver = (data: unknown, origin: string, source: Window | null = win) =>
+    window.dispatchEvent(new MessageEvent('message', { data, origin, source }));
+  return { f, win, sent, deliver };
+}
+
+describe('protocol: Peer', () => {
+  const env = (o: Partial<ConstructorParameters<typeof Peer>[0]> = {}) => {
+    const w = fakePeerWindow();
+    const onRequest = vi.fn((m: string) => (m === 'boom' ? Promise.reject(new Error('bad')) : { m }));
+    const onInvalid = vi.fn();
+    const peer = new Peer({ channel: 'c1', target: () => w.win, origins: ['https://ok.example'], methods: ['ping', 'boom'], events: ['tick'], onRequest, onInvalid, timeoutMs: 50, ...o });
+    const msg = (m: Record<string, unknown>) => ({ mailcraft: PROTOCOL, v: PROTOCOL_VERSION, channel: 'c1', ...m });
+    return { ...w, peer, onRequest, onInvalid, msg };
+  };
+
+  it('ignores other sources, rejects bad origins, locks to the first good origin', async () => {
+    const e = env();
+    e.deliver(e.msg({ type: 'req', id: 'a', method: 'ping' }), 'https://ok.example', window); // wrong source
+    e.deliver(e.msg({ type: 'req', id: 'a', method: 'ping' }), 'https://evil.example');
+    await tick();
+    expect(e.onRequest).not.toHaveBeenCalled();
+    expect(e.onInvalid).toHaveBeenCalledWith(expect.stringMatching(/origin/), expect.anything());
+    e.deliver(e.msg({ type: 'req', id: 'a', method: 'ping' }), 'https://ok.example');
+    await tick();
+    expect(e.onRequest).toHaveBeenCalledOnce();
+    expect(e.sent.at(-1)).toMatchObject({ origin: 'https://ok.example', msg: { type: 'res', id: 'a', ok: true, result: { m: 'ping' } } });
+    expect(e.peer.origin).toBe('https://ok.example');
+    e.peer.close();
+  });
+
+  it('answers unknown methods and handler failures with error responses', async () => {
+    const e = env();
+    e.deliver(e.msg({ type: 'req', id: 'u', method: 'eval' }), 'https://ok.example');
+    e.deliver(e.msg({ type: 'req', id: 'b', method: 'boom' }), 'https://ok.example');
+    await tick();
+    expect(e.onRequest).toHaveBeenCalledTimes(1);
+    expect(e.sent.map((s) => s.msg)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'u', ok: false, error: 'unknown method eval' }),
+      expect.objectContaining({ id: 'b', ok: false, error: 'bad' }),
+    ]));
+    e.peer.close();
+  });
+
+  it('reports malformed messages that claim the protocol, silently drops foreign ones', () => {
+    const e = env();
+    e.deliver({ some: 'other library' }, 'https://ok.example');
+    expect(e.onInvalid).not.toHaveBeenCalled();
+    e.deliver({ mailcraft: PROTOCOL, v: 1, channel: 'c1', type: 'req', id: '!!' }, 'https://ok.example');
+    expect(e.onInvalid).toHaveBeenCalledWith('malformed message', expect.anything());
+    e.peer.close();
+  });
+
+  it('requests resolve by id, time out, and ignore late responses', async () => {
+    const e = env();
+    e.deliver(e.msg({ type: 'hello' }), 'https://ok.example');
+    const p = e.peer.request('x', { a: 1 });
+    const req = e.sent.at(-1)!.msg;
+    expect(req).toMatchObject({ type: 'req', method: 'x', params: { a: 1 } });
+    e.deliver(e.msg({ type: 'res', id: req.id, ok: true, result: 42 }), 'https://ok.example');
+    await expect(p).resolves.toBe(42);
+
+    const slow = e.peer.request('slow');
+    const slowId = e.sent.at(-1)!.msg.id;
+    await expect(slow).rejects.toBeInstanceOf(TimeoutError);
+    e.deliver(e.msg({ type: 'res', id: slowId, ok: true, result: 1 }), 'https://ok.example'); // late: ignored, no throw
+    e.peer.close();
+  });
+
+  it('refuses to send requests before the handshake and rejects pending ones on close', async () => {
+    const e = env();
+    await expect(e.peer.request('x')).rejects.toThrow(/not connected/);
+    e.deliver(e.msg({ type: 'hello' }), 'https://ok.example');
+    const p = e.peer.request('x');
+    e.peer.close();
+    await expect(p).rejects.toThrow(/closed/);
+  });
+
+  it("origins '*' accepts any origin but then locks to it", async () => {
+    const e = env({ origins: '*' });
+    e.deliver(e.msg({ type: 'hello' }), 'https://a.example');
+    e.deliver(e.msg({ type: 'req', id: 'z', method: 'ping' }), 'https://b.example');
+    await tick();
+    expect(e.onRequest).not.toHaveBeenCalled();
+    expect(e.peer.origin).toBe('https://a.example');
+    e.peer.close();
+  });
+
+  it('drops events that are not allow-listed', () => {
+    const onEvent = vi.fn();
+    const e = env({ onEvent });
+    e.deliver(e.msg({ type: 'evt', event: 'tick', data: { n: 1 } }), 'https://ok.example');
+    e.deliver(e.msg({ type: 'evt', event: 'other', data: {} }), 'https://ok.example');
+    expect(onEvent).toHaveBeenCalledExactlyOnceWith('tick', { n: 1 });
+    e.peer.close();
+  });
+});
+
+describe("isolation: 'iframe' (host side)", () => {
+  const FRAME = 'https://frame.example';
+  const setup = (extra: Record<string, unknown> = {}) => {
+    inst = createMailcraft({ container: el, isolation: 'iframe', frameUrl: `${FRAME}/editor.html`, timeoutMs: 80, readyTimeoutMs: 300, ...extra });
+    const win = inst.iframe!.contentWindow!;
+    const sent: { msg: Record<string, unknown>; origin: string }[] = [];
+    vi.spyOn(win, 'postMessage').mockImplementation(((msg: Record<string, unknown>, origin: string) => { sent.push({ msg, origin }); }) as never);
+    const channel = inst.iframe!.name.replace('mailcraft:', '');
+    const msg = (m: Record<string, unknown>) => ({ mailcraft: PROTOCOL, v: PROTOCOL_VERSION, channel, ...m });
+    const deliver = (data: unknown, origin = FRAME) => window.dispatchEvent(new MessageEvent('message', { data, origin, source: win }));
+    /** Answer the next request the host sends. */
+    const answer = async (result: unknown, ok = true) => {
+      await tick();
+      const req = sent.at(-1)!.msg;
+      deliver(msg({ type: 'res', id: req.id, ok, ...(ok ? { result } : { error: String(result) }) }));
+      return req;
+    };
+    return { win, sent, msg, deliver, answer, channel };
+  };
+
+  it('requires frameUrl or scriptUrl and an http(s) frameUrl', () => {
+    expect(() => createMailcraft({ container: el, isolation: 'iframe' })).toThrow(/frameUrl/);
+    expect(() => createMailcraft({ container: el, isolation: 'iframe', frameUrl: 'javascript:alert(1)' })).toThrow(/http/);
+  });
+
+  it('creates a named iframe, strips handler / src attributes, handshakes and proxies calls', async () => {
+    const s = setup({ iframeAttributes: { onload: 'alert(1)', src: 'https://evil.example', allow: 'clipboard-write' }, design: createSampleDesign() });
+    const f = inst!.iframe!;
+    expect(f.getAttribute('onload')).toBeNull();
+    expect(f.src).toBe(`${FRAME}/editor.html`);
+    expect(f.getAttribute('allow')).toBe('clipboard-write');
+    expect(s.channel).toMatch(/^[A-Za-z0-9]{8,}$/);
+
+    const events: string[] = [];
+    inst!.on('editor:ready', () => events.push('ready'));
+    inst!.on('design:loaded', () => events.push('loaded'));
+    s.deliver(s.msg({ type: 'hello' }));
+    const init = await s.answer({ initial: { design: createSampleDesign(), warnings: [] } });
+    expect(init).toMatchObject({ type: 'req', method: 'init' });
+    expect((init.params as { options: { design: unknown } }).options.design).toBeTruthy();
+    expect(s.sent.every((x) => x.origin === FRAME)).toBe(true);
+    await inst!.ready;
+    expect(events).toEqual(['ready', 'loaded']);
+
+    const p = inst!.exportHtml({ title: 'T' });
+    const req = await s.answer({ html: '<html></html>', design: createSampleDesign(), warnings: [] });
+    expect(req).toMatchObject({ method: 'exportHtml', params: { opts: { title: 'T' } } });
+    expect((await p).html).toBe('<html></html>');
+
+    const failing = inst!.setLocale('xx');
+    await s.answer('nope', false);
+    await expect(failing).rejects.toThrow('nope');
+  });
+
+  it('ignores hello from a wrong origin (reports an error event) and times out', async () => {
+    const s = setup();
+    const errors: string[] = [];
+    inst!.on('error', (e) => errors.push(e.message));
+    s.deliver(s.msg({ type: 'hello' }), 'https://evil.example');
+    await expect(inst!.ready).rejects.toBeInstanceOf(TimeoutError);
+    expect(s.sent).toHaveLength(0); // never talked to the wrong origin
+    expect(errors.some((m) => /unexpected origin/.test(m))).toBe(true);
+  });
+
+  it('rejects requests that get no response within timeoutMs', async () => {
+    const s = setup();
+    s.deliver(s.msg({ type: 'hello' }));
+    await s.answer({ initial: null });
+    await inst!.ready;
+    await expect(inst!.saveDesign()).rejects.toBeInstanceOf(TimeoutError);
+  });
+
+  it('forwards allow-listed events and bridges the image callback (Unlayer done() form)', async () => {
+    const s = setup();
+    s.deliver(s.msg({ type: 'hello' }));
+    await s.answer({ initial: null });
+    await inst!.ready;
+    const updated = vi.fn();
+    inst!.on('design:updated', updated);
+    s.deliver(s.msg({ type: 'evt', event: 'design:updated', data: { design: { rows: [] } } }));
+    s.deliver(s.msg({ type: 'evt', event: 'html:exported', data: {} })); // host-only event: not accepted from the frame
+    expect(updated).toHaveBeenCalledOnce();
+
+    inst!.registerCallback('image', (data, done) => { setTimeout(() => done({ progress: 100, url: `https://cdn.example/${data.attachments[0].name}` }), 5); });
+    const file = new File(['x'], 'a.png', { type: 'image/png' });
+    s.deliver(s.msg({ type: 'req', id: 'img1', method: 'callback:image', params: { file } }));
+    await tick(30);
+    expect(s.sent.at(-1)!.msg).toMatchObject({ type: 'res', id: 'img1', ok: true, result: { url: 'https://cdn.example/a.png' } });
+
+    s.deliver(s.msg({ type: 'req', id: 'img2', method: 'callback:image', params: { file: 'not a file' } }));
+    await tick();
+    expect(s.sent.at(-1)!.msg).toMatchObject({ id: 'img2', ok: false });
+  });
+
+  it('destroy removes the iframe and rejects in-flight calls', async () => {
+    const s = setup();
+    s.deliver(s.msg({ type: 'hello' }));
+    await s.answer({ initial: null });
+    await inst!.ready;
+    const p = inst!.saveDesign();
+    await tick();
+    inst!.destroy();
+    await expect(p).rejects.toThrow(/closed/);
+    expect(el.querySelector('iframe')).toBeNull();
+    inst = null;
+  });
+});
+
+describe('startFrame (frame side)', () => {
+  it('refuses to run outside an iframe or without allowedOrigins / channel', () => {
+    expect(() => startFrame({ allowedOrigins: ['https://h.example'] })).toThrow(/inside an iframe/);
+    const parent = fakePeerWindow();
+    vi.spyOn(window, 'parent', 'get').mockReturnValue(parent.win as never);
+    expect(() => startFrame({ allowedOrigins: [] })).toThrow(/allowedOrigins/);
+    expect(() => startFrame({ allowedOrigins: ['https://h.example'], channel: 'bad id!' })).toThrow(/channel/);
+  });
+
+  it('says hello to each allowed origin, mounts on init from an allowed origin only, serves requests', async () => {
+    const parent = fakePeerWindow();
+    vi.spyOn(window, 'parent', 'get').mockReturnValue(parent.win as never);
+    const handle = startFrame({ allowedOrigins: ['https://a.example', 'https://b.example/path'], channel: 'ch1', container: el });
+    expect(parent.sent.map((s) => [s.msg.type, s.origin])).toEqual([['hello', 'https://a.example'], ['hello', 'https://b.example']]);
+    const msg = (m: Record<string, unknown>) => ({ mailcraft: PROTOCOL, v: PROTOCOL_VERSION, channel: 'ch1', ...m });
+
+    parent.deliver(msg({ type: 'req', id: 'i0', method: 'init', params: {} }), 'https://evil.example');
+    await tick();
+    expect(el.querySelector('.mc-root')).toBeNull();
+
+    parent.deliver(msg({ type: 'req', id: 'i1', method: 'init', params: { options: { design: createSampleDesign(), updateDebounceMs: 0 } } }), 'https://b.example');
+    await handle.ready;
+    await tick();
+    expect(el.querySelector('.mc-root')).not.toBeNull();
+    expect(parent.sent.at(-1)).toMatchObject({ origin: 'https://b.example', msg: { id: 'i1', ok: true } });
+
+    parent.deliver(msg({ type: 'req', id: 'i2', method: 'init', params: {} }), 'https://b.example');
+    parent.deliver(msg({ type: 'req', id: 'e1', method: 'exportHtml', params: {} }), 'https://b.example');
+    await tick();
+    const byId = (id: string) => parent.sent.find((s) => s.msg.id === id)!.msg;
+    expect(byId('i2')).toMatchObject({ ok: false, error: 'already initialized' });
+    expect((byId('e1').result as { html: string }).html).toContain('autumn collection');
+
+    clickTile(el, 'button');
+    await tick();
+    expect(parent.sent.at(-1)!.msg).toMatchObject({ type: 'evt', event: 'design:updated' });
+    expect(parent.sent.at(-1)!.origin).toBe('https://b.example');
+    handle.destroy();
+  });
+});

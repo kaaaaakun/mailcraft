@@ -1,0 +1,114 @@
+/**
+ * The editor side of the SDK: wraps `createEditor` in a table of request handlers. The same table is used directly
+ * (isolation 'none') and behind postMessage (isolation 'iframe', see frame.ts), so both modes behave identically.
+ */
+import { createEditor, type EditorInstance } from '../editor/editor.js';
+import { darkTheme, defaultTheme, type MailcraftTheme } from '../editor/theme.js';
+import { renderHtml } from '../core/render.js';
+import { sanitizeHtml } from '../core/sanitize-html.js';
+import { validateDesign, type ValidationError } from '../core/validate.js';
+import type { Design } from '../core/types.js';
+import type { MailcraftLayoutInput } from '../editor/layout.js';
+import { debounce } from './emitter.js';
+import type { ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
+
+export const DEFAULT_UPDATE_DEBOUNCE_MS = 300;
+
+/** Request methods understood by the editor side. Anything else is rejected (also used to validate postMessage input). */
+export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout'] as const;
+export type BackendMethod = (typeof BACKEND_METHODS)[number];
+
+export interface BackendHooks {
+  emit<K extends keyof MailcraftEventMap>(event: K, data: MailcraftEventMap[K]): void;
+  uploadImage(file: File): Promise<string>;
+}
+
+export interface Backend {
+  handlers: Record<BackendMethod, (params: Record<string, unknown>) => unknown>;
+  editor: EditorInstance;
+  /** The initial `design` option after validation, to be announced as `design:loaded` once the SDK is ready. */
+  initial: { design: Design; warnings: ValidationError[] } | null;
+  destroy(): void;
+}
+
+/** Unlayer theme names -> mailcraft presets. Objects are partial mailcraft themes. */
+export function appearanceToTheme(appearance: MailcraftAppearance | undefined): Partial<MailcraftTheme> | undefined {
+  const t = appearance?.theme;
+  if (t === undefined || t === null) return undefined;
+  if (typeof t === 'object') return t;
+  if (typeof t !== 'string') return undefined;
+  if (/dark/i.test(t)) return { ...darkTheme };
+  if (/light|default/i.test(t)) return { ...defaultTheme };
+  return undefined;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Non-fatal things worth telling the host about an export. */
+export function collectExportWarnings(design: Design, opts: ExportHtmlOptions = {}): ExportWarning[] {
+  const out: ExportWarning[] = [];
+  if (design.rows.length === 0) out.push({ code: 'empty-design', message: 'The design has no rows.' });
+  design.rows.forEach((row, r) => row.columns.forEach((col, c) => col.blocks.forEach((b, i) => {
+    const path = `rows[${r}].columns[${c}].blocks[${i}]`;
+    if (b.type === 'image' && /^data:/i.test(b.src)) {
+      out.push({ code: 'data-image', path: `${path}.src`, message: 'Image is embedded as a base64 data URL; many email clients block these. Register an image callback to upload instead.' });
+    }
+    if (b.type === 'html' && !opts.trustedHtml && sanitizeHtml(b.html, 'html') !== b.html) {
+      out.push({ code: 'html-sanitized', path: `${path}.html`, message: 'Custom HTML was changed by the sanitizer on export.' });
+    }
+  })));
+  return out;
+}
+
+export function createBackend(container: HTMLElement, options: MailcraftSerializableOptions, hooks: BackendHooks): Backend {
+  let loading = false;
+  const initial = options.design !== undefined ? validateDesign(options.design) : undefined;
+  const ms = typeof options.updateDebounceMs === 'number' && options.updateDebounceMs >= 0 ? options.updateDebounceMs : DEFAULT_UPDATE_DEBOUNCE_MS;
+  const updated = debounce((design: Design) => hooks.emit('design:updated', { design }), ms);
+
+  const editor = createEditor(container, {
+    design: initial?.design,
+    locale: options.locale,
+    messages: options.messages,
+    theme: { ...(appearanceToTheme(options.appearance) ?? {}), ...(options.theme ?? {}) },
+    layout: options.layout,
+    imageUploader: (file) => hooks.uploadImage(file),
+    onChange: (design) => { if (!loading) updated.call(design); },
+    onLayoutChange: (layout) => hooks.emit('layout:changed', { layout }),
+  });
+
+  const loadDesign = (design: unknown): LoadDesignResult => {
+    const res = validateDesign(design);
+    loading = true;
+    try { editor.loadDesign(res.design!); } finally { loading = false; }
+    updated.cancel(); // a pending update refers to the replaced design
+    hooks.emit('design:loaded', { design: editor.getDesign(), warnings: res.errors });
+    return { warnings: res.errors };
+  };
+
+  const exportHtml = (opts: ExportHtmlOptions): ExportHtmlResult => {
+    const design = editor.getDesign();
+    const o: ExportHtmlOptions = {};
+    if (typeof opts.title === 'string') o.title = opts.title;
+    if (opts.trustedHtml === true) o.trustedHtml = true;
+    return { html: renderHtml(design, o), design, warnings: collectExportWarnings(design, o) };
+  };
+
+  const str = (v: unknown, name: string): string => { if (typeof v !== 'string') throw new TypeError(`${name} must be a string`); return v; };
+  const obj = (v: unknown, name: string): Record<string, unknown> => { if (!isObj(v)) throw new TypeError(`${name} must be an object`); return v; };
+
+  const handlers: Backend['handlers'] = {
+    loadDesign: (p) => loadDesign(p.design),
+    saveDesign: () => editor.getDesign(),
+    exportHtml: (p) => exportHtml(isObj(p.opts) ? (p.opts as ExportHtmlOptions) : {}),
+    undo: () => { editor.undo(); },
+    redo: () => { editor.redo(); },
+    setLocale: (p) => { editor.setLocale(str(p.locale, 'locale')); },
+    setTheme: (p) => { editor.setTheme(obj(p.theme, 'theme') as Partial<MailcraftTheme>); },
+    setAppearance: (p) => { const t = appearanceToTheme(obj(p.appearance, 'appearance') as MailcraftAppearance); if (t) editor.setTheme(t); },
+    setLayout: (p) => { editor.setLayout(obj(p.layout, 'layout') as MailcraftLayoutInput); },
+    getLayout: () => ({ layout: editor.getLayout(), resolved: editor.getResolvedLayout() }),
+  };
+
+  return { handlers, editor, initial: initial ? { design: editor.getDesign(), warnings: initial.errors } : null, destroy: () => { updated.cancel(); editor.destroy(); } };
+}
