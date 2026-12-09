@@ -142,8 +142,8 @@ const open = async (p) => { await p.click('[data-action="preview"]'); await p.wa
   await p.keyboard.press('Enter'); await tick(p);
   check('4 device buttons work from the keyboard and keep focus', (await p.getAttribute('.mc-pv', 'data-device')) === 'tablet' && await p.evaluate(() => document.activeElement?.dataset.device === 'tablet'));
   const before = await p.evaluate(() => document.querySelectorAll('.mc-row').length);
-  await p.keyboard.press('Control+z'); await p.keyboard.press('Delete'); await tick(p);
-  check('4 editor shortcuts do not act behind the dialog', before === await p.evaluate(() => document.querySelectorAll('.mc-row').length));
+  await p.keyboard.press('Control+z'); await p.keyboard.press('Delete'); await p.keyboard.press('Control+d'); await p.keyboard.press('Shift+?'); await tick(p);
+  check('4 editor shortcuts (undo / Delete / Ctrl+D / ?) do not act behind the dialog', before === await p.evaluate(() => document.querySelectorAll('.mc-row').length) && (await p.locator('.mc-sc-overlay').count()) === 0);
   await p.keyboard.press('Escape'); await tick(p);
   check('4 Escape closes and returns focus to the Preview button', (await p.locator('.mc-pv').count()) === 0 && await p.evaluate(() => document.activeElement?.dataset.action === 'preview'));
   // focus inside the iframe, then click the close button

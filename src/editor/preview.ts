@@ -279,6 +279,8 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
     return h('div', {
       class: 'mc-pv', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${id}-title`, 'data-device': prefs.device, 'data-dark': String(dark),
       'on:keydown': onKeydown,
+      // the editor's block clipboard (document-level copy / cut / paste) never acts behind the dialog
+      'on:copy': stop, 'on:cut': stop, 'on:paste': stop,
     }, sentinel('start'), bar, note, stage, sentinel('end'));
   }
 
@@ -287,6 +289,7 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
     return Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((n) => !n.classList.contains('mc-pv-sentinel'));
   }
 
+  const stop = (e: Event) => e.stopPropagation();
   function onKeydown(e: KeyboardEvent) {
     e.stopPropagation(); // the editor's document-level shortcuts (undo, Delete, arrows, Escape-deselect) never act behind the dialog
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); closeDialog(); return; }
