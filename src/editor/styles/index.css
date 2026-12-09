@@ -12,4 +12,6 @@
 @import './layout.css';
 @import './notices.css';
 @import './list-view.css';
+@import './shortcuts.css';
+@import './preview.css';
 @import './bottom-sheet.css';

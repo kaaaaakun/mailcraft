@@ -15,6 +15,7 @@ import { createTextEditing } from './text-edit.js';
 import { createActions } from './actions.js';
 import { createImageUpload } from './image-upload.js';
 import { createToolbar } from './toolbar.js';
+import { createPreview } from './preview.js';
 import { createChrome } from './chrome.js';
 import { createDnd } from './dnd.js';
 import { createPalette } from './palette.js';
@@ -23,6 +24,8 @@ import { createListView } from './list-view.js';
 import { createStatusbar } from './statusbar.js';
 import { createCanvas } from './canvas.js';
 import { createKeyboard } from './keyboard.js';
+import { createClipboard } from './clipboard.js';
+import { createShortcutsHelp } from './shortcuts-help.js';
 import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
 import './styles/index.css';
@@ -45,6 +48,8 @@ export interface EditorOptions {
   layout?: MailcraftLayoutInput;
   /** Called when the resolved arrangement changes (not for the initial one; read `getResolvedLayout()` for that). */
   onLayoutChange?: (mode: ResolvedLayout) => void;
+  /** Show the status bar with the selection breadcrumb under the canvas (Body › Row 2 › Column 1 › Button). Default `true`. */
+  statusBar?: boolean;
 }
 
 export interface EditorInstance {
@@ -111,13 +116,14 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
-  const tb = createToolbar(ctx, { renderAll });
+  const preview = createPreview(ctx);
+  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open() });
   const chrome = createChrome(ctx, { actions });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
-  const listView = createListView(ctx, { actions, dnd, announce: notice.announce, onRequestClose: () => sb.closeList() });
+  const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }), listView });
   const status = createStatusbar(ctx, { announce: notice.announce });
-  center.append(status.el);
+  if (options.statusBar !== false) center.append(status.el);
   const cv = createCanvas(ctx, { actions, chrome, dnd, text, uploading: upload.uploading, renderToolbar: tb.render });
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
@@ -136,7 +142,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       sb.render();
       renderPanelEl();
     });
-    status.render();
+    if (options.statusBar !== false) status.render();
   }
 
   const unsubscribe = store.subscribe((scope) => {
@@ -149,12 +155,14 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       else if (scope === 'canvas') cv.render();
     });
     // Outside withFocus: both keep focus on their own node / crumb across re-renders (any scope: text edits update names).
-    sb.renderList();
-    status.render();
+    sb.renderList(scope);
+    if (options.statusBar !== false) status.render();
+    preview.refresh(); // e.g. loadDesign() while the preview is open
     options.onChange?.(structuredClone(store.design));
   });
 
-  const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable });
+  const clipboard = createClipboard(ctx, { announce: notice.announce, showNotice: notice.showNotice, itemName: actions.itemName, deleteItem: actions.deleteItem });
+  const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable, clipboard, help: createShortcutsHelp(ctx) });
 
   renderAll();
 
@@ -174,11 +182,12 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       ctx.i18n = createI18n(code, options.messages);
       root.lang = ctx.i18n.locale;
       renderAll();
+      preview.refresh();
     },
     getLocale: () => ctx.i18n.locale,
     setLayout: (patch) => layout.setLayout(patch),
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
-    destroy: () => { unsubscribe(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); preview.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

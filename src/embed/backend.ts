@@ -102,6 +102,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     messages: options.messages,
     theme: { ...(appearanceToTheme(options.appearance) ?? {}), ...(options.theme ?? {}) },
     layout: options.layout,
+    ...(options.statusBar === false ? { statusBar: false } : {}),
     ...(typeof options.maxImageBytes === 'number' ? { maxImageBytes: options.maxImageBytes } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
     onChange: (design) => { if (!loading) updated.call(design); },

@@ -56,7 +56,8 @@ export function createStatusbar(ctx: EditorCtx, deps: { announce(msg: string): v
       const label = document.createTextNode(c.label);
       const inner = c.select
         ? h('button', { type: 'button', class: 'mc-crumb', 'data-crumb': c.key, ...(last ? { 'aria-current': 'location' } : {}), 'on:click': () => go(c) }, label)
-        : h('span', { class: 'mc-crumb mc-crumb-static', 'data-crumb': c.key, title: t('lvColumnCrumbHint') }, label);
+        // informational crumb: the explanation is real (visually hidden) text, so screen readers read it, not only a hover tooltip
+        : h('span', { class: 'mc-crumb mc-crumb-static', 'data-crumb': c.key, title: t('lvColumnCrumbHint') }, label, h('span', { class: 'mc-vh' }, ` (${t('lvColumnCrumbHint')})`));
       return h('li', {}, i ? h('span', { class: 'mc-crumb-sep', 'aria-hidden': 'true' }, '›') : null, inner);
     });
     el.replaceChildren(h('ol', { class: 'mc-crumbs' }, ...items));
