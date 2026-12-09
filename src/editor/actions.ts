@@ -175,7 +175,13 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
   }
   function moveItem(kind: ItemKind, id: string, delta: -1 | 1) {
     const name = itemName(kind, id);
-    store.change((d) => { if (kind === 'block') shiftBlock(d, id, delta); else shiftRow(d, id, delta); }, { label: opLabel('histMove', kind, id) });
+    // at the edge nothing moves: no change (and no undo step), but the position is still announced
+    const from = kind === 'block' ? findBlock(store.design, id) : null;
+    const at = kind === 'block' ? (from ? from.index : -1) : store.design.rows.findIndex((r) => r.id === id);
+    const count = kind === 'block' ? (from ? from.column.blocks.length : 0) : store.design.rows.length;
+    if (at >= 0 && at + delta >= 0 && at + delta < count) {
+      store.change((d) => { if (kind === 'block') shiftBlock(d, id, delta); else shiftRow(d, id, delta); }, { label: opLabel('histMove', kind, id) });
+    }
     const loc = kind === 'block' ? findBlock(store.design, id) : null;
     const n = kind === 'block' ? (loc ? loc.index + 1 : 0) : store.design.rows.findIndex((r) => r.id === id) + 1;
     const total = kind === 'block' ? (loc ? loc.column.blocks.length : 0) : store.design.rows.length;

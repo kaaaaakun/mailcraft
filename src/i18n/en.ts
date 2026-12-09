@@ -115,7 +115,7 @@ export const en = {
   'ckFix-contrast-low': 'Darken the text or lighten the background (or the other way round).',
   'ckFix-font-small': 'Increase the font size in Properties.',
   'ckFix-dark-contrast-low': 'Set a dark-mode text or background color for this element.',
-  'ckFix-dark-html-uncolored': 'Give the Custom HTML an explicit text color.',
+  'ckFix-dark-html-uncolored': 'Give the Custom HTML an explicit text color, or set the dark-mode text color (body.dark.color).',
   'ckFix-dark-ignored': 'Set a dark-mode background on the body, or remove the unused dark colors.',
   // --- end checks ---
   // left sidebar tabs
@@ -179,6 +179,15 @@ export const en = {
   insKeysHint: '↑↓ choose · Enter add · Esc close',
   insClose: 'Close',
   annInserted: '{name} added ({n} of {total})',
+  // --- slash (1-2) ---
+  histSlashInsert: 'Insert {name} with /',
+  slashHintText: 'Paragraphs of text',
+  slashHintHeading: 'A large section title',
+  slashHintImage: 'A picture or banner, can link',
+  slashHintButton: 'A call-to-action link',
+  slashHintDivider: 'A line between sections',
+  slashHintSpacer: 'Empty vertical space',
+  slashHintHtml: 'Your own HTML (sanitized)',
   // canvas
   dropBlockHere: 'Drop a block here',
   emptyCanvasTitle: 'Start building your email',

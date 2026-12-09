@@ -72,7 +72,8 @@ Design
 | `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs: コンテンツ / 行 / リスト表示)/ 追加タイル(ブロック・行レイアウト) |
 | `src/editor/list-view.ts` | リスト表示(行 → 列 → ブロックの WAI-ARIA tree)。名前は `DOMParser` の不活性文書で平文化して `textContent` で描画。キャンバスとの選択同期、キーボード操作、ツリー内 D&D(`core/ops` の `moveBlock` / `moveRow`、`actions.moveItem`) |
 | `src/editor/statusbar.ts` | キャンバス下のステータスバー(選択位置のパンくず `Body › Row n › Column n › Block`) |
-| `src/editor/inserter.ts` | ブロックインサーター(1-1): キャンバスの `+` から開く検索付きポップオーバー(ブロック / 行レイアウト / パターン(予定)タブ、390px 未満相当の幅ではボトムシート)。検索の純関数 `searchItems` / `foldSearch` / `inserterItems`(英日ラベル・かな読み・別名・ASCII のタイプミス許容)。スラッシュコマンド(1-2)向けに `open(at, { query, focusSearch: false })` / `setQuery` / `handleKey` / `close` を返す |
+| `src/editor/inserter.ts` | ブロックインサーター(1-1): キャンバスの `+` から開く検索付きポップオーバー(ブロック / 行レイアウト / パターン(予定)タブ、`layout.breakpoints.sheet` 以下の幅ではボトムシート)。検索の純関数 `searchItems` / `foldSearch` / `inserterItems`(英日ラベル・かな読み・別名・ASCII のタイプミス許容)。スラッシュコマンド(1-2)向けの `open(at, { inline, anchor: () => DOMRect, onActive, insert })` / `setQuery` / `handleKey` / `close` / `controlsId` |
+| `src/editor/slash.ts` | `/` スラッシュコマンド(1-2): テキストブロックの行頭(または空のブロック)の `/` でインサーターを **インライン一覧**(キャレット位置、検索欄・タブなし、シートにしない)で開き、`/` 以降の入力で絞り込む。挿入は空のブロックなら置き換え、それ以外は直後へ(履歴ラベル付きの undo 1 段)。行頭判定の純関数 `atLineStart`。`text-edit.ts` の `onLiveEditable` フックから接続 |
 | `src/editor/text-edit.ts` | テキスト / 見出しブロックの編集化(`attachEditable`。キャンバスから 1 行で呼ぶ)、contenteditable → design への同期、空ブロックのプレースホルダ(`data-empty` / `data-placeholder`)、安全な貼り付け(見出しはプレーンテキスト) |
 | `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。将来のマージタグ用)。IME 変換中は状態を凍結 |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`imageUploader` / data URL、アップロード中の表示)。検証の純関数は `upload.ts` |
@@ -103,7 +104,8 @@ Design
                │ (追加タイル)  ├ dnd.ts   (D&D, ハンドル)
                └ list-view.ts ├ text-edit.ts (contenteditable 同期・貼り付け・プレースホルダ)
                 (アウトライン)  ├ text-toolbar.ts (浮動書式バー・リンク / 色ポップオーバー。.mc-canvas-wrap に配置)
-                              └ inserter.ts (`+` から開く挿入ポップオーバー → actions.insertBlockAt / insertRowAt)
+                              ├ inserter.ts (`+` から開く挿入ポップオーバー → actions.insertBlockAt / insertRowAt)
+                              └ slash.ts (テキスト内の `/` → inserter をインライン一覧で開く。text-edit.ts のフック経由)
         keyboard.ts (keydown に加え copy / cut / paste も受ける) ├ clipboard.ts (封筒の生成・検証・挿入)
                                                           └ shortcuts-help.ts (`?` のダイアログ)
         共通: actions.ts (追加 / 削除 / 複製 / 移動 / 選択)  focus.ts (再描画をまたぐフォーカス)  image-upload.ts
@@ -174,12 +176,40 @@ Design
 - **InsertAt**: `{ kind: 'col', colId, index }`(ブロックは列のその位置へ、行レイアウトはその列の行の直後へ)/ `{ kind: 'row', index }`(行間。ブロックは 1 列の新しい行になる)。開いている間にデザインが変わって列が消えた場合は末尾に入れる(`resolveAt`)。
 - **キーボード**: キャンバスのロービング(1 タブストップ)は維持する。縁の `+` と行の `+` は `tabindex=-1`(マウス用)で、キーボードは選択中のブロック / 行の **浮動ツールバーの `+`**(ツールバーの末尾。狭い列でツールバーが左にはみ出しても右端は画面内に残るため)から開く。空の列のボタンは、その行か行内のブロックが選択中のときだけタブ順に入る。末尾の「ブロックや行を追加」ボタンは常にタブストップ。ポップオーバー内は `Tab` で検索 → タブ → (シートでは閉じる)を巡回、矢印はグリッド移動(ブロック 3 列 / 行 2 列、グループをまたぐ)、文字入力中の `←→` はキャレット、矢印を使った後は候補移動。`Esc` は開いた `+` へフォーカスを戻す。ポップオーバー内の **すべての** keydown を `stopPropagation` する(既定動作は止めない)ので、どの要素にフォーカスがあってもエディタのショートカット(Esc の選択解除・Delete・`?`・Ctrl+Z など)には届かない。件数・「結果なし」は常設の visually-hidden な `role=status` で読み上げる。
 - **検索**: `foldSearch` で NFKC・小文字化・カタカナ→ひらがな・空白除去してから、ラベル完全一致 > 前方一致 > 部分一致 > ASCII の部分列(タイプミス)で採点。ラベルは **内蔵の全言語** から取るので UI 言語に関係なく「画像」「image」「がぞう」が通る。先頭の `/` は無視(1-2 用)。メタデータは既存の `BLOCK_ICON` / `BLOCK_LABEL` / `LAYOUTS` から読む(登録表 0-7 は未導入)。
-- **狭い画面・タッチ**: エディタ幅または画面幅が `SHEET_BREAKPOINT`(600px、`layout.ts`。プロパティのボトムシートと同じ)未満ならボトムシート(`aria-modal`、背景を暗くして背景のスクロールをロック、幅はエディタのコンテナに合わせる、挿入位置がシートの上に見えるようスクロール)。タッチで開いたときはダイアログ本体にフォーカスする(スクリーンリーダーはダイアログに入り、ソフトキーボードは出ない)。
+- **狭い画面・タッチ**: エディタ幅または画面幅がホストの `layout.breakpoints.sheet`(既定 600px、以下で。0 ならシートにしない。プロパティのボトムシートと同じ設定値、#47)ならボトムシート(`aria-modal`、背景を暗くして背景のスクロールをロック、幅はエディタのコンテナに合わせる、挿入位置がシートの上に見えるようスクロール)。タッチで開いたときはダイアログ本体にフォーカスする(スクリーンリーダーはダイアログに入り、ソフトキーボードは出ない)。
 - **スクロール**: 挿入後・シート表示時のスクロールは `scrollWithinEditor`(エディタ内のスクロール領域だけを動かす)。`scrollIntoView` はホストページの `overflow:hidden` の親までスクロールしてエディタ全体をずらすため使わない。
 - **プロパティのボトムシート(#35)との重なり**: 挿入シート(z-index 40、背景 39)はプロパティシート(30)の上に出る。プロパティシートの状態(peek / half)は変えず、Esc は挿入シートだけを閉じて(キーは外へ伝播させない)ツールバーの `+` にフォーカスを戻す。
 - **D&D との共存**: ドラッグ中(内部ドラッグは `dnd.ts` の `mc:dragstart` / `mc:dragend` で、マウスもタッチ / ペンも同じ。OS からのファイルだけは HTML5 の `dragenter` → `drop` / `dragend` で検知)は `.mc-ins-dragging` で `+` を `pointer-events:none` にし、ドロップ判定(`dnd.ts`)に一切影響させない。開いていたポップオーバーは閉じ、`onCancel` を呼ぶ(開き直し時も前の要求の `onCancel` を呼ぶ)。
 - **安全性**: 検索語は `textContent` でのみ表示(`h()` は文字列を HTML として解釈しない)。
 - テスト: `tests/inserter.test.ts`(検索の純関数・挿入位置・キーボード・API)、実ブラウザ `tests/e2e/inserter-real.mjs`(マウスのみ・キーボードのみ・390px タッチ、結果は JSON Lines にも出力)。スクリーンショット: `docs/images/inserter/`。
+
+## スラッシュコマンド (`slash.ts`, ROADMAP 1-2)
+
+```
+ テキストブロック(編集中)で input (insertText "/", isComposing=false)
+   └─ atLineStart(editable, 位置)? ── いいえ(語中・URL・同じ行に文字)→ 何もしない(ただの文字)
+        │ はい
+        ▼
+ inserter.open(at = そのブロックの直後, { inline: true (縦 1 列), focusSearch: false, anchor: () => キャレットの矩形, onActive, insert })
+   ・以降の input で `/` 〜キャレットの文字列を setQuery(IME 変換中の文字も反映)
+   ・keydown: ↑↓ / Enter / Esc を inserter.handleKey へ(変換中 = isComposing / keyCode 229 は IME に任せる)。使ったキーは
+     preventDefault + stopPropagation(改行やエディタのショートカットに届かない)
+   ・閉じる: Esc、`/` を消す、キャレットが `/` より前へ、空白で始まる / 改行 / 33 文字以上、クリック、blur、Tab → 文字はそのまま
+        │ Enter・クリック
+        ▼
+ run(item): DOM から "/query" を消す → store.change(1 段、label = { key: 'histSlashInsert', name })
+   ・ブロック: 空になったら置き換え(同じ位置)、文字が残れば直後へ
+   ・行レイアウト: 空のブロックが行の唯一のブロックなら行ごと置き換え、それ以外は行の直後へ(空のブロックは削除)
+   → 選択(テキストならキャレット、それ以外はブロックにフォーカス)+ 必要ならスクロール(actions.reveal)+ 読み上げ
+```
+
+- **対象**: テキストブロックのみ(Gutenberg も段落だけ)。見出しは 1 行のプレーンテキストで「A/B テスト」「2026/12」のように `/` を含むことが多いので、`/` は常に文字として入る(オーナー判断)。
+- **一覧の形**: `+` のポップオーバー(1-1)は 3 列 / 2 列のグリッドのまま、スラッシュの一覧は **縦 1 列**(アイコン・ラベル・1 行のヒント、約 8 件を表示して残りはスクロール)。キーボードで絞り込みながら上下に選ぶ操作と、キャレット横の狭い表示に合わせた(Gutenberg / Notion と同じ)。`←→` は常に本文のキャレット移動に使う。ヒントの文言は i18n の `slashHint*`。
+- **ARIA**: 開いている間だけ、編集中の要素を `role=combobox` にして `aria-haspopup=listbox` / `aria-expanded=true` / `aria-controls`(一覧の **listbox** の id。結果 0 件でも空の listbox を残すので常に解決できる)/ `aria-activedescendant`(現在の候補。`onActive` で同期)/ `aria-autocomplete=list` を付ける。閉じたら `role=textbox` に戻し、ポップアップ系の属性はすべて外す(textbox に `aria-expanded` は付けられない)。インライン一覧のポップアップ自体は dialog ではない(role なし、tabpanel もなし)。フォーカスは常に本文に置く
+- **ソフトキーボード**: 一覧の配置は `window.innerHeight` ではなく `visualViewport`(`visibleViewport()`)を基準にする。iOS Safari / Android Chrome はキーボードを出しても visual viewport だけが縮むため、innerHeight 基準だと一覧がキーボードの下に隠れる。`visualViewport` の `resize` / `scroll` で置き直し、閉じるとき(destroy を含む)にリスナーを外す。一覧の下端は見えている範囲の下端を超えない。挿入シートの `bottom` も同様にキーボードの上へ
+- **行の後始末**: `/コマンド` だけの行(`<p>/img</p>`、Chrome の `<div>/img</div>`、`text<br>/img`)から挿入したときは、空になった行(空のブロック要素や前後の `<br>`)を消す(`dropEmptyLine`)。テキストブロックに空行が残らない
+- **IME**: `/` の判定は `inputType === 'insertText'` かつ `isComposing === false` のときだけ。変換で確定した `/`・全角の `／` では開かない。古い WebKit は `compositionend` のあとに確定文字を別の `insertText` で送るので、`compositionend` 直後(50ms 以内)の `/` も無視する。開いた後の日本語(`/がぞう`)は変換中の文字列でも絞り込む。
+- テスト: `tests/slash.test.ts`(`atLineStart`・挿入位置・置き換え・Esc / Backspace / blur・IME・ARIA)、実ブラウザ `tests/e2e/slash-real.mjs`(CDP の `Input.imeSetComposition` で日本語変換、390px、結果は JSON Lines)。スクリーンショット: `docs/images/slash/`。
 
 ## 設計の判断メモ
 
@@ -291,6 +321,7 @@ Design
              └──────────┘        └──────────┘             └──────────┘
    選択 → peek なら half へ / 選択解除 → peek / peek から下へスワイプ → 選択解除
    full に入るとフォーカスをシート内(ハンドル)へ / シート内の Esc → peek(ハンドルへ)
+   ハンドルにフォーカスがある状態で幅が広がりシートが解除される → 右パネルの最初のコントロールへ(BODY に落とさない、#42)
 ```
 - `sidebars.left/right = false` は `hidden` 属性で非表示にします(DOM は残す)。左を隠すとパレットからの追加はできなくなるため、ホスト側で別の追加手段を用意してください。
 - **jsdom / 古いブラウザ**: `ResizeObserver` が無ければ `window` の `resize` で再計測するフォールバックを使い、幅が不明(0)なときは wide とします。SSR では DOM が無いのでそもそも `createEditor` は動きません(HTML 書き出しの `renderHtml` は DOM 不要)。
@@ -376,12 +407,12 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
   <!--[if mso]> OfficeDocumentSettings: PixelsPerInch=96, AllowPNG    ← 高 DPI の Windows で画像が拡大されない
                 <style> mso-line-height-rule:exactly; font-family(-apple-system 等を除いた stack) <![endif]-->
   <style> :root{color-scheme} + リセット + @media (max-width: 幅+20px) { .mc-col / .mc-img を 100% に }
-          + (light dark のときだけ) .mc-wrap a{color:#0000ee} と @media (prefers-color-scheme:dark){ .mc-dkN{…!important} } [data-ogsc]/[data-ogsb] … </style>
+          + (light dark のときだけ) .mc-wrap a{color:#0000ee}(本文エリアが実際に暗ければ dark 時 #8ab4f8)と @media (prefers-color-scheme:dark){ .mc-dkN{…!important} } [data-ogsc]/[data-ogsb] … </style>
   [headHtml オプション(信頼できる入力のみ・素通し)]
 <body>
   [プリヘッダー(非表示) + 埋め草文字 &zwnj;&#847;&nbsp;…]           ← 受信箱のプレビューに本文が混ざらない
   div role=article aria-roledescription=email aria-label=title lang dir ← スクリーンリーダー向け。<html> を捨てるクライアント対策で lang を再掲
-      (light dark のときは class=mc-wrap style=color:#000000 も付ける)
+      (light dark のときは class=mc-wrap style=color:#000000 も付ける。本文エリアが実際に暗ければ mc-dkN で dark 時 #ffffff / body.dark.color。明暗が逆の行は行のクラスで戻す)
   table 100% (背景色)
    └ table.mc-container width=600 (本文背景)
       └ <tr> 行 ─┬ stackOnMobile=true  : hybrid 列(下図)
@@ -434,7 +465,11 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
 
 - 対応: Apple Mail / iOS Mail / Outlook (Mac・iOS・Android) などは `prefers-color-scheme`、Outlook.com / 新 Outlook は `data-ogsc`(文字色)/ `data-ogsb`(背景)。ただし `data-ogs*` は **非公式の挙動で、このプロジェクトでは未検証**。Gmail は `prefers-color-scheme` 非対応で独自に色を反転する(制御不可)。
 - **いつ有効になるか**: `colorScheme: 'auto'`(既定)では、`body.dark` に背景色があるときだけ `light dark` を宣言し、上書き CSS を出す。行やブロックだけに dark 色があっても `light` のまま(上書きは出さない)。`'light dark'` を指定すれば常に有効、`'light'` / `'light only'` では dark 色をすべて無視する。
-- **なぜ**: `light dark` を宣言すると、クライアントは既定の文字色・リンク色を明るい色に切り替える。本文の背景が白のままだと、色指定のない文字(Custom HTML など)が白地に白になる。そのため `light dark` のときはラッパーに light 用の既定色(文字 `#000000`、リンク `#0000ee`)を固定する(golden `dark-partial-forced`)。暗い背景の上に色指定のない文字を置く場合は、そのブロックに dark 色を付ける。
+- **なぜ**: `light dark` を宣言すると、クライアントは既定の文字色・リンク色を明るい色に切り替える。本文の背景が白のままだと、色指定のない文字(Custom HTML など)が白地に白になる。そのため `light dark` のときはラッパーに light 用の既定色(文字 `#000000`、リンク `#0000ee`)を固定する(golden `dark-partial-forced`)。ダーク時の既定色は **色が設定されているかではなく、実際に塗られる背景の明るさ** で決める(issue #23 / PR #54 レビュー)。`render/dark.ts` の `backdrops()` / `rowBackdrop()` が dark 色をページ・本文・行の順に合成し(`auditDesign` と同じ関数)、`isDarkBg`(相対輝度 < 0.18)なら `darkDefaults()` は文字 `#ffffff`(`body.dark.color` で指定可)・リンク `#8ab4f8`、そうでなければ `#000000` / `#0000ee` を返す。
+  - 本文エリアが暗い → ラッパーに `mc-dkN`(文字色、`!important`)と `.mc-wrap a` の dark 用規則(`<style>` 本体、行の規則より前)。クラスは行の後に登録するので既存の番号は変わらない。
+  - 行の明暗が本文と逆(暗い本文の中の白い行、白いカードの中の暗い行)→ その行のクラスに文字色と `.mc-dkN a{color}`(`!important` なし。同じ詳細度で後に出るので行の中では行の規則が勝つ)。
+  - このためレンダラーも CSS 色パーサ(`core/color.ts`)を使う(renderHtml だけのバンドル +4.7 KB、`tests/bundle.test.ts` に理由を記載)。
+  - `dark-html-uncolored` は同じ計算で継承色を求め、行の背景とのコントラストが 4.5:1 未満なら警告する(暗すぎる `body.dark.color` など)。
 - **限界**: `text.dark.color` は text ブロックの `<div>` にだけ効く。リッチテキスト内でインラインの色を持つ `<a>` / `<span>`(サンプルの Unsubscribe リンクなど)は、ダーク時もライトの色のまま。
 - 色は `normalizeDesign` で `isSafeColor` を通ったものだけ(`;{}<>` を含められない)、クラス名は連番の生成物なので `<style>` を抜けられない。
 - 背景だけ dark にして文字色を指定しないと「暗い背景に暗い文字」になりうる(golden の `dark-mode` の右列が例)。将来の送信前チェック(ロードマップ 2-4)で警告する想定。
@@ -468,7 +503,8 @@ Design ─▶ normalizeDesign ─▶ 行 → 列 → ブロックの順に直列
 - HTML 版で見えない要素(`display:none` / `opacity:0` / `max-height:0`)は中身ごと飛ばし、プリヘッダー用の不可視文字(`&zwnj;` `&#847;` ソフトハイフン)も消す。`hidden` 属性・`aria-hidden`・`mso-hide` はサニタイザが先に消すので、ここでは見えない。
 - `<li><p>…</p><p>…</p></li>` でも先頭の段落に記号(`- ` / `5. `)を付け、続く段落は記号の幅だけ字下げする。`<ol start / type>` に対応。表のセル内の段落は空白でつなぐ。
 - 幅の計算は書記素クラスタ単位(`Intl.Segmenter`、無い環境ではコードポイント単位にフォールバック)。結合文字・異体字セレクタ・ゼロ幅文字は 0 桁、絵文字と CJK は 2 桁。
-- 処理は入力サイズに対して線形になるようにしている(リンクごとの段落の再走査をしない、行の幅を逐次更新する、脚注の重複判定は Map)。サイズの上限は設けていない。
+- 処理は入力サイズに対して線形になるようにしている(リンクごとの段落の再走査をしない、行の幅を逐次更新する、脚注の重複判定は Map、非表示判定の正規表現 `HIDDEN_STYLE` は隣り合う量指定子でバックトラックしない形 `0*(?:\.0*)?`)。サイズの上限は設けていない。
+- 幅の計算で一番重いのは `Intl.Segmenter`。結合しうる文字(`\p{M}` / `\p{Cf}` / 絵文字 / 国旗 / 結合用ハングル字母 / CR など、`CLUSTERING`)を含まないトークンでは各コードポイントが 1 書記素なので、Segmenter を呼ばずに `[...s]` で分ける(issue #33。全コードポイントで Segmenter と一致することを確認済み)。
 - text/plain は HTML として描画されないので、見出しやボタンのラベルに `<` などが含まれていてもそのまま出す(エスケープしない)。text / html ブロックは書き出しと同じサニタイザを通すので、`<script>` / `<style>` の中身は出ない。
 - golden: `tests/golden/__plaintext__/*.txt`(`tests/plaintext.test.ts`)。fixture は明示リストで指定している(HTML 用 fixture を追加しても .txt が無くて落ちることはない)。
 

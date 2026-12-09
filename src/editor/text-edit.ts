@@ -21,6 +21,8 @@ export const editableId = (el: HTMLElement): string | null => el.dataset.editabl
  */
 export interface TextEditingDeps {
   syncHistory(): void;
+  /** Called for every live (editable) text / heading element, after text-edit's own listeners: the `/` slash command hooks in here. */
+  onLiveEditable?(el: HTMLElement, b: Block): void;
   /** Merge tag chips (merge-tags.ts): decorate rendered editables, serialize them back to tag text, chip-ify pasted HTML. */
   mergeTags?: { decorate(el: HTMLElement): void; serialize(el: HTMLElement): string; pasteHtml(html: string): string };
 }
@@ -85,6 +87,7 @@ export function createTextEditing(ctx: EditorCtx, deps: TextEditingDeps) {
       el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) e.preventDefault(); });
       el.addEventListener('drop', (e) => e.preventDefault()); // dropped HTML would bring markup into a plain-text field
     }
+    deps.onLiveEditable?.(el, b);
     if (state.focusTextId === b.id) { state.focusTextId = null; queueMicrotask(() => el.focus()); }
   }
 

@@ -30,6 +30,7 @@ import { createListView } from './list-view.js';
 import { createStatusbar } from './statusbar.js';
 import { createCanvas } from './canvas.js';
 import { createInserter } from './inserter.js';
+import { createSlash } from './slash.js';
 import { createKeyboard } from './keyboard.js';
 import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
@@ -157,7 +158,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const layout = createLayoutController(ctx, { onResize: () => { chrome.schedulePlace(); sheet.refresh(); }, onSheet: (on) => sheet.setActive(on) });
   const mergeTags = createMergeTags(ctx, { getEditable: (id) => text.getEditable(id), announce: (m) => notice.announce(m) });
   let mergeSyntax = options.mergeTagSyntax;
-  const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory(), mergeTags });
+  const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory(), mergeTags, onLiveEditable: (el, b) => slash.attach(el, b) });
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
@@ -174,7 +175,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }), listView });
   const status = createStatusbar(ctx, { announce: notice.announce });
   if (options.statusBar !== false) center.append(status.el);
-  const inserter = createInserter(ctx, { actions });
+  const inserter = createInserter(ctx, { actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
   const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
   textToolbar.addItem(mergeTags.toolbarItem);
@@ -263,6 +265,6 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       mergeTags.configure(list, mergeSyntax);
       renderAll(); // re-decorate the canvas, show / hide the panel buttons
     },
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

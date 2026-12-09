@@ -34,8 +34,17 @@ export interface InserterOpenOptions {
   query?: string;
   /** Initial tab when the query is empty. Default `blocks`. */
   tab?: InserterTab;
-  /** Element (or viewport rect, e.g. the caret) the popover is placed next to. Default: the canvas centre. */
-  anchor?: HTMLElement | DOMRect;
+  /** Element (or viewport rect, e.g. the caret; a function is re-read on scroll / resize) the popover is placed next to. Default: the canvas centre. */
+  anchor?: HTMLElement | DOMRect | (() => DOMRect | null);
+  /**
+   * Inline mode (slash command): a compact list next to the anchor that is driven from outside (`setQuery` / `handleKey`): no search
+   * box or tabs, never a bottom sheet, focus never moves, an empty query lists everything and the first option is active.
+   */
+  inline?: boolean;
+  /** Called with the id of the active option (or null) whenever it changes, for `aria-activedescendant` on an outside combobox. */
+  onActive?(optionId: string | null): void;
+  /** Do the insertion yourself instead of the default `insertBlockAt` / `insertRowAt` at the target (the popover is already closed). */
+  insert?(item: InserterItem): void;
   /** Move focus into the search box (default true). The slash command keeps focus in the text and forwards keys via `handleKey`. */
   focusSearch?: boolean;
   /** With `focusSearch: false`: move focus to the dialog itself instead (touch: screen readers land in the dialog, no virtual keyboard pops up). */
@@ -145,8 +154,13 @@ export function inserterItems(t: EditorCtx['t']): InserterItem[] {
 
 // ---------- popover ----------
 
-const NARROW = SHEET_BREAKPOINT; // below this editor / viewport width the popover is a bottom sheet (same breakpoint as the properties sheet)
+const NARROW = SHEET_BREAKPOINT; // default sheet breakpoint when the editor does not pass the host's `layout.breakpoints.sheet`
 const COLS: Record<InserterGroup, number> = { blocks: 3, rows: 2 }; // grid columns (must match inserter.css)
+/** One-line hints shown in the inline (slash) list. Block types without one (e.g. registered later) show the label only. */
+const HINTS: Partial<Record<BlockType, MessageKey>> = {
+  text: 'slashHintText', heading: 'slashHintHeading', image: 'slashHintImage', button: 'slashHintButton',
+  divider: 'slashHintDivider', spacer: 'slashHintSpacer', html: 'slashHintHtml',
+};
 let seq = 0;
 
 function searchIcon(): SVGSVGElement {
@@ -163,7 +177,25 @@ function searchIcon(): SVGSVGElement {
  * The insert popover. One instance per editor; `open()` while open re-targets it. Listeners on the document are added while open
  * and removed on close / `destroy()`.
  */
-export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'insertBlockAt' | 'insertRowAt'> }) {
+/**
+ * The part of the page the user can see, in client (layout-viewport) coordinates. On phones the soft keyboard (and pinch zoom)
+ * shrinks only `window.visualViewport`, not `innerHeight`, so a list placed against `innerHeight` can end up under the keyboard.
+ */
+export function visibleViewport(): { top: number; bottom: number; left: number; right: number; layoutH: number } {
+  const layoutH = window.innerHeight || document.documentElement.clientHeight || 0;
+  const layoutW = window.innerWidth || document.documentElement.clientWidth || 0;
+  const vv = window.visualViewport;
+  if (vv && vv.height > 0 && vv.width > 0) {
+    return { top: vv.offsetTop, bottom: vv.offsetTop + vv.height, left: vv.offsetLeft, right: vv.offsetLeft + vv.width, layoutH };
+  }
+  return { top: 0, bottom: layoutH, left: 0, right: layoutW, layoutH };
+}
+
+export function createInserter(ctx: EditorCtx, deps: {
+  actions: Pick<Actions, 'insertBlockAt' | 'insertRowAt'>;
+  /** The host's `layout.breakpoints.sheet` (0 = never a sheet). Default: `SHEET_BREAKPOINT`. */
+  sheetBreakpoint?(): number;
+}) {
   const { t } = ctx;
   const { root, canvasWrap } = ctx.dom;
   const uid = `mc-ins-${++seq}`;
@@ -187,16 +219,38 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
   let raf = 0;
 
   const isOpen = () => !!pop;
-  const sheet = () => (root.clientWidth || NARROW) < NARROW || (window.innerWidth || NARROW) < NARROW;
+  /** Bottom sheet at the same widths as the properties sheet (`layout.breakpoints.sheet`, inclusive; 0 = never). Inline lists never are. */
+  const sheet = () => {
+    if (opts.inline) return false;
+    const bp = deps.sheetBreakpoint ? deps.sheetBreakpoint() : NARROW;
+    if (!(bp > 0)) return false;
+    const w = root.clientWidth || window.innerWidth || 0;
+    return (w > 0 && w <= bp) || (window.innerWidth > 0 && window.innerWidth <= bp);
+  };
 
   function visibleItems(): InserterItem[] {
     const all = inserterItems(t);
     if (query.trim().replace(/^\/+/, '')) return searchItems(all, query);
+    if (opts.inline) return all;
     if (tab === 'patterns') return [];
     return all.filter((i) => i.group === tab);
   }
 
+  /** Grid columns of a group: the `+` popover is a grid, the inline (slash) list one column. */
+  const colsOf = (g: InserterGroup) => (opts.inline ? 1 : COLS[g]);
+
   function optionEl(item: InserterItem, i: number): HTMLElement {
+    if (opts.inline) {
+      // one row per option: icon (or the row layout's preview), label and a short hint, like a completion list
+      const hintKey = item.blockType ? HINTS[item.blockType] : undefined;
+      return h('div', {
+        class: 'mc-ins-opt mc-ins-opt-row' + (i === active ? ' on' : ''), role: 'option', id: `${uid}-o${i}`, 'aria-selected': String(i === active), 'data-ins-item': item.id,
+        'on:mousedown': (e: Event) => e.preventDefault(),
+        'on:click': () => choose(item),
+        'on:mousemove': () => { if (active !== i) setActive(i, false); },
+      }, h('span', { class: 'mc-ins-opt-ico' }, item.blockType ? icon(BLOCK_ICON[item.blockType], 18) : layoutPreview(item.ratios ?? [1])),
+      h('span', { class: 'mc-ins-opt-text' }, h('span', { class: 'mc-ins-opt-label' }, item.label), hintKey ? h('span', { class: 'mc-ins-opt-hint' }, t(hintKey)) : null));
+    }
     const visual = item.blockType ? icon(BLOCK_ICON[item.blockType], 24) : layoutPreview(item.ratios ?? [1]);
     return h('div', {
       class: 'mc-ins-opt' + (i === active ? ' on' : ''), role: 'option', id: `${uid}-o${i}`, 'aria-selected': String(i === active), 'data-ins-item': item.id,
@@ -211,7 +265,7 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     if (!pop || !body || !input || !tabsEl || !countEl || !srEl) return;
     results = visibleItems();
     if (active >= results.length) active = results.length - 1;
-    const searching = !!query.trim().replace(/^\/+/, '');
+    const searching = !!query.trim().replace(/^\/+/, '') || !!opts.inline;
     tabsEl.hidden = searching;
     for (const b of Array.from(tabsEl.children) as HTMLElement[]) {
       const on = b.dataset.insTab === tab;
@@ -221,16 +275,17 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     }
     const list = h('div', { class: 'mc-ins-list', role: 'listbox', id: `${uid}-list`, 'aria-label': searching ? t('insResults', { n: results.length }) : t(tab === 'rows' ? 'insTabRows' : 'insTabBlocks') });
     if (!searching && tab === 'patterns') {
-      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, icon('sparkle', 22), h('p', {}, t('insPatternsSoon'))));
+      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, icon('sparkle', 22), h('p', {}, t('insPatternsSoon'))), list);
     } else if (!results.length) {
       // the query is user text: always via a text node (h() never parses strings as HTML)
-      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, h('p', {}, t('insNoResults', { q: query.trim() }))));
+      // (the empty listbox stays: `aria-controls` of the combobox always points at it)
+      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, h('p', {}, t('insNoResults', { q: query.trim() }))), list);
     } else {
       let i = 0;
       for (const g of ['blocks', 'rows'] as InserterGroup[]) {
         const items = results.filter((r) => r.group === g);
         if (!items.length) continue;
-        const grid = h('div', { class: `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': t(g === 'rows' ? 'insTabRows' : 'insTabBlocks') });
+        const grid = h('div', { class: opts.inline ? 'mc-ins-list1' : `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': t(g === 'rows' ? 'insTabRows' : 'insTabBlocks') });
         if (searching) list.append(h('div', { class: 'mc-ins-group', 'aria-hidden': 'true' }, t(g === 'rows' ? 'insTabRows' : 'insTabBlocks')));
         for (const item of items) grid.append(optionEl(item, i++));
         list.append(grid);
@@ -249,6 +304,7 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     pop.querySelectorAll<HTMLElement>('.mc-ins-opt').forEach((o, i) => { o.classList.toggle('on', i === active); o.setAttribute('aria-selected', String(i === active)); });
     if (active >= 0 && results[active]) input.setAttribute('aria-activedescendant', `${uid}-o${active}`);
     else input.removeAttribute('aria-activedescendant');
+    opts.onActive?.(active >= 0 && results[active] ? `${uid}-o${active}` : null);
   }
 
   function setActive(i: number, scroll = true) {
@@ -272,7 +328,7 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     const g = results[active].group;
     const groupIdx = results.map((r, i) => (r.group === g ? i : -1)).filter((i) => i >= 0);
     const pos = groupIdx.indexOf(active);
-    const cols = COLS[g];
+    const cols = colsOf(g);
     const col = pos % cols;
     if (key === 'ArrowDown') {
       if (pos + cols < groupIdx.length) return setActive(groupIdx[pos + cols]);
@@ -287,7 +343,7 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
       if (prev >= 0) {
         const pg = results[prev].group;
         const pIdx = results.map((r, i) => (r.group === pg ? i : -1)).filter((i) => i >= 0);
-        const lastRow = Math.floor((pIdx.length - 1) / COLS[pg]) * COLS[pg];
+        const lastRow = Math.floor((pIdx.length - 1) / colsOf(pg)) * colsOf(pg);
         return setActive(pIdx[Math.min(lastRow + col, pIdx.length - 1)]);
       }
       return setActive(active);
@@ -311,7 +367,8 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     const inSearch = opts.focusSearch === false || e.target === input;
     if (k === 'Escape') { close({ cancelled: true }); return true; }
     if (k === 'ArrowDown' || k === 'ArrowUp') { navigating = true; move(k); return true; }
-    if ((k === 'ArrowLeft' || k === 'ArrowRight') && (navigating || !query) && inSearch && active >= 0) { move(k); return true; }
+    // (inline list: Left / Right always move the caret in the text)
+    if ((k === 'ArrowLeft' || k === 'ArrowRight') && !opts.inline && (navigating || !query) && inSearch && active >= 0) { move(k); return true; }
     if ((k === 'Home' || k === 'End') && navigating) { setActive(k === 'Home' ? 0 : results.length - 1); return true; }
     if (k === 'Enter' && inSearch) {
       const item = results[active >= 0 ? active : 0];
@@ -350,7 +407,8 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     const where = at;
     const done = opts.onInsert;
     close({ silent: true }); // focus moves to the new item (actions), not back to the opener
-    if (item.blockType) deps.actions.insertBlockAt(item.blockType, where, { focus: true });
+    if (opts.insert) opts.insert(item);
+    else if (item.blockType) deps.actions.insertBlockAt(item.blockType, where, { focus: true });
     else if (item.ratios) deps.actions.insertRowAt(item.ratios, where, { focus: true });
     done?.(item);
   }
@@ -360,11 +418,13 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     const rr = root.getBoundingClientRect();
     if (sheet()) {
       // the sheet spans the editor (not the whole page when embedded in a narrow container) and sits at the visible bottom of it
-      const vw = window.innerWidth || rr.right;
-      const vh = window.innerHeight || rr.bottom;
-      const left = Math.max(0, rr.left);
+      // (fixed position: `bottom` counts from the layout viewport, so a soft keyboard that only shrinks the visual one is added)
+      const vp = visibleViewport();
+      const vw = vp.right || rr.right;
+      const vh = vp.layoutH || rr.bottom;
+      const left = Math.max(vp.left, rr.left);
       const right = Math.min(vw, rr.right || vw);
-      const bottom = Math.max(0, vh - Math.min(vh, rr.bottom || vh));
+      const bottom = Math.max(0, vh - Math.min(vp.bottom || vh, rr.bottom || vh));
       const box = `left:${Math.round(left)}px;width:${Math.round(Math.max(0, right - left)) || vw}px;bottom:${Math.round(bottom)}px`;
       pop.classList.add('mc-ins-sheet');
       pop.style.cssText = box;
@@ -372,19 +432,26 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
       return;
     }
     pop.classList.remove('mc-ins-sheet');
-    const a = anchorEl ? anchorEl.getBoundingClientRect() : opts.anchor instanceof DOMRect ? opts.anchor : canvasWrap.getBoundingClientRect();
-    const w = Math.min(360, Math.max(240, rr.width - 16));
-    const vh = window.innerHeight || rr.bottom;
-    const visTop = Math.max(rr.top, 0) + 8;
-    const visBottom = Math.min(rr.bottom, vh) - 8;
+    const a = anchorEl ? anchorEl.getBoundingClientRect() : anchorRect() ?? canvasWrap.getBoundingClientRect();
+    const w = Math.min(opts.inline ? 300 : 360, Math.max(240, rr.width - 16));
+    const vp = visibleViewport(); // above a phone's soft keyboard, not just inside the layout viewport
+    const visTop = Math.max(rr.top, vp.top) + 8;
+    const visBottom = Math.min(rr.bottom, vp.bottom || rr.bottom) - 8;
     const below = visBottom - a.bottom - 6;
     const above = a.top - visTop - 6;
     const maxH = Math.max(200, Math.min(440, Math.max(below, above)));
     const h0 = Math.min(maxH, pop.offsetHeight || maxH);
-    const top = below >= h0 || below >= above ? a.bottom + 6 : a.top - 6 - h0;
+    let top = below >= h0 || below >= above ? a.bottom + 6 : a.top - 6 - h0;
+    top = Math.min(top, visBottom - Math.min(h0, maxH)); // never under the bottom of what is visible (e.g. the soft keyboard)
     const cx = a.left + a.width / 2;
-    const left = Math.max(rr.left + 8, Math.min(cx - w / 2, rr.right - w - 8));
+    // inline (caret) lists start at the caret, like a text-editor completion list; others are centred on their anchor
+    const left = Math.max(rr.left + 8, Math.min(opts.inline ? a.left - 12 : cx - w / 2, rr.right - w - 8));
     pop.style.cssText = `left:${Math.round(left - rr.left)}px;top:${Math.round(Math.max(visTop, top) - rr.top)}px;width:${Math.round(w)}px;max-height:${Math.round(maxH)}px`;
+  }
+  function anchorRect(): DOMRect | null {
+    const a = opts.anchor;
+    if (typeof a === 'function') return a();
+    return a instanceof DOMRect ? a : null;
   }
   const schedulePlace = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
 
@@ -406,24 +473,26 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     opts = { focusSearch: true, ...o };
     tab = o.tab ?? 'blocks';
     query = o.query ?? '';
-    active = query.trim() ? 0 : -1;
+    active = query.trim() || o.inline ? 0 : -1;
     navigating = false;
     anchorEl = o.anchor instanceof HTMLElement ? o.anchor : null;
     anchorEl?.closest<HTMLElement>('.mc-ins')?.classList.add('mc-ins-on');
 
     input = h('input', {
       type: 'search', class: 'mc-ins-input', placeholder: t('insSearch'), 'aria-label': t('insSearch'), role: 'combobox', 'aria-autocomplete': 'list',
-      'aria-controls': `${uid}-body`, 'aria-expanded': 'true', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go', value: query,
+      'aria-controls': `${uid}-list`, 'aria-expanded': 'true', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go', value: query,
       'on:input': () => { query = input!.value; navigating = false; active = query.trim() ? 0 : -1; renderBody(); },
     });
     const tabs: [InserterTab, MessageKey][] = [['blocks', 'insTabBlocks'], ['rows', 'insTabRows'], ['patterns', 'insTabPatterns']];
     tabsEl = h('div', { class: 'mc-ins-tabs', role: 'tablist', 'aria-label': t('insDialog') }, ...tabs.map(([k, key]) =>
       h('button', { type: 'button', role: 'tab', class: 'mc-ins-tab', 'data-ins-tab': k, 'aria-controls': `${uid}-body`, 'on:click': () => setTab(k) }, t(key))));
-    body = h('div', { class: 'mc-ins-body', role: 'tabpanel', id: `${uid}-body` });
+    body = h('div', { class: 'mc-ins-body', id: `${uid}-body`, ...(opts.inline ? {} : { role: 'tabpanel' }) });
     countEl = h('span', { class: 'mc-ins-count' });
     srEl = h('span', { class: 'mc-ins-sr', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
     const asSheet = sheet();
-    pop = h('div', { class: 'mc-ins-pop', role: 'dialog', 'aria-label': t('insDialog'), ...(asSheet ? { 'aria-modal': 'true' } : {}), tabindex: '-1', 'on:keydown': onPopKeydownOuter, 'on:focusout': onFocusOut },
+    // inline (slash) mode is a plain listbox popup of the editable (the combobox), not a dialog: focus never leaves the text
+    const popRole = opts.inline ? {} : { role: 'dialog', 'aria-label': t('insDialog'), ...(asSheet ? { 'aria-modal': 'true' } : {}) };
+    pop = h('div', { class: 'mc-ins-pop' + (opts.inline ? ' mc-ins-inline' : ''), ...popRole, tabindex: '-1', 'on:keydown': onPopKeydownOuter, 'on:focusout': onFocusOut },
       srEl,
       h('div', { class: 'mc-ins-head' },
         h('label', { class: 'mc-ins-search' }, searchIcon(), input),
@@ -445,6 +514,9 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     document.addEventListener('pointerdown', onDocPointer, true);
     document.addEventListener('scroll', schedulePlace, { passive: true, capture: true }); // any scroller (canvas, stacked main, page)
     window.addEventListener('resize', schedulePlace);
+    // the soft keyboard opening / closing and pinch zoom change only the visual viewport
+    window.visualViewport?.addEventListener('resize', schedulePlace);
+    window.visualViewport?.addEventListener('scroll', schedulePlace);
   }
 
   /** Bottom sheet: the page / editor behind it does not scroll (restored on close). */
@@ -478,6 +550,8 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     document.removeEventListener('pointerdown', onDocPointer, true);
     document.removeEventListener('scroll', schedulePlace, { capture: true });
     window.removeEventListener('resize', schedulePlace);
+    window.visualViewport?.removeEventListener('resize', schedulePlace);
+    window.visualViewport?.removeEventListener('scroll', schedulePlace);
     root.querySelectorAll('.mc-ins-on').forEach((el) => el.classList.remove('mc-ins-on'));
     const back = cb.returnFocus !== undefined ? cb.returnFocus : anchorEl;
     anchorEl = null;
@@ -495,8 +569,9 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
     query = q;
     input.value = q;
     navigating = false;
-    active = q.trim().replace(/^\/+/, '') ? 0 : -1;
+    active = q.trim().replace(/^\/+/, '') || opts.inline ? 0 : -1;
     renderBody();
+    place(); // the list's height changes with the results
   }
 
   // While anything is dragged the `+` controls are inert so drop targets are exactly as before, and an open popover closes.
@@ -519,6 +594,8 @@ export function createInserter(ctx: EditorCtx, deps: { actions: Pick<Actions, 'i
 
   return {
     open, close: () => close({ cancelled: true }), isOpen, setQuery, handleKey,
+    /** Id of the element holding the options (for `aria-controls` on an outside combobox). */
+    controlsId: `${uid}-list`,
     /** The current insertion target (undefined when closed). */
     target: (): InsertAt | undefined => (pop ? at : undefined),
     destroy: () => {
