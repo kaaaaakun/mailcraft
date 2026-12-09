@@ -4,7 +4,7 @@ export const DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const EXT_TYPE: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 
-export type UploadErrorKey = 'uploadErrType' | 'uploadErrSize' | 'uploadErrFailed';
+export type UploadErrorKey = 'uploadErrType' | 'uploadErrSize' | 'uploadErrFailed' | 'uploadErrAborted';
 export type UploadResult = { ok: true; src: string } | { ok: false; error: UploadErrorKey; message: string };
 
 /** `maxImageBytes` option -> a usable limit (finite and > 0, otherwise the 5 MB default). */
