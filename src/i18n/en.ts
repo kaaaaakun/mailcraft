@@ -81,6 +81,14 @@ export const en = {
   lvCrumbBody: 'Body',
   lvColumnCrumbHint: 'Columns are set up from their row',
   // --- end list view (1-6) ---
+  // --- layout touch (1-8) ---
+  sheetHandle: 'Properties sheet: drag to resize, press to expand or collapse',
+  sheetStatePeek: 'Properties collapsed',
+  sheetStateHalf: 'Properties half open',
+  sheetStateFull: 'Properties full screen',
+  touchPickedUp: '{name} picked up. Move and release to drop.',
+  touchDropCancelled: 'Move cancelled',
+  // --- end layout touch (1-8) ---
   // palette
   paletteContentHint: 'Drag a tool onto the canvas, or click to add it.',
   paletteRowsHint: 'Pick a column layout and drop it between rows.',

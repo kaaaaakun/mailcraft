@@ -58,7 +58,7 @@ Design
 | `src/editor/context.ts` | モジュール共有の型: `EditorCtx`(store / options / DOM / 共有状態 / `t`)、`Payload`、`DropTarget` |
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |
 | `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置) |
-| `src/editor/dnd.ts` | HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、ドロップ位置の計算とインジケーター |
+| `src/editor/dnd.ts` | D&D。マウスは HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、タッチ / ペンは Pointer Events(長押しで持ち上げ・ハンドルは即時・ゴースト・端での自動スクロール・Esc / キャンセル)。ドロップ位置の計算(`targetAt`)とインジケーターは両方で共通。内部ドラッグの開始 / 終了を入力に関係なく root の `mc:dragstart`(`{ payload, input: 'html5' \| 'pointer' }`)/ `mc:dragend` で通知する |
 | `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter、Ctrl/Cmd+C/X/V/D、`?`)。キー入力・`copy`/`cut`/`paste` イベントの「どのエディタの・どこからの操作か」の判定(`scopeOf`)もここ |
 | `src/editor/clipboard.ts` | ブロック / 行のコピー・切り取り・貼り付け。`text/plain` の JSON 封筒 `{"mailcraft":1,"kind","data"}` の生成と、信頼しない入力としての解析(`parseClip`: サイズ上限 → JSON → `validateDesign` → 再サニタイズ → ID 振り直し)、選択位置への挿入(`insertClip`)、Clipboard API が拒否されたときのメモリ内クリップボード |
 | `src/editor/shortcuts-help.ts` | `?` で開くショートカット一覧ダイアログ(`role="dialog"`・`aria-modal`・フォーカストラップ・Esc / 背景クリックで閉じてフォーカスを戻す)。一覧の定義 `SHORTCUT_GROUPS` と OS 別のキー表記(⌘ / Ctrl) |
@@ -73,14 +73,15 @@ Design
 | `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。将来のマージタグ用)。IME 変換中は状態を凍結 |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`imageUploader` / data URL、アップロード中の表示)。検証の純関数は `upload.ts` |
 | `src/editor/notices.ts` | スクリーンリーダー向けの読み上げ(`.mc-live`)とエラー通知 |
-| `src/editor/layout-controller.ts` | コンテナ幅によるペイン配置の適用(ResizeObserver)。判定の純関数は `layout.ts` |
+| `src/editor/layout-controller.ts` | コンテナ幅によるペイン配置の適用(ResizeObserver)、ボトムシートの有効化、compact のパレット・フライアウト。判定の純関数は `layout.ts` |
+| `src/editor/bottom-sheet.ts` | 狭い stacked での右パネルのボトムシート(peek / half / full のスナップ、ハンドルのドラッグ・フリック・キーボード、選択への追従、full での inert) |
 | `src/editor/panel.ts` | プロパティパネル(アコーディオン式セクション)。文字の書式ボタンは浮動書式バーへ移り、テキストの「文字装飾」セクションは案内のみ |
 | `src/editor/upload.ts` | 画像アップロードの検証(`IMAGE_TYPES`、`maxImageBytes` の解決、型/サイズチェック)。パネルと OS ドロップで共用 |
 | `src/editor/richtext.ts` | contenteditable が出す HTML の整形(`cleanRichHtml`)、貼り付けの正規化(`normalizePasted`)、キャレット位置の保存・復元、空判定(`isEmptyRich`)、リンク入力の正規化(`normalizeLinkInput`)、色のリセット(`stripColor`)。安全性は `sanitize.ts` 側 |
 | `src/editor/color.ts` | OKLCH 計算(ブランドカラー導出用の純関数)。色のパースと WCAG コントラストは `core/color.ts` を再 export |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `bottom-sheet` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
 | `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
@@ -113,7 +114,7 @@ Design
 1. **キャンバスもメール HTML と同じ `renderBlockContent` を使う** → 編集画面と出力結果のズレを最小化。
 2. **undo はスナップショット方式**(JSON 文字列を積む)。実装が単純で壊れにくい。連続入力は `coalesceKey` で 1 ステップにまとめる(800ms。ラベルは最初のステップのもの)。ラベルは `store.change(fn, { label })` で明示もできるが、通常は `store.labeler`(editor.ts が `inferLabel` を設定)が変更前後の差分から決める。各モジュールの `store.change` 呼び出しを書き換えずに済み、新しい操作も自動で名前が付く(判別できなければ「編集」)。ラベルはメッセージキーで保持し表示時に翻訳するので、言語を切り替えると履歴の表示も切り替わる。
 3. **再描画スコープ** (`all` / `canvas` / `none`): パネルの input 操作中にパネルを作り直すとフォーカスが飛ぶため、プロパティ編集は canvas のみ再描画、テキスト入力は再描画なし。
-4. **D&D は HTML5 Drag and Drop**。`dragover` 中は `dataTransfer` が読めないため、ドラッグ中の中身は `dnd.ts` 内の変数 `drag` に保持。ドロップ位置は「ポインタ Y 座標とブロック中央の比較」でインデックスを決める。
+4. **D&D はマウスが HTML5 Drag and Drop、タッチ / ペンが Pointer Events**(HTML5 D&D はタッチで動かないため)。タッチは長押し(400ms)で持ち上げ、それより前に動いたらスクロールとみなす。持ち上げ後は非 passive の `touchmove` で画面のスクロールを止め、`elementFromPoint` で指の下の要素からマウスと同じ `targetAt` でドロップ先を決める。`dragover` 中は `dataTransfer` が読めないため、ドラッグ中の中身は `dnd.ts` 内の変数 `drag` に保持。ドロップ位置は「ポインタ Y 座標とブロック中央の比較」でインデックスを決める。
 5. **メール HTML は table + inline style**。Outlook 等は `<div>` レイアウトや外部 CSS に弱いため。詳細は下の「書き出し HTML の構造」。
 
 ## UI の構成
@@ -172,7 +173,28 @@ Design
 - 幅の判定は `auto` のとき `幅 >= breakpoints.compact` → wide、`>= breakpoints.stacked` → compact、それ未満 → stacked(既定 1100 / 820)。`split` / `compact` / `stacked` は幅に関係なく固定。
 - **CSS は `data-layout` 属性だけ**を見ます(旧 `@media (max-width:820px)` は廃止)。そのため広い画面の狭いカラムに置いても縦積みになります。
 - レイアウト変更では **再レンダリングしません**。属性と CSS 変数(`--mc-left-w` / `--mc-right-w`)を書き換えるだけなので、選択・スクロール・フォーカス・パレットの DOM はそのままです。
-- `compact` は左パレットを 92px のアイコンレール(1 列のタイル)にします。タイルはそのままなので D&D もクリック追加も動きます。
+- `compact` は左サイドバーをタブだけの細いレールにし、Content / Rows のタブで **パレットのフライアウト**(レールの右に重なるオーバーレイ。キャンバス幅は変わらない)を開きます。開閉は `layout-controller.ts`(サイドバーの `data-flyout` と、タブの `aria-expanded`)。sidebar.ts / palette.ts は変更せず、イベントの委譲だけで扱います。`layout.paletteFlyout: false` で従来の「タイルが常に見える細いレール」に戻せます(root に `data-palette-flyout="off"`)。
+- **ドラッグのライフサイクル**: `dnd.ts` は内部ドラッグ(パレットのタイル・ブロック / 行・リスト表示の項目)を、マウスの HTML5 でもタッチ / ペンの Pointer Events でも、root の `mc:dragstart` / `mc:dragend`(CustomEvent、`detail.input` が `html5` / `pointer`)で通知します。タッチでは `dragstart` が発火しないため、ドラッグに反応する部品(compact のフライアウトがポインタを通す処理、今後は挿入ボタンの「+」など)はこちらを購読します。OS からのファイルのドラッグは内部ドラッグではないので発火しません。
+
+```
+ mouse ──HTML5 dragstart──┐                     ┌─> layout-controller: フライアウトを pointer-events:none(html5 は dragstart の直後)
+                          ├─> dnd.begin() ──mc:dragstart──┤
+ touch/pen ──長押し / ハンドル──┘                     └─> (inserter など)
+ drop / cancel / Esc ──> dnd.clearDrag() ──mc:dragend──> フライアウトを閉じる
+```
+- `stacked` かつ幅 `<= breakpoints.sheet`(既定 600、0 で無効)では右パネルが **ボトムシート**(`bottom-sheet.ts`、root の `data-sheet`)になります。シートの高さは `--mc-sheet-h`、`.mc-main` の下余白も同じ値にして、選択中の項目をシートの上の見える帯へスクロールできるようにしています。
+
+```
+ data-sheet:  peek (72px)          half (50%)               full (上部バーの下まで)
+             ┌──────────┐        ┌──────────┐             ┌──────────┐ ← toolbar
+             │ palette  │sticky  │ palette  │             │▔▔ grip ▔▔│ role=dialog aria-modal
+             │ canvas   │        │ canvas   │             │ panel    │ toolbar / sidebar / canvas は inert
+             │          │        │▔▔ grip ▔▔│             │          │
+             │▔▔ grip ▔▔│        │ panel    │             │          │
+             └──────────┘        └──────────┘             └──────────┘
+   選択 → peek なら half へ / 選択解除 → peek / peek から下へスワイプ → 選択解除
+   full に入るとフォーカスをシート内(ハンドル)へ / シート内の Esc → peek(ハンドルへ)
+```
 - `sidebars.left/right = false` は `hidden` 属性で非表示にします(DOM は残す)。左を隠すとパレットからの追加はできなくなるため、ホスト側で別の追加手段を用意してください。
 - **jsdom / 古いブラウザ**: `ResizeObserver` が無ければ `window` の `resize` で再計測するフォールバックを使い、幅が不明(0)なときは wide とします。SSR では DOM が無いのでそもそも `createEditor` は動きません(HTML 書き出しの `renderHtml` は DOM 不要)。
 - 入力は `mergeLayout` で防御的に検証します(不正値は無視・幅は clamp・`compact < stacked` の組は無視)。`setLayout` は `setTheme` と同様に部分指定を累積します。

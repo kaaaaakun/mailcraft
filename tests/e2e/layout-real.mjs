@@ -71,7 +71,12 @@ async function dragTile(p, type) {
 for (const m of ['split', 'compact', 'stacked']) {
   p = await page({ width: 1400, height: 1400 }, `?layout=${m}`);
   await p.locator('.mc-block').nth(1).scrollIntoViewIfNeeded();
+  // compact (1-8): the rail shows only tabs; Content / Rows open the palette flyout, which closes after a drop / an add
+  const openFlyout = async () => { if (m === 'compact') { await p.click('[data-tab="content"]'); await p.waitForTimeout(80); } };
+  await openFlyout();
   const r = await dragTile(p, 'button'); check(`DnD in ${m}`, r.added === 1 && r.ind === 1, JSON.stringify(r));
+  if (m === 'compact') check('compact: flyout closed after the drop', !(await p.isVisible('[data-block-type="divider"]')));
+  await openFlyout();
   await p.locator('[data-block-type="divider"]').click(); await p.waitForTimeout(100);
   check(`click-to-add in ${m}`, (await p.locator('.mc-block.selected').count()) === 1);
   await p.click('[data-tab="rows"]'); await p.waitForTimeout(100); await shot(p, `09-rows-tab-${m}`);

@@ -80,6 +80,14 @@ export const ja: Messages = {
   lvCrumbBody: 'メール全体',
   lvColumnCrumbHint: '列の設定は行で行います',
   // --- end list view (1-6) ---
+  // --- layout touch (1-8) ---
+  sheetHandle: 'プロパティシート: ドラッグで高さを変更、押すと開閉',
+  sheetStatePeek: 'プロパティを折りたたみました',
+  sheetStateHalf: 'プロパティを半分まで開きました',
+  sheetStateFull: 'プロパティを全画面で開きました',
+  touchPickedUp: '{name}を持ち上げました。動かして指を離すと移動します。',
+  touchDropCancelled: '移動を取り消しました',
+  // --- end layout touch (1-8) ---
   paletteContentHint: 'ツールをキャンバスへドラッグするか、クリックして追加します。',
   paletteRowsHint: '列のレイアウトを選び、行と行の間にドロップします。',
   blockText: 'テキスト',

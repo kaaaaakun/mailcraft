@@ -30,6 +30,7 @@ import { createKeyboard } from './keyboard.js';
 import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
 import { createLayoutController } from './layout-controller.js';
+import { createBottomSheet } from './bottom-sheet.js';
 import './styles/index.css';
 
 export interface EditorOptions {
@@ -117,8 +118,9 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   root.lang = ctx.i18n.locale;
 
   // ---------- modules (cross-module calls are late-bound arrows, so construction order only matters for listeners) ----------
-  const layout = createLayoutController(ctx, { onResize: () => chrome.schedulePlace() });
   const notice = createNotices(ctx);
+  const sheet = createBottomSheet(ctx, { announce: notice.announce });
+  const layout = createLayoutController(ctx, { onResize: () => { chrome.schedulePlace(); sheet.refresh(); }, onSheet: (on) => sheet.setActive(on) });
   const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory() });
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
@@ -153,6 +155,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
     panel.replaceChildren(h('div', { class: 'mc-panel-scroll' }, renderPanel(pctx, view)));
+    sheet.decorate(); // bottom-sheet handle (hidden unless the sheet is active)
   }
 
   function renderAll() {
@@ -212,6 +215,6 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     setLayout: (patch) => layout.setLayout(patch),
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

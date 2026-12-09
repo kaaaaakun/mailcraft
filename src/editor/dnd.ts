@@ -1,6 +1,7 @@
 import { createBlock, createRow } from '../core/defaults.js';
 import { insertBlock, insertRow, moveBlock, moveRow, removeBlock } from '../core/ops.js';
 import type { Block, BlockType } from '../core/types.js';
+import { BLOCK_TYPES } from '../core/validate.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { BLOCK_LABEL } from './panel.js';
@@ -9,8 +10,31 @@ import type { Actions } from './actions.js';
 import type { ImageUpload } from './image-upload.js';
 import type { DropTarget, EditorCtx, Payload } from './context.js';
 
+/** Touch / pen: how long a finger must rest on a block, row or palette tile before it is picked up (ms). */
+export const LONG_PRESS_MS = 400;
+/** Touch / pen: movement (px) that cancels a pending long press (the gesture is a scroll) or starts a drag from a handle. */
+export const TOUCH_SLOP = 8;
+/** Auto-scroll band (px) at the top / bottom edge of the scroller while dragging with touch. */
+export const EDGE = 56;
+
+/** How a drag is driven: `html5` = mouse HTML5 drag & drop, `pointer` = touch / pen Pointer Events. */
+export type DragInput = 'html5' | 'pointer';
 /**
- * HTML5 drag & drop: palette tiles, block / row handles and OS image files onto the canvas.
+ * The internal drag lifecycle, dispatched on the editor root (non-bubbling CustomEvents) for every internal drag whatever the
+ * input: `mc:dragstart` (detail `{ payload, input }`) when a palette tile / block / row / list item starts being dragged, and
+ * `mc:dragend` (detail `{ input }`) when it ends, dropped or not. Other editor parts react to these instead of to HTML5
+ * `dragstart` / `dragend`, which touch drags never fire (e.g. the compact palette flyout lets the pointer through).
+ * OS file drags are not internal and fire neither.
+ */
+export interface DragStartDetail { payload: Payload; input: DragInput }
+export interface DragEndDetail { input: DragInput }
+
+/**
+ * Drag & drop onto the canvas, for every input:
+ * - Mouse: HTML5 drag & drop (palette tiles, block / row handles, OS image files). Unchanged by the touch support.
+ * - Touch / pen: Pointer Events (REQUIREMENTS-design O4). A long press on a canvas block / row or a palette tile picks it up
+ *   (a drag handle starts at once); the item lifts, a ghost follows the finger, the same drop indicator shows the target, the
+ *   scroller auto-scrolls near its edges, and releasing drops. `Esc`, a cancelled pointer or releasing outside the canvas cancels.
  * Owns the drag state, the drop indicator placement and every drag-related listener (removed by `destroy`).
  */
 export function createDnd(ctx: EditorCtx, deps: {
@@ -25,16 +49,26 @@ export function createDnd(ctx: EditorCtx, deps: {
   const { itemName, positionOf, selectBlock } = actions;
   const { maxImageBytes } = upload;
   let drag: Payload | null = null;
+  let dragInput: DragInput = 'html5';
   let dropTarget: DropTarget | null = null;
 
-  /** Start an internal drag (palette tiles call this from their own dragstart). */
-  const begin = (payload: Payload) => { drag = payload; };
+  /** Start an internal drag (palette tiles / list view items call this from their own dragstart; touch drags from `activate`). */
+  const begin = (payload: Payload, input: DragInput = 'html5') => {
+    drag = payload;
+    dragInput = input;
+    root.classList.add('mc-dnd-active');
+    root.dispatchEvent(new CustomEvent<DragStartDetail>('mc:dragstart', { detail: { payload, input } }));
+  };
 
   function clearDrag() {
+    const was = !!drag || root.classList.contains('mc-dnd-active');
     drag = null;
     dropTarget = null;
     indicator.remove();
     canvas.classList.remove('mc-dragging');
+    root.classList.remove('mc-dnd-active');
+    // e.g. the compact palette flyout closes (layout-controller.ts)
+    if (was) root.dispatchEvent(new CustomEvent<DragEndDetail>('mc:dragend', { detail: { input: dragInput } }));
   }
 
   const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
@@ -105,14 +139,17 @@ export function createDnd(ctx: EditorCtx, deps: {
   function handle(payload: Payload, dragImageOf: () => HTMLElement) {
     return h('span', {
       class: 'mc-handle', draggable: 'true', title: t('dragToMove'), role: 'button', 'aria-label': t('dragHandleLabel'), 'data-act': 'handle',
-      'on:dragstart': (e: DragEvent) => { drag = payload; canvas.classList.add('mc-dragging'); e.dataTransfer?.setData('text/plain', 'move'); e.dataTransfer?.setDragImage(dragImageOf(), 0, 0); e.stopPropagation(); },
+      'on:dragstart': (e: DragEvent) => { begin(payload); canvas.classList.add('mc-dragging'); e.dataTransfer?.setData('text/plain', 'move'); e.dataTransfer?.setDragImage(dragImageOf(), 0, 0); e.stopPropagation(); },
       'on:dragend': clearDrag,
     }, icon('grip', 16));
   }
 
   /** Work out the drop target under the pointer and move the indicator there. Returns false when nothing is droppable. */
   function updateDropTarget(e: DragEvent): boolean {
-    const p = payloadOf(e);
+    return targetAt(payloadOf(e), e.target as HTMLElement | null, e.clientX, e.clientY);
+  }
+  /** `updateDropTarget` for any input: payload, the element under the pointer and the pointer position. */
+  function targetAt(p: Payload | null, under: HTMLElement | null, x: number, y: number): boolean {
     if (!p) return false;
     const isBlock = p.kind === 'new-block' || p.kind === 'move-block';
     // Released inside the dragged item's own box: a stable no-op (inserting the indicator must never re-target the drop).
@@ -121,18 +158,18 @@ export function createDnd(ctx: EditorCtx, deps: {
       if (own) {
         indicator.remove();
         const r = own.getBoundingClientRect();
-        if (e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) { dropTarget = { type: 'noop' }; return true; }
+        if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) { dropTarget = { type: 'noop' }; return true; }
       }
     }
-    const colEl = isBlock ? (e.target as HTMLElement).closest?.<HTMLElement>('.mc-col') : null;
+    const colEl = isBlock ? under?.closest?.<HTMLElement>('.mc-col') : null;
     if (colEl && canvas.contains(colEl) && colEl.dataset.col) {
-      const { items, index } = indexByPointer(colEl, '.mc-block', e.clientY);
+      const { items, index } = indexByPointer(colEl, '.mc-block', y);
       dropTarget = { type: 'col', colId: colEl.dataset.col, index };
       colEl.insertBefore(indicator, items[index] ?? null);
       return true;
     }
     // Row level: row tiles / moved rows, or a block released outside every column (-> new 1-column row).
-    const { items, index } = indexByPointer(canvas, '.mc-row', e.clientY);
+    const { items, index } = indexByPointer(canvas, '.mc-row', y);
     dropTarget = isBlock ? { type: 'block-row', index } : { type: 'row', index };
     canvas.insertBefore(indicator, items[index] ?? null);
     return true;
@@ -183,7 +220,196 @@ export function createDnd(ctx: EditorCtx, deps: {
   document.addEventListener('dragend', onDragEnd, true);
   document.addEventListener('drop', onDragEnd);
 
+  // ---------- touch / pen: Pointer Events ----------
+  interface TouchDrag {
+    id: number; payload: Payload; source: HTMLElement; x0: number; y0: number; x: number; y: number;
+    active: boolean; timer: ReturnType<typeof setTimeout> | undefined; ghost: HTMLElement | null; raf: number;
+  }
+  let td: TouchDrag | null = null;
+  const hit = (x: number, y: number): HTMLElement | null => (typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) as HTMLElement | null : null);
+
+  /** What a touch on `el` would pick up: a drag handle (immediate), a canvas block / row, or a palette tile (long press). */
+  function touchSource(el: HTMLElement): { payload: Payload; source: HTMLElement; immediate: boolean } | null {
+    if (ctx.state.preview || el.closest('[contenteditable="true"], input, textarea, select, button, a')) return null;
+    const handleEl = el.closest<HTMLElement>('.mc-handle');
+    const item = el.closest<HTMLElement>('.mc-block, .mc-row');
+    if (item && canvas.contains(item) && item.dataset.id) {
+      const kind = item.classList.contains('mc-row') ? 'move-row' : 'move-block';
+      return { payload: { kind, id: item.dataset.id }, source: item, immediate: !!handleEl };
+    }
+    const tile = el.closest<HTMLElement>('.mc-item');
+    if (tile && root.contains(tile)) {
+      const bt = tile.dataset.blockType;
+      const rl = tile.dataset.rowLayout;
+      if (bt && (BLOCK_TYPES as readonly string[]).includes(bt)) return { payload: { kind: 'new-block', type: bt as BlockType }, source: tile, immediate: false };
+      if (rl) {
+        const ratios = rl.split(':').map(Number);
+        if (ratios.length && ratios.every((n) => Number.isFinite(n) && n > 0)) return { payload: { kind: 'new-row', ratios }, source: tile, immediate: false };
+      }
+    }
+    return null;
+  }
+
+  function ghostFor(p: Payload): HTMLElement {
+    const label = p.kind === 'new-block' ? t(BLOCK_LABEL[p.type]) : p.kind === 'new-row' ? t('rowName') : itemName(p.kind === 'move-row' ? 'row' : 'block', p.id);
+    return h('div', { class: 'mc-touch-ghost', 'aria-hidden': 'true' }, icon(p.kind === 'new-row' || p.kind === 'move-row' ? 'rows' : 'grip', 16), h('span', {}, label));
+  }
+
+  /** The element that scrolls the canvas in this arrangement (canvas wrap, or the whole main area when stacked). */
+  function scroller(): HTMLElement | null {
+    for (let el: HTMLElement | null = canvas; el && el !== root; el = el.parentElement) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight) return el;
+    }
+    return null;
+  }
+
+  function activate() {
+    if (!td || td.active) return;
+    td.active = true;
+    clearTimeout(td.timer);
+    begin(td.payload, 'pointer');
+    canvas.classList.add('mc-dragging');
+    td.source.classList.add('mc-lifted');
+    td.ghost = ghostFor(td.payload);
+    root.append(td.ghost);
+    moveGhost();
+    announce(t('touchPickedUp', { name: td.ghost.textContent ?? '' }));
+    tick();
+  }
+  function moveGhost() {
+    if (!td?.ghost) return;
+    const r = root.getBoundingClientRect();
+    td.ghost.style.transform = `translate(${Math.round(td.x - r.left + 12)}px, ${Math.round(td.y - r.top - 28)}px)`;
+  }
+  /** Re-target under the finger (also after an auto-scroll moved the content) and keep auto-scrolling near the edges. */
+  function tick() {
+    if (!td?.active) return;
+    const sc = scroller();
+    if (sc) {
+      const b = sc.getBoundingClientRect();
+      const top = Math.max(b.top, 0);
+      const bottom = Math.min(b.bottom, window.innerHeight || b.bottom);
+      const speed = td.y < top + EDGE ? -Math.ceil((top + EDGE - td.y) / 4) : td.y > bottom - EDGE ? Math.ceil((td.y - bottom + EDGE) / 4) : 0;
+      if (speed) sc.scrollTop += Math.max(-24, Math.min(24, speed));
+    }
+    retarget();
+    td.raf = requestAnimationFrame(tick);
+  }
+  function retarget() {
+    if (!td?.active) return;
+    const under = hit(td.x, td.y);
+    if (under && canvasWrap.contains(under)) targetAt(td.payload, under, td.x, td.y);
+    else { dropTarget = null; indicator.remove(); }
+  }
+  /** End the touch drag. `drop` = release over a target; otherwise cancelled (no change). */
+  function endTouch(drop: boolean) {
+    if (!td) return;
+    const d = td;
+    td = null;
+    clearTimeout(d.timer);
+    cancelAnimationFrame(d.raf);
+    d.ghost?.remove();
+    d.source.classList.remove('mc-lifted');
+    if (!d.active) return;
+    // The click that follows the release must not select / add what is under the finger.
+    swallowNextClick(d.x, d.y);
+    const under = hit(d.x, d.y);
+    if (drop && under && canvasWrap.contains(under)) {
+      targetAt(d.payload, under, d.x, d.y);
+      const target = dropTarget;
+      applyDrop(d.payload, target);
+      if (!target || target.type === 'noop') announce(t('touchDropCancelled'));
+    } else {
+      clearDrag();
+      announce(t('touchDropCancelled'));
+    }
+  }
+
+  // The browser may (or may not, when the finger moved) fire a click for the gesture that ended a drag. Swallow only that one:
+  // a click near the release point before the next pointerdown and within 400 ms. A new pointerdown starts a new gesture and
+  // disarms it, so the user's next real tap always goes through.
+  let swallow: ((ev: Event) => void) | null = null;
+  let swallowTimer: ReturnType<typeof setTimeout> | undefined;
+  const unswallow = () => {
+    if (swallow) document.removeEventListener('click', swallow, true);
+    swallow = null;
+    clearTimeout(swallowTimer);
+  };
+  function swallowNextClick(x: number, y: number) {
+    unswallow();
+    swallow = (ev: Event) => {
+      const me = ev as MouseEvent;
+      const near = !(me.clientX || me.clientY) || Math.hypot(me.clientX - x, me.clientY - y) <= 32;
+      unswallow();
+      if (near) { ev.stopPropagation(); ev.preventDefault(); }
+    };
+    document.addEventListener('click', swallow, true);
+    swallowTimer = setTimeout(unswallow, 400);
+  }
+
+  // Touch / pen must not start the browser's own drag of a draggable tile / handle (iOS / iPadOS start one on a long press, which
+  // cancels our pointer drag): `draggable` is turned off for the gesture and restored when it ends, so the mouse keeps HTML5 DnD.
+  let undrag: HTMLElement | null = null;
+  const restoreDraggable = () => { if (undrag) { undrag.setAttribute('draggable', 'true'); undrag = null; } };
+  const onPointerDownCapture = (e: PointerEvent) => {
+    unswallow(); // a new gesture: the previous release's click (if any) has had its chance
+    restoreDraggable();
+    if (e.pointerType === 'mouse') return;
+    const d = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[draggable="true"]');
+    if (d && root.contains(d)) { d.setAttribute('draggable', 'false'); undrag = d; }
+  };
+  const onGestureEnd = () => { if (undrag) setTimeout(restoreDraggable, 0); };
+
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' || !e.isPrimary || td) return;
+    const src = touchSource(e.target as HTMLElement);
+    if (!src) return;
+    td = { id: e.pointerId, payload: src.payload, source: src.source, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, active: false, timer: undefined, ghost: null, raf: 0 };
+    if (!src.immediate) td.timer = setTimeout(activate, LONG_PRESS_MS);
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    if (!td || e.pointerId !== td.id) return;
+    td.x = e.clientX;
+    td.y = e.clientY;
+    const far = Math.hypot(td.x - td.x0, td.y - td.y0) > TOUCH_SLOP;
+    if (!td.active) {
+      if (!far) return;
+      if (td.timer !== undefined) { endTouch(false); return; } // moved before the long press: it is a scroll / swipe
+      activate(); // a handle: drag at once
+    }
+    e.preventDefault();
+    moveGhost();
+    retarget();
+  };
+  const onPointerUp = (e: PointerEvent) => { onGestureEnd(); if (td && e.pointerId === td.id) endTouch(true); };
+  const onPointerCancel = (e: PointerEvent) => { onGestureEnd(); if (td && e.pointerId === td.id) endTouch(false); };
+  // Once a drag is active the page must not scroll or zoom under the finger (pointer events alone cannot stop a pan that the
+  // browser has not started yet; a non-passive touchmove can). Also no long-press context menu / callout while picking up.
+  const onTouchMove = (e: TouchEvent) => { if (td?.active && e.cancelable) e.preventDefault(); };
+  const onContextMenu = (e: Event) => { if (td) e.preventDefault(); };
+  const onKeyDown = (e: KeyboardEvent) => { if (td?.active && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endTouch(false); } };
+  document.addEventListener('pointerdown', onPointerDownCapture, true);
+  root.addEventListener('pointerdown', onPointerDown);
+  document.addEventListener('pointermove', onPointerMove, { passive: false });
+  document.addEventListener('pointerup', onPointerUp);
+  document.addEventListener('pointercancel', onPointerCancel);
+  document.addEventListener('touchmove', onTouchMove, { passive: false });
+  root.addEventListener('contextmenu', onContextMenu);
+  document.addEventListener('keydown', onKeyDown, true);
+
   function destroy() {
+    if (td) { clearTimeout(td.timer); cancelAnimationFrame(td.raf); td.ghost?.remove(); td.source.classList.remove('mc-lifted'); td = null; }
+    unswallow();
+    restoreDraggable();
+    document.removeEventListener('pointerdown', onPointerDownCapture, true);
+    root.removeEventListener('pointerdown', onPointerDown);
+    document.removeEventListener('pointermove', onPointerMove);
+    document.removeEventListener('pointerup', onPointerUp);
+    document.removeEventListener('pointercancel', onPointerCancel);
+    document.removeEventListener('touchmove', onTouchMove);
+    root.removeEventListener('contextmenu', onContextMenu);
+    document.removeEventListener('keydown', onKeyDown, true);
     document.removeEventListener('dragend', onDragEnd, true);
     document.removeEventListener('drop', onDragEnd);
     document.removeEventListener('dragover', onDocDragOver, true);
