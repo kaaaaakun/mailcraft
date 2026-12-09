@@ -404,12 +404,12 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
   <!--[if mso]> OfficeDocumentSettings: PixelsPerInch=96, AllowPNG    ← 高 DPI の Windows で画像が拡大されない
                 <style> mso-line-height-rule:exactly; font-family(-apple-system 等を除いた stack) <![endif]-->
   <style> :root{color-scheme} + リセット + @media (max-width: 幅+20px) { .mc-col / .mc-img を 100% に }
-          + (light dark のときだけ) .mc-wrap a{color:#0000ee}(本文エリアが dark なら dark 時 #8ab4f8)と @media (prefers-color-scheme:dark){ .mc-dkN{…!important} } [data-ogsc]/[data-ogsb] … </style>
+          + (light dark のときだけ) .mc-wrap a{color:#0000ee}(本文エリアが実際に暗ければ dark 時 #8ab4f8)と @media (prefers-color-scheme:dark){ .mc-dkN{…!important} } [data-ogsc]/[data-ogsb] … </style>
   [headHtml オプション(信頼できる入力のみ・素通し)]
 <body>
   [プリヘッダー(非表示) + 埋め草文字 &zwnj;&#847;&nbsp;…]           ← 受信箱のプレビューに本文が混ざらない
   div role=article aria-roledescription=email aria-label=title lang dir ← スクリーンリーダー向け。<html> を捨てるクライアント対策で lang を再掲
-      (light dark のときは class=mc-wrap style=color:#000000 も付ける。本文エリアが dark なら mc-dkN で dark 時 #ffffff / body.dark.color)
+      (light dark のときは class=mc-wrap style=color:#000000 も付ける。本文エリアが実際に暗ければ mc-dkN で dark 時 #ffffff / body.dark.color。明暗が逆の行は行のクラスで戻す)
   table 100% (背景色)
    └ table.mc-container width=600 (本文背景)
       └ <tr> 行 ─┬ stackOnMobile=true  : hybrid 列(下図)
@@ -462,7 +462,11 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
 
 - 対応: Apple Mail / iOS Mail / Outlook (Mac・iOS・Android) などは `prefers-color-scheme`、Outlook.com / 新 Outlook は `data-ogsc`(文字色)/ `data-ogsb`(背景)。ただし `data-ogs*` は **非公式の挙動で、このプロジェクトでは未検証**。Gmail は `prefers-color-scheme` 非対応で独自に色を反転する(制御不可)。
 - **いつ有効になるか**: `colorScheme: 'auto'`(既定)では、`body.dark` に背景色があるときだけ `light dark` を宣言し、上書き CSS を出す。行やブロックだけに dark 色があっても `light` のまま(上書きは出さない)。`'light dark'` を指定すれば常に有効、`'light'` / `'light only'` では dark 色をすべて無視する。
-- **なぜ**: `light dark` を宣言すると、クライアントは既定の文字色・リンク色を明るい色に切り替える。本文の背景が白のままだと、色指定のない文字(Custom HTML など)が白地に白になる。そのため `light dark` のときはラッパーに light 用の既定色(文字 `#000000`、リンク `#0000ee`)を固定する(golden `dark-partial-forced`)。本文エリアがダーク時に暗くなる場合(`body.dark.contentBackgroundColor`、または `transparent` の本文の後ろの `body.dark.backgroundColor`)は、ラッパーにも `mc-dkN` を付けて dark 時の既定色を `#ffffff`(`body.dark.color` で指定可)、リンクを `#8ab4f8` に切り替える(issue #23)。追加のクラスは行の後に登録するので、既存の `mc-dkN` の番号は変わらない。判定 `darkContent()` は `render/dark.ts` にあり、`auditDesign` の `dark-html-uncolored` も同じ判定で継承色を求め、行ごとの dark 背景とのコントラスト(4.5:1 未満)で警告する。
+- **なぜ**: `light dark` を宣言すると、クライアントは既定の文字色・リンク色を明るい色に切り替える。本文の背景が白のままだと、色指定のない文字(Custom HTML など)が白地に白になる。そのため `light dark` のときはラッパーに light 用の既定色(文字 `#000000`、リンク `#0000ee`)を固定する(golden `dark-partial-forced`)。ダーク時の既定色は **色が設定されているかではなく、実際に塗られる背景の明るさ** で決める(issue #23 / PR #54 レビュー)。`render/dark.ts` の `backdrops()` / `rowBackdrop()` が dark 色をページ・本文・行の順に合成し(`auditDesign` と同じ関数)、`isDarkBg`(相対輝度 < 0.18)なら `darkDefaults()` は文字 `#ffffff`(`body.dark.color` で指定可)・リンク `#8ab4f8`、そうでなければ `#000000` / `#0000ee` を返す。
+  - 本文エリアが暗い → ラッパーに `mc-dkN`(文字色、`!important`)と `.mc-wrap a` の dark 用規則(`<style>` 本体、行の規則より前)。クラスは行の後に登録するので既存の番号は変わらない。
+  - 行の明暗が本文と逆(暗い本文の中の白い行、白いカードの中の暗い行)→ その行のクラスに文字色と `.mc-dkN a{color}`(`!important` なし。同じ詳細度で後に出るので行の中では行の規則が勝つ)。
+  - このためレンダラーも CSS 色パーサ(`core/color.ts`)を使う(renderHtml だけのバンドル +4.7 KB、`tests/bundle.test.ts` に理由を記載)。
+  - `dark-html-uncolored` は同じ計算で継承色を求め、行の背景とのコントラストが 4.5:1 未満なら警告する(暗すぎる `body.dark.color` など)。
 - **限界**: `text.dark.color` は text ブロックの `<div>` にだけ効く。リッチテキスト内でインラインの色を持つ `<a>` / `<span>`(サンプルの Unsubscribe リンクなど)は、ダーク時もライトの色のまま。
 - 色は `normalizeDesign` で `isSafeColor` を通ったものだけ(`;{}<>` を含められない)、クラス名は連番の生成物なので `<style>` を抜けられない。
 - 背景だけ dark にして文字色を指定しないと「暗い背景に暗い文字」になりうる(golden の `dark-mode` の右列が例)。将来の送信前チェック(ロードマップ 2-4)で警告する想定。

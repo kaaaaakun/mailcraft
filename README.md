@@ -300,11 +300,12 @@ Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, conten
   best effort. Gmail does not support `prefers-color-scheme` and applies its own color inversion.
 - **Uncolored text.** When dark support is declared, clients switch their default text / link colors to light ones. The
   exporter therefore pins the light defaults (`color:#000000` on the wrapper, `#0000ee` for links), so text without a
-  color (e.g. in Custom HTML) stays readable on light backgrounds. When the content area is dark in dark mode
-  (`body.dark.contentBackgroundColor`, or `body.dark.backgroundColor` behind a `transparent` content background), the
-  wrapper switches to `#ffffff` text and `#8ab4f8` links in dark mode; `body.dark.color` sets that text color explicitly
-  (it also applies when only the page is dark). Links with their own inline color keep it. A row whose dark background
-  is light again needs colored Custom HTML: the `dark-html-uncolored` check measures the contrast.
+  color (e.g. in Custom HTML) stays readable on light backgrounds. In dark mode the exporter computes the painted
+  background (dark colors composited over the page, as a client paints them): where the content area is actually dark
+  (relative luminance < 0.18), uncolored text becomes `#ffffff` (or `body.dark.color`) and uncolored links `#8ab4f8`.
+  A row on the other side (a light row in dark content, a dark row in a light card) gets its own defaults, so a light
+  card or row stays black-on-light. Links with their own inline color keep it. The `dark-html-uncolored` check uses the
+  same computation and reports Custom HTML whose inherited color has less than 4.5:1 (e.g. a too-dark `body.dark.color`).
 - **Limits.** `text.dark.color` / `heading.dark.color` set the color of the block element only. Elements inside rich text
   that have their own inline color (`<a style="color:…">`, `<span style="color:…">`, e.g. an "Unsubscribe" link) keep
   their light-mode color in dark mode. The VML button (Outlook for Windows) has no dark colors. The editor UI does not
