@@ -10,6 +10,16 @@
  * excludes `;{}<>` so a value cannot leave its declaration or the `<style>` element.
  */
 import { isSafeColor } from '../safe.js';
+import type { BodySettings } from '../types.js';
+
+/** Dark-mode defaults for text / links without their own color when the content background turns dark (issue #23). */
+export const DARK_TEXT = '#ffffff';
+/**
+ * Whether the content area is dark in dark mode, so that text without its own color needs the dark defaults: a dark
+ * content background, or a dark page background showing through a `transparent` content background. Shared with
+ * `auditDesign` (`dark-html-uncolored`), which measures the actual contrast.
+ */
+export const darkContent = (b: BodySettings) => !!(b.dark?.contentBackgroundColor || (b.dark?.backgroundColor && /^\s*transparent\s*$/i.test(b.contentBackgroundColor)));
 
 export interface DarkDecl {
   color?: string;

@@ -75,9 +75,45 @@ describe('dark mode (2-5)', () => {
     d.body.dark = { contentBackgroundColor: '#111111' };
     for (const html of [renderHtml(d), renderHtml(createDesign(), { colorScheme: 'light dark' })]) {
       expect(html).toContain('<meta name="color-scheme" content="light dark">');
-      expect(html).toMatch(/<div role="article"[^>]* class="mc-wrap" style="color:#000000;">/);
+      expect(html).toMatch(/<div role="article"[^>]* class="mc-wrap(?: mc-dk\d+)?" style="color:#000000;">/);
       expect(html).toContain('.mc-wrap a{color:#0000ee;}');
     }
+  });
+
+  // Issue #23: with a dark content area in dark mode, uncolored text (Custom HTML) must not stay #000000.
+  const wrapDark = (html: string) => {
+    const cls = /<div role="article"[^>]* class="mc-wrap (mc-dk\d+)" style="color:#000000;">/.exec(html)?.[1];
+    return cls ? /\.(mc-dk\d+)\{color:([^ ;]+) !important;\}/g.exec(html.slice(html.indexOf(`.${cls}{`)))?.[2] ?? null : null;
+  };
+  it('dark content area: the wrapper text / link defaults switch to light colors in dark mode (issue #23)', () => {
+    const d = createDesign();
+    d.body.dark = { contentBackgroundColor: '#111111' };
+    let html = renderHtml(d);
+    expect(wrapDark(html)).toBe('#ffffff');
+    expect(html).toMatch(/\[data-ogsc\] \.mc-dk\d+\{color:#ffffff !important;\}/);
+    expect(html).toContain('@media (prefers-color-scheme:dark){.mc-wrap a{color:#8ab4f8;}}');
+    expect(html).toContain('[data-ogsc] .mc-wrap a{color:#8ab4f8;}');
+    // body.dark.color overrides the default
+    d.body.dark.color = '#e5e5e5';
+    expect(wrapDark(renderHtml(d))).toBe('#e5e5e5');
+    // dark page showing through a transparent content background
+    const t = createDesign();
+    t.body.contentBackgroundColor = 'transparent';
+    t.body.dark = { backgroundColor: '#000000' };
+    expect(wrapDark(renderHtml(t))).toBe('#ffffff');
+  });
+
+  it('light content area in dark mode (dark page only, or forced "light dark"): wrapper stays #000000', () => {
+    const d = createDesign();
+    d.body.dark = { backgroundColor: '#000000' }; // white content card on a dark page
+    for (const html of [renderHtml(d), renderHtml(createDesign(), { colorScheme: 'light dark' })]) {
+      expect(html).toMatch(/<div role="article"[^>]* class="mc-wrap" style="color:#000000;">/);
+      expect(html).not.toContain('#8ab4f8');
+    }
+    // "light only" with a dark content background: no override at all
+    const l = createDesign();
+    l.body.dark = { contentBackgroundColor: '#111111', color: '#eeeeee' };
+    expect(renderHtml(l, { colorScheme: 'light only' })).not.toMatch(/mc-wrap|#ffffff !important|#eeeeee|#8ab4f8/);
   });
 
   it('"light" / "light only" suppress every dark override, even with body dark colors', () => {

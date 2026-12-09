@@ -55,7 +55,7 @@ export const designJsonSchema = {
         contentWidth: range(LIMITS.contentWidth),
         fontFamily: { type: 'string', minLength: 1, maxLength: 200, pattern: "^[^;{}()\\\\<>&:/@!*=\\[\\]`|^~$%#+?\\u0000-\\u001f\\u007f-\\u009f]+$", description: 'Font stack: letters, digits, spaces, commas, quotes, dashes, dots only.' },
         preheader: { type: 'string' },
-        dark: dark('backgroundColor', 'contentBackgroundColor'),
+        dark: dark('backgroundColor', 'contentBackgroundColor', 'color'),
         lang: { type: 'string', pattern: LANG_RE.source, description: 'BCP 47 language tag of the content, exported as <html lang>. Default "en".' },
         dir: { enum: [...DIRS], description: 'Text direction of the content. Default "ltr".' },
       },

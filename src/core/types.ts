@@ -120,8 +120,11 @@ export interface BodySettings {
   contentWidth: number;
   fontFamily: string;
   preheader: string;
-  /** Optional page / content backgrounds used in dark mode. */
-  dark?: { backgroundColor?: string; contentBackgroundColor?: string };
+  /**
+   * Optional page / content backgrounds used in dark mode, and the default text color in dark mode for text without
+   * its own color (e.g. Custom HTML). `color` defaults to #ffffff when the content area is dark in dark mode.
+   */
+  dark?: { backgroundColor?: string; contentBackgroundColor?: string; color?: string };
   /** Language of the email content (BCP 47, e.g. "en", "ja", "pt-BR"). Exported as `<html lang>`. Default "en". */
   lang?: string;
   /** Text direction of the email content. Default "ltr". */

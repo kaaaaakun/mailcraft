@@ -36,7 +36,9 @@ describe('bundle size: starter templates tree-shake', () => {
   // comments. The registry (PR #39) adds about 0.9 KB (37,951 B raw / 37,616 B stripped, +2.4% / +2.6%) for the
   // definition objects and lookups; the tolerance is +3%. Raise the baseline only on purpose (a renderer feature), never
   // because editor-only data (panel declarations, schema text) leaked in. Re-measure the baseline when bumping the bundler.
-  const RENDER_ONLY_BASELINE = 36_657;
+  // Raised on purpose:
+  //   +388 B  issue #23 (dark wrapper text / link defaults, body.dark.color): main 9660ce2 37,616 B → 38,004 B stripped.
+  const RENDER_ONLY_BASELINE = 36_657 + 388;
   const TOLERANCE = 1.03;
   it(`renderHtml only: at most main + 3% (${Math.floor(RENDER_ONLY_BASELINE * TOLERANCE)} bytes without path comments)`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
