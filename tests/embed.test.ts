@@ -248,6 +248,34 @@ describe('setOptions (PR #66 review: creation options without re-creation)', () 
     expect(count(await inst.saveDesign())).toBe(2);
   });
 
+  it("statusBar 'false' (string, e.g. from untyped config / the wire) hides the bar, at init and in setOptions", async () => {
+    inst = createMailcraft({ container: el, statusBar: 'false' as never });
+    await inst.ready;
+    expect(el.querySelector('.mc-statusbar')).toBeNull();
+    await inst.setOptions({ statusBar: true });
+    expect(el.querySelector('.mc-statusbar')).not.toBeNull();
+    await inst.setOptions({ statusBar: 'false' as never });
+    expect(el.querySelector('.mc-statusbar')).toBeNull();
+  });
+
+  it('updateDebounceMs is capped at 10000 (init and setOptions)', async () => {
+    vi.useFakeTimers();
+    for (const viaSet of [false, true]) {
+      inst?.destroy();
+      el.replaceChildren();
+      inst = createMailcraft({ container: el, updateDebounceMs: viaSet ? 0 : 1e9 });
+      await inst.ready;
+      if (viaSet) await inst.setOptions({ updateDebounceMs: 1e9 });
+      const updates = vi.fn();
+      inst.on('design:updated', updates);
+      clickTile(el, 'button');
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(updates, `viaSet=${viaSet}`).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(updates, `viaSet=${viaSet}`).toHaveBeenCalledOnce();
+    }
+  });
+
   it('maxImageBytes applies to the next upload', async () => {
     const { createEditor } = await import('../src');
     const ed = createEditor(el, { maxImageBytes: 10 });

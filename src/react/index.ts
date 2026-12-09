@@ -137,7 +137,11 @@ export interface UseMailcraftResult {
 const RECREATE_KEYS = ['frameUrl', 'scriptUrl', 'styleUrl', 'frameOrigin'] as const; // + `mode`, `iframeAttributes`
 /** Applied in place (SDK setters / `setOptions`). A live prop going back to `undefined` recreates instead (= its default). */
 const LIVE_KEYS = ['locale', 'theme', 'appearance', 'layout', 'statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs'] as const;
-/** How long the design capture before a re-creation may take (iframe round-trip) before the last reported design is used. */
+/**
+ * How long the design capture before a re-creation / unmount may take (an iframe round-trip; `timeoutMs` if smaller).
+ * On timeout or failure the last design reported through `onChange` is used, so edits made after it (at most the last
+ * `updateDebounceMs`) are lost, and `onError` gets `MailcraftError('recreate-save-timeout')`.
+ */
 const CAPTURE_TIMEOUT_MS = 2000;
 const LOOP_WINDOW_MS = 1000;
 const LOOP_LIMIT = 5;
@@ -320,9 +324,18 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       }
       // Capture the current design (incl. an edit still inside the onChange debounce), deliver it, then destroy.
       // The next editor (if any: re-creation, StrictMode, fast refresh) starts from it; on unmount nobody waits.
+      const ms = Math.min(CAPTURE_TIMEOUT_MS, opts.current.timeoutMs ?? CAPTURE_TIMEOUT_MS);
       handoff.current = new Promise<Design | undefined>((resolve) => {
-        const timer = setTimeout(() => resolve(undefined), CAPTURE_TIMEOUT_MS);
-        i.saveDesign().then((d) => { clearTimeout(timer); resolve(d); }, () => { clearTimeout(timer); resolve(undefined); });
+        let settled = false;
+        const lost = (why: string) => {
+          clearTimeout(timer);
+          if (settled) return; // our timer and the request's own timeout can both fire
+          settled = true;
+          opts.current.onError?.(new MailcraftError('recreate-save-timeout', `mailcraft/react: could not read the current design before re-creating / unmounting the editor (${why}); continuing from the last design reported through onChange, so edits made after it (at most the last updateDebounceMs) are lost`));
+          resolve(undefined);
+        };
+        const timer = setTimeout(() => lost(`no answer within ${ms}ms`), ms);
+        i.saveDesign().then((d) => { clearTimeout(timer); if (!settled) { settled = true; resolve(d); } }, (e: unknown) => lost(e instanceof Error ? e.message : String(e)));
       }).then((d) => {
         i.destroy();
         if (d && json(d) !== lastEmitted.current) {

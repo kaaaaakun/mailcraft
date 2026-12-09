@@ -16,6 +16,10 @@ import { assertDesignInput } from './errors.js';
 import type { AuditResult, DesignUpdateType, ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
 
 export const DEFAULT_UPDATE_DEBOUNCE_MS = 300;
+/** Upper bound for `updateDebounceMs` (a larger value only delays saves and widens what an abrupt end can lose). */
+export const MAX_UPDATE_DEBOUNCE_MS = 10_000;
+/** `statusBar` as it may arrive over postMessage / from untyped config: `false` / `'false'` / `0` hide it, anything else shows it. */
+export const statusBarOff = (v: unknown): boolean => v === false || v === 'false' || v === 0;
 
 /** Request methods understood by the editor side. Anything else is rejected (also used to validate postMessage input). */
 export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit', 'setOptions'] as const;
@@ -91,7 +95,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
   let loading = false;
   if (options.design !== undefined) assertDesignInput(options.design);
   const initial = options.design !== undefined ? validateDesign(options.design) : undefined;
-  const delay = (v: unknown) => (typeof v === 'number' && v >= 0 ? v : DEFAULT_UPDATE_DEBOUNCE_MS);
+  const delay = (v: unknown) => (typeof v === 'number' && v >= 0 ? Math.min(v, MAX_UPDATE_DEBOUNCE_MS) : DEFAULT_UPDATE_DEBOUNCE_MS);
   /** The design as of the last `design:loaded` / `design:updated`, used to classify the next update. */
   let base: Design;
   const emitUpdate = (design: Design) => {
@@ -107,7 +111,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     messages: options.messages,
     theme: { ...(appearanceToTheme(options.appearance) ?? {}), ...(options.theme ?? {}) },
     layout: options.layout,
-    ...(options.statusBar === false ? { statusBar: false } : {}),
+    ...(statusBarOff(options.statusBar) ? { statusBar: false } : {}),
     ...(typeof options.maxImageBytes === 'number' ? { maxImageBytes: options.maxImageBytes } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
     ...(hooks.media ? { media: hooks.media } : {}),
@@ -156,7 +160,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
   const setOptions = (p: Record<string, unknown>) => {
     const o: Parameters<EditorInstance['setOptions']>[0] = {};
     const has = (k: string) => Object.prototype.hasOwnProperty.call(p, k);
-    if (has('statusBar')) o.statusBar = p.statusBar === false ? false : undefined;
+    if (has('statusBar')) o.statusBar = statusBarOff(p.statusBar) ? false : undefined;
     if (has('maxImageBytes')) o.maxImageBytes = typeof p.maxImageBytes === 'number' ? p.maxImageBytes : undefined;
     if (has('messages')) {
       if (p.messages != null && !isObj(p.messages)) throw new TypeError('messages must be an object');

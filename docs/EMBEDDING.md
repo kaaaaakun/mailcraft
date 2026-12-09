@@ -104,6 +104,9 @@ const { html } = await ref.current!.exportHtml();
  props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、live prop を undefined に戻す
         ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
             (作業内容は引き継ぐ。undo 履歴だけリセット)
+            saveDesign は 2 秒(timeoutMs が小さければそれ)でタイムアウト。応答がなければ最後の onChange の
+            デザインから作り直すので、それ以降の編集(最大 updateDebounceMs 分)は失われ、onError に
+            MailcraftError('recreate-save-timeout') が届く(アンマウント時も同じ。インラインでは起きない)
  props: design 変更 ───────────────────▶ onChange で返したものと同じなら無視、違えば loadDesign
  SDK 'design:updated' ─────────────────▶ onChange(design, type) → onAudit(差分があれば)
  useEffect(cleanup) ───────────────────▶ destroy()(StrictMode の 2 回マウントでも 1 つだけ残る。仮のアンマウント前の ref 呼び出しは次のエディタへ回す)
@@ -167,7 +170,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `theme` | `Partial<MailcraftTheme>` | エディタ外観(`appearance` より優先してマージ) |
 | `layout` | `MailcraftLayoutInput` | ペイン配置(README「Layout」) |
 | `statusBar` | `boolean` | `false` でキャンバス下のステータスバー(選択位置のパンくず)を出さない(既定 `true`) |
-| `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300。0 でも非同期に 1 回へまとめる) |
+| `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300、上限 10000。0 でも非同期に 1 回へまとめる) |
 | `maxImageBytes` | `number` | 受け付ける画像の最大サイズ(既定 5 MB。形式は PNG / JPEG / GIF / WebP)。iframe モードでは、ホスト側でも同じ条件で再チェックする |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
 | `media` | `MediaAdapter` | メディアライブラリ(§3.5)。指定するとアップロードもこれを通る(`imageUploader` / `registerCallback('image')` より優先)。iframe モードでもアダプタは **ホスト側** で動く |

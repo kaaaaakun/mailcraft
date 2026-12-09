@@ -33,7 +33,7 @@ function mount(props: MailcraftEditorProps) {
 
 // ---------- loopback frame ----------
 const FRAME = 'https://frame.example';
-interface Loop { backend: Backend | null; el: HTMLElement; inits: Record<string, unknown>[] }
+interface Loop { backend: Backend | null; el: HTMLElement; inits: Record<string, unknown>[]; silent: Set<string> }
 const loops: Loop[] = [];
 /** Answer the frame side of the instance that `api` currently holds (call right after it was created). */
 function connect(api: MailcraftEditorApi): Loop {
@@ -42,11 +42,11 @@ function connect(api: MailcraftEditorApi): Loop {
   const channel = inst.iframe!.name.replace('mailcraft:', '');
   const msg = (m: Record<string, unknown>) => ({ mailcraft: PROTOCOL, v: PROTOCOL_VERSION, channel, ...m });
   const deliver = (data: unknown) => window.dispatchEvent(new MessageEvent('message', { data, origin: FRAME, source: win }));
-  const loop: Loop = { backend: null, el: document.createElement('div'), inits: [] };
+  const loop: Loop = { backend: null, el: document.createElement('div'), inits: [], silent: new Set() };
   document.body.append(loop.el);
   loops.push(loop);
   vi.spyOn(win, 'postMessage').mockImplementation(((m: { type: string; id: string; method: string; params: Record<string, unknown> }) => {
-    if (m.type !== 'req') return;
+    if (m.type !== 'req' || loop.silent.has(m.method)) return; // `silent`: a frame that stops answering
     queueMicrotask(() => {
       try {
         let result: unknown;
@@ -155,6 +155,30 @@ describe('re-creation carries the design over', () => {
     expect(types(onChange.mock.calls[0][0])).toEqual(['button']);
     expect(types(await ref.current!.getDesign())).toEqual(['button']);
     expect(document.querySelectorAll('iframe')).toHaveLength(1);
+  });
+
+  it('iframe: the frame does not answer saveDesign — falls back to the last onChange design and reports recreate-save-timeout', async () => {
+    const onChange = vi.fn();
+    const onError = vi.fn();
+    const base: MailcraftEditorProps = { ...iframeProps, timeoutMs: 200, design: createDesign(), onChange, onError, updateDebounceMs: 0 };
+    const { ref, rerender } = mount(base);
+    const first = connect(ref.current!);
+    await ref.current!.ready();
+    act(() => clickInFrame(first, 'button'));
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1)); // reported: [button]
+    rerender({ ...base, updateDebounceMs: 10_000 });
+    await tick(20);
+    act(() => clickInFrame(first, 'heading')); // inside the debounce: not reported yet
+    first.silent.add('saveDesign');
+    rerender({ ...base, updateDebounceMs: 10_000, frameUrl: `${FRAME}/editor2.html` });
+    await waitFor(() => expect(onError).toHaveBeenCalled(), { timeout: 2000 });
+    expect(onError.mock.calls[0][0]).toMatchObject({ code: 'recreate-save-timeout' });
+    expect(onError.mock.calls[0][0].message).toMatch(/updateDebounceMs/);
+    await waitFor(() => expect(ref.current!.editor?.iframe?.src).toContain('editor2'));
+    const second = connect(ref.current!);
+    await ref.current!.ready();
+    expect(types(second.inits[0].design as Design)).toEqual(['button']); // the documented loss: the heading
+    expect(onError).toHaveBeenCalledTimes(1);
   });
 
   it('inline → iframe (mode) carries the design over too', async () => {
