@@ -37,8 +37,10 @@ export function snapSheet(from: SheetState, hgt: number, v: number, hs: Record<S
  * - Drag the handle (pointer events: touch, pen and mouse) and release: snaps to peek / half / full, flings go one step, and a
  *   swipe down from peek dismisses (deselects, so the panel shows the email settings again). A tap toggles peek <-> half.
  * - Keyboard: the handle is a button; Enter / Space toggle, Up / Down step, and its `aria-expanded` / label describe the state.
+ *   Esc anywhere in an open sheet collapses it to peek (focus on the handle).
  * - Selecting a block / row raises a peeking sheet to half and scrolls the selection into the part of the canvas left visible;
- *   deselecting lowers it to peek. In `full` the rest of the editor (sidebar, canvas) is `inert` and the panel is a modal dialog.
+ *   deselecting lowers it to peek. In `full` the rest of the editor (toolbar, sidebar, canvas) is `inert`, the panel is a modal
+ *   dialog and focus is moved into it.
  */
 export function createBottomSheet(ctx: EditorCtx, deps: { announce(msg: string): void }) {
   const { store } = ctx;
@@ -54,19 +56,30 @@ export function createBottomSheet(ctx: EditorCtx, deps: { announce(msg: string):
   const heights = () => sheetHeights(root.clientHeight || root.getBoundingClientRect().height, toolbar.offsetHeight || 0);
   const main = () => root.querySelector<HTMLElement>(':scope > .mc-main');
 
+  /**
+   * `full` is a modal dialog: everything of the editor outside the sheet (the top toolbar, the sidebar, the canvas, anything
+   * else added beside them) becomes inert, at every level from the panel up to the root. Live regions / notices stay so
+   * announcements still reach screen readers. Only what this sheet made inert is restored.
+   */
   function setInert(on: boolean) {
     for (const el of inerted.splice(0)) el.removeAttribute('inert');
     if (!on) return;
-    const m = main();
-    if (!m) return;
-    for (const c of Array.from(m.children)) if (c instanceof HTMLElement && c !== panel && !c.hasAttribute('inert')) { c.setAttribute('inert', ''); inerted.push(c); }
+    for (let node: HTMLElement = panel; node !== root && node.parentElement; node = node.parentElement) {
+      for (const c of Array.from(node.parentElement.children)) {
+        if (!(c instanceof HTMLElement) || c === node || c.hasAttribute('inert')) continue;
+        if (c === ctx.dom.live || c === ctx.dom.notices || c.hasAttribute('aria-live')) continue;
+        c.setAttribute('inert', '');
+        inerted.push(c);
+      }
+    }
   }
 
   function syncHandle() {
     const t = ctx.t;
-    handle.setAttribute('aria-label', t('sheetHandle'));
+    const st = t(state === 'peek' ? 'sheetStatePeek' : state === 'half' ? 'sheetStateHalf' : 'sheetStateFull');
+    handle.setAttribute('aria-label', `${t('sheetHandle')} (${st})`); // the state is in the name: aria-expanded is only on / off
     handle.setAttribute('aria-expanded', String(state !== 'peek'));
-    handle.title = t(state === 'peek' ? 'sheetStatePeek' : state === 'half' ? 'sheetStateHalf' : 'sheetStateFull');
+    handle.title = st;
   }
 
   /** Apply the current state to the DOM (or remove every trace of the sheet when inactive). */
@@ -97,6 +110,8 @@ export function createBottomSheet(ctx: EditorCtx, deps: { announce(msg: string):
     if (!active || prev === next) return;
     // Lowering the sheet must not leave focus on a control that is now off screen: park it on the handle.
     if (next === 'peek' && panel.contains(document.activeElement) && document.activeElement !== handle) handle.focus({ preventScroll: true });
+    // Entering the modal `full` state (by a drag, a fling or the keyboard) must bring focus inside: whatever had it is inert now.
+    if (next === 'full' && !panel.contains(document.activeElement)) handle.focus({ preventScroll: true });
     if (opts.announce !== false) deps.announce(ctx.t(next === 'peek' ? 'sheetStatePeek' : next === 'half' ? 'sheetStateHalf' : 'sheetStateFull'));
   }
 
@@ -168,6 +183,18 @@ export function createBottomSheet(ctx: EditorCtx, deps: { announce(msg: string):
     else if (e.key === 'ArrowDown') { e.preventDefault(); if (state === 'peek') dismiss(); else step(-1); }
   });
 
+  // Esc inside an open sheet (half / full, whatever is selected, the email settings included) collapses it to peek and leaves
+  // focus on the handle. A control that handles Esc itself (preventDefault) keeps it; at peek, Esc goes on to the editor's
+  // own stepping (keyboard.ts: deselect).
+  const onPanelKeydown = (e: KeyboardEvent) => {
+    if (!active || state === 'peek' || e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setState('peek');
+    handle.focus({ preventScroll: true });
+  };
+  panel.addEventListener('keydown', onPanelKeydown);
+
   // ---------- follow the selection ----------
   const unsubscribe = store.subscribe(() => {
     const s = store.selection;
@@ -196,7 +223,7 @@ export function createBottomSheet(ctx: EditorCtx, deps: { announce(msg: string):
     refresh: () => { if (active) apply(); },
     getState: () => (active ? state : null),
     setState,
-    destroy: () => { unsubscribe(); active = false; handle.remove(); apply(); },
+    destroy: () => { unsubscribe(); panel.removeEventListener('keydown', onPanelKeydown); active = false; handle.remove(); apply(); },
   };
 }
 export type BottomSheet = ReturnType<typeof createBottomSheet>;

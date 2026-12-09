@@ -1,7 +1,7 @@
 // Real-browser checks for ROADMAP 1-8 (layout-touch) with touch emulation (hasTouch, isMobile) at 390x844: the properties bottom
 // sheet (snap points, swipe / fling, dismiss, inert when full, keyboard), the "add -> select -> change a property" flow without
 // scrolling, Pointer Events drag & drop (long press, handle, palette tile, auto-scroll, Esc / outside cancel), and the compact
-// palette flyout with a mouse. NOT part of `npm test`. Writes one JSON line per check to $OUT/touch-real.jsonl.
+// palette flyout with a mouse and with touch (drops under the flyout), and the floating text toolbar above the sheet. NOT part of `npm test`. Writes one JSON line per check to $OUT/touch-real.jsonl.
 // Usage: OUT=/dir [BASE_URL=http://localhost:4471/] [CHROME=/path] [SHOTS=docs/images/touch] node tests/e2e/touch-real.mjs
 //   (needs `npm i --no-save playwright-core@1.65.2` and `npm run build && npx vite preview --outDir dist-demo --port 4471`)
 import { chromium } from 'playwright-core';
@@ -109,6 +109,23 @@ const hscroll = (p) => p.evaluate(() => document.documentElement.scrollWidth > d
   await p.keyboard.press('Enter'); await wait(p);
   check('2 keyboard: Enter toggles (full -> peek)', await sheet(p) === 'peek');
   check('2 the handle is labelled and reports its state', await p.evaluate(() => { const h = document.querySelector('.mc-sheet-handle'); return !!h.getAttribute('aria-label') && h.getAttribute('aria-expanded') === 'false'; }));
+  // full = modal: everything outside the sheet is inert (the top toolbar too); Esc closes it from any state, email settings included
+  await p.keyboard.press('Escape'); await wait(p); // at peek: Esc reaches the editor and deselects
+  check('2 (precondition) email settings, peek', await view(p) === 'body' && await sheet(p) === 'peek');
+  await p.focus('.mc-sheet-handle');
+  await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowUp'); await wait(p);
+  check('2 full with the email settings: the top toolbar is inert too, live region is not', await sheet(p) === 'full' && await p.evaluate(() => document.querySelector('.mc-toolbar').inert && document.querySelector('.mc-sidebar').inert && !document.querySelector('.mc-live').inert));
+  await p.locator('.mc-panel input, .mc-panel select').first().focus();
+  await p.keyboard.press('Escape'); await wait(p);
+  check('2 Esc in the full sheet (email settings) collapses it to peek, focus on the handle', await sheet(p) === 'peek' && await p.evaluate(() => document.activeElement?.classList.contains('mc-sheet-handle')));
+  check('2 inert restored after collapsing', await p.evaluate(() => !document.querySelector('.mc-root [inert]')));
+  // a touch drag of the handle to full moves focus into the sheet (the canvas block that had it is inert now)
+  await p.evaluate(() => { document.querySelector('.mc-main').scrollTop = 0; }); await wait(p);
+  await p.locator('.mc-block').nth(1).dispatchEvent('click'); await wait(p, 300);
+  await p.evaluate(() => document.querySelector('.mc-canvas .mc-block.selected').focus());
+  h = await rectOf(p, '.mc-sheet-handle');
+  await swipe(195, h.top + 12, 195, 120, { steps: 12, stepMs: 25 });
+  check('2 touch drag to full moves focus into the sheet', await sheet(p) === 'full' && await p.evaluate(() => !!document.activeElement?.closest('.mc-panel')), await p.evaluate(() => document.activeElement?.className));
   await ctx.close();
 }
 
@@ -187,6 +204,51 @@ const hscroll = (p) => p.evaluate(() => document.documentElement.scrollWidth > d
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- 4b floating text toolbar (#27) with the sheet at 390px
+{
+  const { p, ctx } = await phone();
+  const texts = await p.evaluate(() => Array.from(document.querySelectorAll('.mc-canvas .mc-block')).map((b, i) => [i, b.getAttribute('aria-label')]).filter(([, l]) => l === 'Text' || l === 'Heading').map(([i]) => i));
+  const selectWord = () => p.evaluate(() => {
+    const ce = document.querySelector('.mc-block.selected [contenteditable="true"]');
+    if (!ce) return false;
+    ce.focus();
+    const w = document.createTreeWalker(ce, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode()) && !t.data.trim());
+    if (!t) return false;
+    const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, Math.min(4, t.data.length));
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+    return true;
+  });
+  const ttGeom = () => p.evaluate(() => {
+    const tt = document.querySelector('.mc-tt');
+    if (!tt || tt.hidden || tt.classList.contains('mc-tt-off')) return null;
+    const r = tt.getBoundingClientRect();
+    const hitEl = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), sheetTop: Math.round(document.querySelector('.mc-panel').getBoundingClientRect().top), onTop: !!hitEl?.closest('.mc-tt') };
+  });
+  const results = [];
+  for (const i of [texts[0], texts[Math.floor(texts.length / 2)], texts[texts.length - 1]]) {
+    await p.evaluate(() => { document.activeElement?.blur?.(); getSelection().removeAllRanges(); });
+    await p.locator('.mc-canvas .mc-block').nth(i).dispatchEvent('click'); await wait(p, 450);
+    if (!(await selectWord())) { results.push({ i, editable: false }); continue; }
+    await wait(p, 300);
+    results.push({ i, sheet: await sheet(p), ...(await ttGeom()) });
+  }
+  check('4b the floating text toolbar shows above the half sheet, on top (not covered by the sheet or the strip)', results.every((r) => r.sheet === 'half' && r.top >= 0 && r.bottom <= r.sheetTop && r.onTop), results);
+  // the text right at the sheet's edge: the toolbar goes above it, still clear of the sheet
+  const i = texts[texts.length - 1];
+  await p.evaluate((i) => {
+    const b = document.querySelectorAll('.mc-canvas .mc-block')[i];
+    const m = document.querySelector('.mc-main');
+    const sheetTop = document.querySelector('.mc-panel').getBoundingClientRect().top;
+    m.scrollTop += b.getBoundingClientRect().bottom - (sheetTop - 4);
+  }, i);
+  await wait(p, 300);
+  const edge = await ttGeom();
+  check('4b text at the sheet edge: the toolbar stays above the sheet', !!edge && edge.bottom <= edge.sheetTop && edge.onTop, edge);
+  await p.screenshot({ path: `${SHOTS}/07-phone-text-toolbar.png` });
+  await ctx.close();
+}
+
 // ---------------------------------------------------------------- 5 compact flyout (mouse)
 for (const mode of ['light', 'dark']) {
   const ctx = await b.newContext({ viewport: { width: 1000, height: 820 }, locale: 'en-US' });
@@ -220,6 +282,40 @@ for (const mode of ['light', 'dark']) {
   await p.mouse.move(c.x + c.width / 2, c.y + c.height * 0.8, { steps: 25 }); await p.mouse.move(c.x + c.width / 2 + 1, c.y + c.height * 0.8 + 1, { steps: 3 });
   await p.mouse.up(); await wait(p, 200);
   check(`5 [${mode}] mouse drag from the flyout adds a block and closes it`, (await order(p)).length === n1 + 1 && !(await p.isVisible('[data-block-type=text]')));
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- 6 compact flyout with touch (1000x768, e.g. a tablet in landscape)
+{
+  const ctx = await b.newContext({ viewport: { width: 1000, height: 768 }, hasTouch: true, locale: 'en-US' });
+  await ctx.addInitScript(() => { try { localStorage.removeItem('mailcraft-demo-design'); } catch {} });
+  const p = await ctx.newPage(); p.setDefaultTimeout(5000);
+  await p.goto(`${BASE}?lang=en`); await p.waitForSelector('.mc-root'); await wait(p, 300);
+  const cdp = await ctx.newCDPSession(p);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  check('6 compact at 1000px with touch', await p.evaluate(() => document.querySelector('.mc-root').dataset.layout) === 'compact');
+  for (const [k, frac] of [['left part', 0.35], ['right part', 0.85]]) {
+    await p.locator('.mc-tab[data-tab=content]').tap(); await wait(p);
+    const fly = await rectOf(p, '.mc-sidebar .mc-panel-scroll');
+    const tile = await p.locator('[data-block-type=button]').boundingBox();
+    const x = fly.left + (fly.right - fly.left) * frac;
+    const y = 420;
+    const underCanvas = await p.evaluate(({ x, y }) => {
+      const f = document.querySelector('.mc-sidebar .mc-panel-scroll'); f.style.visibility = 'hidden';
+      const el = document.elementFromPoint(x, y); f.style.visibility = '';
+      return !!el?.closest('.mc-canvas-wrap');
+    }, { x, y });
+    const n0 = (await order(p)).length;
+    await touch('touchStart', tile.x + tile.width / 2, tile.y + tile.height / 2); await wait(p, 550);
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', tile.x + tile.width / 2 + (x - tile.x - tile.width / 2) * i / 10, tile.y + tile.height / 2 + (y - tile.y - tile.height / 2) * i / 10); await wait(p, 30); }
+    await wait(p, 100);
+    const during = await p.evaluate(() => ({ pass: document.querySelector('.mc-sidebar').dataset.passthrough !== undefined, ind: !!document.querySelector('.mc-indicator') }));
+    if (k === 'left part') await p.screenshot({ path: `${SHOTS}/08-compact-touch-drop-under-flyout.png` });
+    await touch('touchEnd'); await wait(p, 300);
+    check(`6 touch drag from the flyout: drops on the canvas under the flyout's ${k}`, underCanvas && during.pass && during.ind && (await order(p)).length === n0 + 1, { underCanvas, ...during, x });
+    check(`6 (${k}) the flyout closed, nothing left behind`, await p.evaluate(() => !document.querySelector('.mc-sidebar').dataset.flyout && document.querySelector('.mc-sidebar').dataset.passthrough === undefined && !document.querySelector('.mc-touch-ghost, .mc-lifted, .mc-indicator')));
+    await wait(p, 450);
+  }
   await ctx.close();
 }
 

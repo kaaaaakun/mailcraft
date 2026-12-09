@@ -57,7 +57,7 @@ Design
 | `src/editor/context.ts` | モジュール共有の型: `EditorCtx`(store / options / DOM / 共有状態 / `t`)、`Payload`、`DropTarget` |
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |
 | `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置) |
-| `src/editor/dnd.ts` | D&D。マウスは HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、タッチ / ペンは Pointer Events(長押しで持ち上げ・ハンドルは即時・ゴースト・端での自動スクロール・Esc / キャンセル)。ドロップ位置の計算(`targetAt`)とインジケーターは両方で共通 |
+| `src/editor/dnd.ts` | D&D。マウスは HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、タッチ / ペンは Pointer Events(長押しで持ち上げ・ハンドルは即時・ゴースト・端での自動スクロール・Esc / キャンセル)。ドロップ位置の計算(`targetAt`)とインジケーターは両方で共通。内部ドラッグの開始 / 終了を入力に関係なく root の `mc:dragstart`(`{ payload, input: 'html5' \| 'pointer' }`)/ `mc:dragend` で通知する |
 | `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter、Ctrl/Cmd+C/X/V/D、`?`)。キー入力・`copy`/`cut`/`paste` イベントの「どのエディタの・どこからの操作か」の判定(`scopeOf`)もここ |
 | `src/editor/clipboard.ts` | ブロック / 行のコピー・切り取り・貼り付け。`text/plain` の JSON 封筒 `{"mailcraft":1,"kind","data"}` の生成と、信頼しない入力としての解析(`parseClip`: サイズ上限 → JSON → `validateDesign` → 再サニタイズ → ID 振り直し)、選択位置への挿入(`insertClip`)、Clipboard API が拒否されたときのメモリ内クリップボード |
 | `src/editor/shortcuts-help.ts` | `?` で開くショートカット一覧ダイアログ(`role="dialog"`・`aria-modal`・フォーカストラップ・Esc / 背景クリックで閉じてフォーカスを戻す)。一覧の定義 `SHORTCUT_GROUPS` と OS 別のキー表記(⌘ / Ctrl) |
@@ -171,18 +171,27 @@ Design
 - 幅の判定は `auto` のとき `幅 >= breakpoints.compact` → wide、`>= breakpoints.stacked` → compact、それ未満 → stacked(既定 1100 / 820)。`split` / `compact` / `stacked` は幅に関係なく固定。
 - **CSS は `data-layout` 属性だけ**を見ます(旧 `@media (max-width:820px)` は廃止)。そのため広い画面の狭いカラムに置いても縦積みになります。
 - レイアウト変更では **再レンダリングしません**。属性と CSS 変数(`--mc-left-w` / `--mc-right-w`)を書き換えるだけなので、選択・スクロール・フォーカス・パレットの DOM はそのままです。
-- `compact` は左サイドバーをタブだけの細いレールにし、Content / Rows のタブで **パレットのフライアウト**(レールの右に重なるオーバーレイ。キャンバス幅は変わらない)を開きます。開閉は `layout-controller.ts`(サイドバーの `data-flyout` と、タブの `aria-expanded`)。sidebar.ts / palette.ts は変更せず、イベントの委譲だけで扱います。
+- `compact` は左サイドバーをタブだけの細いレールにし、Content / Rows のタブで **パレットのフライアウト**(レールの右に重なるオーバーレイ。キャンバス幅は変わらない)を開きます。開閉は `layout-controller.ts`(サイドバーの `data-flyout` と、タブの `aria-expanded`)。sidebar.ts / palette.ts は変更せず、イベントの委譲だけで扱います。`layout.paletteFlyout: false` で従来の「タイルが常に見える細いレール」に戻せます(root に `data-palette-flyout="off"`)。
+- **ドラッグのライフサイクル**: `dnd.ts` は内部ドラッグ(パレットのタイル・ブロック / 行・リスト表示の項目)を、マウスの HTML5 でもタッチ / ペンの Pointer Events でも、root の `mc:dragstart` / `mc:dragend`(CustomEvent、`detail.input` が `html5` / `pointer`)で通知します。タッチでは `dragstart` が発火しないため、ドラッグに反応する部品(compact のフライアウトがポインタを通す処理、今後は挿入ボタンの「+」など)はこちらを購読します。OS からのファイルのドラッグは内部ドラッグではないので発火しません。
+
+```
+ mouse ──HTML5 dragstart──┐                     ┌─> layout-controller: フライアウトを pointer-events:none(html5 は dragstart の直後)
+                          ├─> dnd.begin() ──mc:dragstart──┤
+ touch/pen ──長押し / ハンドル──┘                     └─> (inserter など)
+ drop / cancel / Esc ──> dnd.clearDrag() ──mc:dragend──> フライアウトを閉じる
+```
 - `stacked` かつ幅 `<= breakpoints.sheet`(既定 600、0 で無効)では右パネルが **ボトムシート**(`bottom-sheet.ts`、root の `data-sheet`)になります。シートの高さは `--mc-sheet-h`、`.mc-main` の下余白も同じ値にして、選択中の項目をシートの上の見える帯へスクロールできるようにしています。
 
 ```
  data-sheet:  peek (72px)          half (50%)               full (上部バーの下まで)
              ┌──────────┐        ┌──────────┐             ┌──────────┐ ← toolbar
              │ palette  │sticky  │ palette  │             │▔▔ grip ▔▔│ role=dialog aria-modal
-             │ canvas   │        │ canvas   │             │ panel    │ sidebar / canvas は inert
+             │ canvas   │        │ canvas   │             │ panel    │ toolbar / sidebar / canvas は inert
              │          │        │▔▔ grip ▔▔│             │          │
              │▔▔ grip ▔▔│        │ panel    │             │          │
              └──────────┘        └──────────┘             └──────────┘
    選択 → peek なら half へ / 選択解除 → peek / peek から下へスワイプ → 選択解除
+   full に入るとフォーカスをシート内(ハンドル)へ / シート内の Esc → peek(ハンドルへ)
 ```
 - `sidebars.left/right = false` は `hidden` 属性で非表示にします(DOM は残す)。左を隠すとパレットからの追加はできなくなるため、ホスト側で別の追加手段を用意してください。
 - **jsdom / 古いブラウザ**: `ResizeObserver` が無ければ `window` の `resize` で再計測するフォールバックを使い、幅が不明(0)なときは wide とします。SSR では DOM が無いのでそもそも `createEditor` は動きません(HTML 書き出しの `renderHtml` は DOM 不要)。

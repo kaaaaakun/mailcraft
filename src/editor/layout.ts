@@ -22,6 +22,11 @@ export interface MailcraftLayout {
   leftWidth: number;
   /** Properties panel width in px (wide; compact caps it at 288). Clamped to 240-560. */
   rightWidth: number;
+  /**
+   * Compact arrangement: `true` (default since 1-8) shows only the tabs in the rail and opens the add palette as a flyout beside
+   * it; `false` keeps the palette tiles always visible in a narrow rail (the behavior before 1-8).
+   */
+  paletteFlyout: boolean;
 }
 
 export type MailcraftLayoutInput = {
@@ -30,14 +35,22 @@ export type MailcraftLayoutInput = {
   sidebars?: Partial<MailcraftLayout['sidebars']>;
   leftWidth?: number;
   rightWidth?: number;
+  paletteFlyout?: boolean;
 };
+
+/**
+ * Default `breakpoints.sheet`: a stacked container at most this wide (px) shows the properties panel as a bottom sheet.
+ * Shared so other narrow-screen UI (e.g. the block inserter's sheet) can line up with it.
+ */
+export const SHEET_BREAKPOINT = 600;
 
 export const defaultLayout: MailcraftLayout = {
   mode: 'auto',
-  breakpoints: { compact: 1100, stacked: 820, sheet: 600 },
+  breakpoints: { compact: 1100, stacked: 820, sheet: SHEET_BREAKPOINT },
   sidebars: { left: true, right: true },
   leftWidth: 264,
   rightWidth: 320,
+  paletteFlyout: true,
 };
 
 export const LEFT_WIDTH_RANGE: [number, number] = [160, 480];
@@ -68,6 +81,7 @@ export function mergeLayout(base: MailcraftLayout, input: unknown): MailcraftLay
   }
   if (isNum(p.leftWidth)) out.leftWidth = clamp(p.leftWidth, LEFT_WIDTH_RANGE);
   if (isNum(p.rightWidth)) out.rightWidth = clamp(p.rightWidth, RIGHT_WIDTH_RANGE);
+  if (typeof p.paletteFlyout === 'boolean') out.paletteFlyout = p.paletteFlyout;
   return out;
 }
 

@@ -21,3 +21,5 @@
 .mc-root[data-sheet] .mc-sidebar .mc-tab span:last-child{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .mc-root[data-sheet] .mc-sidebar .mc-tabs{width:52px}
 .mc-root[data-sheet] .mc-sidebar .mc-item{min-height:64px;width:76px;padding:8px 4px 6px;gap:5px}
+/* notices stay readable above the sheet (both would be z 30) */
+.mc-root[data-sheet] .mc-notices{z-index:31}

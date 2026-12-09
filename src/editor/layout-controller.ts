@@ -1,5 +1,6 @@
 import { cloneLayout, defaultLayout, mergeLayout, resolveLayout, usesBottomSheet, type MailcraftLayout, type MailcraftLayoutInput, type ResolvedLayout } from './layout.js';
 import type { EditorCtx } from './context.js';
+import type { DragStartDetail } from './dnd.js';
 
 /**
  * Pane arrangement driven by the editor's own container width (see docs/ARCHITECTURE.md). Pure resolution rules live in layout.ts;
@@ -22,7 +23,8 @@ export function createLayoutController(ctx: EditorCtx, deps: { onResize(): void;
     root.dataset.layout = next;
     if (next !== resolved) { resolved = next; if (notify) options.onLayoutChange?.(next); }
     deps.onSheet?.(usesBottomSheet(layout, next, containerWidth));
-    if (next !== 'compact') setFlyout(false);
+    if (layout.paletteFlyout) delete root.dataset.paletteFlyout; else root.dataset.paletteFlyout = 'off';
+    if (!flyoutMode()) setFlyout(false);
     syncTabs();
   }
 
@@ -31,10 +33,11 @@ export function createLayoutController(ctx: EditorCtx, deps: { onResize(): void;
   // It closes on a second press of the open tab, Esc (focus back to the tab), a press outside, after a tile adds something,
   // and when a drag that started from it ends. While a tile is dragged it fades and lets the pointer through to the canvas.
   const flyoutOpen = () => sidebar.dataset.flyout === 'open';
+  const flyoutMode = () => resolved === 'compact' && layout.paletteFlyout; // `paletteFlyout: false` keeps the old tile rail
   const isFlyoutTab = (k: string | undefined) => k === 'content' || k === 'rows';
   function syncTabs() {
     for (const tab of Array.from(sidebar.querySelectorAll<HTMLElement>('.mc-tab[data-tab]'))) {
-      if (resolved === 'compact' && isFlyoutTab(tab.dataset.tab)) tab.setAttribute('aria-expanded', String(flyoutOpen() && sidebar.dataset.activeTab === tab.dataset.tab));
+      if (flyoutMode() && isFlyoutTab(tab.dataset.tab)) tab.setAttribute('aria-expanded', String(flyoutOpen() && sidebar.dataset.activeTab === tab.dataset.tab));
       else tab.removeAttribute('aria-expanded');
     }
   }
@@ -45,7 +48,7 @@ export function createLayoutController(ctx: EditorCtx, deps: { onResize(): void;
     if (focusTab) sidebar.querySelector<HTMLElement>(`.mc-tab[data-tab="${sidebar.dataset.activeTab ?? 'content'}"]`)?.focus();
   }
   const onSidebarClickCapture = (e: Event) => {
-    if (resolved !== 'compact') return;
+    if (!flyoutMode()) return;
     const tab = (e.target as HTMLElement).closest?.<HTMLElement>('.mc-tab[data-tab]');
     if (!tab) return;
     const k = tab.dataset.tab;
@@ -64,11 +67,19 @@ export function createLayoutController(ctx: EditorCtx, deps: { onResize(): void;
     else if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).closest?.('.mc-item')) queueMicrotask(afterAdd);
   };
   const onDocPointerDown = (e: Event) => { if (flyoutOpen() && !sidebar.contains(e.target as Node)) setFlyout(false); };
-  const onDragEnd = () => { delete sidebar.dataset.passthrough; if (flyoutOpen()) setFlyout(false); };
-  // While a tile is dragged out of the flyout, let the pointer reach the canvas under it.
+  // The internal drag lifecycle (dnd.ts: `mc:dragstart` / `mc:dragend` on the root, for mouse HTML5 and touch / pen drags alike).
+  // While something is dragged the open flyout fades and lets the pointer through to the canvas under it, so a drop there works
+  // (HTML5 hit-testing and the touch path's elementFromPoint both skip it). For an HTML5 drag this is set just after dragstart:
+  // turning the drag source's pointer-events off inside its own dragstart makes Chrome abort the drag.
   let passTimer: ReturnType<typeof setTimeout> | undefined;
-  const onDragStart = () => { if (flyoutOpen()) { clearTimeout(passTimer); passTimer = setTimeout(() => { if (root.classList.contains('mc-dnd-active')) sidebar.dataset.passthrough = ''; }, 0); } };
-  sidebar.addEventListener('dragstart', onDragStart);
+  const onDragStart = (e: Event) => {
+    if (!flyoutOpen()) return;
+    clearTimeout(passTimer);
+    if ((e as CustomEvent<DragStartDetail>).detail?.input === 'pointer') { sidebar.dataset.passthrough = ''; return; }
+    passTimer = setTimeout(() => { if (root.classList.contains('mc-dnd-active') && flyoutOpen()) sidebar.dataset.passthrough = ''; }, 0);
+  };
+  const onDragEnd = () => { clearTimeout(passTimer); delete sidebar.dataset.passthrough; if (flyoutOpen()) setFlyout(false); };
+  root.addEventListener('mc:dragstart', onDragStart);
   sidebar.addEventListener('click', onSidebarClickCapture, true);
   sidebar.addEventListener('click', onSidebarClick);
   sidebar.addEventListener('keydown', onSidebarKeydown);
@@ -99,7 +110,7 @@ export function createLayoutController(ctx: EditorCtx, deps: { onResize(): void;
     getLayout: () => cloneLayout(layout),
     getResolvedLayout: () => resolved,
     /** @internal tests / host chrome: open or close the compact palette flyout. */
-    setFlyout: (open: boolean) => { if (resolved === 'compact') setFlyout(open); },
+    setFlyout: (open: boolean) => { if (flyoutMode()) setFlyout(open); },
     destroy: () => {
       resizeObserver?.disconnect(); window.removeEventListener('resize', onWindowResize);
       tabObserver?.disconnect();
@@ -108,7 +119,7 @@ export function createLayoutController(ctx: EditorCtx, deps: { onResize(): void;
       sidebar.removeEventListener('keydown', onSidebarKeydown);
       document.removeEventListener('pointerdown', onDocPointerDown, true);
       root.removeEventListener('mc:dragend', onDragEnd);
-      sidebar.removeEventListener('dragstart', onDragStart);
+      root.removeEventListener('mc:dragstart', onDragStart);
       clearTimeout(passTimer);
       deps.onSheet?.(false);
     },
