@@ -10,6 +10,7 @@ import type { AuditCode, AuditIssue, AuditSeverity } from '../core/audit.js';
 import type { Messages } from '../i18n/index.js';
 import type { MailcraftLayout, MailcraftLayoutInput, ResolvedLayout } from '../editor/layout.js';
 import type { MailcraftTheme } from '../editor/theme.js';
+import type { EditorTemplate } from '../editor/gallery.js';
 
 export type { ValidationError };
 
@@ -33,6 +34,13 @@ export interface MailcraftSerializableOptions {
   maxImageBytes?: number;
   /** Debounce for `design:updated`, in ms. Default 300. `0` emits on every change (still async). */
   updateDebounceMs?: number;
+  /**
+   * Templates for the template gallery ("Start from a template" on an empty canvas, `openTemplateGallery()`), e.g.
+   * `starterTemplates` from `mailcraft/templates` or your own. Before crossing to the editor each one is reduced to plain
+   * data (`create()` is called once with `locale`), and the editor side keeps only id / name / description / category /
+   * tags (strings) and a validated design. Without it the gallery is not shown.
+   */
+  templates?: readonly EditorTemplate[];
 }
 
 export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
@@ -184,6 +192,8 @@ export interface MailcraftInstance {
   getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
   /** Run the pre-send checks (`auditDesign`) on the current design, e.g. before `exportHtml`. Messages are plain text. */
   audit(opts?: AuditCallOptions): Promise<AuditResult>;
+  /** Open the template gallery (needs the `templates` option; otherwise nothing happens). Applying a template is one undo step. */
+  openTemplateGallery(): Promise<void>;
 
   /** Read-only rendering of the current HTML in an overlay over the editor (sandboxed iframe, no scripts). */
   showPreview(device?: PreviewDevice | { device?: PreviewDevice }): Promise<void>;
