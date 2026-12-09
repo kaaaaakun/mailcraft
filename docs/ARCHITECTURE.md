@@ -206,7 +206,7 @@ Design
 
 自動テストは構文(`htmlProblems`)と構造(golden)まで。Word エンジンの描画は実機かサービスで確認する。
 
-1. `node -e "import('./dist/mailcraft.js')"` ではなく、テストの出力 `tests/golden/__output__/*.html` をそのまま使う(または `renderHtml(design)` の結果を保存)。
+1. 確認用の HTML を用意する: テストの出力 `tests/golden/__output__/*.html` をそのまま使うか、`renderHtml(design)` の結果をファイルに保存する。
 2. Litmus / Email on Acid などのプレビューサービス、または Outlook 2016/2019/365 (Windows) に HTML を送る(例: ESP のテスト送信)。
 3. 確認項目: 列が横並びのまま崩れない / 画像が列からはみ出さない / ボタンが角丸の塗りで、全体がクリックできる / 120 DPI 環境で画像や列幅が拡大されない / 行間が詰まりすぎない。
 4. 新しい Outlook (Windows, Chromium 系) と Outlook.com は条件コメントを使わず通常の HTML ボタン・div 列で表示される。
