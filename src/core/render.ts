@@ -4,6 +4,9 @@
  *   render/row.ts       -> one row (columns)
  *   render/block.ts     -> renderBlockContent (shared with the editor canvas)
  *   render/blocks/*.ts  -> one file per block type
+ *   render/mso.ts       -> Outlook (Word engine) helpers
+ *   render/dark.ts      -> dark-mode overrides
+ *   render/report.ts    -> renderHtmlWithReport (size / Gmail clipping)
  * This file only re-exports, so existing imports of `core/render` keep working.
  */
 export { esc, safeUrl } from './safe.js';
@@ -11,3 +14,5 @@ export { paddingCss } from './render/shared.js';
 export type { RenderOptions } from './render/shared.js';
 export { renderBlockContent } from './render/block.js';
 export { renderHtml } from './render/document.js';
+export { renderHtmlWithReport, GMAIL_CLIP_BYTES } from './render/report.js';
+export type { RenderReport, RenderWarning } from './render/report.js';
