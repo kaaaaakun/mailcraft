@@ -1,6 +1,5 @@
 import { FONT_FAMILIES } from '../core/defaults.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
-import { safeUrl } from '../core/render.js';
 import type { EditorStore } from '../core/store.js';
 import type { Align, Block, BlockType, Design, Padding, Row } from '../core/types.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
@@ -15,9 +14,6 @@ export interface PanelContext {
   upload: (file: File) => Promise<UploadResult>;
   /** Screen-reader announcement (aria-live). */
   announce?: (message: string) => void;
-  /** Copy the current contenteditable content of a text block into the store. */
-  syncText: (blockId: string) => void;
-  getEditable: (blockId: string) => HTMLElement | null;
   /** Titles of accordion sections the user collapsed (kept across re-renders). */
   collapsed: Set<string>;
 }
@@ -55,10 +51,10 @@ function section(ctx: PanelContext, id: string, title: string, ...kids: (Node | 
   return det;
 }
 
-function textField(label: string, value: string, onInput: (v: string) => void, multiline = false) {
+function textField(label: string, value: string, onInput: (v: string) => void, multiline = false, attrs: Record<string, string> = {}) {
   const el = multiline
-    ? h('textarea', { rows: 6, value, spellcheck: 'false', 'on:input': (e: Event) => onInput((e.target as HTMLTextAreaElement).value) })
-    : h('input', { type: 'text', value, 'on:input': (e: Event) => onInput((e.target as HTMLInputElement).value) });
+    ? h('textarea', { rows: 6, value, spellcheck: 'false', ...attrs, 'on:input': (e: Event) => onInput((e.target as HTMLTextAreaElement).value) })
+    : h('input', { type: 'text', value, ...attrs, 'on:input': (e: Event) => onInput((e.target as HTMLInputElement).value) });
   return field(label, el);
 }
 
@@ -232,12 +228,13 @@ function blockFields(ctx: PanelContext, b: Block, set: (id: string, key: string,
   switch (b.type) {
     case 'text':
       return [
-        section(ctx, 'format', t('secFormat'), richToolbar(ctx, id)),
+        // Inline formatting lives in the floating text toolbar on the canvas (text-toolbar.ts); this is only a pointer to it.
+        section(ctx, 'format', t('secFormat'), h('p', { class: 'mc-hint mc-format-hint' }, icon('text', 14), h('span', {}, t('formatHint')))),
         section(ctx, 'style', t('secStyle'), numberField(t('fFontSize'), b.fontSize, 10, 48, s('fontSize')), numberField(t('fLineHeight'), b.lineHeight, 1, 3, s('lineHeight'), 0.1), color(t('fColor'), b.color, 'color'), alignField(ctx, b.align, s('align'))),
       ];
     case 'heading':
       return [
-        section(ctx, 'content', t('secContent'), textField(t('fText'), b.text, s('text')), selectField(t('fHeadingLevel'), [['1', 'H1'], ['2', 'H2'], ['3', 'H3']], String(b.level) as '1', (v) => set(id, 'level', Number(v)))),
+        section(ctx, 'content', t('secContent'), textField(t('fText'), b.text, s('text'), false, { 'data-heading-text': id }), selectField(t('fHeadingLevel'), [['1', 'H1'], ['2', 'H2'], ['3', 'H3']], String(b.level) as '1', (v) => set(id, 'level', Number(v)))),
         section(ctx, 'style', t('secStyle'), numberField(t('fFontSize'), b.fontSize, 12, 64, s('fontSize')), color(t('fColor'), b.color, 'color'), alignField(ctx, b.align, s('align'))),
       ];
     case 'image':
@@ -294,36 +291,4 @@ function uploadField(ctx: PanelContext, id: string, set: (id: string, key: strin
     ctx.store.select(ctx.store.selection); // refresh panel
   });
   return field(t('fUpload'), h('div', { class: 'mc-upload' }, input, status, holder));
-}
-
-function richToolbar(ctx: PanelContext, id: string): Node {
-  const { t } = ctx.i18n;
-  const exec = (cmd: string, arg?: string) => {
-    const el = ctx.getEditable(id);
-    if (!el) return;
-    el.focus();
-    document.execCommand(cmd, false, arg);
-    ctx.syncText(id);
-  };
-  const btn = (ic: IconName, title: string, fn: () => void) =>
-    h('button', { type: 'button', class: 'mc-tool-btn', title, 'aria-label': title, 'on:mousedown': (e: Event) => e.preventDefault(), 'on:click': fn }, icon(ic, 16));
-  return h('div', { class: 'mc-rich' },
-    btn('bold', t('bold'), () => exec('bold')),
-    btn('italic', t('italic'), () => exec('italic')),
-    btn('underline', t('underline'), () => exec('underline')),
-    btn('ul', t('bulletList'), () => exec('insertUnorderedList')),
-    btn('ol', t('numberedList'), () => exec('insertOrderedList')),
-    btn('link', t('link'), () => {
-      const s = window.getSelection();
-      const range = s && s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
-      const url = safeUrl(window.prompt(t('linkPrompt')) ?? '');
-      if (!url || !range) return;
-      const el = ctx.getEditable(id);
-      el?.focus();
-      s?.removeAllRanges();
-      s?.addRange(range);
-      exec('createLink', url);
-    }),
-    btn('clear', t('clearFormatting'), () => exec('removeFormat')),
-  );
 }
