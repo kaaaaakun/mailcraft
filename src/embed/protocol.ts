@@ -11,6 +11,8 @@
  * Nothing in a message is ever evaluated; methods / events are looked up in fixed allow-lists.
  */
 
+import { isErrorCode, MailcraftError, type MailcraftErrorCode } from './errors.js';
+
 export const PROTOCOL = 'mailcraft-embed';
 export const PROTOCOL_VERSION = 1;
 
@@ -19,7 +21,7 @@ export type MessageType = 'hello' | 'req' | 'res' | 'evt';
 export interface BaseMessage { mailcraft: typeof PROTOCOL; v: number; channel: string; type: MessageType }
 export interface HelloMessage extends BaseMessage { type: 'hello' }
 export interface RequestMessage extends BaseMessage { type: 'req'; id: string; method: string; params: Record<string, unknown> }
-export interface ResponseMessage extends BaseMessage { type: 'res'; id: string; ok: boolean; result?: unknown; error?: string }
+export interface ResponseMessage extends BaseMessage { type: 'res'; id: string; ok: boolean; result?: unknown; error?: string; code?: MailcraftErrorCode }
 export interface EventMessage extends BaseMessage { type: 'evt'; event: string; data: unknown }
 export type Message = HelloMessage | RequestMessage | ResponseMessage | EventMessage;
 
@@ -28,8 +30,8 @@ const NAME_RE = /^[A-Za-z0-9:_-]{1,64}$/;
 const isPlainObject = (v: unknown): v is Record<string, unknown> => {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
   const proto = Object.getPrototypeOf(v);
-  // Structured clone creates objects in the receiving realm, but be lenient with Object.prototype from other realms.
-  return proto === null || proto === Object.prototype || Object.getPrototypeOf(proto) === null;
+  // Structured clone always creates objects with the receiving realm's Object.prototype.
+  return proto === null || proto === Object.prototype;
 };
 
 export const isChannelId = (v: unknown): v is string => typeof v === 'string' && ID_RE.test(v);
@@ -63,7 +65,11 @@ export function parseMessage(data: unknown, channel: string): Message | null {
     }
     case 'res': {
       if (typeof data.id !== 'string' || !ID_RE.test(data.id) || typeof data.ok !== 'boolean') return null;
-      if (!data.ok) return { mailcraft: PROTOCOL, v: PROTOCOL_VERSION, channel, type: 'res', id: data.id, ok: false, error: typeof data.error === 'string' ? data.error.slice(0, 2000) : 'unknown error' };
+      if (!data.ok) {
+        const res: ResponseMessage = { mailcraft: PROTOCOL, v: PROTOCOL_VERSION, channel, type: 'res', id: data.id, ok: false, error: typeof data.error === 'string' ? data.error.slice(0, 2000) : 'unknown error' };
+        if (isErrorCode(data.code)) res.code = data.code; // optional, unknown codes are dropped
+        return res;
+      }
       return { mailcraft: PROTOCOL, v: PROTOCOL_VERSION, channel, type: 'res', id: data.id, ok: true, result: data.result };
     }
     case 'evt':
@@ -74,8 +80,8 @@ export function parseMessage(data: unknown, channel: string): Message | null {
   }
 }
 
-export class TimeoutError extends Error {
-  constructor(method: string, ms: number) { super(`mailcraft: "${method}" timed out after ${ms}ms`); this.name = 'TimeoutError'; }
+export class TimeoutError extends MailcraftError {
+  constructor(method: string, ms: number) { super('timeout', `mailcraft: "${method}" timed out after ${ms}ms`); this.name = 'TimeoutError'; }
 }
 
 export interface PeerOptions {
@@ -119,6 +125,7 @@ export class Peer {
   get origin(): string | null { return this.locked; }
 
   private originAllowed(origin: string): boolean {
+    if (origin === 'null') return false; // opaque origins cannot be addressed by postMessage; never lock to them
     if (this.locked !== null) return origin === this.locked;
     return this.opts.origins === '*' || this.opts.origins.includes(origin);
   }
@@ -140,7 +147,7 @@ export class Peer {
   emit(event: string, data: unknown): void { if (this.locked !== null) this.post({ type: 'evt', event, data }); }
 
   request<T = unknown>(method: string, params: Record<string, unknown> = {}, timeoutMs = this.opts.timeoutMs): Promise<T> {
-    if (this.closed) return Promise.reject(new Error('mailcraft: connection closed'));
+    if (this.closed) return Promise.reject(new MailcraftError('destroyed', 'mailcraft: connection closed'));
     const id = randomId().slice(0, 32);
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new TimeoutError(method, timeoutMs)); }, timeoutMs);
@@ -158,7 +165,10 @@ export class Peer {
         (result) => {
           try { this.post({ type: 'res', id, ok: true, result }); } catch (e) { this.post({ type: 'res', id, ok: false, error: `result not transferable: ${(e as Error)?.message ?? e}` }); }
         },
-        (e: unknown) => this.post({ type: 'res', id, ok: false, error: e instanceof Error ? e.message : String(e) }),
+        (e: unknown) => {
+          const code = e instanceof MailcraftError ? e.code : undefined;
+          this.post({ type: 'res', id, ok: false, error: e instanceof Error ? e.message : String(e), ...(code ? { code } : {}) });
+        },
       )
       .catch(() => { /* peer gone */ });
   }
@@ -168,7 +178,7 @@ export class Peer {
     const target = this.opts.target();
     if (!target || ev.source !== target) return; // not from our peer window: not ours to judge
     if (!this.originAllowed(ev.origin)) {
-      if (looksLikeOurs(ev.data)) this.opts.onInvalid?.(`unexpected origin ${ev.origin}`, ev);
+      if (looksLikeOurs(ev.data)) this.opts.onInvalid?.(ev.origin === 'null' ? 'opaque origin' : `unexpected origin ${ev.origin}`, ev);
       return;
     }
     const msg = parseMessage(ev.data, this.opts.channel);
@@ -188,7 +198,7 @@ export class Peer {
       if (!p) return; // late (timed out) or foreign response
       this.pending.delete(msg.id);
       clearTimeout(p.timer);
-      if (msg.ok) p.resolve(msg.result); else p.reject(new Error(msg.error));
+      if (msg.ok) p.resolve(msg.result); else p.reject(msg.code ? new MailcraftError(msg.code, msg.error ?? '') : new Error(msg.error));
       return;
     }
     const { id, method, params } = msg;
@@ -200,7 +210,7 @@ export class Peer {
     if (this.closed) return;
     this.closed = true;
     this.win.removeEventListener('message', this.onMessage);
-    for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(new Error('mailcraft: connection closed')); }
+    for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(new MailcraftError('destroyed', 'mailcraft: connection closed')); }
     this.pending.clear();
   }
 }

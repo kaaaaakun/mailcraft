@@ -74,11 +74,13 @@
 
   editor.addEventListener('editor:ready', () => { log('editor:ready', {}); editor.loadDesign(Mailcraft.createSampleDesign()); });
   editor.addEventListener('design:loaded', (d) => log('design:loaded', { rows: d.design.rows.length, warnings: d.warnings.length }));
-  editor.addEventListener('design:updated', (d) => log('design:updated', { rows: d.design.rows.length }));
+  editor.addEventListener('design:updated', (d) => log('design:updated', { type: d.type, rows: d.design.rows.length }));
   editor.addEventListener('html:exported', (d) => log('html:exported', { bytes: d.html.length, warnings: d.warnings.map((w) => w.code) }));
   editor.addEventListener('error', (e) => log('error', e));
   // Unlayer-style image upload hook. A real app uploads `data.attachments[0]` and calls done({ progress: 100, url }).
   editor.registerCallback('image', (data, done) => {
+    const f = data.attachments[0];
+    log('image:callback', { name: f.name, type: f.type, size: f.size, isFile: f instanceof File });
     const r = new FileReader();
     r.onload = () => done({ progress: 100, url: String(r.result) });
     r.readAsDataURL(data.attachments[0]);

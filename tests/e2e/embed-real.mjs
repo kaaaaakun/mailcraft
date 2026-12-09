@@ -21,6 +21,8 @@ const serve = (host, port) => new Promise((res) => {
   });
   s.listen(port, host, () => res(s));
 });
+// 1x1 PNG
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const servers = [await serve('localhost', 4180), await serve('127.0.0.1', 4181)];
 const HOST = 'http://localhost:4180/examples/embed.html';
 const OTHER = 'http://127.0.0.1:4181';
@@ -99,11 +101,40 @@ for (const [name, url, shot] of [
   check(`${name}: exportHtml`, await waitEvent(p, 'exportHtml'));
   const html = await p.evaluate(() => window.editor.exportHtml().then((r) => r.html));
   check(`${name}: exported HTML is a document`, html.startsWith('<!DOCTYPE html'), html.slice(0, 30));
+  if (name === 'iframe cross-origin') {
+    // image callback round trip: File picked inside the (other-origin) frame -> host callback -> URL back into the design
+    await frame.locator('[data-block-type=image]').first().click();
+    await frame.locator('input[type=file]').first().setInputFiles({ name: 'pixel.png', mimeType: 'image/png', buffer: PNG });
+    check(`${name}: image callback ran on the host with a File`, await p.waitForFunction(() => window.__log.some((l) => l.event === 'image:callback' && l.name === 'pixel.png' && l.isFile && l.type === 'image/png'), null, { timeout: 5000 }).then(() => true, () => false));
+    const srcOk = await p.waitForFunction(() => window.editor.saveDesign().then((d) => d.rows.some((r) => r.columns.some((c) => c.blocks.some((b) => b.type === 'image' && b.src.startsWith('data:image/png'))))), null, { timeout: 5000 }).then(() => true, () => false);
+    check(`${name}: uploaded URL landed in the design`, srcOk);
+    await p.screenshot({ path: `${OUT}/09-iframe-cross-origin-image.png` });
+  }
   await p.selectOption('#sel-theme', 'modern_dark'); await p.waitForTimeout(200);
   await p.screenshot({ path: `${OUT}/${shot}.png` });
   await p.click('#btn-preview'); await p.waitForSelector('.mc-embed-preview iframe'); await p.waitForTimeout(300);
   if (name === 'iframe cross-origin') await p.screenshot({ path: `${OUT}/08-iframe-preview.png` });
   check(`${name}: no page errors`, errors.length === 0, errors.join(' | '));
+  await p.context().close();
+}
+
+// 5a destroy() right after init (React StrictMode): ready rejects instead of hanging
+{
+  const { p } = await open(HOST);
+  const r = await p.evaluate(async () => {
+    const el = document.createElement('div'); document.body.append(el);
+    const ed = mailcraft.init({ container: el, isolation: 'iframe', frameUrl: new URL('embed-frame.html', location.href).href });
+    const call = ed.saveDesign().then(() => 'resolved', (e) => e.code);
+    ed.destroy();
+    const ready = await Promise.race([ed.ready.then(() => 'resolved', (e) => e.code), new Promise((r) => setTimeout(() => r('HANG'), 3000))]);
+    return { ready, call: await Promise.race([call, new Promise((r) => setTimeout(() => r('HANG'), 3000))]) };
+  });
+  check('destroy before ready: ready rejects (destroyed)', r.ready === 'destroyed', JSON.stringify(r));
+  check('destroy before ready: queued call rejects (destroyed)', r.call === 'destroyed', JSON.stringify(r));
+  const sb = await p.evaluate(() => { try { mailcraft.init({ container: document.body, isolation: 'iframe', frameUrl: '/x', iframeAttributes: { sandbox: 'allow-scripts' } }); return 'no error'; } catch (e) { return e.code; } });
+  check('sandbox without allow-same-origin: clear opaque-origin error', sb === 'opaque-origin', sb);
+  const ld = await p.evaluate(() => window.editor.loadDesign(null).then(() => 'resolved', (e) => e.code));
+  check('loadDesign(null) rejects with invalid-design', ld === 'invalid-design', ld);
   await p.context().close();
 }
 
