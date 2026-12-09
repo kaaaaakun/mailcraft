@@ -36,7 +36,8 @@ export interface TextToolbarItem {
   icon?: IconName;
   /** Block types the item applies to. Default: text only. */
   types?: ('text' | 'heading')[];
-  run(api: { insertText(text: string): void; blockId: string }): void;
+  /** `anchor`: the item's button (to position a popover); `range`: the text selection when it was pressed (may be collapsed). */
+  run(api: { insertText(text: string): void; blockId: string; anchor: HTMLElement; range: Range | null }): void;
 }
 
 export interface TextToolbarDeps {
@@ -205,10 +206,10 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
   }
 
   // ---------------------------------------------------------------- the bar
-  function btn(id: string, ic: IconName | ExtraIcon, label: string, fn: () => void, extra: Record<string, unknown> = {}) {
+  function btn(id: string, ic: IconName | ExtraIcon, label: string, fn: (e: Event) => void, extra: Record<string, unknown> = {}) {
     return h('button', {
       type: 'button', class: 'mc-tt-btn', 'data-tt': id, title: label, 'aria-label': label, tabindex: '-1', ...extra,
-      'on:click': () => fn(),
+      'on:click': (e: Event) => fn(e),
     }, ttIcon(ic));
   }
   const sep = () => h('span', { class: 'mc-tt-sep', role: 'separator', 'aria-orientation': 'vertical' });
@@ -241,7 +242,11 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     // Insertion slot (merge tags etc. plug in here later; empty groups are hidden by CSS).
     const slot = h('span', { class: 'mc-tt-slot', 'data-slot': 'insert' },
       ...items.filter((it) => (it.types ?? ['text']).includes(activeType)).map((it) =>
-        btn(`item-${it.id}`, it.icon ?? 'plus', it.label, () => { const id = activeId; if (id) it.run({ insertText, blockId: id }); })));
+        btn(`item-${it.id}`, it.icon ?? 'plus', it.label, (e) => {
+          const id = activeId;
+          const range = saved ? saved.cloneRange() : null;
+          if (id) it.run({ insertText, blockId: id, anchor: e.currentTarget as HTMLElement, range });
+        }, { 'aria-haspopup': 'dialog' })));
     kids.push(slot);
     bar.replaceChildren(...kids);
     roving = 0;

@@ -18,7 +18,7 @@ const readAsDataUrl = (f: File) =>
 
 function pickSerializable(o: MailcraftSerializableOptions): MailcraftSerializableOptions {
   const out: MailcraftSerializableOptions = {};
-  for (const k of ['design', 'locale', 'messages', 'theme', 'appearance', 'layout', 'updateDebounceMs', 'maxImageBytes', 'statusBar'] as const) {
+  for (const k of ['design', 'locale', 'messages', 'theme', 'appearance', 'layout', 'updateDebounceMs', 'maxImageBytes', 'statusBar', 'mergeTags', 'mergeTagSyntax'] as const) {
     if (o[k] !== undefined) (out as Record<string, unknown>)[k] = o[k];
   }
   return out;
@@ -131,6 +131,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     setAppearance: (appearance) => call<void>('setAppearance', { appearance }),
     setLayout: (layout) => call<void>('setLayout', { layout }),
     getLayout: () => call('getLayout'),
+    setMergeTags: (mergeTags, syntax) => call<void>('setMergeTags', { mergeTags, ...(syntax !== undefined ? { syntax } : {}) }),
     audit: (o) => call<AuditResult>('audit', { opts: o ? { subject: o.subject, locale: o.locale, disable: o.disable, placeholders: o.placeholders } : {} }),
 
     showPreview: async (arg) => {

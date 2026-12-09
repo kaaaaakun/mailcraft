@@ -3,6 +3,7 @@
  * The instance API is the same for `isolation: 'none'` (editor mounted in the host page) and `isolation: 'iframe'`
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
+import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
 import type { ValidationError } from '../core/validate.js';
@@ -33,6 +34,10 @@ export interface MailcraftSerializableOptions {
   maxImageBytes?: number;
   /** Debounce for `design:updated`, in ms. Default 300. `0` emits on every change (still async). */
   updateDebounceMs?: number;
+  /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */
+  mergeTags?: MergeTagsInput;
+  /** `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%` or `{ open, close }`. */
+  mergeTagSyntax?: MergeTagSyntax;
 }
 
 export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
@@ -182,6 +187,8 @@ export interface MailcraftInstance {
   setAppearance(appearance: MailcraftAppearance): Promise<void>;
   setLayout(layout: MailcraftLayoutInput): Promise<void>;
   getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
+  /** Replace the merge tags offered in the editor (Unlayer's `setMergeTags`). Optionally switch the syntax. */
+  setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): Promise<void>;
   /** Run the pre-send checks (`auditDesign`) on the current design, e.g. before `exportHtml`. Messages are plain text. */
   audit(opts?: AuditCallOptions): Promise<AuditResult>;
 

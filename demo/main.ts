@@ -1,4 +1,5 @@
-import { createEditor, type LayoutMode, createSampleDesign, normalizeColor } from '../src';
+import { createEditor, type LayoutMode, type MergeTag, createSampleDesign, normalizeColor } from '../src';
+import { TEMPLATE_MERGE_TAGS } from '../src/templates/merge-tags';
 
 const KEY = 'mailcraft-demo-design';
 let saved = null;
@@ -40,7 +41,24 @@ let showRight = params.get('right') !== '0';
 const pw = Number(params.get('width'));
 let boxWidth = pw >= 320 ? Math.round(pw) : 0;
 
+/** The starter templates' merge tags, grouped, as the editor's merge tag list (sample = the documented example). */
+function demoMergeTags(l: 'en' | 'ja'): MergeTag[] {
+  const GROUPS: [string, string, RegExp][] = [
+    ['Recipient', '受信者', /^(first_name|email)$/],
+    ['Sender & links', '送信者・リンク', /^(company_|preferences_url|unsubscribe_url|site_url|shop_url|support_url|onboarding_url)/],
+    ['Order', '注文', /^(order_|item_|shipping_|card_)/],
+    ['Event', 'イベント', /^(rsvp_url|calendar_url|event_)/],
+    ['Security', 'セキュリティ', /^(reset_url|request_)/],
+  ];
+  const entries = Object.entries(TEMPLATE_MERGE_TAGS);
+  return GROUPS.map(([en, ja, re]) => ({
+    name: l === 'ja' ? ja : en,
+    mergeTags: entries.filter(([k]) => re.test(k)).map(([k, v]) => ({ name: v.description[l], value: `{{${k}}}`, sample: v.example })),
+  }));
+}
+
 const editor = createEditor($('editor'), {
+  mergeTags: demoMergeTags(lang),
   design: saved ?? createSampleDesign(lang),
   locale: lang,
   theme: { mode, brand: { ...brand } },
@@ -48,6 +66,8 @@ const editor = createEditor($('editor'), {
   onLayoutChange: () => syncDemoUi(),
   onChange: (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* ignore */ } },
 });
+
+(window as unknown as { mailcraftEditor: typeof editor }).mailcraftEditor = editor; // (for console experiments and the e2e scripts)
 
 function syncLayoutUi() {
   const u = UI[lang];
@@ -112,7 +132,7 @@ for (const [id, pr] of Object.entries(PRESETS)) {
 }
 syncDemoUi();
 
-$('sel-lang').addEventListener('change', (e) => { lang = (e.target as HTMLSelectElement).value as 'en' | 'ja'; editor.setLocale(lang); syncDemoUi(); });
+$('sel-lang').addEventListener('change', (e) => { lang = (e.target as HTMLSelectElement).value as 'en' | 'ja'; editor.setLocale(lang); editor.setMergeTags(demoMergeTags(lang)); syncDemoUi(); });
 // Brand colors are re-derived by the editor for the new mode; nothing to remap here.
 const setMode = (m: 'light' | 'dark') => { mode = m; editor.setTheme({ mode }); syncDemoUi(); };
 $('theme-light').onclick = () => setMode('light');

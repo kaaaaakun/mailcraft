@@ -19,7 +19,13 @@ export const editableId = (el: HTMLElement): string | null => el.dataset.editabl
  * In-canvas text editing: making text / heading blocks editable, syncing them back to the design, placeholders for empty
  * blocks and safe paste.
  */
-export function createTextEditing(ctx: EditorCtx, deps: { syncHistory(): void }) {
+export interface TextEditingDeps {
+  syncHistory(): void;
+  /** Merge tag chips (merge-tags.ts): decorate rendered editables, serialize them back to tag text, chip-ify pasted HTML. */
+  mergeTags?: { decorate(el: HTMLElement): void; serialize(el: HTMLElement): string; pasteHtml(html: string): string };
+}
+
+export function createTextEditing(ctx: EditorCtx, deps: TextEditingDeps) {
   const { store, state, t } = ctx;
   const { canvas, panel } = ctx.dom;
 
@@ -46,7 +52,7 @@ export function createTextEditing(ctx: EditorCtx, deps: { syncHistory(): void })
       const field = panel.querySelector<HTMLInputElement>(`[data-heading-text="${id}"]`);
       if (field && field !== document.activeElement) field.value = text;
     } else {
-      const html = isEmptyRich(el) ? '' : cleanRichHtml(sanitizeRichText(el.innerHTML));
+      const html = isEmptyRich(el) ? '' : cleanRichHtml(sanitizeRichText(deps.mergeTags ? deps.mergeTags.serialize(el) : el.innerHTML));
       store.change((d) => { const loc = findBlock(d, id); if (loc && loc.block.type === 'text') loc.block.html = html; }, { render: 'none', coalesceKey: `text:${id}` });
     }
     deps.syncHistory();
@@ -60,6 +66,7 @@ export function createTextEditing(ctx: EditorCtx, deps: { syncHistory(): void })
     if (!el || (b.type !== 'text' && b.type !== 'heading')) return;
     const heading = b.type === 'heading';
     if (heading) el.dataset.headingEditable = b.id; else el.dataset.editable = b.id;
+    deps.mergeTags?.decorate(el);
     el.dataset.placeholder = t(heading ? 'phHeading' : 'phText');
     updateEmpty(el);
     if (!editable) return;
@@ -114,14 +121,14 @@ export function createTextEditing(ctx: EditorCtx, deps: { syncHistory(): void })
       html = escapeText(text).replace(/\r?\n/g, '<br>');
     }
     if (!html) return;
-    insertHtmlAtCaret(editable, html);
+    insertHtmlAtCaret(editable, deps.mergeTags ? deps.mergeTags.pasteHtml(html) : html);
   }
 
   /** Heading paste: plain text only, on one line. */
   function onPastePlain(e: ClipboardEvent, editable: HTMLElement) {
     e.preventDefault();
     const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/\s*[\r\n]+\s*/g, ' ');
-    if (text) insertHtmlAtCaret(editable, escapeText(text));
+    if (text) insertHtmlAtCaret(editable, deps.mergeTags ? deps.mergeTags.pasteHtml(escapeText(text)) : escapeText(text));
   }
 
   return { getEditable, syncText, onPaste, attachEditable, updateEmpty };

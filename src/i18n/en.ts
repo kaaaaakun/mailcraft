@@ -315,6 +315,16 @@ export const en = {
   scTextToolbar: 'Move focus to the text toolbar (←/→ to move, Esc to go back)',
   scLinkApplyCancel: 'Link popover: apply / cancel',
   // --- end text toolbar (1-4) ---
+  // --- merge tags (6-1) ---
+  mtInsert: 'Insert merge tag',
+  mtSearch: 'Search merge tags',
+  mtList: 'Merge tags',
+  mtNone: 'No matching merge tags',
+  mtChip: 'Merge tag: {name}',
+  mtSamples: 'Sample values',
+  mtSamplesTitle: 'Show merge tags with their sample values',
+  mtInserted: '{name} inserted',
+  // --- end merge tags (6-1) ---
   // defaults for new blocks
   /** Initial content of new text blocks. Empty by default: the block shows the `phText` placeholder instead (never exported). */
   defaultText: '',

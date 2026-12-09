@@ -35,6 +35,8 @@ import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
 import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
+import { createMergeTags } from './merge-tags.js';
+import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import './styles/index.css';
 
 export interface EditorOptions {
@@ -71,6 +73,15 @@ export interface EditorOptions {
   onAudit?: (issues: AuditIssue[]) => void;
   /** Called when the undo history changes (new step, undo, redo, jump, `loadDesign`); not for keystrokes merged into one step. */
   onHistoryChange?: (history: EditorHistory) => void;
+  /**
+   * Merge tags (personalization) offered by the text toolbar's `{ }` button, by typing the opening delimiter (`{{`) in a text
+   * or heading, and next to the button label / link URL / preheader fields. A list or an Unlayer-style object, nested groups
+   * allowed: `[{ name: 'First name', value: '{{first_name}}', sample: 'Alex' }, { name: 'Order', mergeTags: [...] }]`.
+   * The design and the export contain the tag text (`value`) as is; the canvas shows it as a chip, the preview can show `sample`.
+   */
+  mergeTags?: MergeTagsInput;
+  /** Delimiters for tags without a `value` and for the typed trigger: `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%`, or `{ open, close }`. */
+  mergeTagSyntax?: MergeTagSyntax;
 }
 
 export interface EditorInstance {
@@ -102,6 +113,8 @@ export interface EditorInstance {
    * `opts` overrides them for this call (e.g. `{ subject: 'Autumn sale' }`). Messages are plain text: render with textContent.
    */
   audit(opts?: Partial<AuditOptions>): AuditIssue[];
+  /** Replace the merge tags offered in the editor (and optionally the syntax). Does not touch the design. */
+  setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): void;
   destroy(): void;
 }
 
@@ -142,12 +155,14 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const notice = createNotices(ctx);
   const sheet = createBottomSheet(ctx, { announce: notice.announce });
   const layout = createLayoutController(ctx, { onResize: () => { chrome.schedulePlace(); sheet.refresh(); }, onSheet: (on) => sheet.setActive(on) });
-  const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory() });
+  const mergeTags = createMergeTags(ctx, { getEditable: (id) => text.getEditable(id), announce: (m) => notice.announce(m) });
+  let mergeSyntax = options.mergeTagSyntax;
+  const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory(), mergeTags });
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
-  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined });
+  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples() });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   const history = createHistory(ctx, { announce: notice.announce });
@@ -162,6 +177,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const inserter = createInserter(ctx, { actions });
   const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
+  textToolbar.addItem(mergeTags.toolbarItem);
 
   /** Text color swatches: the host's brand colors as given (not the dark-mode-adapted chrome tones), else the resolved palette. */
   function brandColors() {
@@ -173,7 +189,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce };
+    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -242,6 +258,11 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     getResolvedLayout: () => layout.getResolvedLayout(),
     // without overrides: the editor's own check run (refreshes the badge and calls onAudit); with overrides: a one-off result
     audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run()),
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    setMergeTags: (list, syntax) => {
+      if (syntax !== undefined) mergeSyntax = syntax;
+      mergeTags.configure(list, mergeSyntax);
+      renderAll(); // re-decorate the canvas, show / hide the panel buttons
+    },
+    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }
