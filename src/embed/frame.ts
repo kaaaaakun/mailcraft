@@ -14,7 +14,7 @@ export const FRAME_METHODS = ['init', 'destroy', ...BACKEND_METHODS] as const;
 /** Requests the frame may send to the host. */
 export const HOST_METHODS = ['callback:image'] as const;
 /** Events the frame may send to the host. */
-export const FRAME_EVENTS = ['design:loaded', 'design:updated', 'layout:changed'] as const;
+export const FRAME_EVENTS = ['design:loaded', 'design:updated', 'layout:changed', 'history:changed'] as const;
 
 export interface StartFrameOptions {
   /**

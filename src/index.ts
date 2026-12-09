@@ -1,5 +1,7 @@
 export { createEditor } from './editor/editor.js';
 export type { EditorOptions, EditorInstance } from './editor/editor.js';
+export type { EditorHistory } from './editor/history.js';
+export type { HistoryLabel } from './core/store.js';
 export { defaultTheme, darkTheme } from './editor/theme.js';
 export type { MailcraftTheme } from './editor/theme.js';
 export { locales, createI18n } from './i18n/index.js';

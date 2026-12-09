@@ -220,7 +220,15 @@ await p.$eval(`.mc-canvas .mc-block[data-id="${lastId}"]`, (e) => e.scrollIntoVi
 const mainTop = await p.$eval('.mc-main', (e) => e.scrollTop);
 await p.click(`.mc-canvas .mc-block[data-id="${lastId}"]`, { position: { x: 5, y: 5 } });
 await p.waitForTimeout(100);
-check('stacked: canvas selection keeps the page scroll', Math.abs((await p.$eval('.mc-main', (e) => e.scrollTop)) - mainTop) < 2);
+// (1-8: at 390px the properties panel is a bottom sheet that rises on selection; the page may then scroll only to keep the
+// selected block above the sheet, never back up to the tree)
+if (await p.evaluate(() => !!document.querySelector('.mc-root').dataset.sheet)) {
+  check('stacked: canvas selection does not scroll back to the tree; the block stays visible above the sheet', await p.evaluate(({ id, top }) => {
+    const b = document.querySelector(`.mc-canvas .mc-block[data-id="${id}"]`).getBoundingClientRect();
+    const s = document.querySelector('.mc-panel').getBoundingClientRect();
+    return document.querySelector('.mc-main').scrollTop >= top - 2 && b.top < s.top;
+  }, { id: lastId, top: mainTop }));
+} else check('stacked: canvas selection keeps the page scroll', Math.abs((await p.$eval('.mc-main', (e) => e.scrollTop)) - mainTop) < 2);
 check('stacked: tree revealed the node inside its own scroller', await p.evaluate((id) => { const n = document.querySelector(`.mc-lv [data-id="${id}"] > .mc-lv-line`).getBoundingClientRect(); const s = document.querySelector('.mc-sidebar .mc-panel-scroll').getBoundingClientRect(); return n.top >= s.top - 1 && n.bottom <= s.bottom + 1; }, lastId));
 await p.context().close();
 

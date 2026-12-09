@@ -10,14 +10,23 @@ export type ResolvedLayout = 'wide' | 'compact' | 'stacked';
 export interface MailcraftLayout {
   /** `auto` (default) picks by container width using `breakpoints`; the others force one arrangement (`split` = wide 3 panes). */
   mode: LayoutMode;
-  /** Container widths in px. width >= compact -> wide, stacked <= width < compact -> compact, width < stacked -> stacked. */
-  breakpoints: { compact: number; stacked: number };
+  /**
+   * Container widths in px. width >= compact -> wide, stacked <= width < compact -> compact, width < stacked -> stacked.
+   * `sheet`: in the stacked arrangement, a container at most this wide shows the properties panel as a bottom sheet
+   * (`data-sheet` on the root, see bottom-sheet.ts). `0` turns the sheet off. Default 600.
+   */
+  breakpoints: { compact: number; stacked: number; sheet: number };
   /** `false` hides a pane. Hiding the left palette also removes click-to-add and drag-from-palette (the host must provide its own). */
   sidebars: { left: boolean; right: boolean };
   /** Palette width in px for the wide layout (the compact layout uses a fixed icon rail). Clamped to 160-480. */
   leftWidth: number;
   /** Properties panel width in px (wide; compact caps it at 288). Clamped to 240-560. */
   rightWidth: number;
+  /**
+   * Compact arrangement: `true` (default since 1-8) shows only the tabs in the rail and opens the add palette as a flyout beside
+   * it; `false` keeps the palette tiles always visible in a narrow rail (the behavior before 1-8).
+   */
+  paletteFlyout: boolean;
 }
 
 export type MailcraftLayoutInput = {
@@ -26,14 +35,22 @@ export type MailcraftLayoutInput = {
   sidebars?: Partial<MailcraftLayout['sidebars']>;
   leftWidth?: number;
   rightWidth?: number;
+  paletteFlyout?: boolean;
 };
+
+/**
+ * Default `breakpoints.sheet`: a stacked container at most this wide (px) shows the properties panel as a bottom sheet.
+ * Shared so other narrow-screen UI (e.g. the block inserter's sheet) can line up with it.
+ */
+export const SHEET_BREAKPOINT = 600;
 
 export const defaultLayout: MailcraftLayout = {
   mode: 'auto',
-  breakpoints: { compact: 1100, stacked: 820 },
+  breakpoints: { compact: 1100, stacked: 820, sheet: SHEET_BREAKPOINT },
   sidebars: { left: true, right: true },
   leftWidth: 264,
   rightWidth: 320,
+  paletteFlyout: true,
 };
 
 export const LEFT_WIDTH_RANGE: [number, number] = [160, 480];
@@ -55,6 +72,7 @@ export function mergeLayout(base: MailcraftLayout, input: unknown): MailcraftLay
     if (isNum(b.compact) && b.compact > 0) next.compact = Math.round(b.compact);
     if (isNum(b.stacked) && b.stacked > 0) next.stacked = Math.round(b.stacked);
     if (next.compact >= next.stacked) out.breakpoints = next; // an inverted pair is ignored as a whole
+    if (isNum(b.sheet) && b.sheet >= 0) out.breakpoints.sheet = Math.round(b.sheet);
   }
   if (p.sidebars && typeof p.sidebars === 'object') {
     const s = p.sidebars as Record<string, unknown>;
@@ -63,6 +81,7 @@ export function mergeLayout(base: MailcraftLayout, input: unknown): MailcraftLay
   }
   if (isNum(p.leftWidth)) out.leftWidth = clamp(p.leftWidth, LEFT_WIDTH_RANGE);
   if (isNum(p.rightWidth)) out.rightWidth = clamp(p.rightWidth, RIGHT_WIDTH_RANGE);
+  if (typeof p.paletteFlyout === 'boolean') out.paletteFlyout = p.paletteFlyout;
   return out;
 }
 
@@ -78,3 +97,8 @@ export function resolveLayout(layout: MailcraftLayout, width: number): ResolvedL
 }
 
 export const cloneLayout = (l: MailcraftLayout): MailcraftLayout => ({ ...l, breakpoints: { ...l.breakpoints }, sidebars: { ...l.sidebars } });
+
+/** Whether the properties panel is a bottom sheet: stacked, and a known container width no wider than `breakpoints.sheet`. */
+export function usesBottomSheet(layout: MailcraftLayout, resolved: ResolvedLayout, width: number): boolean {
+  return resolved === 'stacked' && layout.breakpoints.sheet > 0 && isNum(width) && width > 0 && width <= layout.breakpoints.sheet;
+}
