@@ -2,6 +2,14 @@
 
 export type Align = 'left' | 'center' | 'right';
 
+/**
+ * Optional colors applied when the reader's mail client is in dark mode (`@media (prefers-color-scheme: dark)`,
+ * Outlook.com `[data-ogsc]` / `[data-ogsb]`). Omitted = the client decides (it may keep or auto-invert the light color).
+ */
+export interface DarkColors {
+  color?: string;
+}
+
 export interface Padding {
   top: number;
   right: number;
@@ -22,6 +30,8 @@ export interface TextBlock extends BlockBase {
   fontSize: number;
   lineHeight: number;
   align: Align;
+  /** Optional text color used when the reader's client is in dark mode. */
+  dark?: DarkColors;
 }
 
 export interface HeadingBlock extends BlockBase {
@@ -31,6 +41,8 @@ export interface HeadingBlock extends BlockBase {
   color: string;
   fontSize: number;
   align: Align;
+  /** Optional text color used in dark mode. */
+  dark?: DarkColors;
 }
 
 export interface ImageBlock extends BlockBase {
@@ -54,12 +66,16 @@ export interface ButtonBlock extends BlockBase {
   innerPaddingY: number;
   innerPaddingX: number;
   align: Align;
+  /** Optional button / label colors used in dark mode. */
+  dark?: DarkColors & { backgroundColor?: string };
 }
 
 export interface DividerBlock extends BlockBase {
   type: 'divider';
   color: string;
   thickness: number;
+  /** Optional line color used in dark mode. */
+  dark?: DarkColors;
 }
 
 export interface SpacerBlock extends BlockBase {
@@ -94,6 +110,8 @@ export interface Row {
   backgroundColor: string; // '' = transparent
   padding: Padding;
   stackOnMobile: boolean;
+  /** Optional background used in dark mode. */
+  dark?: { backgroundColor?: string };
 }
 
 export interface BodySettings {
@@ -102,6 +120,12 @@ export interface BodySettings {
   contentWidth: number;
   fontFamily: string;
   preheader: string;
+  /** Optional page / content backgrounds used in dark mode. */
+  dark?: { backgroundColor?: string; contentBackgroundColor?: string };
+  /** Language of the email content (BCP 47, e.g. "en", "ja", "pt-BR"). Exported as `<html lang>`. Default "en". */
+  lang?: string;
+  /** Text direction of the email content. Default "ltr". */
+  dir?: 'ltr' | 'rtl' | 'auto';
 }
 
 export interface Design {

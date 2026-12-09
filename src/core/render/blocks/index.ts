@@ -15,15 +15,15 @@ import { renderText } from './text.js';
 export function renderNormalizedBlock(b: Block, trustedHtml: boolean, x?: ExportCtx): string {
   switch (b.type) {
     case 'text':
-      return renderText(b);
+      return renderText(b, x);
     case 'heading':
-      return renderHeading(b);
+      return renderHeading(b, x);
     case 'image':
       return renderImage(b, x);
     case 'button':
       return renderButton(b, x);
     case 'divider':
-      return renderDivider(b);
+      return renderDivider(b, x);
     case 'spacer':
       return renderSpacer(b, x);
     case 'html':

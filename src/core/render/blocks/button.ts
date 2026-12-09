@@ -1,5 +1,6 @@
 import { esc, safeUrl } from '../../safe.js';
 import type { ButtonBlock } from '../../types.js';
+import { classAttr } from '../dark.js';
 import { estimateTextWidth, MSO_FONT_CLASS, msoFontStack, msoOnly, notMso, vmlColor, vmlFill } from '../mso.js';
 import type { ExportCtx } from '../shared.js';
 
@@ -13,11 +14,13 @@ const LINE = 1.2;
  */
 export function renderButton(b: ButtonBlock, x?: ExportCtx): string {
   const href = esc(safeUrl(b.href) || '#');
+  const tdCls = classAttr(x?.dark.add({ backgroundColor: b.dark?.backgroundColor }));
+  const aCls = classAttr(x?.dark.add({ color: b.dark?.color }));
   const margin = b.align === 'center' ? '0 auto' : b.align === 'right' ? '0 0 0 auto' : '0';
   const html =
     `<table role="presentation" align="${b.align}" cellpadding="0" cellspacing="0" border="0" style="margin:${margin};border-collapse:separate;"><tr>` +
-    `<td align="center" bgcolor="${esc(b.backgroundColor)}" style="background-color:${esc(b.backgroundColor)};border-radius:${b.borderRadius}px;">` +
-    `<a href="${href}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:${b.innerPaddingY}px ${b.innerPaddingX}px;font-size:${b.fontSize}px;font-weight:600;line-height:${LINE};color:${esc(b.color)};text-decoration:none;border-radius:${b.borderRadius}px;">${esc(b.text)}</a>` +
+    `<td${tdCls} align="center" bgcolor="${esc(b.backgroundColor)}" style="background-color:${esc(b.backgroundColor)};border-radius:${b.borderRadius}px;">` +
+    `<a${aCls} href="${href}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:${b.innerPaddingY}px ${b.innerPaddingX}px;font-size:${b.fontSize}px;font-weight:600;line-height:${LINE};color:${esc(b.color)};text-decoration:none;border-radius:${b.borderRadius}px;">${esc(b.text)}</a>` +
     `</td></tr></table>`;
   if (!x) return html;
 

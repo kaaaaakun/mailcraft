@@ -4,11 +4,17 @@
  * numeric strings, missing fields, out-of-range numbers, ...).
  */
 import { COLOR_PATTERN } from './safe.js';
-import { ALIGNS, LIMITS } from './validate.js';
+import { ALIGNS, DIRS, LANG_RE, LIMITS } from './validate.js';
 
 const range = (r: readonly [number, number], integer = true) => ({ type: integer ? 'integer' : 'number', minimum: r[0], maximum: r[1] });
 const color = { type: 'string', pattern: COLOR_PATTERN, description: 'Hex (#rgb, #rgba, #rrggbb, #rrggbbaa), rgb()/rgba()/hsl()/hsla() or a basic color name.' };
 const align = { enum: [...ALIGNS] };
+const dark = (...keys: string[]) => ({
+  type: 'object',
+  description: 'Optional colors used when the mail client is in dark mode.',
+  properties: Object.fromEntries(keys.map((k) => [k, color])),
+  additionalProperties: false,
+});
 const padding = {
   type: 'object',
   properties: { top: range(LIMITS.padding), right: range(LIMITS.padding), bottom: range(LIMITS.padding), left: range(LIMITS.padding) },
@@ -41,6 +47,9 @@ export const designJsonSchema = {
         contentWidth: range(LIMITS.contentWidth),
         fontFamily: { type: 'string', minLength: 1, maxLength: 200, pattern: "^[^;{}()\\\\<>&:/@!*=\\[\\]`|^~$%#+?\\u0000-\\u001f\\u007f-\\u009f]+$", description: 'Font stack: letters, digits, spaces, commas, quotes, dashes, dots only.' },
         preheader: { type: 'string' },
+        dark: dark('backgroundColor', 'contentBackgroundColor'),
+        lang: { type: 'string', pattern: LANG_RE.source, description: 'BCP 47 language tag of the content, exported as <html lang>. Default "en".' },
+        dir: { enum: [...DIRS], description: 'Text direction of the content. Default "ltr".' },
       },
     },
     row: {
@@ -53,6 +62,7 @@ export const designJsonSchema = {
         backgroundColor: { type: 'string', pattern: `^$|${COLOR_PATTERN}`, description: "'' means transparent." },
         padding,
         stackOnMobile: { type: 'boolean' },
+        dark: dark('backgroundColor'),
       },
     },
     column: {
@@ -61,11 +71,11 @@ export const designJsonSchema = {
     },
     block: {
       oneOf: [
-        block('text', { html: { type: 'string', description: 'Rich-text HTML; sanitized on render (allow-list).' }, color, fontSize: range(LIMITS.fontSize), lineHeight: range(LIMITS.lineHeight, false), align }, 'Rich text paragraph(s).'),
-        block('heading', { text: { type: 'string' }, level: range(LIMITS.level), color, fontSize: range(LIMITS.fontSize), align }, 'Plain-text heading (h1-h3).'),
+        block('text', { html: { type: 'string', description: 'Rich-text HTML; sanitized on render (allow-list).' }, color, fontSize: range(LIMITS.fontSize), lineHeight: range(LIMITS.lineHeight, false), align, dark: dark('color') }, 'Rich text paragraph(s).'),
+        block('heading', { text: { type: 'string' }, level: range(LIMITS.level), color, fontSize: range(LIMITS.fontSize), align, dark: dark('color') }, 'Plain-text heading (h1-h3).'),
         block('image', { src: { type: 'string' }, alt: { type: 'string' }, href: { type: 'string' }, widthPercent: range(LIMITS.widthPercent), align }, 'Image; src must be http(s), root-relative, a {{merge_tag}} or a base64 png/jpeg/gif/webp data URL.'),
-        block('button', { text: { type: 'string' }, href: { type: 'string' }, backgroundColor: color, color, borderRadius: range(LIMITS.borderRadius), fontSize: range(LIMITS.fontSize), innerPaddingY: range(LIMITS.innerPaddingY), innerPaddingX: range(LIMITS.innerPaddingX), align }, 'Call-to-action button.'),
-        block('divider', { color, thickness: range(LIMITS.thickness) }, 'Horizontal rule.'),
+        block('button', { text: { type: 'string' }, href: { type: 'string' }, backgroundColor: color, color, borderRadius: range(LIMITS.borderRadius), fontSize: range(LIMITS.fontSize), innerPaddingY: range(LIMITS.innerPaddingY), innerPaddingX: range(LIMITS.innerPaddingX), align, dark: dark('backgroundColor', 'color') }, 'Call-to-action button.'),
+        block('divider', { color, thickness: range(LIMITS.thickness), dark: dark('color') }, 'Horizontal rule.'),
         block('spacer', { height: range(LIMITS.spacerHeight) }, 'Vertical space.'),
         block('html', { html: { type: 'string', description: 'Custom HTML; sanitized (tables and inline styles kept) unless renderHtml gets trustedHtml: true.' } }, 'Custom HTML block.'),
       ],
