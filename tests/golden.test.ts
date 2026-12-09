@@ -16,7 +16,13 @@ interface Case { name: string; design: Design; opts?: RenderOptions }
 
 const cases: Case[] = [
   { name: 'sample-en', design: createSampleDesign('en'), opts: { title: 'Maple & Co.' } },
-  { name: 'sample-ja', design: createSampleDesign('ja'), opts: { title: 'Maple & Co.' } },
+  { name: 'sample-ja', design: createSampleDesign('ja'), opts: { title: 'Maple & Co.', lang: 'ja' } },
+  { name: 'sample-en-minified', design: createSampleDesign('en'), opts: { title: 'Maple & Co.', minify: true } },
+  {
+    name: 'options',
+    design: createSampleDesign('en'),
+    opts: { title: 'RTL "test"', lang: 'ar', dir: 'rtl', preheader: 'Override <preheader>', colorScheme: 'light only', headHtml: '<link rel="stylesheet" href="https://fonts.example.com/a.css">' },
+  },
   ...Object.keys(fixtures)
     .sort()
     .map((f) => ({ name: f.replace(/^.*\/|\.json$/g, ''), design: structuredClone(fixtures[f]) })),

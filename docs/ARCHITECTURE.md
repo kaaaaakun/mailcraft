@@ -39,6 +39,8 @@ Design
 | `src/core/render.ts` | 書き出しの公開窓口(re-export のみ)。実装は `src/core/render/*` |
 | `src/core/render/document.ts` | `renderHtml`: JSON → メール HTML(DOM 不要、Node でも動く)。doctype・`<head>`・外枠テーブル。入力は `normalizeDesign` を通し、text ブロックは常に、Custom HTML ブロックは既定でサニタイズする(`renderHtml(d, { trustedHtml: true })` のときだけ html ブロックを素通し) |
 | `src/core/render/row.ts` | 1 行の HTML。`stackOnMobile` の行は hybrid 列(inline-block の div + Outlook 用ゴーストテーブル)、そうでない行は % 幅の table |
+| `src/core/render/dark.ts` | ダークモード: `dark` 色を持つ要素に生成クラス `mc-dkN` を付け、`<head>` に `@media (prefers-color-scheme:dark)` と `[data-ogsc]`/`[data-ogsb]` の上書きを出す |
+| `src/core/render/report.ts` | `renderHtmlWithReport`: HTML + バイト数 + 警告(Gmail の 102KB クリップ) |
 | `src/core/render/mso.ts` | Outlook(Word エンジン)用の部品: `msoOnly` / `notMso` 条件コメント、`<head>` の `OfficeDocumentSettings`、VML 用の色変換、ボタン幅の見積もり |
 | `src/core/render/block.ts` / `render/blocks/*.ts` | `renderBlockContent`(キャンバスと書き出しで共通)と、ブロック種ごとの HTML(1 種 1 ファイル) |
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式) |
@@ -157,13 +159,17 @@ Design
 ## 書き出し HTML の構造(メールクライアント対策) 📮
 
 ```
-<html lang xmlns:v xmlns:o>                 ← VML / Office 名前空間
+<html lang dir xmlns:v xmlns:o>             ← lang/dir: オプション > design.body > en/ltr。VML / Office 名前空間
 <head>
+  meta color-scheme / supported-color-schemes ← dark 色があれば light dark、無ければ light
   <!--[if mso]> OfficeDocumentSettings: PixelsPerInch=96, AllowPNG    ← 高 DPI の Windows で画像が拡大されない
                 <style> mso-line-height-rule:exactly; font-family(-apple-system 等を除いた stack) <![endif]-->
-  <style> リセット + @media (max-width: 幅+20px) { .mc-col / .mc-img を 100% に } </style>
+  <style> :root{color-scheme} + リセット + @media (max-width: 幅+20px) { .mc-col / .mc-img を 100% に }
+          + (dark 色があれば) @media (prefers-color-scheme:dark){ .mc-dkN{…!important} } [data-ogsc]/[data-ogsb] … </style>
+  [headHtml オプション(信頼できる入力のみ・素通し)]
 <body>
   [プリヘッダー(非表示) + 埋め草文字 &zwnj;&#847;&nbsp;…]           ← 受信箱のプレビューに本文が混ざらない
+  div role=article aria-roledescription=email aria-label=title lang dir ← スクリーンリーダー向け。<html> を捨てるクライアント対策で lang を再掲
   table 100% (背景色)
    └ table.mc-container width=600 (本文背景)
       └ <tr> 行 ─┬ stackOnMobile=true  : hybrid 列(下図)
@@ -201,6 +207,26 @@ Design
 
 - 条件コメント・VML は **レンダラが生成したものだけ**。ユーザー入力(text / html ブロック)のコメントは従来どおり `sanitizeHtml` が除去する(`trustedHtml: true` を除く)。
 - VML に入る値はすべて `esc()` 済み(ラベル・URL・色・フォント)か数値。URL は `safeUrl` を通す(不正なら `#`)。`<head>` の MSO 用 `<style>` に入るフォント名は検証済み + 文字種フィルタ(`msoFontStack`)。
+
+### ダークモード
+
+```
+design JSON の dark 色(任意)          書き出し
+body.dark.backgroundColor   ──▶  <body class="mc-dk0">  ┐
+row.dark.backgroundColor    ──▶  <td class="mc-dk2">     ├─ <head> に
+text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (prefers-color-scheme:dark){ .mc-dk0{background-color:…!important} … }
+                                                               [data-ogsb] .mc-dk0{…}  /  [data-ogsc] .mc-dk3{…}   ← Outlook.com
+```
+
+- 対応: Apple Mail / iOS Mail / Outlook (Mac・iOS・Android) などは `prefers-color-scheme`、Outlook.com / 新 Outlook は `data-ogsc`(文字色)/ `data-ogsb`(背景)。Gmail は `prefers-color-scheme` 非対応で独自に色を反転する(制御不可)。
+- dark 色が 1 つも無いデザインは `color-scheme: light` を宣言するだけ。
+- 色は `normalizeDesign` で `isSafeColor` を通ったものだけ(`;{}<>` を含められない)、クラス名は連番の生成物なので `<style>` を抜けられない。
+- 背景だけ dark にして文字色を指定しないと「暗い背景に暗い文字」になりうる(golden の `dark-mode` の右列が例)。将来の送信前チェック(ロードマップ 2-4)で警告する想定。
+- エディタ UI からはまだ編集できない(デザイン JSON で指定する)。
+
+### 書き出しオプション
+
+`RenderOptions`(`src/core/render/shared.ts`): `title` / `lang` / `dir` / `preheader` / `colorScheme` / `minify` / `headHtml` / `trustedHtml`。詳細は README の Export options。`headHtml` と `trustedHtml` だけは素通しなので、開発者の設定値以外(デザイン作成者・エンドユーザー・LLM 由来の値)を渡さないこと。
 
 ### Outlook での手動確認手順
 

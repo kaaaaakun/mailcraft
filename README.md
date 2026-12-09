@@ -75,7 +75,7 @@ interface EditorOptions {
 interface EditorInstance {
   getDesign(): Design;
   loadDesign(design: Design): void;
-  exportHtml(opts?: { title?: string }): string;
+  exportHtml(opts?: { title?: string; trustedHtml?: boolean }): string; // other Export options pass through at runtime
   undo(): void; redo(): void;
   setTheme(theme: Partial<MailcraftTheme>): void;
   getTheme(): ResolvedTheme;                      // resolved theme incl. derived `vars`, `palette`, `warnings`
@@ -89,7 +89,7 @@ interface EditorInstance {
 }
 ```
 
-Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
+Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `renderHtmlWithReport`, `GMAIL_CLIP_BYTES`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
 
 ## Layout
 
@@ -213,6 +213,36 @@ import { renderHtml, createSampleDesign } from 'mailcraft';   // or: const { ren
 const html = renderHtml(designJson);                          // or renderHtml(createSampleDesign())
 ```
 
+### Export options
+
+`renderHtml(design, options)`. `editor.exportHtml(options)` passes the object through at runtime, but its TypeScript type
+currently only lists `title` / `trustedHtml`; from TypeScript use `renderHtml(editor.getDesign(), options)` for the full
+`RenderOptions` type:
+
+| option | default | |
+| --- | --- | --- |
+| `title` | `''` | `<title>` and the `aria-label` of the email wrapper (use the subject line) |
+| `lang` | `design.body.lang`, else `'en'` | `<html lang>` and the wrapper `lang` (BCP 47; invalid values fall back) |
+| `dir` | `design.body.dir`, else `'ltr'` | `'ltr'`, `'rtl'` or `'auto'` |
+| `preheader` | `design.body.preheader` | hidden inbox preview text (escaped) |
+| `colorScheme` | `'auto'` | `color-scheme` meta: `'auto'` = `'light dark'` if the design has `dark` colors, else `'light'`; or `'light'`, `'light dark'`, `'light only'` |
+| `minify` | `false` | drop the renderer's own newlines / indentation (user content untouched) |
+| `headHtml` | none | extra markup appended to `<head>` verbatim (web-font `<link>`, ESP tags). **Trusted input only, not sanitized** |
+| `trustedHtml` | `false` | emit Custom HTML blocks verbatim (see Security notes) |
+
+`renderHtmlWithReport(design, options)` returns `{ html, bytes, warnings }`; `warnings` contains `{ code: 'gmail-clip' }`
+when the HTML is larger than `GMAIL_CLIP_BYTES` (102KB), above which Gmail clips the message.
+
+### Dark mode
+
+Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, contentBackgroundColor}`,
+`row.dark.backgroundColor`, `text.dark.color`, `heading.dark.color`, `button.dark.{backgroundColor, color}`,
+`divider.dark.color`. They are exported as `!important` overrides in `@media (prefers-color-scheme: dark)` (Apple Mail,
+iOS Mail, Outlook for Mac / iOS / Android, ...) and `[data-ogsc]` / `[data-ogsb]` rules (Outlook.com / new Outlook), and the
+`color-scheme` meta becomes `light dark`. Gmail does not support `prefers-color-scheme` and applies its own color
+inversion. Without dark colors the output only declares `color-scheme: light`. The editor UI does not edit these fields yet
+(set them in the design JSON).
+
 ### Plain `<script>` tag (UMD)
 
 Copy `node_modules/mailcraft/dist/mailcraft.umd.cjs` and `mailcraft.css` to your static assets (rename the script to `.js` if your server does not serve `.cjs` as JavaScript):
@@ -231,7 +261,7 @@ Copy `node_modules/mailcraft/dist/mailcraft.umd.cjs` and `mailcraft.css` to your
 Design JSON is treated as **untrusted input** by the renderer. What happens to each part (all of it runs without a DOM, so it works the same in the browser, Node and workers):
 
 - **Every field is validated before it reaches the output.** Numbers (font sizes, paddings, `widthPercent`, `contentWidth`, ratios, ...) are coerced to finite numbers and clamped; `align` and `level` are allow-listed (`level` is 1 to 3); colors must be hex / `rgb()` / `rgba()` / `hsl()` / `hsla()` / a basic color name / `transparent`; `body.fontFamily` must be a plain font stack (letters, numbers, spaces, commas, quotes, dashes, dots). Invalid values fall back to the defaults instead of being emitted.
-- **Plain-text fields are HTML-escaped** (`heading.text`, `button.text`, `image.alt`, `body.preheader`, the `title` option). **URLs** (`href`, `image.src`) are scheme-allow-listed (`http(s)`, `mailto`, `tel`, `#`, root-relative `/path` (not `//host` or `/\host`), `{{merge_tag}}`; images may also be base64 png/jpeg/gif/webp); `javascript:`, `data:text/html`, SVG data URLs, entity- or whitespace-obfuscated schemes are dropped.
+- **Plain-text fields are HTML-escaped** (`heading.text`, `button.text`, `image.alt`, `body.preheader`, the `title` and `preheader` options). `lang` / `dir` / `colorScheme` are allow-listed. The `headHtml` option is emitted verbatim (developer configuration only). **URLs** (`href`, `image.src`) are scheme-allow-listed (`http(s)`, `mailto`, `tel`, `#`, root-relative `/path` (not `//host` or `/\host`), `{{merge_tag}}`; images may also be base64 png/jpeg/gif/webp); `javascript:`, `data:text/html`, SVG data URLs, entity- or whitespace-obfuscated schemes are dropped.
 - **Rich text (`text` blocks) is always sanitized** with a tag / attribute / CSS-property allow-list, both in the exported HTML and on the editor canvas (same implementation: `sanitizeHtml`). Script, style, svg, math, iframe, forms, event handlers and unsafe URLs are removed.
 - **The Custom HTML (`html`) block is sanitized by default** with a more permissive allow-list that keeps table / layout markup and safe inline styles. The editor canvas always shows the sanitized version. Concretely, the default output **removes**:
   - HTML comments, including Outlook MSO conditional comments (`<!--[if mso]>...<![endif]-->`) together with their content;
@@ -269,6 +299,8 @@ The exported HTML follows the usual "bulletproof" email patterns:
 - **Images** get a pixel `width` attribute computed from the column width (Outlook ignores percentages), `border="0"`,
   `display:block` and a fluid `max-width` style.
 - The preheader is hidden and padded with invisible filler characters so the inbox preview does not pull in body text.
+- `color-scheme` / `supported-color-schemes` meta, optional dark-mode colors (see Dark mode), configurable `lang` / `dir`,
+  and a `role="article"` wrapper with `aria-roledescription="email"` for screen readers.
 
 All conditional comments and VML are generated by the renderer; comments in user HTML are still stripped (see Security notes).
 Golden outputs for several designs are in `tests/golden/__output__/` and screenshots in `docs/images/export/`.

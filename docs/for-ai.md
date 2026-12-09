@@ -27,6 +27,9 @@ and be unique in the design.
 | `contentWidth` | integer | 200 to 1000, default 600 (use 600) |
 | `fontFamily` | string | letters, digits, spaces, commas, quotes, dashes, dots only (max 200 chars). Default is a system sans-serif stack. No `; { } ( ) : / \ < >` |
 | `preheader` | string | plain text (escaped); the inbox preview line |
+| `lang` | string (optional) | BCP 47 tag of the content (`en`, `ja`, `pt-BR`); exported as `<html lang>`, default `en` |
+| `dir` | `"ltr" \| "rtl" \| "auto"` (optional) | text direction, default `ltr` |
+| `dark` | object (optional) | `{ backgroundColor?, contentBackgroundColor? }` colors used in dark mode |
 
 ### Row
 
@@ -37,6 +40,7 @@ and be unique in the design.
 | `backgroundColor` | color or `""` | `""` = transparent |
 | `padding` | `{top,right,bottom,left}` | integers 0 to 200 |
 | `stackOnMobile` | boolean | default true |
+| `dark` | object (optional) | `{ backgroundColor? }` used in dark mode |
 
 ### Blocks
 
@@ -51,6 +55,10 @@ All blocks accept `id` and `padding` (`{top,right,bottom,left}`, integers 0 to 2
 | `divider` | `color`, `thickness` 1-50 |
 | `spacer` | `height` 0-600 |
 | `html` | `html` (custom markup; sanitized by default, see below) |
+
+Optional dark-mode colors (all optional): `text.dark.color`, `heading.dark.color`, `button.dark.backgroundColor`,
+`button.dark.color`, `divider.dark.color`. If you set dark backgrounds (`body.dark`, `row.dark`), also set dark text colors
+on the blocks inside, otherwise dark text may end up on a dark background.
 
 **Colors** must be `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()/rgba()/hsl()/hsla()`, `transparent`, or a basic
 CSS color name (black, white, red, green, blue, gray, ...). Anything else (including `var()`, `url()`, or text with `;`)

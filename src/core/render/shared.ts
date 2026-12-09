@@ -1,7 +1,27 @@
 import type { Padding } from '../types.js';
+import type { DarkSink } from './dark.js';
 
 export interface RenderOptions {
+  /** `<title>` and the `aria-label` of the email wrapper (use the subject line). Default ''. */
   title?: string;
+  /** `<html lang>`: BCP 47 tag. Default `design.body.lang`, else "en". Invalid values fall back to the default. */
+  lang?: string;
+  /** Text direction (`<html dir>`). Default `design.body.dir`, else "ltr". */
+  dir?: 'ltr' | 'rtl' | 'auto';
+  /** Overrides `design.body.preheader` (hidden inbox preview text). */
+  preheader?: string;
+  /**
+   * `color-scheme` / `supported-color-schemes` meta. "auto" (default): "light dark" when the design has any `dark`
+   * colors, otherwise "light" (the client should keep the designed colors). "light only" asks clients not to recolor.
+   */
+  colorScheme?: 'auto' | 'light' | 'light dark' | 'light only';
+  /** Remove the newlines / indentation the renderer adds between its own tags (user content is not touched). Default false. */
+  minify?: boolean;
+  /**
+   * Extra markup appended to `<head>` verbatim (e.g. a web-font `<link>` or ESP-specific tags). **Trusted input only**:
+   * it is not sanitized. Never pass data that comes from design authors, end users or an LLM.
+   */
+  headHtml?: string;
   /**
    * Skip sanitization of the custom `html` block only (text blocks are always sanitized). Default false.
    * Enable it only when every design author is trusted: the block is then emitted verbatim.
@@ -18,6 +38,8 @@ export interface ExportCtx {
   width: number;
   /** Validated body font stack. */
   fontFamily: string;
+  /** Collects dark-mode overrides (export only). */
+  dark: DarkSink;
 }
 
 export const paddingCss = (p: Padding) => `${p.top}px ${p.right}px ${p.bottom}px ${p.left}px`;
