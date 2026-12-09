@@ -39,6 +39,7 @@ Design
 | `src/core/render.ts` | 書き出しの公開窓口(re-export のみ)。実装は `src/core/render/*` |
 | `src/core/render/document.ts` | `renderHtml`: JSON → メール HTML(DOM 不要、Node でも動く)。doctype・`<head>`・外枠テーブル。入力は `normalizeDesign` を通し、text ブロックは常に、Custom HTML ブロックは既定でサニタイズする(`renderHtml(d, { trustedHtml: true })` のときだけ html ブロックを素通し) |
 | `src/core/render/row.ts` | 1 行の HTML。`stackOnMobile` の行は hybrid 列(inline-block の div + Outlook 用ゴーストテーブル)、そうでない行は % 幅の table |
+| `src/core/render/plaintext.ts` | `renderPlainText`: JSON → マルチパート用の text/plain(行・列を直列化、見出しの下線、リンクは `text (url)` か脚注、ボタンは `[ラベル] url`、CJK 対応の折り返し) |
 | `src/core/render/mso.ts` | Outlook(Word エンジン)用の部品: `msoOnly` / `notMso` 条件コメント、`<head>` の `OfficeDocumentSettings`、VML 用の色変換、ボタン幅の見積もり |
 | `src/core/render/block.ts` / `render/blocks/*.ts` | `renderBlockContent`(キャンバスと書き出しで共通)と、ブロック種ごとの HTML(1 種 1 ファイル) |
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式) |
@@ -249,6 +250,21 @@ Design
 2. Litmus / Email on Acid などのプレビューサービス、または Outlook 2016/2019/365 (Windows) に HTML を送る(例: ESP のテスト送信)。
 3. 確認項目: 列が横並びのまま崩れない / 画像が列からはみ出さない / ボタンが角丸の塗りで、全体がクリックできる / 120 DPI 環境で画像や列幅が拡大されない / 行間が詰まりすぎない。
 4. 新しい Outlook (Windows, Chromium 系) と Outlook.com は条件コメントを使わず通常の HTML ボタン・div 列で表示される。
+
+## プレーンテキスト版 (`renderPlainText`) 📝
+
+```
+Design ─▶ normalizeDesign ─▶ 行 → 列 → ブロックの順に直列化(左の列が先)
+   heading  ─▶ 本文 + 下線 (h1 "===", h2/h3 "---")
+   text/html ─▶ sanitizeHtml(書き出しと同じ allow-list)─▶ 簡易トークナイザで段落に分解
+                 p/div → 段落、<br> → 改行、ul/ol → "- " / "1. "、blockquote → "> "、tr → "A | B"、<a> → "text (url)" か "text [1]"
+   button   ─▶ "[ラベル] url"     image ─▶ "[alt]"(リンクがあれば URL も)     divider ─▶ "-----"
+   ─▶ 折り返し(既定 78 桁、CJK は 2 桁と数える。URL・{{merge_tag}} は分割しない。和文は文字間で折り、
+      「、。」」や小書きの仮名(っ ゃ …)を行頭に置かない)
+```
+
+- text/plain は HTML として描画されないので、見出しやボタンのラベルに `<` などが含まれていてもそのまま出す(エスケープしない)。text / html ブロックは書き出しと同じサニタイザを通すので、`<script>` / `<style>` の中身は出ない。
+- golden: `tests/golden/__plaintext__/*.txt`(`tests/plaintext.test.ts`)。fixture は明示リストで指定している(HTML 用 fixture を追加しても .txt が無くて落ちることはない)。
 
 ## 検証方法 🧪
 

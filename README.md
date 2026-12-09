@@ -214,6 +214,31 @@ import { renderHtml, createSampleDesign } from 'mailcraft';   // or: const { ren
 const html = renderHtml(designJson);                          // or renderHtml(createSampleDesign())
 ```
 
+### Plain-text version (multipart)
+
+`renderPlainText(design, options)` returns a `text/plain` alternative for `multipart/alternative` emails (no DOM needed):
+
+```js
+import { renderHtml, renderPlainText } from 'mailcraft';
+const html = renderHtml(design);
+const text = renderPlainText(design, { width: 78, links: 'inline' });
+// e.g. nodemailer: transporter.sendMail({ html, text, ... })
+```
+
+Rows and columns are linearized; headings are underlined (`===` / `---`); rich text and Custom HTML are sanitized first,
+then paragraphs, lists (`- ` / `1. `), quotes (`> `), table rows (`A | B`) and `<br>` are kept; links become
+`text (url)` (or footnotes `text [1]`); buttons become `[Label] url`; images their `[alt]`; `{{merge_tags}}` pass through.
+Lines are wrapped at `width` display columns (CJK = 2, Japanese is broken between characters but never before `、。」`
+or small kana) and URLs / merge tags are never split.
+
+| option | default | |
+| --- | --- | --- |
+| `width` | `78` | wrap column; `0` disables wrapping |
+| `links` | `'inline'` | `'inline'` = `text (url)`, `'footnotes'` = `text [1]` + numbered list at the end |
+| `headings` | `'underline'` | `'underline'`, `'uppercase'` or `'plain'` |
+| `includePreheader` | `false` | put the preheader at the top |
+| `newline` | `'\n'` | or `'\r\n'` |
+
 ### Plain `<script>` tag (UMD)
 
 Copy `node_modules/mailcraft/dist/mailcraft.umd.cjs` and `mailcraft.css` to your static assets (rename the script to `.js` if your server does not serve `.cjs` as JavaScript):
