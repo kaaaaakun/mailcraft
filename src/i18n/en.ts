@@ -90,7 +90,7 @@ export const en = {
   fontSerif: 'Serif',
   fontMono: 'Monospace',
   fontJapanese: 'Japanese (Gothic)',
-  htmlWarning: 'Rendered as-is in the exported email. Use trusted content only.',
+  htmlWarning: 'Sanitized on export: <style>, class/id, comments (incl. Outlook [if mso] blocks), scripts and unsafe or relative URLs (cid:, *|MERGE|*) are removed. Only tables, basic tags, safe inline styles and {{merge_tags}} are kept.',
   // rich text
   bold: 'Bold',
   italic: 'Italic',
