@@ -74,9 +74,18 @@ const segmenter: Segmenter | null = (() => {
     return null;
   }
 })();
+/**
+ * Code points that can join a neighbor into one grapheme cluster (UAX #29): combining / spacing marks and variation
+ * selectors (\p{M}), format characters incl. ZWJ (\p{Cf}), emoji and skin-tone modifiers, regional indicators, conjoining
+ * Hangul jamo, Thai / Lao SARA AM, the Prepend / Extend letters outside \p{M} (Malayalam dot reph, halfwidth kana voiced
+ * marks, the Brahmic scripts of U+11000-11FFF, Kirat Rai) and CR (CR LF). Without any of them every code point is its
+ * own cluster, so the (slow) Intl.Segmenter is skipped: plain CJK / kana / precomposed Hangul / accented Latin text
+ * (issue #33). Checked against Intl.Segmenter for every code point (tests/plaintext-perf.test.ts).
+ */
+const CLUSTERING = /[\p{M}\p{Cf}\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u1100-\u11ff\ua960-\ua97f\ud7b0-\ud7ff\u0e33\u0eb3\u0d4e\uff9e\uff9f\u{11000}-\u{11fff}\u{16d40}-\u{16d7f}\r]/u;
 /** User-perceived characters: grapheme clusters via Intl.Segmenter, code points as a fallback (which only over-counts). */
 function graphemes(s: string): string[] {
-  if (!segmenter || /^[\x00-\x7f]*$/.test(s)) return [...s];
+  if (!segmenter || /^[\x00-\x7f]*$/.test(s) || !CLUSTERING.test(s)) return [...s];
   const out: string[] = [];
   for (const x of segmenter.segment(s)) out.push(x.segment);
   return out;
@@ -196,7 +205,7 @@ const VOID_TAGS = new Set(['br', 'img', 'hr', 'wbr']);
  * (the usual preheader / "mobile only" tricks). `hidden`, `aria-hidden` and `mso-hide` never get here: the sanitizer
  * removes them before conversion.
  */
-const HIDDEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|opacity\s*:\s*0*\.?0*(?:%)?|max-(?:height|width)\s*:\s*0+(?:\.0*)?(?:px|em|rem|%)?)\s*(?:!important\s*)?(?:;|$)/i;
+const HIDDEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|opacity\s*:\s*0*(?:\.0*)?(?:%)?|max-(?:height|width)\s*:\s*0+(?:\.0*)?(?:px|em|rem|%)?)\s*(?:!important\s*)?(?:;|$)/i;
 /** Invisible filler (ZWNJ, ZWSP, word joiner, BOM, CGJ, soft hyphen), e.g. `&zwnj;&nbsp;` preheader padding. ZWJ is kept (emoji). */
 const FILLER = /[​‌⁠﻿͏­]/g;
 

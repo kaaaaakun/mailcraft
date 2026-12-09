@@ -8,8 +8,9 @@
  * issues first). Paths refer to `normalizeDesign(design)`, which is the design itself for any design the editor produced.
  */
 import { AUDIT_BLOCK_NAMES, AUDIT_MESSAGES, type AuditCode } from './audit-messages.js';
-import { contrastRatio, over, parseColorAlpha, relativeLuminance, toHex, type RGBA } from './color.js';
+import { contrastRatio, over, parseColorAlpha, toHex, type RGBA } from './color.js';
 import { createBlock } from './defaults.js';
+import { backdrops, darkDefaults, rowBackdrop } from './render/dark.js';
 import { renderHtmlWithReport, GMAIL_CLIP_BYTES } from './render/report.js';
 import type { RenderOptions } from './render/shared.js';
 import { safeImgSrc, safeUrl } from './safe.js';
@@ -106,7 +107,19 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'block-unknown': 'warning',
 };
 
-const UNSUB_HREF = /unsub|opt-?out|optout|remove-?me|\{\{\s*[^}]*unsubscribe|\*\|unsub\|\*|%%?unsubscribe|\[unsubscribe\]|preferences|subscription/i;
+/**
+ * Unsubscribe / preference-center links by href. "preferences" / "subscription" count only as a whole path / query
+ * segment (`/preferences`, `/email-preferences`, `?page=preference-center`) or as "manage subscription(s)" /
+ * "subscription settings": a product link such as `/subscription-box` is not an unsubscribe link (issue #32).
+ */
+const UNSUB_HREF = new RegExp(
+  [
+    'unsub', 'opt-?out', 'optout', 'remove-?me', '\\{\\{\\s*[^}]*unsubscribe', '\\*\\|unsub\\|\\*', '%%?unsubscribe', '\\[unsubscribe\\]',
+    '(?:^|[/?&=#.])(?:(?:e-?mail|mail|notification|subscription|communication)[-_]?)?preferences?(?:[-_]?(?:cent(?:er|re)|settings))?(?:$|[/?&=#.])',
+    'manage[-_]?subscriptions?', 'subscriptions?[-_/]?(?:preferences?|settings|cent(?:er|re)|manage(?:ment)?)(?:$|[/?&=#.])',
+  ].join('|'),
+  'i',
+);
 const UNSUB_TEXT = new RegExp(
   [
     'unsubscribe', 'opt[\\s-]?out', '(?:manage|update|change|edit) (?:your )?(?:email |mail |subscription |notification )?(?:preferences|subscriptions?|settings)',
@@ -135,7 +148,12 @@ const hrefOf = (attrs: string): string | null => {
  * the sanitizer removed (`*|UNSUB|*`, `%%...%%`, `javascript:`) can be reported with what was written.
  */
 function anchors(raw: string, sanitized: string): Anchor[] {
-  const rawHrefs = [...raw.matchAll(/<a\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)].map((m) => hrefOf(m[1]));
+  // Raw markup the sanitizer drops together with its content (DROP_WITH_CONTENT in sanitize-html.ts, and comments
+  // incl. MSO ones) is skipped so that the raw `<a>` list lines up with the sanitized one (issue #32: `'<a'` inside a
+  // <script> of a Custom HTML block). An unclosed element runs to the end, as in the sanitizer; the `|$` also keeps
+  // this linear (without it every unclosed `<script>` rescans the rest of the input).
+  const visible = raw.replace(/<(script|style|iframe|object|embed|applet|noscript|template|svg|math|title|textarea|xmp|noembed|noframes|frameset|select|datalist)\b[\s\S]*?(?:<\/\1\s*>|$)|<!--[\s\S]*?(?:-->|$)/gi, ' ');
+  const rawHrefs = [...visible.matchAll(/<a\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)].map((m) => hrefOf(m[1]));
   const out: Anchor[] = [];
   const list = [...sanitized.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
   list.forEach((m, i) => {
@@ -255,15 +273,9 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
 
   // ---- colors ---------------------------------------------------------------------------------------------------
   const col = (c: string | undefined) => (c ? parseColorAlpha(c) : null);
-  const pageLight = over(col(d.body.backgroundColor) ?? WHITE, WHITE);
-  const contentLight = over(col(d.body.contentBackgroundColor) ?? WHITE, pageLight);
-  const pageDark = over(col(d.body.dark?.backgroundColor) ?? pageLight, WHITE);
-  const contentDark = d.body.dark?.contentBackgroundColor ? over(col(d.body.dark.contentBackgroundColor)!, pageDark) : contentLight;
-  const rowBg = (row: Row, dark: boolean): RGBA => {
-    const base = dark ? contentDark : contentLight;
-    const c = dark ? col(row.dark?.backgroundColor) ?? col(row.backgroundColor) : col(row.backgroundColor);
-    return c ? over(c, base) : base;
-  };
+  // Painted backgrounds, computed exactly as renderHtml does (render/dark.ts).
+  const { contentLight, contentDark } = backdrops(d.body);
+  const rowBg = (row: Row, dark: boolean): RGBA => rowBackdrop(row, dark ? contentDark : contentLight, dark);
 
   const checkContrast = (code: 'contrast-low' | 'dark-contrast-low', fg: RGBA | null, bg: RGBA, large: boolean, path: string, ids: Record<string, string>) => {
     if (!fg) return;
@@ -387,8 +399,12 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
             const { html, text, links } = clean.get(b)!;
             if (isPlaceholder('html', text)) add('default-text', path, { block: blockName('html'), text }, ids);
             linkChecks(links);
-            // In dark mode the exporter pins uncolored text to black (readable on light backgrounds only).
-            if (darkOn && text && !/(?:^|[;"\s])color\s*:/i.test(html) && relativeLuminance(bgD) < 0.18) add('dark-html-uncolored', path, { bg: toHex(bgD) }, ids);
+            // Uncolored text inherits the dark-mode default of its row / content area (darkDefaults, as renderHtml).
+            if (darkOn && text && !/(?:^|[;"\s])color\s*:/i.test(html)) {
+              const fg = over(col(darkDefaults(d.body, bgD).text)!, bgD);
+              const ratio = contrastRatio(fg, bgD);
+              if (ratio < 4.5) add('dark-html-uncolored', path, { fg: toHex(fg), bg: toHex(bgD), ratio: round2(ratio) }, ids);
+            }
             break;
           }
           case 'divider':

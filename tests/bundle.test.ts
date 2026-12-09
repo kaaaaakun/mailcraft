@@ -36,11 +36,15 @@ describe('bundle size: starter templates tree-shake', () => {
   // comments. The registry (PR #39) adds about 0.9 KB (37,951 B raw / 37,616 B stripped, +2.4% / +2.6%) for the
   // definition objects and lookups; the tolerance is +3%. Raise the baseline only on purpose (a renderer feature), never
   // because editor-only data (panel declarations, schema text) leaked in. Re-measure the baseline when bumping the bundler.
-  // Re-based on purpose for a renderer feature (Phase 3 custom blocks, feat/custom-blocks): main d2460c6 measured
-  // 37,616 B stripped; keeping plugin blocks in normalizeDesign (never dropping them) and dispatching `{ blocks }` to the
-  // registry adds 472 B (38,088 B). The plugin machinery itself (`defineBlocks`, helpers, icon parser) is NOT in this
-  // bundle (checked below).
-  const RENDER_ONLY_BASELINE = 37_616;
+  // Raised on purpose:
+  //   +4,693 B  issue #23 (dark-mode defaults for uncolored text / links, body.dark.color): main a34ebea 37,616 B →
+  //             42,309 B stripped. The renderer now decides "dark" from the painted (composited) luminance of the
+  //             content / row backgrounds, like auditDesign, so it needs the CSS color parser (src/core/color.ts,
+  //             ~3.5 KB of it: hex / rgb() / hsl() / named colors) plus the shared helpers in render/dark.ts (PR #54).
+  //   +472 B    Phase 3 custom blocks (feat/custom-blocks): normalizeDesign keeps plugin blocks ("vendor/name") instead
+  //             of dropping them, and the renderer dispatches them to `opts.blocks`. The plugin machinery itself
+  //             (`defineBlocks`, ctx helpers, icon parser) is NOT in this bundle (checked below).
+  const RENDER_ONLY_BASELINE = 36_657 + 4_693 + 472;
   const TOLERANCE = 1.03;
   it(`renderHtml only: at most main + 3% (${Math.floor(RENDER_ONLY_BASELINE * TOLERANCE)} bytes without path comments)`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

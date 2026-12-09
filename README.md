@@ -262,7 +262,8 @@ or small kana) and URLs / merge tags are never split.
 Content hidden in the HTML version (`display:none`, `opacity:0`, `max-height:0`, e.g. preheader padding or
 "mobile only" duplicates) and invisible filler characters (`&zwnj;`, `&#847;`, soft hyphens) are left out. List items
 keep their bullet / number (`<ol start>` / `type` are honored) even when they contain paragraphs, and table cells stay on
-one line. Conversion is linear in the input size, so large designs are safe to convert on a server.
+one line. Conversion is linear in the input size (no backtracking-prone patterns; grapheme segmentation only for
+tokens that contain combining characters, emoji or flags), so large designs are safe to convert on a server.
 
 ### Export options
 
@@ -286,7 +287,7 @@ when the HTML is larger than `GMAIL_CLIP_BYTES` (102KB), above which Gmail clips
 
 ### Dark mode
 
-Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, contentBackgroundColor}`,
+Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, contentBackgroundColor, color}`,
 `row.dark.backgroundColor`, `text.dark.color`, `heading.dark.color`, `button.dark.{backgroundColor, color}`,
 `divider.dark.color`.
 
@@ -300,7 +301,12 @@ Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, conten
   best effort. Gmail does not support `prefers-color-scheme` and applies its own color inversion.
 - **Uncolored text.** When dark support is declared, clients switch their default text / link colors to light ones. The
   exporter therefore pins the light defaults (`color:#000000` on the wrapper, `#0000ee` for links), so text without a
-  color (e.g. in Custom HTML) stays readable on light backgrounds. On a dark background, give such blocks a dark color.
+  color (e.g. in Custom HTML) stays readable on light backgrounds. In dark mode the exporter computes the painted
+  background (dark colors composited over the page, as a client paints them): where the content area is actually dark
+  (relative luminance < 0.18), uncolored text becomes `#ffffff` (or `body.dark.color`) and uncolored links `#8ab4f8`.
+  A row on the other side (a light row in dark content, a dark row in a light card) gets its own defaults, so a light
+  card or row stays black-on-light. Links with their own inline color keep it. The `dark-html-uncolored` check uses the
+  same computation and reports Custom HTML whose inherited color has less than 4.5:1 (e.g. a too-dark `body.dark.color`).
 - **Limits.** `text.dark.color` / `heading.dark.color` set the color of the block element only. Elements inside rich text
   that have their own inline color (`<a style="color:…">`, `<span style="color:…">`, e.g. an "Unsubscribe" link) keep
   their light-mode color in dark mode. The VML button (Outlook for Windows) has no dark colors. The editor UI does not
@@ -369,7 +375,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `subject-missing` / `subject-long` | warning / info | only when `subject` (or `renderOptions.title`) is passed; > 60 characters |
 | `preheader-missing` / `preheader-long` | warning / info | empty; > 140 characters |
 | `size-gmail-clip` / `size-near-clip` | error / warning | exported HTML > 102KB (Gmail clips) / > 80KB |
-| `unsubscribe-missing` | warning | no link whose URL or text looks like an unsubscribe link (`{{unsubscribe_url}}`, `*\|UNSUB\|*`, "Unsubscribe", "配信停止", ...) |
+| `unsubscribe-missing` | warning | no link whose URL or text looks like an unsubscribe link (`{{unsubscribe_url}}`, `*\|UNSUB\|*`, "Unsubscribe", "配信停止", ...). In a URL, "preferences" / "subscription" count only as a preference-center path (`/preferences`, `/email-preferences`, `/manage-subscription`), not e.g. `/subscription-box` |
 | `all-images` | warning | images but fewer than 50 visible characters |
 | `image-src-missing` | error | invalid / missing `src` (the image is dropped from the export) |
 | `image-alt-missing` / `image-link-alt-missing` | info / error | no `alt`: fine for a purely decorative image (`alt=""`), but a linked image then has no accessible name |
@@ -383,7 +389,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `contrast-low` | warning (error < 2:1) | WCAG 2.x contrast of text / heading / button label against its background (4.5:1, 3:1 for large text) |
 | `font-small` | info (warning < 12px) | font size < 14px |
 | `dark-contrast-low` | warning | dark mode on: low contrast with the dark-mode colors |
-| `dark-html-uncolored` | warning | dark mode on: Custom HTML without its own color on a dark background (the exporter keeps it black) |
+| `dark-html-uncolored` | warning | dark mode on: Custom HTML without its own color has low contrast (< 4.5:1) in dark mode (inherited `#000000`, `#ffffff` or `body.dark.color` on the row's dark background) |
 | `dark-ignored` | info | dark-mode colors that are not used (no dark body background, or `colorScheme: 'light'`) |
 
 Options: `locale` (`'en'` / `'ja'`), `messages` (override templates by code, `{param}` placeholders), `subject`,
@@ -539,7 +545,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 
 **Block / row clipboard.** Copy writes a versioned JSON envelope to the system clipboard as `text/plain`: `{"mailcraft":1,"kind":"block"|"row","data":<Block|Row>}`. Pasting treats the clipboard as untrusted input: texts over 16 MB are refused, the item goes through `validateDesign` (unknown block types are rejected, values are clamped / allow-listed), text and Custom HTML markup are sanitized again at paste time (so even `exportHtml({ trustedHtml: true })` never ships script from someone else's clipboard), and every id is regenerated. Note that this re-sanitizing is lossy for a Custom HTML block that relies on `trustedHtml`: whatever the `html` profile removes (Outlook `<!--[if mso]>` comments, `<style>`, `class` / `id`, …) is gone from the pasted copy. `Ctrl/Cmd+D` (and the toolbar's Duplicate) copies the block verbatim within the same editor, so use it to duplicate such blocks. Malformed data, unknown types, a newer envelope version or oversized input show an error notice and change nothing; ordinary text is ignored (screen readers hear "Nothing to paste"). The native `copy` / `cut` / `paste` events are used first (no permission prompt); when a browser fires none (e.g. Safari with nothing selected), the async Clipboard API is tried, and when that is unavailable or denied an in-memory clipboard shared by the editors on the page is used.
 
-Moves, additions, deletions, copies and pastes are announced through an `aria-live` region (localized). Image uploads accept PNG, JPEG, GIF and WebP up to `maxImageBytes` (default 5 MB, checked before `imageUploader` runs); rejections and uploader errors (including a returned URL that is not a safe image source, e.g. `javascript:` or an SVG data URL) are shown inline in the properties panel for panel uploads, and as an editor notice (`role="alert"`, closes after 8 s or via its × button) for files dropped from the OS.
+Moves, additions, deletions, copies and pastes are announced through an `aria-live` region (localized). Image uploads accept PNG, JPEG, GIF and WebP up to `maxImageBytes` (default 5 MB, checked before `imageUploader` runs; the type check uses the browser-reported MIME type, or the extension when it is empty, not the file contents, so your upload server should verify the magic bytes); rejections and uploader errors (including a returned URL that is not a safe image source, e.g. `javascript:` or an SVG data URL) are shown inline in the properties panel for panel uploads, and as an editor notice (`role="alert"`, closes after 8 s or via its × button) for files dropped from the OS.
 
 ### List view and breadcrumb
 
