@@ -210,6 +210,8 @@ Output is table-based with inline styles and a small `@media` block for mobile s
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works.
 
+Design direction (owner decisions vs. pending recommendations from the design issues): [docs/REQUIREMENTS-design.md](docs/REQUIREMENTS-design.md) (Japanese).
+
 ## License
 
 Mailcraft is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`). It is source-available, not open source in the OSI sense.
