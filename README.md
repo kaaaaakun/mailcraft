@@ -368,10 +368,23 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
 | `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |
 | `Alt+Up` / `Alt+Down` | Move the selected block (within its column) or row up / down. Same focus rule as `Delete`; not while editing text or in form fields (there `Option+Up/Down` keeps its native caret movement) |
-| Sidebar tabs: `Left`/`Right` (or `Up`/`Down`), `Home`, `End` | Switch between Content and Rows |
+| Sidebar tabs: `Left`/`Right` (or `Up`/`Down`), `Home`, `End` | Switch between Content, Rows and List view |
+| List view (tree): `Up` / `Down`, `Home` / `End` | Move focus between visible rows, columns and blocks (focus only; the selection does not change) |
+| List view: `Right` / `Left` | Expand a closed node / go to its first child; collapse an open node / go to its parent |
+| List view: `Enter` / `Space` | Select the row or block on the canvas (focus stays in the tree); on a column, expand / collapse it |
+| List view: `Alt+Shift+Up` / `Alt+Shift+Down` | Move the focused row, or block within its column, up / down (one undo step; nothing at the edge) |
+| List view: `Esc` | Deselect without leaving the tree; in the compact layout, close the list view overlay |
 | Number fields: `Up`/`Down`, `Shift+Up`/`Down` | Step by 1 step / 10 steps; the value is clamped on blur or `Enter` |
 
 Moves, additions and deletions are announced through an `aria-live` region (localized). Image uploads accept PNG, JPEG, GIF and WebP up to `maxImageBytes` (default 5 MB, checked before `imageUploader` runs); rejections and uploader errors (including a returned URL that is not a safe image source, e.g. `javascript:` or an SVG data URL) are shown inline in the properties panel for panel uploads, and as an editor notice (`role="alert"`, closes after 8 s or via its × button) for files dropped from the OS.
+
+### List view and breadcrumb
+
+The left sidebar has a third tab, **List view**: an outline of the email as a tree of rows → columns → blocks, each with its icon and a readable name (block type plus the first words of its content, e.g. `Text: Welcome to…`; names are plain text, markup is never rendered). Clicking a node (or `Enter`) selects it on the canvas and scrolls it into view; selecting on the canvas highlights the node, expands its parents and scrolls the tree to it. Rows and blocks can be dragged within the tree (blocks also into another column or an empty column; a tree drag can also be dropped on the canvas), or moved with `Alt+Shift+Up/Down`; every move is one undo step. Nodes can be collapsed and expanded.
+
+Under the canvas a status bar shows the selection path, `Body › Row 2 › Column 1 › Button`. `Body`, `Row n` and the block crumb select that level; the column crumb is informational (columns have no settings of their own, they belong to the row). The status bar is hidden in preview.
+
+In the wide layout the list view uses the sidebar width. In the compact layout (icon rail) it opens as an overlay next to the rail, so the canvas keeps its width; close it with its × button, `Esc` or another tab. In the stacked layout it is a short, independently scrolling tree in the top strip.
 
 ## Email client compatibility
 

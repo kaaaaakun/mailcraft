@@ -1,21 +1,35 @@
 import { h } from './dom.js';
 import { icon, type IconName } from './icons.js';
 import type { Palette } from './palette.js';
+import type { ListView } from './list-view.js';
 import type { EditorCtx } from './context.js';
 
-type Tab = 'content' | 'rows';
+type Tab = 'content' | 'rows' | 'list';
 
-/** Left sidebar: the "add" tools (content tiles / row layouts) behind WAI-ARIA tabs. Independent of the selection. */
-export function createSidebar(ctx: EditorCtx, deps: { palette: Palette }) {
+/**
+ * Left sidebar behind WAI-ARIA tabs: the "add" tools (content tiles / row layouts, independent of the selection) and the
+ * list view (outline of the email, list-view.ts). In the compact layout the list view opens as an overlay next to the icon rail
+ * (styles/list-view.css) so the canvas keeps its width; it has a close button and closes on Escape.
+ */
+export function createSidebar(ctx: EditorCtx, deps: { palette: Palette; listView: Pick<ListView, 'el' | 'render'> }) {
   const { t } = ctx;
   const { sidebar } = ctx.dom;
   const { renderContentTab, renderRowsTab } = deps.palette;
   let tab: Tab = 'content';
 
+  const selectTab = (k: Tab) => { tab = k; render(); sidebar.querySelector<HTMLElement>(`[data-tab="${k}"]`)?.focus(); };
+
+  function listPanel() {
+    const close = h('button', { type: 'button', class: 'mc-lv-close', title: t('lvClose'), 'aria-label': t('lvClose'), 'on:click': () => selectTab('content') }, '×');
+    const title = h('strong', { class: 'mc-lv-head-title' });
+    title.textContent = t('tabListView');
+    return h('div', { class: 'mc-panel-inner mc-lv-panel' }, h('div', { class: 'mc-lv-head' }, title, close), deps.listView.el);
+  }
+
   function render() {
-    sidebar.setAttribute('aria-label', t('sidebarLabel'));
-    const tabs: [Tab, IconName, string][] = [['content', 'sparkle', t('tabContent')], ['rows', 'rows', t('tabRows')]];
-    const selectTab = (k: Tab) => { tab = k; render(); sidebar.querySelector<HTMLElement>(`[data-tab="${k}"]`)?.focus(); };
+    sidebar.setAttribute('aria-label', t(tab === 'list' ? 'tabListView' : 'sidebarLabel'));
+    sidebar.dataset.activeTab = tab;
+    const tabs: [Tab, IconName, string][] = [['content', 'sparkle', t('tabContent')], ['rows', 'rows', t('tabRows')], ['list', 'ul', t('tabListView')]];
     sidebar.replaceChildren(
       h('div', { class: 'mc-tabs', role: 'tablist', 'aria-orientation': 'horizontal' }, ...tabs.map(([k, ic, label], i) =>
         h('button', {
@@ -30,9 +44,21 @@ export function createSidebar(ctx: EditorCtx, deps: { palette: Palette }) {
             selectTab(tabs[to][0]);
           },
         }, icon(ic, 20), h('span', {}, label)))),
-      h('div', { class: 'mc-panel-scroll', role: 'tabpanel', 'aria-label': tabs.find(([k]) => k === tab)![2] }, tab === 'content' ? renderContentTab() : renderRowsTab()));
+      h('div', { class: 'mc-panel-scroll', role: 'tabpanel', 'aria-label': tabs.find(([k]) => k === tab)![2] },
+        tab === 'content' ? renderContentTab() : tab === 'rows' ? renderRowsTab() : listPanel()));
+    if (tab === 'list') deps.listView.render();
   }
 
-  return { render };
+  /** Close the list view (compact overlay): back to the Content tab, focus on the List view tab. */
+  function closeList() {
+    tab = 'content';
+    render();
+    sidebar.querySelector<HTMLElement>('[data-tab="list"]')?.focus();
+  }
+
+  /** Re-render the list view if its tab is open (called after every design / selection change). */
+  const renderList = () => { if (tab === 'list') deps.listView.render(); };
+
+  return { render, renderList, closeList };
 }
 export type Sidebar = ReturnType<typeof createSidebar>;
