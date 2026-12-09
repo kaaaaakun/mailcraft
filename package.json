@@ -26,6 +26,16 @@
         "default": "./dist/mailcraft.umd.cjs"
       }
     },
+    "./templates": {
+      "import": {
+        "types": "./dist/templates/index.d.ts",
+        "default": "./dist/templates.js"
+      },
+      "require": {
+        "types": "./dist/templates/index.d.ts",
+        "default": "./dist/templates.cjs"
+      }
+    },
     "./style.css": "./dist/mailcraft.css",
     "./dist/mailcraft.css": "./dist/mailcraft.css",
     "./package.json": "./package.json"
@@ -41,7 +51,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:lib": "vite build --mode lib && tsc -p tsconfig.build.json",
+    "build:lib": "vite build --mode lib && vite build --mode lib-templates && tsc -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "prepare": "npm run build:lib"

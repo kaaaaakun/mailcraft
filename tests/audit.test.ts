@@ -7,7 +7,8 @@ import { AUDIT_CODES, auditDesign, countAuditIssues, type AuditIssue, type Audit
 import { AUDIT_MESSAGES } from '../src/core/audit-messages';
 import { contrastRatio, parseColor, parseColorAlpha } from '../src/core/color';
 import * as editorColor from '../src/editor/color';
-import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
+import { createBlock, createDesign, createRow } from '../src/core/defaults';
+import { createSampleDesign } from '../src/templates/sample';
 import type { Block, Design } from '../src/core/types';
 import { HOSTILE } from './helpers/hostile';
 
