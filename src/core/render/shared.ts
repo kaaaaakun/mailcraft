@@ -9,6 +9,17 @@ export interface RenderOptions {
   trustedHtml?: boolean;
 }
 
+/**
+ * Extra context the exporter passes to block renderers (the editor canvas does not have it, and then gets the
+ * plain markup). Enables the email-client specific output: pixel widths for images, VML buttons for Outlook ...
+ */
+export interface ExportCtx {
+  /** Width in px available to the block (column width minus the block's horizontal padding). */
+  width: number;
+  /** Validated body font stack. */
+  fontFamily: string;
+}
+
 export const paddingCss = (p: Padding) => `${p.top}px ${p.right}px ${p.bottom}px ${p.left}px`;
 
 /** Round to 2 decimals (column width percentages). */

@@ -38,7 +38,8 @@ Design
 | `src/core/ops.ts` | 移動・複製・削除などの純粋関数(テスト容易) |
 | `src/core/render.ts` | 書き出しの公開窓口(re-export のみ)。実装は `src/core/render/*` |
 | `src/core/render/document.ts` | `renderHtml`: JSON → メール HTML(DOM 不要、Node でも動く)。doctype・`<head>`・外枠テーブル。入力は `normalizeDesign` を通し、text ブロックは常に、Custom HTML ブロックは既定でサニタイズする(`renderHtml(d, { trustedHtml: true })` のときだけ html ブロックを素通し) |
-| `src/core/render/row.ts` | 1 行(列のテーブル)の HTML |
+| `src/core/render/row.ts` | 1 行の HTML。`stackOnMobile` の行は hybrid 列(inline-block の div + Outlook 用ゴーストテーブル)、そうでない行は % 幅の table |
+| `src/core/render/mso.ts` | Outlook(Word エンジン)用の部品: `msoOnly` / `notMso` 条件コメント、`<head>` の `OfficeDocumentSettings`、VML 用の色変換、ボタン幅の見積もり |
 | `src/core/render/block.ts` / `render/blocks/*.ts` | `renderBlockContent`(キャンバスと書き出しで共通)と、ブロック種ごとの HTML(1 種 1 ファイル) |
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式) |
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
@@ -97,7 +98,7 @@ Design
 2. **undo はスナップショット方式**(JSON 文字列を積む)。実装が単純で壊れにくい。連続入力は `coalesceKey` で 1 ステップにまとめる(800ms)。
 3. **再描画スコープ** (`all` / `canvas` / `none`): パネルの input 操作中にパネルを作り直すとフォーカスが飛ぶため、プロパティ編集は canvas のみ再描画、テキスト入力は再描画なし。
 4. **D&D は HTML5 Drag and Drop**。`dragover` 中は `dataTransfer` が読めないため、ドラッグ中の中身は `dnd.ts` 内の変数 `drag` に保持。ドロップ位置は「ポインタ Y 座標とブロック中央の比較」でインデックスを決める。
-5. **メール HTML は table + inline style**。Outlook 等は `<div>` レイアウトや外部 CSS に弱いため。モバイルは `@media` で `.mc-col` を `display:block` にして縦積み。
+5. **メール HTML は table + inline style**。Outlook 等は `<div>` レイアウトや外部 CSS に弱いため。詳細は下の「書き出し HTML の構造」。
 
 ## UI の構成
 
@@ -190,6 +191,65 @@ Design
 - **タッチ端末**: HTML5 D&D はタッチで不安定なため、タイルの **クリックで追加** を併用する(ポインタイベント版は未実装)。
 - **実ポインタ E2E**: `tests/e2e/dnd-real.mjs`(`npm test` には含まれない)。`npm i --no-save playwright-core` の上で `BROWSER=chromium|firefox node tests/e2e/dnd-real.mjs`(`BASE_URL` でデモ URL を指定、`SAFARI_SIM=1` で WebKit 風の `relatedTarget=null` を再現)。
 
+## 書き出し HTML の構造(メールクライアント対策) 📮
+
+```
+<html lang xmlns:v xmlns:o>                 ← VML / Office 名前空間
+<head>
+  <!--[if mso]> OfficeDocumentSettings: PixelsPerInch=96, AllowPNG    ← 高 DPI の Windows で画像が拡大されない
+                <style> mso-line-height-rule:exactly; font-family(-apple-system 等を除いた stack) <![endif]-->
+  <style> リセット + @media (max-width: 幅+20px) { .mc-col / .mc-img を 100% に } </style>
+<body>
+  [プリヘッダー(非表示) + 埋め草文字 &zwnj;&#847;&nbsp;…]           ← 受信箱のプレビューに本文が混ざらない
+  table 100% (背景色)
+   └ table.mc-container width=600 (本文背景)
+      └ <tr> 行 ─┬ stackOnMobile=true  : hybrid 列(下図)
+                 └ stackOnMobile=false : <td width="50%"> の普通の table(縦積みしない)
+```
+
+### hybrid 列 + ゴーストテーブル
+
+```
+<td style="font-size:0">                                  ← inline-block 間の隙間を消す
+  <!--[if mso]><table width=576><tr><td width=192><![endif]-->   ← Outlook だけが見る「ゴースト」
+  <div class="mc-col" style="display:inline-block;width:100%;max-width:192px">…列 1…</div>
+  <!--[if mso]></td><td width=192><![endif]-->
+  <div class="mc-col" …>…列 2…</div>
+  <!--[if mso]></td></tr></table><![endif]-->
+</td>
+```
+
+| クライアント | 何が効くか | 結果 |
+|---|---|---|
+| Outlook (Windows, Word エンジン) | div の inline-block / max-width を無視 → ゴーストテーブルの px 幅のセル | 常に横並び・固定幅 |
+| `@media` 対応 (Apple Mail, iOS, Gmail Web/アプリ等) | 幅 ≤ 本文幅+20px で `.mc-col` を `display:block; max-width:100%` | 縦積み・全幅 |
+| `@media` 非対応 (Gmail アプリ + 他社アカウント等) | `max-width` のおかげで幅が足りなくなると自然に折り返す | 縦積み(全幅にはならないことがある) |
+
+列の px 幅は `floor((本文幅 - 行の左右 padding) * 比率 / 合計)`。合計が本文幅を超えないよう切り捨てる。
+
+### ブロックごとの対策
+
+- **画像**: `<img width="px">` を「列幅 - ブロックの左右 padding」× `widthPercent` で計算(Outlook は % の width を無視して原寸で出すため)。他のクライアント向けに `style="width:%;max-width:px;height:auto;display:block"`、`border="0"`。
+- **ボタン**: Outlook には VML `<v:roundrect>`(角丸・塗り・全体がクリック可能)を `<!--[if mso]>` で、他のクライアントには従来の HTML ボタンを `<!--[if !mso]><!-->` で出す。VML は固定幅が必要なので、文字幅を見積もって(CJK は 1em、他は 0.62em)列幅を上限に決める。`arcsize` = 角丸半径 / 短辺(上限 50%)。色は VML が読める `#rrggbb` に変換。
+- **スペーサー**: Outlook は div の height を無視するので `<td height>` の table。
+- キャンバス(`renderBlockContent` に書き出しコンテキストを渡さない場合)は従来どおりのシンプルなマークアップのまま。
+
+### セキュリティ上の約束
+
+- 条件コメント・VML は **レンダラが生成したものだけ**。ユーザー入力(text / html ブロック)のコメントは従来どおり `sanitizeHtml` が除去する(`trustedHtml: true` を除く)。
+- VML に入る値はすべて `esc()` 済み(ラベル・URL・色・フォント)か数値。URL は `safeUrl` を通す(不正なら `#`)。`<head>` の MSO 用 `<style>` に入るフォント名は検証済み + 文字種フィルタ(`msoFontStack`)。
+- MSO 用 `<style>` のフォント指定(`!important`)は、レンダラが付けた `.mc-font` クラス(ブロックの `<td>`、text ブロックの `<div>`、見出し `<h1-3>`、VML の `<center>`)だけが対象。Outlook は見出しなどへフォントを確実には継承しないため、レンダラが出す要素には直接付ける。作成者が text / html ブロックの中で指定したフォント(`<span style="font-family:…">`、`<font face>`)は Outlook でもそのまま効く。
+- 透明なボタン背景(`transparent`、alpha 0)は VML で `filled="f"`(塗らない)にする。VML の幅は列幅を超えない。
+
+### Outlook での手動確認手順
+
+自動テストは構文(`htmlProblems`)と構造(golden)まで。Word エンジンの描画は実機かサービスで確認する。
+
+1. 確認用の HTML を用意する: テストの出力 `tests/golden/__output__/*.html` をそのまま使うか、`renderHtml(design)` の結果をファイルに保存する。
+2. Litmus / Email on Acid などのプレビューサービス、または Outlook 2016/2019/365 (Windows) に HTML を送る(例: ESP のテスト送信)。
+3. 確認項目: 列が横並びのまま崩れない / 画像が列からはみ出さない / ボタンが角丸の塗りで、全体がクリックできる / 120 DPI 環境で画像や列幅が拡大されない / 行間が詰まりすぎない。
+4. 新しい Outlook (Windows, Chromium 系) と Outlook.com は条件コメントを使わず通常の HTML ボタン・div 列で表示される。
+
 ## 検証方法 🧪
 
 ```bash
@@ -208,6 +268,9 @@ createSampleDesign('en'|'ja') ─┴─▶ renderHtml() ─▶ tests/golden/__ou
                                         └─ サイズ < 102KB(Gmail のクリップ閾値)
 ```
 
-- 出力を意図して変えたときは `npx vitest run tests/golden.test.ts -u` で更新し、`__output__/*.html` の差分を PR でレビューしてもらう。
+- 出力を意図して変えたときは `npx vitest run tests/golden.test.ts -u` で更新し、**コミット前に必ず `git diff tests/golden/__output__` を自分で読む**(`-u` は差分を無条件に受け入れるので、意図しない変化もそのまま通ってしまう)。その差分を PR でレビューしてもらう。
+- `__output__/*.html` は読みやすさのため `<tr` と `<!--[if` の直前に改行を入れた形(`pretty()`)で保存している。製品の出力は変えていない。改行の挿入は可逆なので、比較はバイト単位のまま(`unpretty(pretty(html)) === html` もテストしている)。
+- fixture には、壊れた / 攻撃的なデザイン(`malformed.json`: 不正な色・数値・型、未知のブロック、`<script>` 入りの文字列)と、`trustedHtml: true` の書き出し(`blocks-trusted-html`)も含めている。正規化や trusted 経路の変化も golden の差分に出る。
+- `htmlProblems` は「Outlook から見た HTML」(`[if mso]` の中身を出し、`[if !mso]` 部分を消したもの)のタグの釣り合いも確認する。ゴーストテーブルや VML の閉じ忘れを検出するため。
 - 見た目の確認: `npm i --no-save playwright-core && node tests/e2e/export-shots.mjs` で `__output__` の HTML を Chromium で 700px / 600px / 375px 幅に描画し、`docs/images/export/*.png` に保存する(画像は `img.example.com` をローカルのプレースホルダ SVG に差し替えるのでネット不要)。
 ブラウザでの D&D は Playwright(headless Chromium)で確認済み。

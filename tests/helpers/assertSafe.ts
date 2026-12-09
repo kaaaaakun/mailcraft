@@ -19,6 +19,7 @@ export function assertSafe(html: string, label = ''): Document {
   for (const m of body.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?:"[^"]*"|'[^']*'|[^'">])*>/g)) {
     const name = m[2].toLowerCase();
     if (VOID.has(name)) continue;
+    if (/^<[ovw]:[^>]*\/>$/i.test(m[0])) continue; // XML-style self-closing Office tags (<o:AllowPNG/>, <w:anchorlock/>); <div/> etc. still count as open
     open[name] = (open[name] ?? 0) + (m[1] ? -1 : 1);
   }
   for (const [k, v] of Object.entries(open)) expect(v, `unbalanced <${k}> ${where}`).toBe(0);
