@@ -114,17 +114,21 @@ Design
 ## ブロックの登録表 (`src/core/blocks`, ROADMAP 0-7) 🧱
 
 ブロック種ごとの分岐(`switch (b.type)`)を、**1 種 = 1 つの定義オブジェクト** に集めた。core もエディタも、種類ごとの処理は登録表から引く。
+定義には **書き出しに必要なもの**(既定値・正規化・HTML・plaintext・表示名・アイコン)だけを置く。JSON Schema の文面とプロパティパネルの宣言は、`renderHtml` だけを使うサーバー側のバンドルに入らないように別の表へ分けた(PR #39 のレビュー。`tests/bundle.test.ts` で、renderHtml だけのバンドルが main の基準値 + 1% 以下であることを確認する)。
 
 ```
                     src/core/blocks/registry.ts
                     BUILTIN_BLOCKS = [text, heading, image, button, divider, spacer, html]
                                 │  (type → BlockDefinition の Map。並び順 = パレット・schema の順)
-        ┌───────────────┬───────┴───────┬────────────────┬──────────────────┐
-  defaults.createBlock  validate         schema.ts        render/blocks      render/plaintext
-   def.create(id)       def.normalize    def.schema(parts) def.render(b, x)  def.plainText(b, env)
-                        (fieldReader)                                          │
-        └──────── editor/panel.ts: def.panel(宣言的なセクション / 部品) → 部品を生成
-                  BLOCK_ICON / BLOCK_LABEL = def.icon / def.label からの派生ビュー
+        ┌───────────────┬───────┴───────┬──────────────────┐
+  defaults.createBlock  validate         render/blocks      render/plaintext
+   def.create(id)       def.normalize    def.render(b, x)   def.plainText(b, env)
+                        (fieldReader)
+  editor/panel.ts : BLOCK_ICON / BLOCK_LABEL = def.icon / def.label からの派生ビュー
+
+  別の表(Record<BlockType, …>。項目が欠けるとコンパイルエラー。登録表との一致はテストでも確認):
+    src/core/blocks/schemas.ts   BLOCK_SCHEMAS  ← 各定義ファイルの `<type>Schema`   → schema.ts だけが使う
+    src/editor/block-panels.ts   BLOCK_PANELS   ← パネルの宣言(セクション / 部品)  → panel.ts が部品を生成
 ```
 
 | 項目 | 内容 |
@@ -132,12 +136,12 @@ Design
 | `type` / `label` / `icon` | 種類名、表示名の i18n キー、`editor/icons.ts` のアイコン名 |
 | `create(id, labels)` | 既定値(キーの並び = 保存される JSON の並び) |
 | `normalize(f, base, d)` | `f` は `fieldReader`(`num` / `str` / `color` / `enum` / `dark`)。id・padding は共通処理で検証済みのものが `base` に入る |
-| `schema(parts)` | JSON Schema のプロパティと説明。範囲は `LIMITS` を共有 |
 | `render(b, x, trustedHtml)` | HTML。`x`(書き出しの文脈)が無いときはキャンバス用の素の HTML |
 | `plainText(b, env)` | text/plain の行。`env` が段落化・見出し・折り返し・リンク表記を提供するので、定義は renderer を import しない(循環しない) |
-| `panel` | プロパティパネルの宣言(セクション id・タイトル・部品 `text` / `number` / `color` / `align` / `select` / `upload` / `hint`)。DOM は panel.ts が作る。間隔(padding)セクションは全種共通で panel.ts が足す |
+| `<type>Schema`(定義ファイルの別 export) | JSON Schema のプロパティと説明。範囲は `LIMITS` を共有。normalize と同じファイルに置き、食い違いを防ぐ |
+| `BLOCK_PANELS[type]`(editor 側) | プロパティパネルの宣言(セクション id・タイトル・部品 `text` / `number` / `color` / `align` / `select` / `upload` / `hint`)。DOM は panel.ts が作る。間隔(padding)セクションは全種共通で panel.ts が足す |
 
-- **組み込みブロックを 1 種足すには**: `src/core/blocks/<type>.ts` を 1 つ書き、`BUILTIN_BLOCKS` に 1 行足す(+ `types.ts` の型と i18n の表示名)。
+- **組み込みブロックを 1 種足すには**: `src/core/blocks/<type>.ts`(定義と `<type>Schema`)を 1 つ書き、`BUILTIN_BLOCKS` に 1 行、`BLOCK_SCHEMAS` と `BLOCK_PANELS` に 1 項目ずつ足す(+ `types.ts` の型と i18n の表示名)。後の 2 つは忘れるとコンパイルエラーになる。
 - **依存は一方向**: 定義 → `fields` / `ids` / `render/mso` / `render/dark` / `safe` / `sanitize-html`。登録表を import するのは利用側だけ。副作用 import に頼らない(配列から Map を作る)ので、バンドラーが登録を落とすことはない。
 - **出力は 1 バイトも変えていない**: ゴールデン(HTML / plaintext)、`designJsonSchema`、`createBlock` / `normalizeBlock` の結果とエラー、パネルの DOM を、移行前の main と突き合わせて確認した。パネルの DOM は `tests/golden/__panel__/*.html` に固定している。
 - **まだ登録表を通っていないもの**(後続の PR):

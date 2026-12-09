@@ -2,7 +2,7 @@ import { pad } from '../ids.js';
 import { esc, safeImgSrc, safeUrl } from '../safe.js';
 import type { ImageBlock } from '../types.js';
 import { ALIGNS, LIMITS } from './fields.js';
-import { defineBlock } from './types.js';
+import { defineBlock, type BlockSchema } from './types.js';
 
 /**
  * Image. With an export context the `<img>` gets a pixel `width` attribute computed from the column width
@@ -15,10 +15,6 @@ export const imageBlock = defineBlock<ImageBlock>({
   icon: 'image',
   create: (id) => ({ id, type: 'image', src: '', alt: '', href: '', widthPercent: 100, align: 'center', padding: pad(0, 0, 0, 0) }),
   normalize: (f, base, d) => ({ ...base, src: f.str('src', ''), alt: f.str('alt', ''), href: f.str('href', ''), widthPercent: f.num('widthPercent', LIMITS.widthPercent, d.widthPercent), align: f.enum('align', ALIGNS, d.align) }),
-  schema: (s) => ({
-    properties: { src: { type: 'string' }, alt: { type: 'string' }, href: { type: 'string' }, widthPercent: s.range(LIMITS.widthPercent), align: s.align },
-    description: 'Image; src must be http(s), root-relative, a {{merge_tag}} or a base64 png/jpeg/gif/webp data URL.',
-  }),
   render(b, x) {
     const src = safeImgSrc(b.src);
     if (!src) return '';
@@ -41,16 +37,10 @@ export const imageBlock = defineBlock<ImageBlock>({
     if (!alt && !link) return [];
     return env.line([alt ? `[${alt}]` : '', link].filter(Boolean).join(' '));
   },
-  panel: [
-    { id: 'image', title: 'secImage', fields: [
-      { kind: 'text', key: 'src', label: 'fImageUrl', display: (v, t) => (v.startsWith('data:') ? t('uploadedImage') : v) },
-      { kind: 'upload', key: 'src' },
-      { kind: 'text', key: 'alt', label: 'fAltText' },
-      { kind: 'text', key: 'href', label: 'fLinkUrl' },
-    ] },
-    { id: 'style', title: 'secStyle', fields: [
-      { kind: 'number', key: 'widthPercent', label: 'fWidthPercent', min: 5, max: 100 },
-      { kind: 'align', key: 'align' },
-    ] },
-  ],
 });
+
+/** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */
+export const imageSchema: BlockSchema = (s) => ({
+    properties: { src: { type: 'string' }, alt: { type: 'string' }, href: { type: 'string' }, widthPercent: s.range(LIMITS.widthPercent), align: s.align },
+    description: 'Image; src must be http(s), root-relative, a {{merge_tag}} or a base64 png/jpeg/gif/webp data URL.',
+  });

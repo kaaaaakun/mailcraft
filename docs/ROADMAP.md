@@ -381,7 +381,7 @@ registerBlock({
   attributes: {                      // normalize と schema を 1 つの宣言から作る(内部の fieldReader / SchemaParts を利用)
     until: { type: 'string' }, color: { type: 'color' }, fontSize: { type: 'number', range: [10, 64] },
   },
-  render: (b, ctx) => `<img src="https://img.example/countdown?until=${ctx.esc(b.until)}" alt="">`, // 戻り値は既定でサニタイズ(html プロファイル)
+  render: (b, ctx) => `<img src="https://img.example/countdown?until=${ctx.esc(encodeURIComponent(b.until))}" alt="">`, // URL の値は encodeURIComponent してから属性エスケープ。戻り値は既定でサニタイズ(html プロファイル)
   plainText: (b, env) => env.line(`Ends ${b.until}`),
   panel: [{ id: 'content', title: { en: 'Content', ja: '内容' }, fields: [{ kind: 'text', key: 'until', label: { en: 'Ends at', ja: '終了日時' } }] }],
   audit: (b, report) => { if (!b.until) report('text-empty'); },   // 3-3 の audit.checks フックと同じ形
@@ -390,7 +390,16 @@ registerBlock({
 registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // panel の fields に { kind: 'acme/date' } で使う
 ```
 
-- 内部定義との差分: 表示名 / ラベルは i18n キーの代わりにロケール別の文字列も受け付ける。`normalize` / `schema` は `attributes` から生成(手書きも可)。`render` の戻り値は信頼しない(既定でサニタイズ、`trusted: true` で素通し)。
+- 内部定義との差分: 表示名 / ラベルは i18n キーの代わりにロケール別の文字列も受け付ける。`normalize` / `schema` は `attributes` から生成(手書きも可)。`render` の戻り値は信頼しない(既定でサニタイズ)。
+- **PR #39 レビューで挙がった設計上の注意点**(3-1〜3-4 で必ず扱う):
+  1. **派生 export は関数 / getter にする**: いまの `designJsonSchema` / `BLOCK_TYPES` / `BLOCK_ICON` / `BLOCK_LABEL` は読み込み時に作る値なので、実行時の `registerBlock` を反映できない。`getDesignJsonSchema()` / `getBlockTypes()` などに置き換える(旧名は組み込みだけの値として非推奨で残す)。
+  2. **信頼はホストが与える**: ブロック自身が `trusted: true` を宣言して素通しにする形にはしない。素通しを許すかは、ホストが `createEditor` / `renderHtml` のオプション(例: `trustedBlocks: ['acme/countdown']`)で決める。
+  3. **安全な部品を渡す**: MSO 条件コメント・VML ボタン・ダーク用クラス(`classAttr` / `dark.add`)・`esc` / `safeUrl` を `ctx` 経由で提供し、プラグインに生の `<!--[if mso]>` を書かせない(サニタイザは引き続きユーザー入力の MSO コメントを除去する)。
+  4. **SVG アイコン**: 文字列の SVG は許可リストで検証する(`path` / `circle` / `rect` などと幾何属性だけ。`<script>`・イベント属性・外部参照は不可)。組み込みアイコン名も指定できる。
+  5. **登録表はエディタごとにする**: 1 ページに複数のエディタがある場合や iframe 分離、マルチテナントで混ざらないよう、グローバルの単一の表ではなく `createEditor({ blocks })` / `renderHtml(d, { blocks })` に渡す形を基本にする(組み込みは共有の既定値)。
+  6. **未知の type は捨てずに保持する**: 読み込んで保存し直しても消えないこと(往復で同じ JSON)。キャンバスには安全なプレースホルダを出し、書き出しでは出力しないか、ホストの選択に従う。
+  7. **ブロックごとの `version` と `migrate`**: 属性を変えたときに旧データを移行できるようにする(Design JSON 全体の `version: 2` とは別)。
+  8. **`registerControl` の作法**: 破棄時のクリーンアップ(返り値の `destroy`)、ラベルと `aria-*` を必須に、文言は i18n 辞書から。
 - 未決: 名前空間の規則、`version: 2` へのマイグレーション、未登録 type のプレースホルダ表示、プラグイン同士の type 衝突時の扱い(後勝ち / エラー)。
 
 ### Phase 4 — テーマ・パターン・テンプレート(theme.json / Patterns / テンプレートギャラリー)

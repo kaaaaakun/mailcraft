@@ -1,10 +1,10 @@
-import { blockDefs, getBlockDef } from '../core/blocks/registry.js';
-import type { PanelField } from '../core/blocks/types.js';
+import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { EditorStore } from '../core/store.js';
 import type { Align, Block, BlockType, Design, Padding, Row } from '../core/types.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
+import { BLOCK_PANELS, type PanelField } from './block-panels.js';
 import { h } from './dom.js';
 import { icon, type IconName } from './icons.js';
 import type { UploadResult } from './upload.js';
@@ -223,13 +223,13 @@ function fontLabel(i18n: I18n, name: string): string {
   return map[name] ? i18n.t(map[name]) : name;
 }
 
-/** Panel sections of a block, built from its definition's declarative `panel` description. */
+/** Panel sections of a block, built from its declarative description (block-panels.ts). */
 function blockFields(ctx: PanelContext, b: Block, set: (id: string, key: string, v: unknown) => void): Node[] {
-  const def = getBlockDef(b.type as string);
-  if (!def) return [];
+  const sections = BLOCK_PANELS[b.type];
+  if (!sections) return [];
   const { t } = ctx.i18n;
   const values = b as unknown as Record<string, unknown>;
-  return def.panel.map((sec) => section(ctx, sec.id, t(sec.title), ...sec.fields.map((f) => panelControl(ctx, b.id, values, f, set))));
+  return sections.map((sec) => section(ctx, sec.id, t(sec.title), ...sec.fields.map((f) => panelControl(ctx, b.id, values, f, set))));
 }
 
 function panelControl(ctx: PanelContext, id: string, values: Record<string, unknown>, f: PanelField, set: (id: string, key: string, v: unknown) => void): Node {
@@ -251,7 +251,7 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
     case 'upload':
       return uploadField(ctx, id, f.key, set);
     case 'hint':
-      return h('p', { class: f.className }, icon(f.icon as IconName, 14), h('span', {}, t(f.text)));
+      return h('p', { class: f.className }, icon(f.icon, 14), h('span', {}, t(f.text)));
   }
 }
 

@@ -2,6 +2,8 @@
 /**
  * Tree-shaking regression test (PR #34 review): apps that only render or only embed the editor must not ship the
  * starter-template copy. Bundles small entries from the sources with Vite (Rolldown) + minify and looks for template text.
+ * Also a size ceiling for the renderHtml-only bundle (PR #39 review): the block registry must not pull editor-only
+ * data (panel declarations, JSON Schema text) into server-side renderers.
  */
 import { describe, expect, it } from 'vitest';
 import { build } from 'vite';
@@ -25,6 +27,15 @@ describe('bundle size: starter templates tree-shake', () => {
   it('renderHtml only: no template copy', async () => {
     const code = await bundle('render-only');
     for (const c of COPY) expect(code, c).not.toContain(c);
+  }, 60_000);
+
+  // Minified bytes of the renderHtml-only bundle on main ef2808f (before the block registry), same build settings.
+  // Raise this only on purpose (a renderer feature), never because a refactor or editor-side data leaked in.
+  const RENDER_ONLY_BASELINE = 37_951;
+  it(`renderHtml only: at most ${RENDER_ONLY_BASELINE} bytes + 1% (no panel declarations / schema text)`, async () => {
+    const code = await bundle('render-only');
+    expect(new TextEncoder().encode(code).length).toBeLessThanOrEqual(Math.floor(RENDER_ONLY_BASELINE * 1.01));
+    for (const c of ['secStyle', 'fFontSize', 'Rich-text HTML; sanitized on render']) expect(code, c).not.toContain(c);
   }, 60_000);
 
   it('createEditor only: no template copy', async () => {

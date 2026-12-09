@@ -4,7 +4,8 @@
  * numeric strings, missing fields, out-of-range numbers, ...).
  */
 import { COLOR_PATTERN } from './safe.js';
-import { blockDefs, type BUILTIN_BLOCKS } from './blocks/registry.js';
+import { blockTypes, type BUILTIN_BLOCKS } from './blocks/registry.js';
+import { BLOCK_SCHEMAS } from './blocks/schemas.js';
 import { ALIGNS, DIRS, LANG_RE, LIMITS } from './validate.js';
 
 const range = (r: readonly [number, number], integer = true) => ({ type: integer ? 'integer' : 'number', minimum: r[0], maximum: r[1] });
@@ -78,7 +79,7 @@ export const designJsonSchema = {
     },
     block: {
       // one entry per registered block type (typed as a tuple with one element per built-in block)
-      oneOf: blockDefs().map((d) => { const { properties, description } = d.schema(parts); return block(d.type, properties, description); }) as unknown as BlockSchemas,
+      oneOf: blockTypes().map((type) => { const { properties, description } = BLOCK_SCHEMAS[type](parts); return block(type, properties, description); }) as unknown as BlockSchemas,
     },
   },
 } as const;

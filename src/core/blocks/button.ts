@@ -4,7 +4,7 @@ import { estimateTextWidth, MSO_FONT_CLASS, msoFontStack, msoOnly, notMso, vmlCo
 import { esc, safeUrl } from '../safe.js';
 import type { ButtonBlock } from '../types.js';
 import { ALIGNS, LIMITS } from './fields.js';
-import { defineBlock } from './types.js';
+import { defineBlock, type BlockSchema } from './types.js';
 
 /** Line height of the button label (shared by the HTML button and the VML height). */
 const LINE = 1.2;
@@ -20,10 +20,6 @@ export const buttonBlock = defineBlock<ButtonBlock>({
   icon: 'button',
   create: (id, labels) => ({ id, type: 'button', text: labels.button ?? 'Click me', href: 'https://example.com', backgroundColor: '#2f6fed', color: '#ffffff', borderRadius: 6, fontSize: 16, innerPaddingY: 12, innerPaddingX: 28, align: 'center', padding: pad(14, 20, 14, 20) }),
   normalize: (f, base, d) => ({ ...base, text: f.str('text', d.text), href: f.str('href', d.href), backgroundColor: f.color('backgroundColor', d.backgroundColor), color: f.color('color', d.color), borderRadius: f.num('borderRadius', LIMITS.borderRadius, d.borderRadius), fontSize: f.num('fontSize', LIMITS.fontSize, d.fontSize), innerPaddingY: f.num('innerPaddingY', LIMITS.innerPaddingY, d.innerPaddingY), innerPaddingX: f.num('innerPaddingX', LIMITS.innerPaddingX, d.innerPaddingX), align: f.enum('align', ALIGNS, d.align), ...f.dark(['backgroundColor', 'color']) }),
-  schema: (s) => ({
-    properties: { text: { type: 'string' }, href: { type: 'string' }, backgroundColor: s.color, color: s.color, borderRadius: s.range(LIMITS.borderRadius), fontSize: s.range(LIMITS.fontSize), innerPaddingY: s.range(LIMITS.innerPaddingY), innerPaddingX: s.range(LIMITS.innerPaddingX), align: s.align, dark: s.dark('backgroundColor', 'color') },
-    description: 'Call-to-action button.',
-  }),
   render(b, x) {
     const href = esc(safeUrl(b.href) || '#');
     const tdCls = classAttr(x?.dark.add({ backgroundColor: b.dark?.backgroundColor }));
@@ -56,19 +52,10 @@ export const buttonBlock = defineBlock<ButtonBlock>({
     if (!label && !target) return [];
     return env.line([label ? `[${label}]` : '', target].filter(Boolean).join(' '));
   },
-  panel: [
-    { id: 'content', title: 'secContent', fields: [
-      { kind: 'text', key: 'text', label: 'fLabel' },
-      { kind: 'text', key: 'href', label: 'fLinkUrl' },
-    ] },
-    { id: 'style', title: 'secStyle', fields: [
-      { kind: 'color', key: 'backgroundColor', label: 'fBackground' },
-      { kind: 'color', key: 'color', label: 'fTextColor' },
-      { kind: 'number', key: 'fontSize', label: 'fFontSize', min: 10, max: 32 },
-      { kind: 'number', key: 'borderRadius', label: 'fCornerRadius', min: 0, max: 40 },
-      { kind: 'number', key: 'innerPaddingY', label: 'fInnerPaddingY', min: 0, max: 40 },
-      { kind: 'number', key: 'innerPaddingX', label: 'fInnerPaddingX', min: 0, max: 80 },
-      { kind: 'align', key: 'align' },
-    ] },
-  ],
 });
+
+/** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */
+export const buttonSchema: BlockSchema = (s) => ({
+    properties: { text: { type: 'string' }, href: { type: 'string' }, backgroundColor: s.color, color: s.color, borderRadius: s.range(LIMITS.borderRadius), fontSize: s.range(LIMITS.fontSize), innerPaddingY: s.range(LIMITS.innerPaddingY), innerPaddingX: s.range(LIMITS.innerPaddingX), align: s.align, dark: s.dark('backgroundColor', 'color') },
+    description: 'Call-to-action button.',
+  });

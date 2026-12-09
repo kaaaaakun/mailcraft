@@ -4,14 +4,16 @@
  * declarative `panel` descriptions (tests/golden/__panel__/<type>.html, regenerate with `-u` and review the diff).
  */
 import { describe, expect, it } from 'vitest';
-import { blockDefs, blockTypes, getBlockDef } from '../src/core/blocks/registry';
+import { blockTypes, getBlockDef } from '../src/core/blocks/registry';
 import { createBlock } from '../src/core/defaults';
 import { createSampleDesign } from '../src/templates/sample';
 import { designJsonSchema } from '../src/core/schema';
 import { EditorStore } from '../src/core/store';
 import { BLOCK_TYPES, normalizeBlock, validateDesign } from '../src/core/validate';
 import { iconSvg, type IconName } from '../src/editor/icons';
+import { BLOCK_PANELS } from '../src/editor/block-panels';
 import { BLOCK_ICON, BLOCK_LABEL, renderPanel } from '../src/editor/panel';
+import { BLOCK_SCHEMAS } from '../src/core/blocks/schemas';
 import { createI18n, locales } from '../src/i18n';
 
 const ALL = ['text', 'heading', 'image', 'button', 'divider', 'spacer', 'html'] as const;
@@ -24,6 +26,9 @@ describe('block registry', () => {
     expect(Object.keys(BLOCK_LABEL)).toEqual(ALL);
     expect(designJsonSchema.$defs.block.oneOf.map((s) => s.properties.type.const)).toEqual(ALL);
     expect(getBlockDef('video')).toBeUndefined();
+    // the editor-side panel map and the schema map cover exactly the registered types
+    expect(Object.keys(BLOCK_PANELS).sort()).toEqual([...ALL].sort());
+    expect(Object.keys(BLOCK_SCHEMAS).sort()).toEqual([...ALL].sort());
   });
 
   it.each(ALL)('%s: label, icon, create / normalize round trip, panel keys', (type) => {
@@ -36,12 +41,12 @@ describe('block registry', () => {
     // defaults are already normalized (normalize puts padding right after type; the values are the same)
     expect(normalizeBlock(b)).toEqual(b);
     expect(validateDesign({ rows: [{ ratios: [1], columns: [{ blocks: [b] }] }] }).ok).toBe(true);
-    for (const sec of def.panel) for (const f of sec.fields) if ('key' in f) expect(b, `${type}.${f.key}`).toHaveProperty(f.key);
+    for (const sec of BLOCK_PANELS[type]) for (const f of sec.fields) if ('key' in f) expect(b, `${type}.${f.key}`).toHaveProperty(f.key);
     expect(def.render(b, undefined, false)).toBeTypeOf('string');
   });
 
   it('section ids are shared across types (the collapsed state of "Style" follows the user from block to block)', () => {
-    const ids = new Set(blockDefs().flatMap((d) => d.panel.map((s) => s.id)));
+    const ids = new Set(Object.values(BLOCK_PANELS).flatMap((secs) => secs.map((s) => s.id)));
     expect([...ids].sort()).toEqual(['content', 'format', 'image', 'style']);
   });
 });

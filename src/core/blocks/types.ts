@@ -1,10 +1,12 @@
 /**
  * Block definitions (internal, roadmap 0-7). One `BlockDefinition` per block type describes everything the
- * library does with that type: defaults, normalization, JSON Schema, HTML / plain-text output and the properties
- * panel. Core and editor code look a type up in the registry (`registry.ts`) instead of switching on `block.type`.
+ * library needs at render time: defaults, normalization, HTML / plain-text output, display name and icon.
+ * Kept out on purpose (so renderers do not bundle them): the JSON Schema (`<type>Schema` exports, collected in
+ * schemas.ts) and the properties panel (editor/block-panels.ts). Core and editor code look a type up in the
+ * registry (`registry.ts`) instead of switching on `block.type`.
  *
  * Not public yet: Phase 3 (custom blocks / plugins) will expose a `registerBlock()` built on this shape.
- * Everything here is DOM-free; the panel part is a declarative description the editor turns into controls.
+ * Everything here is DOM-free.
  */
 import type { MessageKey } from '../../i18n/index.js';
 import type { BlockLabels } from '../defaults.js';
@@ -36,22 +38,8 @@ export interface PlainTextEnv {
   showUrl(href: string): string;
 }
 
-/** One control in the properties panel. `key` is the block field it edits. */
-export type PanelField =
-  | { kind: 'text'; key: string; label: MessageKey; multiline?: boolean; /** attribute set to the block id */ idAttr?: string; /** value shown in the input */ display?: (value: string, t: (k: MessageKey) => string) => string }
-  | { kind: 'number'; key: string; label: MessageKey; min: number; max: number; step?: number }
-  | { kind: 'color'; key: string; label: MessageKey }
-  | { kind: 'align'; key: string }
-  | { kind: 'select'; key: string; label: MessageKey; options: [string, string][]; /** store Number(value) */ numeric?: boolean }
-  | { kind: 'upload'; key: string }
-  | { kind: 'hint'; className: string; icon: string; text: MessageKey };
-
-/** A collapsible panel section. `id` also keys the user's collapsed state, so keep ids stable across types. */
-export interface PanelSection {
-  id: string;
-  title: MessageKey;
-  fields: PanelField[];
-}
+/** JSON Schema of a block type: its own properties and a one-line description (id / type / padding are common). */
+export type BlockSchema = (s: SchemaParts) => { properties: Record<string, unknown>; description: string };
 
 export interface BlockDefinition<T extends Block = Block> {
   type: T['type'];
@@ -63,8 +51,6 @@ export interface BlockDefinition<T extends Block = Block> {
   create(id: string, labels: BlockLabels): T;
   /** Normalize a raw object: `base` holds the already-validated id / type / padding, `d` the defaults. */
   normalize(f: FieldReader, base: { id: string; type: T['type']; padding: Padding }, d: T): T;
-  /** JSON Schema: the type-specific properties and a one-line description. */
-  schema(s: SchemaParts): { properties: Record<string, unknown>; description: string };
   /**
    * HTML of a normalized block. `x` is only given by the exporter; without it (editor canvas) the plain cross-client
    * markup is returned. `trustedHtml`: the caller opted out of sanitizing custom HTML.
@@ -72,8 +58,6 @@ export interface BlockDefinition<T extends Block = Block> {
   render(b: T, x: ExportCtx | undefined, trustedHtml: boolean): string;
   /** Lines of the text/plain version ([] = nothing). */
   plainText(b: T, env: PlainTextEnv): string[];
-  /** Properties panel sections (the spacing section is added by the panel for every block). */
-  panel: PanelSection[];
 }
 
 /** Helper for authoring a definition with the block type narrowed. */
