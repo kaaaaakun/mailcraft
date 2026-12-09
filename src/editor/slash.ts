@@ -260,14 +260,35 @@ export function createSlash(ctx: EditorCtx, deps: {
     // Old WebKit ends an IME composition with `compositionend` and then a separate `insertText` of the composed text, so a
     // full-width "／" converted to "/" would look typed. A composition whose text has a slash arms a one-shot skip: the very
     // next input is ignored if it inserts exactly "/" or "／". Any other input, or a real (non-IME) key press first, disarms
-    // it. No timing involved.
+    // it. So does moving the caret without typing (issue #71: a tap elsewhere, then "/" from a virtual keyboard, keyCode 229):
+    // a pointerdown in the editable, leaving it, or a selectionchange that puts the caret anywhere but where the
+    // composition ended. The document listener exists only while armed. No timing involved.
     let skipComposedSlash = false;
-    el.addEventListener('compositionend', (e) => { skipComposedSlash = /[/／]/.test((e as CompositionEvent).data ?? ''); });
-    el.addEventListener('keydown', (e) => { if (!e.isComposing && e.keyCode !== 229) skipComposedSlash = false; }, true);
+    let armedAt: { node: Node | null; offset: number } | null = null;
+    const onSelectionChange = () => {
+      const s = window.getSelection();
+      if (!s || !s.rangeCount || !s.isCollapsed || s.anchorNode !== armedAt?.node || s.anchorOffset !== armedAt?.offset) disarm();
+    };
+    const disarm = () => {
+      skipComposedSlash = false;
+      armedAt = null;
+      document.removeEventListener('selectionchange', onSelectionChange);
+    };
+    el.addEventListener('compositionend', (e) => {
+      disarm();
+      if (!/[/／]/.test((e as CompositionEvent).data ?? '')) return;
+      skipComposedSlash = true;
+      const s = window.getSelection();
+      armedAt = s && s.rangeCount ? { node: s.anchorNode, offset: s.anchorOffset } : { node: null, offset: -1 };
+      document.addEventListener('selectionchange', onSelectionChange);
+    });
+    el.addEventListener('keydown', (e) => { if (!e.isComposing && e.keyCode !== 229) disarm(); }, true);
+    el.addEventListener('pointerdown', disarm);
+    el.addEventListener('blur', disarm);
     el.addEventListener('input', (e) => {
       const ie = e as InputEvent;
       const composedSlash = skipComposedSlash && ie.inputType === 'insertText' && (ie.data === '/' || ie.data === '／');
-      if (!ie.isComposing) skipComposedSlash = false;
+      if (!ie.isComposing) disarm();
       if (cur && cur.el === el) {
         const q = currentQuery();
         if (q === null) cancel(); else inserter.setQuery(q);

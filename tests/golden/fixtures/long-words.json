@@ -1,0 +1,95 @@
+{
+  "rows": [
+    {
+      "id": "r1",
+      "ratios": [
+        1,
+        1,
+        1
+      ],
+      "columns": [
+        {
+          "id": "c1",
+          "blocks": [
+            {
+              "id": "t1",
+              "type": "text",
+              "html": "<p style=\"margin:0\">See <a href=\"https://example.com/a/very/long/path/that/never/breaks/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx?utm_source=newsletter&utm_campaign=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\">https://example.com/a/very/long/path/that/never/breaks/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx?utm_source=newsletter&utm_campaign=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy</a></p>"
+            },
+            {
+              "id": "h1",
+              "type": "heading",
+              "text": "DonaudampfschifffahrtsgesellschaftskapitaenswitweDonaudampfschifffahrtsgesellschaftskapitaenswitwe",
+              "level": 2
+            },
+            {
+              "id": "b1",
+              "type": "button",
+              "text": "Donaudampfschifffahrtsgesellschaftskapitaenswitwe",
+              "href": "https://example.com"
+            },
+            {
+              "id": "x1",
+              "type": "html",
+              "html": "<p>https://example.com/a/very/long/path/that/never/breaks/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx?utm_source=newsletter&utm_campaign=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy</p>"
+            }
+          ]
+        },
+        {
+          "id": "c2",
+          "blocks": [
+            {
+              "id": "t2",
+              "type": "text",
+              "html": "<p style=\"margin:0\">See <a href=\"https://example.com/a/very/long/path/that/never/breaks/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx?utm_source=newsletter&utm_campaign=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\">https://example.com/a/very/long/path/that/never/breaks/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx?utm_source=newsletter&utm_campaign=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy</a></p>"
+            },
+            {
+              "id": "h2",
+              "type": "heading",
+              "text": "DonaudampfschifffahrtsgesellschaftskapitaenswitweDonaudampfschifffahrtsgesellschaftskapitaenswitwe",
+              "level": 2
+            },
+            {
+              "id": "b2",
+              "type": "button",
+              "text": "Donaudampfschifffahrtsgesellschaftskapitaenswitwe",
+              "href": "https://example.com"
+            },
+            {
+              "id": "x2",
+              "type": "html",
+              "html": "<p>https://example.com/a/very/long/path/that/never/breaks/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx?utm_source=newsletter&utm_campaign=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy</p>"
+            }
+          ]
+        },
+        {
+          "id": "c3",
+          "blocks": [
+            {
+              "id": "t3",
+              "type": "text",
+              "html": "<p style=\"margin:0\">See <a href=\"https://example.com/a/very/long/path/that/never/breaks/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx?utm_source=newsletter&utm_campaign=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\">https://example.com/a/very/long/path/that/never/breaks/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx?utm_source=newsletter&utm_campaign=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy</a></p>"
+            },
+            {
+              "id": "h3",
+              "type": "heading",
+              "text": "DonaudampfschifffahrtsgesellschaftskapitaenswitweDonaudampfschifffahrtsgesellschaftskapitaenswitwe",
+              "level": 2
+            },
+            {
+              "id": "b3",
+              "type": "button",
+              "text": "Donaudampfschifffahrtsgesellschaftskapitaenswitwe",
+              "href": "https://example.com"
+            },
+            {
+              "id": "x3",
+              "type": "html",
+              "html": "<p>https://example.com/a/very/long/path/that/never/breaks/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx?utm_source=newsletter&utm_campaign=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy</p>"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

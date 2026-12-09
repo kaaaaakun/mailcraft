@@ -607,6 +607,9 @@ The exported HTML follows the usual "bulletproof" email patterns:
 - **Outlook (Windows, Word engine)**: `xmlns:v` / `xmlns:o` on `<html>`, `OfficeDocumentSettings` with `PixelsPerInch` 96,
   `mso-line-height-rule:exactly`, a font stack without `-apple-system`, **VML `v:roundrect` buttons** (with the HTML button
   as fallback for every other client), spacers as table cells.
+- **Long URLs / words** wrap inside their column (`overflow-wrap:anywhere` with a `word-break:break-word` fallback on every
+  block cell) instead of widening narrow columns or the email. Outlook for Windows ignores both: there, prefer short link
+  text over a pasted long URL.
 - **Images** get a pixel `width` attribute computed from the column width (Outlook ignores percentages), `border="0"`,
   `display:block` and a fluid `max-width` style.
 - The preheader is hidden and padded with invisible filler characters so the inbox preview does not pull in body text.

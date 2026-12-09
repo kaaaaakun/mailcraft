@@ -444,6 +444,52 @@ describe('dropEmptyLine (a /command on a line of its own leaves no blank line)',
     typeText(el, '/');
     expect(pop()).not.toBeNull();
   });
+
+  // issue #71: moving the caret without typing (tap, then "/" from a virtual keyboard = keyCode 229) disarms the skip.
+  const caretAt = (node: Node, offset: number) => { const r = document.createRange(); r.setStart(node, offset); r.collapse(true); const s = getSelection()!; s.removeAllRanges(); s.addRange(r); };
+  /** "ab" with a slash composition confirmed at its end, then the caret moved to the line start (no input). */
+  async function armedThenMoved() {
+    mount();
+    const el = await editText('ab');
+    const tn = el.firstChild!;
+    caretAt(tn, 2);
+    el.dispatchEvent(new CompositionEvent('compositionend', { data: 'a/', bubbles: true }));
+    caretAt(tn, 0);
+    return { el, tn };
+  }
+  it('IME (#71): a pointerdown in the editable disarms the one-shot skip', async () => {
+    const { el } = await armedThenMoved();
+    el.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    typeText(el, '/', { isComposing: false });
+    expect(pop()).not.toBeNull();
+  });
+  it('IME (#71): a selectionchange away from where the composition ended disarms it', async () => {
+    const { el } = await armedThenMoved();
+    document.dispatchEvent(new Event('selectionchange'));
+    typeText(el, '/');
+    expect(pop()).not.toBeNull();
+  });
+  it('IME (#71): leaving the editable disarms it', async () => {
+    const { el } = await armedThenMoved();
+    el.dispatchEvent(new FocusEvent('blur'));
+    typeText(el, '/');
+    expect(pop()).not.toBeNull();
+  });
+  it('IME (#71): without a caret move it stays armed (a selectionchange at the same place keeps it; old WebKit)', async () => {
+    mount();
+    const el = await editText('ab');
+    const tn = el.firstChild!;
+    caretAt(tn, 0);
+    el.dispatchEvent(new CompositionEvent('compositionend', { data: '／', bubbles: true }));
+    document.dispatchEvent(new Event('selectionchange'));
+    typeText(el, '/');
+    expect(pop()).toBeNull();
+    // and no listener is left behind once consumed
+    const spy = vi.spyOn(document, 'removeEventListener');
+    el.dispatchEvent(new Event('pointerdown'));
+    expect(spy).toHaveBeenCalledWith('selectionchange', expect.any(Function));
+    spy.mockRestore();
+  });
 });
 
 describe('visibleViewport', () => {

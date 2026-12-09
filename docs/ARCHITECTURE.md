@@ -448,6 +448,13 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
 - **画像**: `<img width="px">` を「列幅 - ブロックの左右 padding」× `widthPercent` で計算(Outlook は % の width を無視して原寸で出すため)。他のクライアント向けに `style="width:%;max-width:px;height:auto;display:block"`、`border="0"`。
 - **ボタン**: Outlook には VML `<v:roundrect>`(角丸・塗り・全体がクリック可能)を `<!--[if mso]>` で、他のクライアントには従来の HTML ボタンを `<!--[if !mso]><!-->` で出す。VML は固定幅が必要なので、文字幅を見積もって(CJK は 1em、他は 0.62em)列幅を上限に決める。`arcsize` = 角丸半径 / 短辺(上限 50%)。色は VML が読める `#rrggbb` に変換。
 - **スペーサー**: Outlook は div の height を無視するので `<td height>` の table。
+- **長い URL・単語(issue #70)**: ブロックを包む `<td>` に `overflow-wrap:anywhere;word-break:break-word;` を付ける(どちらも継承するので
+  テキスト・見出し・ボタン・Custom HTML の中身すべてに効く)。`anywhere` は列の最小幅の計算にも効くので、狭い列でも表が広がらない。
+  `word-break:break-word` は `anywhere` を知らない古い WebKit / 一部の Web メール向けのフォールバック。キャンバスも `.mc-block-content`
+  に同じ指定をする(書き出しと同じ折り返し、選択しても他のブロックが動かない)。ゴールデン `long-words` が 3 列 + 長い URL / 単語のケース。
+  - **Outlook(Windows、Word エンジン)**: どちらのプロパティも解釈しない。ゴースト表のセルは固定 px 幅なので表全体は崩れにくいが、
+    区切りの無い長い文字列はセル内で折り返されず、はみ出す / 列が広がることがある(実機未確認)。VML ボタンも固定幅・固定高さなので、
+    長い単語は切れる。長い URL はリンクの文字にせず、短い文言にリンクを付けるのが確実(監査での検出は今後の候補)。
 - キャンバス(`renderBlockContent` に書き出しコンテキストを渡さない場合)は従来どおりのシンプルなマークアップのまま。
 
 ### セキュリティ上の約束

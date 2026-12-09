@@ -28,7 +28,8 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
     const blocks = row.columns[ci].blocks
       .map((b) => {
         const width = Math.max(1, colPx[ci] - b.padding.left - b.padding.right);
-        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};">${renderNormalizedBlock(b, trustedHtml, { width, fontFamily: font, dark })}</td></tr>`;
+        // long URLs / words wrap instead of widening the column (issue #70); both properties inherit into the block
+        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};overflow-wrap:anywhere;word-break:break-word;">${renderNormalizedBlock(b, trustedHtml, { width, fontFamily: font, dark })}</td></tr>`;
       })
       .join('');
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${blocks || `<tr><td style="font-size:0;line-height:0;">&nbsp;</td></tr>`}</table>`;
