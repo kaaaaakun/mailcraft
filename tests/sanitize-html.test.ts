@@ -219,7 +219,7 @@ describe('trustedHtml option', () => {
   it('sample design exports contain no sanitizer losses', () => {
     const html = renderHtml(createSampleDesign());
     expect(html).toContain('<b>AUTUMN20</b>');
-    expect(html).toContain('<a href="#" style="color:#6b7280">');
+    expect(html).toContain('<a href="{{unsubscribe_url}}" style="color:inherit;text-decoration:underline">');
   });
 });
 

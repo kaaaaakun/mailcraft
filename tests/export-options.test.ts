@@ -9,6 +9,9 @@ import { assertSafe } from './helpers/assertSafe';
 import { HOSTILE } from './helpers/hostile';
 import { htmlProblems } from './helpers/htmlCheck';
 
+/** The sample design without its dark-mode colors (the sample template ships with them). */
+const sampleNoDark = (): Design => JSON.parse(JSON.stringify(createSampleDesign(), (k, v) => (k === 'dark' ? undefined : v)));
+
 const withBlock = (b: Block): Design => {
   const d = createDesign();
   const r = createRow([1]);
@@ -19,7 +22,7 @@ const withBlock = (b: Block): Design => {
 
 describe('dark mode (2-5)', () => {
   it('without dark colors: color-scheme "light", no dark rules, no dark classes', () => {
-    const html = renderHtml(createSampleDesign());
+    const html = renderHtml(sampleNoDark());
     expect(html).toContain('<meta name="color-scheme" content="light">');
     expect(html).toContain('<meta name="supported-color-schemes" content="light">');
     expect(html).not.toContain('prefers-color-scheme');
@@ -27,7 +30,7 @@ describe('dark mode (2-5)', () => {
   });
 
   it('with dark colors: "light dark", @media + Outlook.com [data-ogsc]/[data-ogsb] overrides on generated classes', () => {
-    const d = createSampleDesign();
+    const d = sampleNoDark();
     d.body.dark = { backgroundColor: '#000000', contentBackgroundColor: '#111111' };
     d.rows[1].dark = { backgroundColor: '#0f1a33' };
     const h = d.rows[2].columns[0].blocks[0] as Extract<Block, { type: 'text' }>;
@@ -41,7 +44,7 @@ describe('dark mode (2-5)', () => {
     expect(html).toContain('[data-ogsc] .mc-dk3{color:#eeeeee !important;}');
     expect(html).toContain('<body class="mc-dk0"');
     expect(html).toContain('class="mc-container mc-dk1"');
-    expect(html).toContain('<div class="mc-font mc-dk3" style="font-size:16px;');
+    expect(html).toContain('<div class="mc-font mc-dk3" style="font-size:17px;');
     expect(htmlProblems(html)).toEqual([]);
   });
 
@@ -90,8 +93,9 @@ describe('dark mode (2-5)', () => {
   });
 
   it('normalizer keeps valid dark colors, drops invalid ones, and leaves designs without them unchanged', () => {
-    const d = createSampleDesign();
+    const d = sampleNoDark();
     expect(JSON.stringify(normalizeDesign(d))).not.toContain('"dark"');
+    expect(JSON.stringify(normalizeDesign(createSampleDesign()))).toContain('"dark"'); // the sample's own dark colors are kept
     const t = createBlock('text') as Extract<Block, { type: 'text' }>;
     (t as any).dark = { color: 'red;}</style><script>', backgroundColor: '#fff' };
     const r = validateDesign(withBlock(t));
