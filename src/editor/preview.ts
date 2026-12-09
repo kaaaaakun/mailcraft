@@ -1,0 +1,362 @@
+import { renderHtml } from '../core/render.js';
+import type { Design } from '../core/types.js';
+import { h } from './dom.js';
+import type { EditorCtx } from './context.js';
+
+/*
+ * Preview dialog (ROADMAP 1-5, U6): shows the *exported* HTML (`renderHtml`) in a sandboxed iframe, so what you see is what
+ * gets sent (the exported `<head>` @media rules included: `stackOnMobile` rows stack at mobile width).
+ *
+ * Security (docs/ARCHITECTURE.md "プレビュー"):
+ *   - `sandbox=""` (no allow-* tokens at all): no scripts, no forms, no popups, no top navigation, opaque origin.
+ *     NEVER add `allow-scripts` together with `allow-same-origin` (the frame could then remove its own sandbox).
+ *   - The previewed copy gets a CSP `<meta>` that allows images only (no fetch / fonts / stylesheets / frames / media), and
+ *     `<base target="_blank">` so a clicked link is a blocked popup instead of navigating the preview frame.
+ *
+ * The pure helpers below (`buildPreviewDoc`, `htmlBytes`, `sizeLevel`, `inboxInfo`, ...) have no editor dependency so the
+ * embed SDK's `showPreview()` overlay (src/embed/preview.ts) or a template gallery (4-4) can reuse them.
+ */
+
+export type PreviewDeviceId = 'desktop' | 'tablet' | 'mobile';
+export const PREVIEW_DEVICES: Record<PreviewDeviceId, { width: number; height: number } | null> = {
+  desktop: null, // fills the dialog (at least `desktopMinWidth`)
+  tablet: { width: 768, height: 1024 },
+  mobile: { width: 375, height: 667 },
+};
+/** Gmail clips messages whose HTML is larger than about 102 KB ("[Message clipped] View entire message"). */
+export const GMAIL_CLIP_BYTES = 102 * 1024;
+/** From this size on the indicator turns amber. */
+export const SIZE_NEAR_BYTES = 90 * 1024;
+
+/** UTF-8 byte length (what mail servers / Gmail count), not the JS string length. */
+export function htmlBytes(html: string): number {
+  return new TextEncoder().encode(html).length;
+}
+export function sizeLevel(bytes: number): 'ok' | 'near' | 'over' {
+  return bytes > GMAIL_CLIP_BYTES ? 'over' : bytes >= SIZE_NEAR_BYTES ? 'near' : 'ok';
+}
+export function formatKB(bytes: number): string {
+  return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+}
+
+/** Does the email carry its own dark-mode CSS? */
+export const hasDarkStyles = (html: string) => /prefers-color-scheme\s*:\s*dark/i.test(html);
+
+/** Content-Security-Policy of the previewed copy: images (any scheme an email uses) and inline styles only. */
+export const PREVIEW_CSP = "default-src 'none'; img-src http: https: data: blob: cid:; style-src 'unsafe-inline'; form-action 'none'";
+
+/** Marks everything this module injects, so tests (and humans reading the srcdoc) can tell it apart from the email. */
+const MARK = 'data-mc-preview';
+
+const INVERT_CSS =
+  // Forced inversion like the auto-darkening apps do. Images / backgrounds are inverted back so photos keep their colors.
+  `html{filter:invert(1) hue-rotate(180deg)!important;background:#fff!important;min-height:100%}` +
+  `body{min-height:100vh}` +
+  `img,video,picture,svg,[background],[style*="background-image"]{filter:invert(1) hue-rotate(180deg)!important}`;
+
+/**
+ * The document put into the preview iframe: a copy of the exported HTML with the CSP / link guard (and, in dark mode, the
+ * dark-mode simulation) injected right after `<head>`. The exported HTML itself is never modified.
+ *  - dark + the email has `prefers-color-scheme: dark` rules: those rules are switched on (the media condition is rewritten to
+ *    always match, light-only rules are switched off) and `color-scheme: dark` is declared.
+ *  - dark + no such rules: forced color inversion (see INVERT_CSS).
+ */
+export function buildPreviewDoc(html: string, opts: { dark?: boolean } = {}): string {
+  let doc = neutralizeNavigation(html);
+  let inject = `<meta ${MARK} http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"><meta ${MARK} name="referrer" content="no-referrer"><base ${MARK} target="_blank">`;
+  if (opts.dark) {
+    if (hasDarkStyles(doc)) {
+      doc = doc
+        .replace(/\(\s*prefers-color-scheme\s*:\s*dark\s*\)/gi, '(min-width:0px)')
+        .replace(/\(\s*prefers-color-scheme\s*:\s*light\s*\)/gi, '(max-width:0px)');
+      inject += `<meta ${MARK} name="color-scheme" content="dark"><style ${MARK}>:root{color-scheme:dark}</style>`;
+    } else {
+      inject += `<style ${MARK}>${INVERT_CSS}</style>`;
+    }
+  }
+  const head = /<head(\s[^>]*)?>/i.exec(doc);
+  if (head) return doc.slice(0, head.index + head[0].length) + inject + doc.slice(head.index + head[0].length);
+  const dt = /^\s*<!doctype[^>]*>/i.exec(doc);
+  return dt ? dt[0] + inject + doc.slice(dt[0].length) : inject + doc;
+}
+
+/**
+ * Links keep their href but lose `target` (so the injected `<base target="_blank">` applies and a click is a popup the
+ * sandbox blocks, instead of `target="_self"` navigating the preview frame), and `<meta http-equiv="refresh">` is disarmed.
+ */
+function neutralizeNavigation(html: string): string {
+  return html
+    .replace(/<(a|area)\b[^>]*>/gi, (tag) => tag.replace(/\starget\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, ''))
+    .replace(/http-equiv\s*=\s*(["']?)refresh\1/gi, 'data-mc-preview-removed="refresh"');
+}
+
+/**
+ * What an inbox list shows: the subject (the exported `<title>`, or a future `subject` field) and the preheader. Without a
+ * preheader, clients show the start of the body text instead; `preheaderIsFallback` says that happened.
+ */
+export function inboxInfo(design: Design, html: string): { subject: string; preheader: string; preheaderIsFallback: boolean } {
+  const parsed = new DOMParser().parseFromString(html, 'text/html'); // inert document: no scripts run, no images load
+  const extra = design as unknown as { subject?: unknown; body?: { subject?: unknown } };
+  const subjectField = typeof extra.subject === 'string' ? extra.subject : typeof extra.body?.subject === 'string' ? extra.body.subject : '';
+  const subject = (subjectField || parsed.title || '').trim();
+  const pre = (design.body.preheader ?? '').trim();
+  if (pre) return { subject, preheader: pre, preheaderIsFallback: false };
+  parsed.querySelectorAll('style, script, title').forEach((n) => n.remove());
+  const text = (parsed.body?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  return { subject, preheader: text.slice(0, 140), preheaderIsFallback: true };
+}
+
+// ---------- the dialog ----------
+
+interface PreviewPrefs { device: PreviewDeviceId; landscape: boolean; dark: boolean }
+const STORE_KEY = 'mailcraft:preview';
+function loadPrefs(): Partial<PreviewPrefs> {
+  try {
+    const v = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
+    if (!v || typeof v !== 'object') return {};
+    return {
+      device: v.device in PREVIEW_DEVICES ? v.device : undefined,
+      landscape: typeof v.landscape === 'boolean' ? v.landscape : undefined,
+      dark: typeof v.dark === 'boolean' ? v.dark : undefined,
+    };
+  } catch { return {}; } // storage blocked (sandboxed / privacy mode): remember for this editor only
+}
+function savePrefs(p: PreviewPrefs) {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(p)); } catch { /* ignore */ }
+}
+
+const SVG: Record<string, string> = {
+  desktop: '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>',
+  tablet: '<rect x="5" y="3" width="14" height="18" rx="2.2"/><path d="M11 18h2"/>',
+  mobile: '<rect x="7" y="3" width="10" height="18" rx="2.2"/><path d="M11 18h2"/>',
+  rotate: '<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  warn: '<path d="M12 4 3 19.5h18zM12 10v4.5M12 17v.2"/>',
+};
+function ico(name: keyof typeof SVG, size = 17): HTMLElement {
+  const s = document.createElement('span');
+  s.className = 'mc-ico-wrap';
+  s.innerHTML = `<svg class="mc-ico" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${SVG[name]}</svg>`;
+  return s;
+}
+
+const FOCUSABLE = 'button:not(:disabled), [href], input:not(:disabled), select, textarea, iframe, [tabindex]:not([tabindex="-1"])';
+
+export interface PreviewDeps {
+  /** Slot for the Plain text tab (ROADMAP 2-3). Without it only the HTML view exists and no tab list is shown. */
+  plainText?: (design: Design) => string;
+}
+
+/**
+ * The preview dialog. `open()` from the toolbar; Escape / the close button close it and focus returns to the opener.
+ * Focus is trapped (sentinels + `inert` on the rest of the editor) and every keydown inside is kept from the editor shortcuts.
+ */
+export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
+  const { store, state } = ctx;
+  const { root } = ctx.dom;
+  const saved = loadPrefs();
+  const prefs: PreviewPrefs = {
+    device: saved.device ?? (state.device === 'mobile' ? 'mobile' : 'desktop'),
+    landscape: saved.landscape ?? false,
+    dark: saved.dark ?? false,
+  };
+  let tab: 'html' | 'text' = 'html';
+  let el: HTMLElement | null = null;
+  let opener: HTMLElement | null = null;
+  let inerted: HTMLElement[] = [];
+  let seq = 0;
+
+  const t = (k: Parameters<EditorCtx['t']>[0], p?: Record<string, string | number>) => ctx.t(k, p);
+
+  function deviceSize(): { width: number; height: number | null } {
+    const preset = PREVIEW_DEVICES[prefs.device];
+    if (!preset) return { width: Math.max(640, store.design.body.contentWidth + 40), height: null };
+    return prefs.landscape ? { width: preset.height, height: preset.width } : { ...preset };
+  }
+
+  function build(): HTMLElement {
+    const id = `mc-pv-${++seq}`;
+    const html = renderHtml(store.design);
+    const bytes = htmlBytes(html);
+    const level = sizeLevel(bytes);
+    const info = inboxInfo(store.design, html);
+    const dark = prefs.dark;
+    const darkMode = hasDarkStyles(html) ? 'media' : 'invert';
+    const size = deviceSize();
+    const devLabel = t(prefs.device);
+
+    const devBtn = (d: PreviewDeviceId) => h('button', {
+      type: 'button', class: 'mc-pv-btn', 'data-device': d, 'aria-pressed': String(prefs.device === d), title: t(d),
+      'on:click': () => update({ device: d }, `[data-device="${d}"]`),
+    }, ico(d), h('span', { class: 'mc-pv-btn-label' }, t(d)));
+    const rotate = h('button', {
+      type: 'button', class: 'mc-pv-btn mc-pv-icon', 'data-action': 'rotate', title: t('pvRotate'), 'aria-label': t('pvRotate'),
+      'aria-pressed': String(prefs.landscape && prefs.device !== 'desktop'), disabled: prefs.device === 'desktop',
+      'on:click': () => update({ landscape: !prefs.landscape }, '[data-action="rotate"]'),
+    }, ico('rotate'));
+    const darkBtn = h('button', {
+      type: 'button', class: 'mc-pv-btn mc-pv-dark', 'data-action': 'dark', 'aria-pressed': String(dark),
+      title: `${t('pvDark')} (${t('pvDarkBadge')})`, 'on:click': () => update({ dark: !prefs.dark }, '[data-action="dark"]'),
+    }, ico('moon'), h('span', { class: 'mc-pv-btn-label' }, t('pvDark')), h('span', { class: 'mc-pv-sim' }, t('pvDarkBadge')));
+    const sizeTip = t(level === 'over' ? 'pvSizeOver' : level === 'near' ? 'pvSizeNear' : 'pvSizeOk');
+    const sizeEl = h('span', { class: `mc-pv-size mc-pv-size-${level}`, 'data-level': level, 'data-bytes': String(bytes), title: sizeTip },
+      level === 'ok' ? null : ico('warn', 14),
+      h('span', {}, t('pvSize', { size: formatKB(bytes) })),
+      level === 'over' ? h('span', { class: 'mc-pv-size-note' }, t('pvSizeClipped')) : null,
+      h('span', { class: 'mc-pv-sr' }, sizeTip));
+    const close = h('button', { type: 'button', class: 'mc-pv-btn mc-pv-close', 'data-action': 'close', title: `${t('pvClose')} (Esc)`, 'aria-label': t('pvClose'), 'on:click': () => closeDialog() },
+      ico('close'), h('kbd', { class: 'mc-pv-kbd', 'aria-hidden': 'true' }, 'Esc'));
+
+    const tabs = deps.plainText
+      ? h('div', { class: 'mc-pv-tabs', role: 'tablist', 'aria-label': t('preview') },
+        ...(['html', 'text'] as const).map((k) => h('button', {
+          type: 'button', role: 'tab', class: 'mc-pv-tab', 'data-tab': k, 'aria-selected': String(tab === k), 'aria-controls': `${id}-panel`,
+          'on:click': () => { tab = k; rerender('[data-tab="' + k + '"]'); },
+        }, t(k === 'html' ? 'pvTabHtml' : 'pvTabText'))))
+      : null;
+
+    const bar = h('div', { class: 'mc-pv-bar' },
+      h('div', { class: 'mc-pv-head' }, h('h2', { class: 'mc-pv-title', id: `${id}-title` }, t('preview')), tabs),
+      h('div', { class: 'mc-pv-controls' },
+        tab === 'html' ? h('div', { class: 'mc-pv-seg', role: 'group', 'aria-label': t('pvDevice') }, devBtn('desktop'), devBtn('tablet'), devBtn('mobile')) : null,
+        tab === 'html' ? rotate : null,
+        tab === 'html' ? darkBtn : null,
+        sizeEl,
+        close));
+
+    const note = dark && tab === 'html'
+      ? h('p', { class: 'mc-pv-note', role: 'note', 'data-dark-mode': darkMode }, ico('moon', 14), t(darkMode === 'media' ? 'pvDarkNoteMedia' : 'pvDarkNoteInvert'))
+      : null;
+
+    let stageBody: HTMLElement;
+    if (tab === 'text' && deps.plainText) {
+      stageBody = h('pre', { class: 'mc-pv-text', tabindex: '0' }, deps.plainText(store.design));
+    } else {
+      const frame = h('iframe', {
+        class: 'mc-pv-frame',
+        sandbox: '', // no allow-* at all (see the file header)
+        referrerpolicy: 'no-referrer',
+        title: size.height ? t('pvFrameTitle', { device: devLabel, width: size.width }) : t('pvFrameTitleAuto', { device: devLabel }),
+        // presets get their exact width (the email's @media rules see it); desktop fills the pane (CSS), at least size.width
+        style: `${size.height ? `width:${size.width}px;height:${size.height}px;` : ''}${dark ? 'color-scheme:dark;' : ''}`,
+      });
+      frame.srcdoc = buildPreviewDoc(html, { dark });
+      const inbox = h('div', { class: 'mc-pv-inbox', 'aria-label': t('pvInbox'), role: 'group', style: size.height ? `width:${size.width}px` : null },
+        h('span', { class: 'mc-pv-avatar', 'aria-hidden': 'true' }),
+        h('div', { class: 'mc-pv-inbox-text' },
+          h('div', { class: 'mc-pv-inbox-top' },
+            h('span', { class: 'mc-pv-from' }, t('pvFrom')),
+            h('span', { class: 'mc-pv-inbox-label' }, t('pvInbox'))),
+          h('div', { class: 'mc-pv-inbox-line' },
+            h('span', { class: 'mc-pv-subject' + (info.subject ? '' : ' mc-pv-empty') }, info.subject || t('pvNoSubject')),
+            h('span', { class: 'mc-pv-preheader' + (info.preheaderIsFallback ? ' mc-pv-fallback' : '') }, info.preheader))),
+      );
+      const hint = info.preheaderIsFallback ? h('p', { class: 'mc-pv-hint' }, t('pvNoPreheader')) : null;
+      const device = h('div', {
+        class: 'mc-pv-device', 'data-device': prefs.device, 'data-orient': prefs.landscape && size.height ? 'landscape' : 'portrait',
+      }, prefs.device === 'mobile' ? h('span', { class: 'mc-pv-speaker', 'aria-hidden': 'true' }) : null, frame);
+      const dims = h('div', { class: 'mc-pv-dims' }, size.height ? t('pvDims', { width: size.width, height: size.height }) : t('pvDimsAuto', { width: size.width }));
+      stageBody = h('div', { class: 'mc-pv-col', 'data-device': prefs.device, style: `--mc-pv-min:${size.width}px` }, inbox, hint, device, dims);
+    }
+    const stage = h('div', { class: 'mc-pv-stage', id: `${id}-panel`, ...(tabs ? { role: 'tabpanel' } : {}), 'data-dark': String(dark) }, stageBody);
+
+    const sentinel = (where: 'start' | 'end') => h('span', { class: 'mc-pv-sentinel', tabindex: '0', 'data-sentinel': where, 'aria-hidden': 'true',
+      'on:focus': () => { const list = focusables(); (where === 'start' ? list[list.length - 1] : list[0])?.focus(); } });
+
+    return h('div', {
+      class: 'mc-pv', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${id}-title`, 'data-device': prefs.device, 'data-dark': String(dark),
+      'on:keydown': onKeydown,
+    }, sentinel('start'), bar, note, stage, sentinel('end'));
+  }
+
+  function focusables(): HTMLElement[] {
+    if (!el) return [];
+    return Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((n) => !n.classList.contains('mc-pv-sentinel'));
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    e.stopPropagation(); // the editor's document-level shortcuts (undo, Delete, arrows, Escape-deselect) never act behind the dialog
+    if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); closeDialog(); return; }
+    if (e.key === 'Tab') {
+      const list = focusables();
+      if (!list.length) return;
+      const i = list.indexOf(document.activeElement as HTMLElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); list[list.length - 1].focus(); }
+      else if (!e.shiftKey && i === list.length - 1) { e.preventDefault(); list[0].focus(); }
+    }
+  }
+  // Focus that escapes anyway (e.g. clicking the host page and tabbing back) is pulled back into the dialog.
+  const onFocusIn = (e: FocusEvent) => {
+    if (!el) return;
+    const tgt = e.target as Node;
+    if (root.contains(tgt) && !el.contains(tgt)) (el.querySelector<HTMLElement>('[data-action="close"]'))?.focus();
+  };
+
+  /** Rebuild the dialog in place and keep focus on the control with the same selector. */
+  function rerender(focusSel?: string) {
+    if (!el) return;
+    const a = document.activeElement as HTMLElement | null;
+    const sel = focusSel ?? (a && el.contains(a) ? selectorOf(a) : null);
+    const next = build();
+    el.replaceWith(next);
+    el = next;
+    const target = (sel && el.querySelector<HTMLElement>(sel)) || el.querySelector<HTMLElement>('[data-action="close"]');
+    target?.focus({ preventScroll: true });
+  }
+  function selectorOf(a: HTMLElement): string | null {
+    if (a.dataset.device) return `[data-device="${a.dataset.device}"]`;
+    if (a.dataset.action) return `[data-action="${a.dataset.action}"]`;
+    if (a.dataset.tab) return `[data-tab="${a.dataset.tab}"]`;
+    return null;
+  }
+
+  /** `focusSel`: the control that triggered the change keeps focus (Safari does not focus buttons on click). */
+  function update(patch: Partial<PreviewPrefs>, focusSel?: string) {
+    Object.assign(prefs, patch);
+    savePrefs(prefs);
+    rerender(focusSel);
+  }
+
+  function open() {
+    if (el) { rerender(); return; }
+    const a = document.activeElement as HTMLElement | null;
+    opener = a && a !== document.body ? a : null;
+    el = build();
+    inerted = Array.from(root.children).filter((c): c is HTMLElement => c instanceof HTMLElement && !c.classList.contains('mc-live') && !c.inert);
+    for (const c of inerted) c.inert = true;
+    root.append(el);
+    root.classList.add('mc-pv-open');
+    document.addEventListener('focusin', onFocusIn, true);
+    (el.querySelector<HTMLElement>('[data-device][aria-pressed="true"]') ?? el.querySelector<HTMLElement>('[data-action="close"]'))?.focus({ preventScroll: true });
+  }
+
+  function closeDialog() {
+    if (!el) return;
+    document.removeEventListener('focusin', onFocusIn, true);
+    for (const c of inerted) c.inert = false;
+    inerted = [];
+    el.remove();
+    el = null;
+    root.classList.remove('mc-pv-open');
+    // The toolbar is re-rendered with the canvas, so the original button may have been replaced: fall back to its successor.
+    const back = opener?.isConnected ? opener : ctx.dom.toolbar.querySelector<HTMLElement>('[data-action="preview"]');
+    opener = null;
+    (back ?? root).focus({ preventScroll: true });
+  }
+
+  return {
+    open,
+    close: closeDialog,
+    get isOpen() { return el !== null; },
+    /** Re-render with the current design / locale (no-op when closed). */
+    refresh: () => { if (el) rerender(); },
+    destroy: () => {
+      document.removeEventListener('focusin', onFocusIn, true);
+      for (const c of inerted) c.inert = false;
+      el?.remove();
+      el = null;
+    },
+  };
+}
+export type Preview = ReturnType<typeof createPreview>;

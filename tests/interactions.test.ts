@@ -272,13 +272,16 @@ describe('B3: links never navigate in the canvas', () => {
     expect(click(a(), { metaKey: true }).defaultPrevented).toBe(true);
   });
 
-  it('prevents default in preview mode too', () => {
+  it('preview (1-5) shows links in a sandboxed iframe whose links cannot navigate it; the canvas still prevents default', () => {
     mount();
     qa('.mc-tb-text')[0].click();
-    expect(rootEl().classList.contains('mc-previewing')).toBe(true);
-    const a = q('.mc-block-content a'); // preview mode never selects, so the canvas is not re-rendered
-    expect(click(a).defaultPrevented).toBe(true);
-    expect(click(a, { button: 1 }, 'auxclick').defaultPrevented).toBe(true);
+    const frame = q('.mc-pv iframe') as HTMLIFrameElement;
+    expect(frame.getAttribute('sandbox')).toBe(''); // no allow-popups / allow-top-navigation / allow-scripts
+    expect(frame.srcdoc).toContain('<base data-mc-preview target="_blank">'); // a click is a blocked popup, not a navigation
+    q('.mc-pv [data-action="close"]').click();
+    const a = () => q('.mc-block-content a'); // the canvas is re-rendered by the selection each time
+    expect(click(a()).defaultPrevented).toBe(true);
+    expect(click(a(), { button: 1 }, 'auxclick').defaultPrevented).toBe(true);
   });
 
   it('works for links inside rich text and for nested elements of the link', () => {
