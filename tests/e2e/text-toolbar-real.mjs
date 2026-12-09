@@ -61,7 +61,12 @@ async function selectWord(p, n = 0, kind = 'text') {
   await tick(p);
   const ed = p.locator(`.mc-block.selected ${sel}`);
   const box = await ed.boundingBox();
-  await p.mouse.dblclick(box.x + 12, box.y + 10);
+  // the first word, unless the block toolbar sits over it (narrow column: placed inside the block): then the first visible word below
+  const pt = await ed.evaluate((e, b) => {
+    for (let y = b.y + 10; y < b.y + b.height; y += 4) if (e.contains(document.elementFromPoint(b.x + 12, y))) return { x: b.x + 12, y };
+    return { x: b.x + 12, y: b.y + 10 };
+  }, box);
+  await p.mouse.dblclick(pt.x, pt.y);
   await tick(p, 250);
   const id = await ed.evaluate((e) => e.dataset.editable ?? e.dataset.headingEditable);
   return { ed, id };

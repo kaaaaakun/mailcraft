@@ -81,6 +81,7 @@ Design
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
 | `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `inserter` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
+| `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
 ## エディタのモジュール構成
@@ -112,8 +113,9 @@ Design
 
 ```
  canvas.ts が描く入口(すべて absolute 配置 = メールの見た目・レイアウトは変えない)
-   ・ブロックの下端 (+ after) / 列の先頭ブロックの上端 (+ before)  … マウス用。縁を中心に高さ 8px・幅 64px の当たり判定
-       (ブロック内へは最大 4px。中央クリック・キャレット操作は奪わない)。その帯にホバーしたときだけ丸い + が出てクリックできる
+   ・各ブロックの上端 (+ before) / 下端 (+ after)  … マウス用。縁の内側に幅 64px・高さ clamp(0, 50% - 2px, 4px) の当たり判定
+       (ブロック間は 4px + 4px。薄いブロックでも中央 4px 以上は奪わず、4px 未満のブロックは帯なし)。帯にホバーしたときだけ丸い + が
+       出てクリックできる。帯はフォーカスを受けない(Esc で閉じるとフォーカスはそのブロックへ戻る)
    ・行の上下端の + … キャンバスの左外(ページ余白)。メールの中身には重ならない
    ・選択中のブロック / 行の浮動ツールバーの + (data-act="insert") … キーボード (Tab → Enter) とタッチの入口
    ・空の列 (button.mc-empty-col) / 空のキャンバス (最初のブロックを追加) / メールの後 (.mc-ins-append, ページ側)
@@ -378,6 +380,27 @@ Design ─▶ normalizeDesign ─▶ 行 → 列 → ブロックの順に直列
 - 処理は入力サイズに対して線形になるようにしている(リンクごとの段落の再走査をしない、行の幅を逐次更新する、脚注の重複判定は Map)。サイズの上限は設けていない。
 - text/plain は HTML として描画されないので、見出しやボタンのラベルに `<` などが含まれていてもそのまま出す(エスケープしない)。text / html ブロックは書き出しと同じサニタイザを通すので、`<script>` / `<style>` の中身は出ない。
 - golden: `tests/golden/__plaintext__/*.txt`(`tests/plaintext.test.ts`)。fixture は明示リストで指定している(HTML 用 fixture を追加しても .txt が無くて落ちることはない)。
+
+## スターターテンプレート (`src/templates`) 🧩
+
+```
+starterTemplates[i].create({ locale, brand })
+   └─ starters/<id>.ts : 文言表 { en, ja } ─▶ kit.ts の部品(heading / text / button / row / header / footer)
+                         └─ core の createDesign / createRow / createBlock(毎回新しい id)
+```
+
+- 配色は `kit.ts` の `C`(スレート系)と `ACCENTS`(テンプレートごとのアクセント 1 色)。ダーク用の色も同じ表に持ち、本文・行・文字・ボタンに `dark` を付ける。
+- リンクの色は `color:inherit`。テキストブロックの色(とそのダーク色)をリンクも引き継ぐので、ダークモードでも読める。
+- 画像は使わない(ホストする画像が無くても見た目が完成する)。リンクと個人情報はすべてマージタグ。
+- 依存は一方向: `templates/` → `core/`。core は templates を import しない(`createSampleDesign` は `templates/sample.ts` にあり、`src/index.ts` が re-export する)。
+- tree-shaking: 文言表は `create()` の中で組み立てる(モジュール読み込み時に何も実行しない)。レジストリは `/* @__PURE__ */` 付き。メイン入口はレジストリを出さず、`mailcraft/templates`(`dist/templates.js` / `.cjs`、`vite build --mode lib-templates`)から出す。`renderHtml` / `createEditor` だけを使うアプリにはテンプレートの文面が入らない(`tests/bundle.test.ts` で回帰を防ぐ)。
+
+```
+src/index.ts ──▶ core/* , editor/* , templates/sample.ts ─▶ starters/launch.ts   (サンプル 1 種だけ)
+src/templates/index.ts ──▶ starters/*.ts (8 種) ─▶ kit.ts ─▶ core/defaults.ts
+```
+- 見出しは h1 から始め、レベルを飛ばさない。ブランド名は見出しではなく太字のテキスト。
+- テスト: `tests/templates.test.ts`(全テンプレート × en / ja で、検証・HTML の問題・サイズ・マージタグ一覧と `TEMPLATE_MERGE_TAGS`・見出しの順序・フォントサイズ・ライト / ダークの WCAG コントラスト)、`tests/bundle.test.ts`(tree-shaking)。golden は `template-welcome-en` と `template-order-receipt-ja`。スクリーンショットは `tests/e2e/template-shots.mts`。
 
 ## 検証方法 🧪
 

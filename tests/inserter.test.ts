@@ -95,8 +95,7 @@ describe('inserter entry points on the canvas', () => {
     mount();
     const nBlocks = qa('.mc-block').length;
     expect(qa('.mc-block > .mc-ins-after .mc-ins-btn')).toHaveLength(nBlocks);
-    const firstInCols = qa('.mc-col').filter((c) => c.querySelector(':scope > .mc-block')).length;
-    expect(qa('.mc-block > .mc-ins-before .mc-ins-btn')).toHaveLength(firstInCols);
+    expect(qa('.mc-block > .mc-ins-before .mc-ins-btn')).toHaveLength(nBlocks); // a strip inside each edge of every block
     expect(qa('.mc-row > .mc-ins-after .mc-ins-rbtn')).toHaveLength(qa('.mc-row').length);
     expect(qa('.mc-row > .mc-ins-before')).toHaveLength(1); // only above the first row
     expect(q('.mc-ins-append').hidden).toBe(false);
@@ -256,6 +255,30 @@ describe('popover keyboard', () => {
     expect(pop()).toBeNull();
     expect(document.activeElement).toBe(q(`[data-ins="chrome|${sel}"]`));
     expect(q('.mc-block.selected').dataset.id).toBe(sel);
+  });
+
+  it('an edge strip and the next block\'s top strip insert at the same place; Esc from a strip returns focus to its block', () => {
+    mount();
+    const [a, b] = qa('.mc-col').map((c) => c.querySelectorAll<HTMLElement>(':scope > .mc-block')).find((l) => l.length >= 2)!;
+    const afterA = a.querySelector<HTMLElement>(':scope > .mc-ins-after .mc-ins-btn')!;
+    const beforeB = b.querySelector<HTMLElement>(':scope > .mc-ins-before .mc-ins-btn')!;
+    expect(afterA.getAttribute('tabindex')).toBe('-1');
+    expect(beforeB.getAttribute('tabindex')).toBe('-1');
+    beforeB.click();
+    expect(pop()).not.toBeNull();
+    key(q('.mc-ins-input'), 'Escape');
+    expect(pop()).toBeNull();
+    expect(document.activeElement).toBe(q(`.mc-block[data-id="${b.dataset.id}"]`));
+    expect(document.activeElement?.closest('.mc-ins')).toBeNull();
+    const ids = () => allBlocks().map((x) => x.id);
+    const n = ids().length;
+    q(`.mc-block[data-id="${a.dataset.id}"] > .mc-ins-after .mc-ins-btn`).click();
+    q('.mc-ins-opt[data-ins-item="block:divider"]').click();
+    expect(ids()).toHaveLength(n + 1);
+    q(`.mc-block[data-id="${b.dataset.id}"] > .mc-ins-before .mc-ins-btn`).click();
+    q('.mc-ins-opt[data-ins-item="block:spacer"]').click();
+    const ids2 = ids();
+    expect(ids2.indexOf(b.dataset.id!)).toBe(ids2.indexOf(a.dataset.id!) + 3); // divider, spacer, then b
   });
 
   it('arrows move through the grid (3 per row for blocks, 2 for rows) and across groups; Home/End', () => {

@@ -120,7 +120,8 @@ describe('B1: keyboard shortcuts survive re-renders', () => {
 
   it('Delete / Ctrl+Z in a text input keep native behaviour (no block deleted, no store undo)', () => {
     mount();
-    q('.mc-block').click();
+    // a heading (its panel has a text input); the sample's first block is the brand line (a text block) since #34
+    qa('.mc-block').find((b) => blocks().find((x) => x.id === b.dataset.id)?.type === 'heading')!.click();
     const n = blocks().length;
     const input = q<HTMLInputElement>('.mc-panel input[type=text], .mc-panel textarea');
     input.focus();

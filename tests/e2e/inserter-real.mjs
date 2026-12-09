@@ -49,12 +49,12 @@ const selectedId = (p) => p.evaluate(() => document.querySelector('.mc-block.sel
 const live = (p) => p.evaluate(() => document.querySelector('.mc-live').textContent.replace(/​/g, ''));
 const activeInfo = (p) => p.evaluate(() => { const a = document.activeElement; return { tag: a?.tagName, cls: a?.className ?? '', ins: a?.dataset?.ins ?? null, id: a?.dataset?.id ?? null, inPop: !!a?.closest?.('.mc-ins-pop') }; });
 const inView = (loc, vh) => loc.evaluate((el, h) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= h; }, vh);
-/** Mouse: hover the block's bottom edge (the 8px strip), then click the revealed +. */
+/** Mouse: hover the strip just inside the block's bottom (top) edge, then click the revealed +. */
 async function edgeOpen(p, block, pos = 'after') {
   await block.scrollIntoViewIfNeeded();
   const r = await block.boundingBox();
   const x = r.x + r.width / 2;
-  const y = pos === 'after' ? r.y + r.height : r.y;
+  const y = pos === 'after' ? r.y + r.height - 1 : r.y + 1; // 1px inside the block edge: this block's own strip
   await p.mouse.move(x, y - (pos === 'after' ? 12 : -12));
   await p.mouse.move(x, y, { steps: 3 });
   await p.waitForTimeout(180);
@@ -85,7 +85,7 @@ section = 'mouse';
   await p.mouse.move(ab.x + ab.width / 2, ab.y + ab.height - 1, { steps: 3 });
   await p.waitForTimeout(200);
   check('hovering the bottom edge reveals the clickable +', await dot.evaluate((e) => { const cs = getComputedStyle(e); return cs.opacity === '1' && cs.pointerEvents === 'auto'; }));
-  check('+ before appears on the first block of a column only', await p.locator('.mc-block').nth(1).locator(':scope > .mc-ins-before').count() === 1 && await p.locator('.mc-block').nth(2).locator(':scope > .mc-ins-before').count() === 0);
+  check('every block has an edge strip at its top and its bottom', await p.evaluate(() => Array.from(document.querySelectorAll('.mc-block')).every((b) => b.querySelector(':scope > .mc-ins-before .mc-ins-btn') && b.querySelector(':scope > .mc-ins-after .mc-ins-btn'))));
   await shot(p, '01-hover-plus', 'desktop-light-hover');
   let prev = anchorId;
   for (const type of BLOCKS) {
@@ -278,6 +278,52 @@ section = 'clicks';
     const caret = await p.evaluate(() => { const s = getSelection(); const ed = document.querySelector('.mc-block.selected [data-editable]'); return !!(s && s.anchorNode && ed && ed.contains(s.anchorNode) && document.activeElement === ed); });
     check(`selected text: click in the last line (dx=${dx}, ${Math.round(line.blockBottom - line.y)}px above the block edge) places the caret`, caret && !(await popOpen(p)));
   }
+  // thin blocks (review minor 1): a 4px spacer and a 3px divider with padding 0 keep their centre half clickable
+  const setNum = async (sel, v) => { const el = p.locator(sel); await el.fill(String(v)); await el.dispatchEvent('change'); await el.blur(); };
+  const spacerId = ids[BLOCKS.indexOf('spacer')], dividerId = ids[BLOCKS.indexOf('divider')];
+  await p.locator(`.mc-block[data-id="${spacerId}"]`).click();
+  await setNum('.mc-num input[type="number"]', 4);
+  await p.locator(`.mc-block[data-id="${dividerId}"]`).click();
+  for (let i = 0; i < 4; i++) await setNum(`.mc-pads .mc-pad:nth-child(${i + 1}) input`, 0);
+  await setNum('.mc-num input[type="number"]', 3); // thickness 3px (a 1px block at a fractional y is hit-tested by its neighbour's pixel)
+  await p.mouse.click(5, 300);
+  await p.waitForTimeout(150);
+  for (const [type, id] of [['spacer', spacerId], ['divider', dividerId]]) {
+    const blk = p.locator(`.mc-block[data-id="${id}"]`);
+    await blk.scrollIntoViewIfNeeded();
+    await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); // deselect (no toolbar shifting anything)
+    await p.waitForTimeout(100);
+    const r = await blk.boundingBox();
+    check(`thin ${type} is at most 8px tall`, r.height <= 8, r.height);
+    const strips = await blk.evaluate((b) => Array.from(b.querySelectorAll(':scope > .mc-ins .mc-ins-btn')).map((e) => e.getBoundingClientRect()).map((e) => ({ top: e.top, bottom: e.bottom })));
+    const cy = r.y + r.height / 2;
+    check(`thin ${type}: no edge strip covers its centre line`, strips.length === 2 && strips.every((e) => e.bottom <= cy + 0.01 || e.top >= cy - 0.01), { r, strips });
+    const rows = []; // every whole device pixel row inside the block (a fractional y is hit-tested by whole pixels)
+    for (let y = Math.ceil(r.y); y + 1 <= r.y + r.height + 0.01; y++) rows.push(y + 0.5 - cy);
+    check(`thin ${type}: has whole pixel rows to click`, rows.length >= 2, rows);
+    for (const dy of rows) {
+      await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
+      check(`thin ${type}: deselected before the click`, (await selectedId(p)) === null);
+      await p.mouse.move(r.x + r.width / 2, r.y - 40);
+      await p.mouse.move(r.x + r.width / 2, cy + dy, { steps: 2 });
+      await p.waitForTimeout(120);
+      const hit = await p.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return { cls: e?.className?.baseVal ?? e?.className, ins: e?.closest('[data-ins]')?.dataset.ins ?? null, blk: e?.closest('.mc-block')?.dataset.id ?? null, sel: document.querySelector('.mc-block.selected')?.dataset.id ?? null }; }, [r.x + r.width / 2, cy + dy]);
+      await p.mouse.click(r.x + r.width / 2, cy + dy);
+      await p.waitForTimeout(60);
+      check(`thin ${type} (h=${r.height}): click at centre ${dy >= 0 ? '+' : ''}${dy.toFixed(2)}px selects it, no popover`, (await selectedId(p)) === id && !(await popOpen(p)), { sel: await selectedId(p), pop: await popOpen(p), hit });
+    }
+  }
+  // Esc after opening from an edge strip (review minor 2): focus goes to the block, and no round + is drawn by focus
+  await p.mouse.click(5, 300);
+  const eb = p.locator(`.mc-block[data-id="${ids[0]}"]`);
+  await edgeOpen(p, eb);
+  check('edge strip opens the popover', await popOpen(p));
+  await p.keyboard.press('Escape');
+  await p.mouse.move(5, 300);
+  await p.waitForTimeout(200);
+  const after = await p.evaluate(() => ({ id: document.activeElement?.dataset?.id ?? null, strip: !!document.activeElement?.closest('.mc-ins'), dots: Array.from(document.querySelectorAll('.mc-ins-dot')).filter((d) => getComputedStyle(d).opacity !== '0').length }));
+  check('Esc from an edge strip returns focus to its block (not the strip)', after.id === ids[0] && !after.strip, after);
+  check('no round + is visible after Esc (nothing drawn over the block)', after.dots === 0, after);
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }

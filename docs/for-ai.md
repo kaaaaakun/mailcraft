@@ -165,6 +165,13 @@ placeholder text left in, missing preheader / unsubscribe link, low WCAG contras
 over 102KB), base64 images, `http://` URLs, unused or unreadable dark-mode colors. Run it on generated designs and fix every
 `error` and `warning` (each issue has a stable `code` and a `path` such as `rows[1].columns[0].blocks[2]`).
 
+## Starting from a template
+
+`createFromTemplate(id, { locale: 'en' | 'ja' })` (from `mailcraft/templates`) returns a complete, valid design (`welcome`, `newsletter`,
+`product-launch`, `sale-coupon`, `event-invitation`, `order-receipt`, `password-reset`, `re-engagement`). Editing one of
+these is usually easier than writing a design from scratch: keep the footer (sender address, preferences / unsubscribe
+links), the preheader and the dark-mode colors, and replace the copy.
+
 ## Validating from code
 
 ```ts

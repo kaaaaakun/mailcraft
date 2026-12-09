@@ -37,7 +37,10 @@ export function createCanvas(ctx: EditorCtx, deps: {
   const ownSel = (ids: string[]) => store.selection.kind !== 'body' && ids.includes(store.selection.id);
 
   function openAt(btn: HTMLElement, at: InsertAt, tab: InserterTab) {
-    deps.inserter.open(at, { anchor: btn, tab, focusSearch: lastPointer !== 'touch', focusDialog: true });
+    // An edge strip is mouse-only (never a tab stop): on Esc focus goes back to its block, not to the strip (a focused strip would draw
+    // its round `+` over the block content).
+    const edge = btn.classList.contains('mc-ins-btn') ? btn.closest<HTMLElement>('.mc-block') : null;
+    deps.inserter.open(at, { anchor: btn, tab, focusSearch: lastPointer !== 'touch', focusDialog: true, ...(edge ? { returnFocus: edge } : {}) });
   }
   /** A `+` that opens the inserter. `focusable`: in the tab order (only around the selection, so Tab is not flooded). */
   function insButton(cls: string, label: string, at: InsertAt, tab: InserterTab, focusable: boolean, key: string, ...kids: (Node | string)[]) {
@@ -47,9 +50,10 @@ export function createCanvas(ctx: EditorCtx, deps: {
     }, ...(kids.length ? kids : [icon('plus', 14)]));
   }
   /**
-   * Between blocks (mouse): an 8px hit strip centred on the block edge (it never reaches more than 4px into any block, so clicks on
-   * block content and caret placement keep working). Hovering the strip reveals the round `+` and a guide line. Not a tab stop:
-   * keyboard and touch use the `+` in the selected block's toolbar.
+   * Between blocks (mouse): a hit strip just inside each block edge, `clamp(0, 50% - 2px, 4px)` of the block's height (every block
+   * has one at its top and one at its bottom, so the gap between two blocks is a 4px + 4px strip, and the middle 4px of even a thin
+   * spacer / divider stay clickable; see inserter.css). Hovering the strip reveals the round `+` and a guide line. Not a tab stop: keyboard and touch use the `+` in the
+   * selected block's toolbar.
    */
   const blockIns = (pos: 'before' | 'after', b: Block, colId: string, index: number) => {
     const label = t(pos === 'after' ? 'insAddBlockAfter' : 'insAddBlockBefore', { name: t(BLOCK_LABEL[b.type]) });
@@ -92,7 +96,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
       state.preview ? null : h('div', { class: 'mc-chrome' }, handle({ kind: 'move-block', id: b.id }, () => el), h('span', { class: 'mc-tag' }, t(BLOCK_LABEL[b.type])),
         ...actionBtns('block', b.id), selected ? chromeIns(t('insAddBlockAfter', { name: t(BLOCK_LABEL[b.type]) }), { kind: 'col', colId, index: index + 1 }, 'blocks', b.id) : null),
       content,
-      state.preview || index > 0 ? null : blockIns('before', b, colId, index),
+      state.preview ? null : blockIns('before', b, colId, index),
       state.preview ? null : blockIns('after', b, colId, index));
     return el;
   }
