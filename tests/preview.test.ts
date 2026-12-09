@@ -149,7 +149,8 @@ describe('preview dialog (editor)', () => {
   });
 
   it('dark toggle: simulated, says so, and injects the simulation into a copy only', () => {
-    mount();
+    // the sample ships with dark-mode colors since the starter templates (#34): strip them to get the "invert" case
+    mount(JSON.parse(JSON.stringify(createSampleDesign(), (k, v) => (k === 'dark' ? undefined : v))));
     openBtn().click();
     const html = ed.exportHtml();
     q<HTMLButtonElement>('[data-action="dark"]')!.click();
@@ -159,6 +160,13 @@ describe('preview dialog (editor)', () => {
     expect(frame().srcdoc).toBe(buildPreviewDoc(html, { dark: true }));
     expect(frame().style.colorScheme).toBe('dark');
     expect(ed.exportHtml()).toBe(html); // export untouched
+  });
+
+  it('dark toggle on the sample (which has dark-mode colors): its own dark styles are used', () => {
+    mount();
+    openBtn().click();
+    q<HTMLButtonElement>('[data-action="dark"]')!.click();
+    expect(q('.mc-pv-note')!.textContent).toContain(en.pvDarkNoteMedia);
   });
 
   it('size indicator: KB, Gmail clip warning over 102 KB', () => {

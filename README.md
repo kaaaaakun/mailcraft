@@ -93,6 +93,7 @@ interface EditorInstance {
 ```
 
 Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `renderHtmlWithReport`, `GMAIL_CLIP_BYTES`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
+Starter templates are a separate entry: `import { starterTemplates, createFromTemplate, getStarterTemplate, TEMPLATE_MERGE_TAGS } from 'mailcraft/templates'` (see below).
 
 ## Layout
 
@@ -377,6 +378,83 @@ heuristics: text colors inside rich text (`<span style="color">`) and remote ima
 **`message` and `params` are plain text** and can contain user content verbatim (link text, URLs, `<`): show them with
 `textContent` (or escape them), never with `innerHTML`. String params are cut to 200 characters.
 Contrast uses the same color parser and WCAG formula as the editor's `checkContrast` (`src/core/color.ts`).
+
+## Starter templates
+
+Eight ready-made, accessible designs (English and Japanese copy) to start from. They need no DOM and can be used on a
+server too. They live in a separate entry, `mailcraft/templates`, so apps that only render or embed the editor do not
+ship the template copy (`createSampleDesign()` stays in the main entry):
+
+```js
+import { starterTemplates, createFromTemplate } from 'mailcraft/templates';
+
+starterTemplates.map((t) => [t.id, t.name.en, t.category]);
+// welcome, newsletter, product-launch, sale-coupon, event-invitation, order-receipt, password-reset, re-engagement
+const design = createFromTemplate('order-receipt', { locale: 'ja', brand: 'Northwind' }); // fresh ids every call
+editor.loadDesign(design);
+```
+
+| id | category | |
+| --- | --- | --- |
+| `welcome` | onboarding | greeting + three first steps |
+| `newsletter` | newsletter | lead story, two articles side by side, short news |
+| `product-launch` | promotion | dark hero with CTA, three highlights, offer panel (also `createSampleDesign()`) |
+| `sale-coupon` | promotion | time-limited discount, coupon code, featured products |
+| `event-invitation` | event | date / place / dress code, RSVP, agenda, calendar link |
+| `order-receipt` | transactional | a line-item row, totals, shipping and payment (all merge tags) |
+| `password-reset` | transactional | expiring link, plain-URL fallback, request details |
+| `re-engagement` | retention | what is new, a gift, an easy opt-out |
+
+- **No images**: nothing to host. Add your logo and photos in the editor (with `alt` text).
+- **Links and personal data are `{{merge_tags}}`** (table below). Each template lists its tags in `mergeTags`; the
+  same list is exported as `TEMPLATE_MERGE_TAGS` (meaning in en / ja and an example). Use your ESP's syntax if it
+  differs (e.g. Mailchimp `*|FNAME|*`).
+- **Order receipt line items**: merge tags cannot repeat, so the receipt has one line-item row
+  (`{{item_name}}` / `{{item_details}}` / `{{item_price}}`). Wrap that row in your ESP's loop (for example
+  `{% for item in order.items %}` ... `{% endfor %}` in Liquid) or duplicate it per item before sending.
+- Every template has a preheader, a footer with the sender address and a preferences link, and an unsubscribe link
+  (transactional ones: preferences only, `transactional: true`). Text is at least 14px, every text / button color has at
+  least 4.5:1 contrast (3:1 for large text) in light and dark mode, and dark-mode colors are included.
+- Colors are neutral slate plus one accent per template; change them in the editor like any other design.
+
+Merge tags. Naming: `*_url` are absolute URLs without a trailing slash; `site_url` is your website or app (SaaS emails),
+`shop_url` your online store (commerce emails), task links are named after the task. `company_*` is the sender,
+`first_name` / `email` the recipient, `order_*` / `item_*` / `shipping_*` the order, `request_*` the security request.
+
+| tag | meaning | example | used by |
+| --- | --- | --- | --- |
+| `{{company_name}}` | Sender / brand name | Northwind | all |
+| `{{company_address}}` | Sender postal address (required by anti-spam laws) | 500 Market Street, San Francisco, CA 94105 | all |
+| `{{preferences_url}}` | Email preferences page | https://northwind.test/preferences | all |
+| `{{unsubscribe_url}}` | One-click unsubscribe link | https://northwind.test/unsubscribe/abc | welcome, newsletter, product-launch, sale-coupon, event-invitation, re-engagement |
+| `{{first_name}}` | Recipient first name | Alex | welcome, product-launch, sale-coupon, event-invitation, order-receipt, password-reset, re-engagement |
+| `{{email}}` | Recipient email address | alex@example.com | password-reset |
+| `{{site_url}}` | Website / app base URL (no trailing slash) | https://northwind.test | newsletter, re-engagement |
+| `{{shop_url}}` | Online store base URL (no trailing slash) | https://shop.northwind.test | product-launch, sale-coupon |
+| `{{support_url}}` | Help center / contact page | https://northwind.test/support | welcome, order-receipt, password-reset |
+| `{{onboarding_url}}` | Account setup page | https://northwind.test/setup | welcome |
+| `{{rsvp_url}}` | RSVP form | https://northwind.test/rsvp/123 | event-invitation |
+| `{{calendar_url}}` | Add-to-calendar link (.ics or calendar URL) | https://northwind.test/event.ics | event-invitation |
+| `{{event_address}}` | Event venue address | 88 Harbor Way, San Francisco | event-invitation |
+| `{{order_number}}` | Order number | #10482 | order-receipt |
+| `{{order_date}}` | Order date (formatted) | October 3, 2026 | order-receipt |
+| `{{order_url}}` | Order details page | https://shop.northwind.test/orders/10482 | order-receipt |
+| `{{order_subtotal}}` | Subtotal (formatted with currency) | $159.00 | order-receipt |
+| `{{order_shipping}}` | Shipping cost | Free | order-receipt |
+| `{{order_tax}}` | Tax | $12.72 | order-receipt |
+| `{{order_total}}` | Order total | $171.72 | order-receipt |
+| `{{item_name}}` | Line item name (repeat the row with your ESP loop) | Merino crew sweater | order-receipt |
+| `{{item_details}}` | Line item variant / quantity | Size M · Charcoal · Qty 1 | order-receipt |
+| `{{item_price}}` | Line item price | $89.00 | order-receipt |
+| `{{shipping_name}}` | Recipient name for delivery | Alex Morgan | order-receipt |
+| `{{shipping_address}}` | Delivery address | 42 Elm Road, Portland, OR 97205 | order-receipt |
+| `{{card_last4}}` | Last 4 digits of the payment card | 4242 | order-receipt |
+| `{{reset_url}}` | Password reset link (single use, expiring) | https://northwind.test/reset/7f3a9c | password-reset |
+| `{{request_time}}` | Time of the request | October 3, 2026, 9:41 am (UTC) | password-reset |
+| `{{request_device}}` | Device / browser of the request | Chrome on macOS | password-reset |
+| `{{request_location}}` | Approximate location of the request | Lisbon, Portugal | password-reset |
+
+Screenshots: `docs/images/templates/` (regenerate with `npx tsx tests/e2e/template-shots.mts`).
 
 ## Security notes
 

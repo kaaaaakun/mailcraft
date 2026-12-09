@@ -167,6 +167,13 @@ over 102KB), base64 images, `http://` URLs, unused or unreadable dark-mode color
 In a running editor use `editor.audit()` (same result, editor locale and `audit` options) or, through the embed SDK,
 `await mailcraft.audit({ subject })` which returns `{ issues, counts }`.
 
+## Starting from a template
+
+`createFromTemplate(id, { locale: 'en' | 'ja' })` (from `mailcraft/templates`) returns a complete, valid design (`welcome`, `newsletter`,
+`product-launch`, `sale-coupon`, `event-invitation`, `order-receipt`, `password-reset`, `re-engagement`). Editing one of
+these is usually easier than writing a design from scratch: keep the footer (sender address, preferences / unsubscribe
+links), the preheader and the dark-mode colors, and replace the copy.
+
 ## Validating from code
 
 ```ts

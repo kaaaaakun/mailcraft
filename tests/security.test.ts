@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
+import { createBlock, createDesign, createRow } from '../src/core/defaults';
+import { createSampleDesign } from '../src/templates/sample';
 import { renderBlockContent, renderHtml } from '../src/core/render';
 import { assertSafe } from './helpers/assertSafe';
 import { ALL_HOSTILE, HOSTILE } from './helpers/hostile';
