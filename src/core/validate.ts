@@ -3,119 +3,20 @@
  * fills defaults, clamps ranges, allow-lists enums, validates colors / font stacks, de-duplicates ids and makes
  * `columns.length === ratios.length`. `validateDesign` does the same and additionally reports what it had to fix.
  */
-import { createBlock, FONT_FAMILIES, uid } from './defaults.js';
-import { clampNum, isSafeColor, isSafeFontFamily, pickEnum, toNumber } from './safe.js';
-import type { Block, BlockType, Column, Design, Padding, Row } from './types.js';
+import { ALIGNS, err, fColor, fDark, fId, fieldReader, fNum, fPadding, fStr, isObj, LIMITS, newCtx, type Ctx, type Obj } from './blocks/fields.js';
+import { blockTypes, getBlockDef } from './blocks/registry.js';
+import { createBlock, FONT_FAMILIES } from './defaults.js';
+import { clampNum, isSafeFontFamily, toNumber } from './safe.js';
+import type { Block, Column, Design, Padding, Row } from './types.js';
 
 export interface ValidationError { path: string; message: string }
 export interface ValidationResult { ok: boolean; errors: ValidationError[]; design?: Design }
 
-/** Numeric ranges, shared by the normalizer and the exported JSON Schema. */
-export const LIMITS = {
-  padding: [0, 200],
-  fontSize: [6, 120],
-  lineHeight: [0.8, 4],
-  thickness: [1, 50],
-  spacerHeight: [0, 600],
-  widthPercent: [1, 100],
-  borderRadius: [0, 100],
-  innerPaddingY: [0, 100],
-  innerPaddingX: [0, 200],
-  ratio: [0.1, 100],
-  contentWidth: [200, 1000],
-  level: [1, 3],
-  columns: [1, 12],
-} as const;
-
-export const BLOCK_TYPES = ['text', 'heading', 'image', 'button', 'divider', 'spacer', 'html'] as const;
-export const ALIGNS = ['left', 'center', 'right'] as const;
+export { LIMITS, ALIGNS, newCtx };
+/** Registered block types (see core/blocks/registry.ts). */
+export const BLOCK_TYPES = blockTypes();
 
 const DEFAULT_FONT = FONT_FAMILIES['Sans-serif'];
-const ID_RE = /^[A-Za-z0-9_:.-]{1,64}$/;
-
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-interface Ctx { errors: ValidationError[]; ids: Set<string> }
-export const newCtx = (): Ctx => ({ errors: [], ids: new Set() });
-const err = (c: Ctx, path: string, message: string) => { c.errors.push({ path, message }); };
-
-function fId(c: Ctx, o: Obj, path: string, prefix: string): string {
-  const v = o.id;
-  if (typeof v === 'string' && ID_RE.test(v) && !c.ids.has(v)) { c.ids.add(v); return v; }
-  if (v !== undefined) err(c, `${path}.id`, typeof v === 'string' && ID_RE.test(v) ? 'duplicate id; a new one was generated' : 'invalid id; a new one was generated');
-  let id = uid(prefix);
-  while (c.ids.has(id)) id = uid(prefix);
-  c.ids.add(id);
-  return id;
-}
-
-function fNum(c: Ctx, o: Obj, key: string, path: string, range: readonly [number, number], def: number, int = true): number {
-  const v = o[key];
-  if (v === undefined) return def;
-  const n = toNumber(v);
-  if (n === undefined) { err(c, `${path}.${key}`, `expected a number, using ${def}`); return def; }
-  if (typeof v !== 'number') err(c, `${path}.${key}`, 'expected a number, got a numeric string (coerced)');
-  if (n < range[0] || n > range[1]) err(c, `${path}.${key}`, `out of range ${range[0]}..${range[1]}, clamped`);
-  return clampNum(n, range[0], range[1], def, int);
-}
-
-function fStr(c: Ctx, o: Obj, key: string, path: string, def: string): string {
-  const v = o[key];
-  if (v === undefined || v === null) return def;
-  if (typeof v === 'string') return v;
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  err(c, `${path}.${key}`, 'expected a string');
-  return def;
-}
-
-function fColor(c: Ctx, o: Obj, key: string, path: string, def: string, allowEmpty = false): string {
-  const v = o[key];
-  if (v === undefined) return def;
-  if (allowEmpty && v === '') return '';
-  if (isSafeColor(v)) return v.trim();
-  err(c, `${path}.${key}`, `invalid color (use #rgb, #rrggbb, rgb(), rgba(), hsl(), hsla() or a basic color name), using ${def || '""'}`);
-  return def;
-}
-
-function fEnum<T extends string>(c: Ctx, o: Obj, key: string, path: string, allowed: readonly T[], def: T): T {
-  const v = o[key];
-  if (v === undefined) return def;
-  const r = pickEnum(v, allowed, def);
-  if (r !== v) err(c, `${path}.${key}`, `must be one of ${allowed.join(', ')}, using ${def}`);
-  return r;
-}
-
-function fPadding(c: Ctx, raw: unknown, path: string, def: Padding): Padding {
-  if (raw === undefined) return { ...def };
-  if (typeof raw === 'number') raw = { top: raw, right: raw, bottom: raw, left: raw };
-  if (!isObj(raw)) { err(c, path, 'expected an object {top,right,bottom,left}'); return { ...def }; }
-  const r = LIMITS.padding;
-  return {
-    top: fNum(c, raw, 'top', path, r, def.top),
-    right: fNum(c, raw, 'right', path, r, def.right),
-    bottom: fNum(c, raw, 'bottom', path, r, def.bottom),
-    left: fNum(c, raw, 'left', path, r, def.left),
-  };
-}
-
-/**
- * Optional dark-mode colors: only valid colors are kept; returns undefined when nothing valid is left
- * (so designs without dark colors normalize to exactly the same JSON as before).
- */
-function fDark<K extends string>(c: Ctx, o: Obj, path: string, keys: readonly K[]): { dark?: Partial<Record<K, string>> } {
-  const raw = o.dark;
-  if (raw === undefined) return {};
-  if (!isObj(raw)) { err(c, `${path}.dark`, 'expected an object; ignored'); return {}; }
-  const out: Partial<Record<K, string>> = {};
-  for (const k of keys) {
-    const v = raw[k];
-    if (v === undefined || v === '') continue;
-    if (isSafeColor(v)) out[k] = v.trim();
-    else err(c, `${path}.dark.${k}`, 'invalid color; ignored');
-  }
-  return Object.keys(out).length ? { dark: out } : {};
-}
 
 /** BCP 47-ish language tag ("en", "ja", "pt-BR", "zh-Hant-TW"). */
 export const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,4}$/;
@@ -125,29 +26,15 @@ export const DIRS = ['ltr', 'rtl', 'auto'] as const;
 export function normalizeBlock(raw: unknown, c: Ctx = newCtx(), path = 'block'): Block | null {
   if (!isObj(raw)) { err(c, path, 'block must be an object; skipped'); return null; }
   const type = raw.type;
-  if (typeof type !== 'string' || !(BLOCK_TYPES as readonly string[]).includes(type)) {
+  const def = typeof type === 'string' ? getBlockDef(type) : undefined;
+  if (!def) {
     err(c, `${path}.type`, `unknown block type ${JSON.stringify(typeof type === 'string' ? type.slice(0, 40) : type)}; skipped`);
     return null;
   }
-  const d = createBlock(type as BlockType);
+  const d = createBlock(def.type);
   const id = fId(c, raw, path, 'blk');
   const padding = fPadding(c, raw.padding, `${path}.padding`, d.padding);
-  switch (d.type) {
-    case 'text':
-      return { id, type: 'text', padding, html: fStr(c, raw, 'html', path, d.html), color: fColor(c, raw, 'color', path, d.color), fontSize: fNum(c, raw, 'fontSize', path, LIMITS.fontSize, d.fontSize), lineHeight: fNum(c, raw, 'lineHeight', path, LIMITS.lineHeight, d.lineHeight, false), align: fEnum(c, raw, 'align', path, ALIGNS, d.align), ...fDark(c, raw, path, ['color']) };
-    case 'heading':
-      return { id, type: 'heading', padding, text: fStr(c, raw, 'text', path, d.text), level: fNum(c, raw, 'level', path, LIMITS.level, d.level) as 1 | 2 | 3, color: fColor(c, raw, 'color', path, d.color), fontSize: fNum(c, raw, 'fontSize', path, LIMITS.fontSize, d.fontSize), align: fEnum(c, raw, 'align', path, ALIGNS, d.align), ...fDark(c, raw, path, ['color']) };
-    case 'image':
-      return { id, type: 'image', padding, src: fStr(c, raw, 'src', path, ''), alt: fStr(c, raw, 'alt', path, ''), href: fStr(c, raw, 'href', path, ''), widthPercent: fNum(c, raw, 'widthPercent', path, LIMITS.widthPercent, d.widthPercent), align: fEnum(c, raw, 'align', path, ALIGNS, d.align) };
-    case 'button':
-      return { id, type: 'button', padding, text: fStr(c, raw, 'text', path, d.text), href: fStr(c, raw, 'href', path, d.href), backgroundColor: fColor(c, raw, 'backgroundColor', path, d.backgroundColor), color: fColor(c, raw, 'color', path, d.color), borderRadius: fNum(c, raw, 'borderRadius', path, LIMITS.borderRadius, d.borderRadius), fontSize: fNum(c, raw, 'fontSize', path, LIMITS.fontSize, d.fontSize), innerPaddingY: fNum(c, raw, 'innerPaddingY', path, LIMITS.innerPaddingY, d.innerPaddingY), innerPaddingX: fNum(c, raw, 'innerPaddingX', path, LIMITS.innerPaddingX, d.innerPaddingX), align: fEnum(c, raw, 'align', path, ALIGNS, d.align), ...fDark(c, raw, path, ['backgroundColor', 'color']) };
-    case 'divider':
-      return { id, type: 'divider', padding, color: fColor(c, raw, 'color', path, d.color), thickness: fNum(c, raw, 'thickness', path, LIMITS.thickness, d.thickness), ...fDark(c, raw, path, ['color']) };
-    case 'spacer':
-      return { id, type: 'spacer', padding, height: fNum(c, raw, 'height', path, LIMITS.spacerHeight, d.height) };
-    case 'html':
-      return { id, type: 'html', padding, html: fStr(c, raw, 'html', path, d.html) };
-  }
+  return def.normalize(fieldReader(c, raw, path), { id, type: def.type, padding }, d);
 }
 
 function stackOnMobile(c: Ctx, raw: Obj, path: string): boolean {

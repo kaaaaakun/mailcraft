@@ -4,6 +4,8 @@
  * numeric strings, missing fields, out-of-range numbers, ...).
  */
 import { COLOR_PATTERN } from './safe.js';
+import { blockTypes, type BUILTIN_BLOCKS } from './blocks/registry.js';
+import { BLOCK_SCHEMAS } from './blocks/schemas.js';
 import { ALIGNS, DIRS, LANG_RE, LIMITS } from './validate.js';
 
 const range = (r: readonly [number, number], integer = true) => ({ type: integer ? 'integer' : 'number', minimum: r[0], maximum: r[1] });
@@ -26,6 +28,12 @@ const block = (type: string, props: Record<string, unknown>, description: string
   required: ['type'],
   properties: { type: { const: type }, ...blockBase, ...props },
 });
+
+type PerEntry<T, V> = { readonly [K in keyof T]: V }; // homomorphic: a tuple in, a tuple out
+type BlockSchemas = PerEntry<typeof BUILTIN_BLOCKS, ReturnType<typeof block>>;
+
+/** Shared fragments handed to each block definition's `schema()`. */
+const parts = { color, align, range, dark };
 
 export const designJsonSchema = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -70,15 +78,8 @@ export const designJsonSchema = {
       properties: { id: blockBase.id, blocks: { type: 'array', items: { $ref: '#/$defs/block' } } },
     },
     block: {
-      oneOf: [
-        block('text', { html: { type: 'string', description: 'Rich-text HTML; sanitized on render (allow-list).' }, color, fontSize: range(LIMITS.fontSize), lineHeight: range(LIMITS.lineHeight, false), align, dark: dark('color') }, 'Rich text paragraph(s).'),
-        block('heading', { text: { type: 'string' }, level: range(LIMITS.level), color, fontSize: range(LIMITS.fontSize), align, dark: dark('color') }, 'Plain-text heading (h1-h3).'),
-        block('image', { src: { type: 'string' }, alt: { type: 'string' }, href: { type: 'string' }, widthPercent: range(LIMITS.widthPercent), align }, 'Image; src must be http(s), root-relative, a {{merge_tag}} or a base64 png/jpeg/gif/webp data URL.'),
-        block('button', { text: { type: 'string' }, href: { type: 'string' }, backgroundColor: color, color, borderRadius: range(LIMITS.borderRadius), fontSize: range(LIMITS.fontSize), innerPaddingY: range(LIMITS.innerPaddingY), innerPaddingX: range(LIMITS.innerPaddingX), align, dark: dark('backgroundColor', 'color') }, 'Call-to-action button.'),
-        block('divider', { color, thickness: range(LIMITS.thickness), dark: dark('color') }, 'Horizontal rule.'),
-        block('spacer', { height: range(LIMITS.spacerHeight) }, 'Vertical space.'),
-        block('html', { html: { type: 'string', description: 'Custom HTML; sanitized (tables and inline styles kept) unless renderHtml gets trustedHtml: true.' } }, 'Custom HTML block.'),
-      ],
+      // one entry per registered block type (typed as a tuple with one element per built-in block)
+      oneOf: blockTypes().map((type) => { const { properties, description } = BLOCK_SCHEMAS[type](parts); return block(type, properties, description); }) as unknown as BlockSchemas,
     },
   },
 } as const;
