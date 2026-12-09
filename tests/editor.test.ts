@@ -38,6 +38,36 @@ describe('createEditor (jsdom smoke test)', () => {
     expect(el.innerHTML).not.toContain('onclick');
   });
 
+  it('B9: malformed designs passed to createEditor / loadDesign are normalized instead of throwing', () => {
+    const errors: unknown[] = [];
+    const onErr = (e: ErrorEvent) => errors.push(e.error);
+    window.addEventListener('error', onErr);
+    try {
+      const ed = createEditor(el, { design: { rows: 'x' } as any });
+      expect(el.querySelector('.mc-canvas')).not.toBeNull();
+      expect(ed.getDesign().rows).toEqual([]);
+      expect(ed.getDesign().body.contentWidth).toBeGreaterThan(0);
+      ed.loadDesign({ body: null, rows: [{ columns: [{ blocks: [{ type: 'heading', text: 'Hi', align: '"><script>x</script>' }] }] }] } as any);
+      const b = ed.getDesign().rows[0].columns[0].blocks[0];
+      expect(b.type).toBe('heading');
+      expect(b.type === 'heading' && b.align).toBe('left');
+      expect(el.querySelectorAll('.mc-row')).toHaveLength(1);
+      expect(el.innerHTML).not.toContain('<script');
+      expect(() => ed.exportHtml()).not.toThrow();
+    } finally {
+      window.removeEventListener('error', onErr);
+    }
+    expect(errors).toEqual([]);
+  });
+
+  it('exportHtml sanitizes the html block by default and passes trustedHtml through', () => {
+    const ed = createEditor(el);
+    ed.loadDesign({ version: 1, rows: [{ ratios: [1], columns: [{ blocks: [{ type: 'html', html: '<p class="k">a</p><style>.k{}</style>' }] }] }] } as any);
+    expect(ed.exportHtml()).not.toContain('class="k"');
+    expect(ed.exportHtml({ trustedHtml: true })).toContain('<p class="k">a</p><style>.k{}</style>');
+    expect(el.querySelector('.mc-canvas')!.innerHTML).not.toContain('class="k"'); // canvas always shows the sanitized version
+  });
+
   describe('3-pane layout', () => {
     const left = () => el.querySelector('.mc-sidebar')!;
     const right = () => el.querySelector<HTMLElement>('.mc-panel')!;

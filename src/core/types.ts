@@ -69,7 +69,12 @@ export interface SpacerBlock extends BlockBase {
 
 export interface HtmlBlock extends BlockBase {
   type: 'html';
-  /** Raw HTML. Rendered as-is: only use with trusted authors. */
+  /**
+   * Custom HTML. Sanitized on export and on the canvas with the `html` allow-list profile (tables, basic tags, safe inline
+   * styles, `{{merge_tags}}`). Removed: comments incl. MSO conditional comments, `<style>` / `<script>` / `<svg>` ...,
+   * `class` / `id` / event handlers, and URLs other than http(s) / mailto / tel / # / `/path` / `{{...}}` (e.g. `cid:`,
+   * relative `images/a.png`, `*|UNSUB|*`). `renderHtml(d, { trustedHtml: true })` emits it verbatim (trusted authors only).
+   */
   html: string;
 }
 
