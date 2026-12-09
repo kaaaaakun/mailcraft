@@ -119,7 +119,7 @@
 | モーダル | CI (jsdom) | フォーカストラップ / Esc / 矢印 / Enter / さらに読み込む / 一覧失敗でもエディタ継続 / `<img onerror>` 入り名前で XSS しない / en・ja キー漏れ 0 |
 | assetId | CI | スキーマ適合、normalize 冪等、HTML に出ない |
 | 参考サーバー | CI (S3 モック) + ローカル MinIO | 同じ適合スイートが両方で通る。偽装 magic byte・サイズ超過・他テナント・`..` を拒否 |
-| E2E | ローカル MinIO (CI は ❓) | アップロード→一覧→選択→書き出し HTML の URL を匿名 GET で 200→削除後もオリジン直 GET で 200 (ソフト削除)・一覧からは消える→完全削除後はオリジン直 GET で 404。結果を JSON Lines で保存 |
+| E2E | ローカル MinIO + CI の非必須ジョブ (✅ オーナー承認済み) | アップロード→一覧→選択→書き出し HTML の URL を匿名 GET で 200→削除後もオリジン直 GET で 200 (ソフト削除)・一覧からは消える→完全削除後はオリジン直 GET で 404。結果を JSON Lines で保存 |
 | バンドル | CI | dist に @aws-sdk 無し |
 
 ## 6. 作業分割 (PR 案)
@@ -127,7 +127,7 @@
 2. `feat/image-storage-api` ライブラリ側: アダプタ API・HTTP クライアント・メモリ実装・assetId・後方互換 (#9, #10 マージ後)
 3. `feat/image-storage-server` 参考サーバー + MinIO compose + 適合スイート (2 と並行可: server/ のみ触る)
 4. `feat/image-library-modal` モーダル UI・入口・i18n・デモ (2 のマージ後)
-5. (任意) `ci/…` MinIO E2E ジョブ (ワークフロー変更 → オーナー確認)
+5. `chore/minio-e2e`(`ci/` 接頭辞が許可されればそちら)MinIO E2E ジョブ (非必須ジョブ。✅ オーナー承認済み、権限・シークレットは追加しない)
 
 ## 7. オーナー判断が必要な論点
 | # | 論点 | 選択肢 | 推奨 |

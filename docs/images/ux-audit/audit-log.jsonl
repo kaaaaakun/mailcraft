@@ -6,7 +6,7 @@
 {"ts":"2026-12-09T17:04:12.529Z","step":"edit-state","active":"blk_1016d2c47b","ce":"true"}
 {"ts":"2026-12-09T17:04:12.983Z","step":"slash-insert","popup":0,"html":"<p style=\"margin:0\">ここに文章を入力してください…</p><p style=\"margin:0\">/画像</p>"}
 {"ts":"2026-12-09T17:04:15.147Z","step":"dnd","blocks":17}
-{"ts":"2026-12-09T17:04:15.953Z","step":"text-select","floatingFormatBar":8,"panel":"props"}
+{"ts":"2026-12-09T17:04:15.953Z","step":"text-select","panelFormatButtons":8,"panel":"props"}
 {"ts":"2026-12-09T17:04:16.443Z","step":"button-panel","fields":["ラベル","リンクURL","背景色","文字色","文字サイズ","角の丸み","内側の余白(縦)","内側の余白(横)","配置","余白(px)"]}
 {"ts":"2026-12-09T17:04:16.868Z","step":"body-panel","fields":["コンテンツ幅","ページの背景色","コンテンツの背景色","フォント","プリヘッダー"]}
 {"ts":"2026-12-09T17:04:17.904Z","step":"errors","errs":[]}
