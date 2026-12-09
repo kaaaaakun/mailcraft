@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
 import { duplicateBlock, findBlock, insertBlock, moveBlock, moveRow, setRowLayout } from '../src/core/ops';
 import { renderHtml, safeUrl } from '../src/core/render';
+import { safeImgSrc } from '../src/core/safe';
 import { EditorStore } from '../src/core/store';
 
 describe('renderHtml', () => {
@@ -56,6 +57,15 @@ describe('renderHtml', () => {
     expect(safeUrl('{{unsubscribe_url}}')).toBe('{{unsubscribe_url}}');
     expect(safeUrl('mailto:a@b.c')).toBe('mailto:a@b.c');
     expect(safeUrl('  JavaScript:1')).toBe('');
+  });
+
+  it('safeUrl / safeImgSrc accept root-relative paths but not protocol-relative or backslash forms', () => {
+    expect(safeUrl('/path?a=1')).toBe('/path?a=1');
+    expect(safeImgSrc('/img/a.png')).toBe('/img/a.png');
+    for (const u of ['//evil.example/x', '/\\evil.example', '/\t/evil.example', ' //evil.example']) {
+      expect(safeUrl(u), u).toBe('');
+      expect(safeImgSrc(u), u).toBe('');
+    }
   });
 });
 

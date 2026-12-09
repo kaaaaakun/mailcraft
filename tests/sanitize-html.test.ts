@@ -222,3 +222,70 @@ describe('trustedHtml option', () => {
     expect(html).toContain('<a href="#" style="color:#6b7280">');
   });
 });
+
+describe('attribute character references (HTML-spec compatible decoding)', () => {
+  const href = (h: string) => /href="([^"]*)"/.exec(sanitizeHtml(`<a href="${h}">x</a>`, 'html'))?.[1] ?? null;
+  const parsedHref = (h: string) => {
+    const el = document.createElement('div');
+    el.innerHTML = sanitizeHtml(`<a href="${h}">x</a>`, 'html');
+    return el.querySelector('a')?.getAttribute('href') ?? null;
+  };
+  /** Raw `&` in URLs must survive exactly as a browser would read the original attribute. */
+  const URLS: [string, string][] = [
+    ['https://example.com/s?q=mail&num=20', 'https://example.com/s?q=mail&num=20'],
+    ['https://example.com/u?id=1&tab=billing', 'https://example.com/u?id=1&tab=billing'],
+    ['https://example.com/p?min=1&gt=100&period=7', 'https://example.com/p?min=1&gt=100&period=7'],
+    ['https://example.com/a?x=1&copy=2&amp=3&lt=4', 'https://example.com/a?x=1&copy=2&amp=3&lt=4'],
+    ['https://example.com/a?x=1&ampfoo', 'https://example.com/a?x=1&ampfoo'],
+    ['https://example.com/a?x=1&amp;y=2', 'https://example.com/a?x=1&y=2'],
+    ['https://example.com/a?x=1&colon=2&NewLine=3&Tab=4', 'https://example.com/a?x=1&colon=2&NewLine=3&Tab=4'],
+  ];
+  for (const [input, expected] of URLS) {
+    it(`keeps ${input}`, () => {
+      expect(parsedHref(input)).toBe(expected);
+      // and matches what the browser itself makes of the unsanitized attribute
+      const raw = document.createElement('div');
+      raw.innerHTML = `<a href="${input}">x</a>`;
+      expect(raw.querySelector('a')!.getAttribute('href')).toBe(expected);
+    });
+  }
+  it('keeps raw & in img src', () => {
+    const el = document.createElement('div');
+    el.innerHTML = sanitizeHtml('<img src="https://cdn.example.com/i.png?w=1&sol=2">', 'html');
+    expect(el.querySelector('img')!.getAttribute('src')).toBe('https://cdn.example.com/i.png?w=1&sol=2');
+  });
+  it('still decodes scheme obfuscations before validating', () => {
+    for (const h of ['jav&#x09;ascript:alert(1)', '&#106;avascript:alert(1)', '&#106avascript:alert(1)', 'javascript&colon;alert(1)', 'java&Tab;script:alert(1)', 'java&NewLine;script:alert(1)', '&#x0000000000006a;avascript:alert(1)', 'jav&#0000000097;script:alert(1)']) {
+      expect(href(h), h).toBeNull();
+    }
+  });
+  it('legacy names without ; decode only when not followed by = or alphanumeric', () => {
+    const title = (t: string) => { const el = document.createElement('div'); el.innerHTML = sanitizeHtml(`<p title="${t}">x</p>`); return el.querySelector('p')!.getAttribute('title'); };
+    for (const t of ['a &amp b', 'a&lt;b', '&copy 2026', '&eacute;t&eacute;', '&notanentity; &x', 'a&amp=b', '&#128;', '&#0;']) {
+      const raw = document.createElement('div');
+      raw.innerHTML = `<p title="${t}">x</p>`;
+      expect(title(t), t).toBe(raw.querySelector('p')!.getAttribute('title'));
+    }
+  });
+  it('an unknown named reference is never decoded later by the browser', () => {
+    // `&colon` (no ;) is not a reference for browsers either, so the URL is a harmless relative-looking string → dropped
+    expect(href('javascript&colon alert(1)')).toBeNull();
+    expect(sanitizeHtml('<a href="https://x.example/&foo;">x</a>')).toContain('href="https://x.example/&amp;foo;"');
+  });
+});
+
+describe('html block: what the default sanitizer strips (documented in README / PR)', () => {
+  const html = (h: string) => sanitizeHtml(h, 'html');
+  it('drops MSO conditional comments with their content', () => {
+    expect(html('a<!--[if mso]><table><tr><td>x</td></tr></table><![endif]-->b')).toBe('ab');
+  });
+  it('drops <style> with its content, and class / id attributes', () => {
+    expect(html('<style>.x{color:red}</style><p class="x" id="y">t</p>')).toBe('<p>t</p>');
+  });
+  it('drops cid:, relative and non-{{}} merge-tag URLs', () => {
+    expect(html('<img src="cid:logo@x">')).toBe('');
+    expect(html('<img src="images/a.png">')).toBe('');
+    for (const u of ['*|UNSUB|*', '%%unsubscribe%%', '[unsubscribe]']) expect(html(`<a href="${u}">u</a>`)).toBe('<a>u</a>');
+    expect(html('<a href="{{unsubscribe_url}}">u</a>')).toBe('<a href="{{unsubscribe_url}}">u</a>');
+  });
+});

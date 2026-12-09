@@ -84,7 +84,7 @@ export const ja: Messages = {
   fontSerif: '明朝系(セリフ)',
   fontMono: '等幅',
   fontJapanese: '日本語(ゴシック)',
-  htmlWarning: '書き出したメールにそのまま出力されます。信頼できる内容のみ使用してください。',
+  htmlWarning: '書き出し時にサニタイズされます。<style>、class/id、コメント(Outlook 用の [if mso] ブロックを含む)、スクリプト、安全でない URL や相対 URL(cid:、*|MERGE|* など)は除去されます。残るのはテーブル、基本タグ、安全なインライン style、{{merge_tags}} のみです。',
   bold: '太字',
   italic: '斜体',
   underline: '下線',

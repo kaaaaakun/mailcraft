@@ -13,12 +13,19 @@ const URL_NOISE = /[\u0000-\u0020\u007f-\u009f\u00ad\u200b-\u200f\u2028\u2029\u2
 // eslint-disable-next-line no-control-regex
 const URL_CTRL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 
+/*
+ * `\/(?![/\\])` = root-relative path (`/path`). Protocol-relative `//host` and `/\host` (browsers treat `\` like `/`)
+ * point at another origin, so they are rejected.
+ */
+const SAFE_URL = /^(?:https?:|mailto:|tel:|#|\/(?![/\\])|\{\{)/i;
+const SAFE_IMG = /^(?:https?:|\/(?![/\\])|\{\{)/i;
+
 /** Allow only safe URL schemes (and `{{merge_tags}}`). Anything else becomes ''. */
 export function safeUrl(u: unknown): string {
   if (typeof u !== 'string') return '';
   const v = u.trim();
   const probe = v.replace(URL_NOISE, '');
-  return /^(https?:|mailto:|tel:|#|\/|\{\{)/i.test(probe) ? v.replace(URL_CTRL, '') : '';
+  return SAFE_URL.test(probe) ? v.replace(URL_CTRL, '') : '';
 }
 
 /** Image source: http(s), root-relative, merge tag, or a base64 raster data URL (no SVG). */
@@ -27,7 +34,7 @@ export function safeImgSrc(u: unknown): string {
   const v = u.trim();
   const probe = v.replace(URL_NOISE, '');
   if (/^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(probe)) return probe;
-  return /^(https?:|\/|\{\{)/i.test(probe) ? v.replace(URL_CTRL, '') : '';
+  return SAFE_IMG.test(probe) ? v.replace(URL_CTRL, '') : '';
 }
 
 const ci = (w: string) => w.split('').map((c) => (c.toLowerCase() === c.toUpperCase() ? c : `[${c.toLowerCase()}${c.toUpperCase()}]`)).join('');
