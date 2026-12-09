@@ -140,6 +140,27 @@ describe('slash command', () => {
     expect(el.getAttribute('aria-activedescendant')).not.toBe(before);
   });
 
+  it('is a one-column list (icon, label, hint): Down moves to the next option, Left / Right stay with the caret', async () => {
+    mount();
+    const el = await editText();
+    caretToEnd(el);
+    typeText(el, '/');
+    expect(host.querySelector('.mc-ins-grid')).toBeNull();
+    expect(host.querySelectorAll('.mc-ins-list1').length).toBe(2); // blocks, row layouts
+    const first = host.querySelector('.mc-ins-opt')!;
+    expect(first.classList.contains('mc-ins-opt-row')).toBe(true);
+    expect(first.querySelector('.mc-ins-opt-label')!.textContent).toBe('Text');
+    expect(first.querySelector('.mc-ins-opt-hint')!.textContent).toBe('Paragraphs of text');
+    const ids = Array.from(host.querySelectorAll('.mc-ins-opt')).map((o) => o.id);
+    expect(el.getAttribute('aria-activedescendant')).toBe(ids[0]);
+    key(el, 'ArrowDown');
+    expect(el.getAttribute('aria-activedescendant')).toBe(ids[1]); // not ids[3] as in the 3-column grid
+    for (const k of ['ArrowRight', 'ArrowLeft']) expect(key(el, k).defaultPrevented, k).toBe(false);
+    expect(el.getAttribute('aria-activedescendant')).toBe(ids[1]);
+    for (let i = 0; i < 6; i++) key(el, 'ArrowDown');
+    expect(el.getAttribute('aria-activedescendant')).toBe(ids[7]); // crosses into the row layouts
+  });
+
   it('Enter replaces an empty block with the chosen one, as one labeled undo step', async () => {
     mount();
     const el = await editText();
@@ -287,12 +308,13 @@ describe('slash command', () => {
     expect(blocks().find((b) => b.id === q('.mc-block.selected').dataset.id)!.type).toBe('heading');
   });
 
-  it('Japanese UI: Japanese query and labels', async () => {
+  it('Japanese UI: Japanese query, labels and hints', async () => {
     mount({ locale: 'ja' });
     const el = await editText();
     caretToEnd(el);
     typeText(el, '/がぞう');
     expect(opts()[0]).toBe('block:image');
+    expect(host.querySelector('.mc-ins-opt-hint')!.textContent).toBe('写真やバナー(リンク可)');
     key(el, 'Enter');
     const h = ed.getHistory();
     expect(h.entries[h.index - 1].label).toBe('/ で画像を挿入');

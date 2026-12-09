@@ -79,6 +79,13 @@ section = 'keyboard';
   let a = await aria(p);
   check('the editable is the combobox: aria-expanded, aria-controls, aria-activedescendant = the active option', a.expanded === 'true' && a.ctlOk && a.ad && a.ad === a.on, a);
   check('focus stays in the text', await ed(p).evaluate((e) => document.activeElement === e));
+  const L = await p.evaluate(() => {
+    const os = Array.from(document.querySelectorAll('.mc-ins-opt')).map((o) => o.getBoundingClientRect());
+    const body = document.querySelector('.mc-ins-body');
+    const br = body.getBoundingClientRect();
+    return { oneCol: os.every((r, i) => i === 0 || r.top >= os[i - 1].bottom - 1), sameLeft: os.every((r) => Math.abs(r.left - os[0].left) < 1), visible: os.filter((r) => r.top >= br.top - 1 && r.bottom <= br.bottom + 1).length, scrolls: body.scrollHeight > body.clientHeight, hint: document.querySelector('.mc-ins-opt-hint')?.textContent ?? '' };
+  });
+  check('one-column list with hints, about 8 visible, the rest scrolls', L.oneCol && L.sameLeft && L.visible >= 6 && L.visible <= 9 && L.scrolls && L.hint === 'Paragraphs of text', L);
   await shot(p, '01-open', 'desktop-open');
   await p.keyboard.type('butt');
   await p.waitForTimeout(120);

@@ -178,6 +178,13 @@ export const en = {
   annInserted: '{name} added ({n} of {total})',
   // --- slash (1-2) ---
   histSlashInsert: 'Insert {name} with /',
+  slashHintText: 'Paragraphs of text',
+  slashHintHeading: 'A large section title',
+  slashHintImage: 'A picture or banner, can link',
+  slashHintButton: 'A call-to-action link',
+  slashHintDivider: 'A line between sections',
+  slashHintSpacer: 'Empty vertical space',
+  slashHintHtml: 'Your own HTML (sanitized)',
   // canvas
   dropBlockHere: 'Drop a block here',
   emptyCanvasTitle: 'Start building your email',

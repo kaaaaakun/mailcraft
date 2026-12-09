@@ -176,6 +176,13 @@ export const ja: Messages = {
   annInserted: '{name}を追加しました({total}件中{n}番目)',
   // --- slash (1-2) ---
   histSlashInsert: '/ で{name}を挿入',
+  slashHintText: '本文の段落',
+  slashHintHeading: 'セクションの大きな見出し',
+  slashHintImage: '写真やバナー(リンク可)',
+  slashHintButton: '行動を促すリンクボタン',
+  slashHintDivider: 'セクションを区切る線',
+  slashHintSpacer: '縦方向の余白',
+  slashHintHtml: '独自の HTML(安全化して出力)',
   dropBlockHere: 'ここにブロックをドロップ',
   emptyCanvasTitle: 'メールを作り始めましょう',
   emptyCanvasHint: 'コンテンツのツールや行レイアウトをここへドラッグするか、ツールをクリックして追加します。',

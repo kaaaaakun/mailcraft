@@ -190,7 +190,7 @@ Design
    └─ atLineStart(editable, 位置)? ── いいえ(語中・URL・同じ行に文字)→ 何もしない(ただの文字)
         │ はい
         ▼
- inserter.open(at = そのブロックの直後, { inline: true, focusSearch: false, anchor: () => キャレットの矩形, onActive, insert })
+ inserter.open(at = そのブロックの直後, { inline: true (縦 1 列), focusSearch: false, anchor: () => キャレットの矩形, onActive, insert })
    ・以降の input で `/` 〜キャレットの文字列を setQuery(IME 変換中の文字も反映)
    ・keydown: ↑↓ / Enter / Esc を inserter.handleKey へ(変換中 = isComposing / keyCode 229 は IME に任せる)。使ったキーは
      preventDefault + stopPropagation(改行やエディタのショートカットに届かない)
@@ -203,7 +203,8 @@ Design
    → 選択(テキストならキャレット、それ以外はブロックにフォーカス)+ 必要ならスクロール(actions.reveal)+ 読み上げ
 ```
 
-- **対象**: テキストブロックのみ。見出しは 1 行のプレーンテキストなので `/` は文字として入る。
+- **対象**: テキストブロックのみ(Gutenberg も段落だけ)。見出しは 1 行のプレーンテキストで「A/B テスト」「2026/12」のように `/` を含むことが多いので、`/` は常に文字として入る(オーナー判断)。
+- **一覧の形**: `+` のポップオーバー(1-1)は 3 列 / 2 列のグリッドのまま、スラッシュの一覧は **縦 1 列**(アイコン・ラベル・1 行のヒント、約 8 件を表示して残りはスクロール)。キーボードで絞り込みながら上下に選ぶ操作と、キャレット横の狭い表示に合わせた(Gutenberg / Notion と同じ)。`←→` は常に本文のキャレット移動に使う。ヒントの文言は i18n の `slashHint*`。
 - **ARIA**: 開いている間、編集中の要素(role=textbox)に `aria-haspopup=listbox` / `aria-expanded=true` / `aria-controls`(一覧)/ `aria-activedescendant`(現在の候補。`onActive` で同期)/ `aria-autocomplete=list` を付け、フォーカスは常に本文に置く。
 - **IME**: `/` の判定は `inputType === 'insertText'` かつ `isComposing === false` のときだけ。変換で確定した `/`・全角の `／` では開かない。開いた後の日本語(`/がぞう`)は変換中の文字列でも絞り込む。
 - テスト: `tests/slash.test.ts`(`atLineStart`・挿入位置・置き換え・Esc / Backspace / blur・IME・ARIA)、実ブラウザ `tests/e2e/slash-real.mjs`(CDP の `Input.imeSetComposition` で日本語変換、390px、結果は JSON Lines)。スクリーンショット: `docs/images/slash/`。

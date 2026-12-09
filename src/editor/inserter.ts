@@ -156,6 +156,11 @@ export function inserterItems(t: EditorCtx['t']): InserterItem[] {
 
 const NARROW = SHEET_BREAKPOINT; // default sheet breakpoint when the editor does not pass the host's `layout.breakpoints.sheet`
 const COLS: Record<InserterGroup, number> = { blocks: 3, rows: 2 }; // grid columns (must match inserter.css)
+/** One-line hints shown in the inline (slash) list. Block types without one (e.g. registered later) show the label only. */
+const HINTS: Partial<Record<BlockType, MessageKey>> = {
+  text: 'slashHintText', heading: 'slashHintHeading', image: 'slashHintImage', button: 'slashHintButton',
+  divider: 'slashHintDivider', spacer: 'slashHintSpacer', html: 'slashHintHtml',
+};
 let seq = 0;
 
 function searchIcon(): SVGSVGElement {
@@ -217,7 +222,21 @@ export function createInserter(ctx: EditorCtx, deps: {
     return all.filter((i) => i.group === tab);
   }
 
+  /** Grid columns of a group: the `+` popover is a grid, the inline (slash) list one column. */
+  const colsOf = (g: InserterGroup) => (opts.inline ? 1 : COLS[g]);
+
   function optionEl(item: InserterItem, i: number): HTMLElement {
+    if (opts.inline) {
+      // one row per option: icon (or the row layout's preview), label and a short hint, like a completion list
+      const hintKey = item.blockType ? HINTS[item.blockType] : undefined;
+      return h('div', {
+        class: 'mc-ins-opt mc-ins-opt-row' + (i === active ? ' on' : ''), role: 'option', id: `${uid}-o${i}`, 'aria-selected': String(i === active), 'data-ins-item': item.id,
+        'on:mousedown': (e: Event) => e.preventDefault(),
+        'on:click': () => choose(item),
+        'on:mousemove': () => { if (active !== i) setActive(i, false); },
+      }, h('span', { class: 'mc-ins-opt-ico' }, item.blockType ? icon(BLOCK_ICON[item.blockType], 18) : layoutPreview(item.ratios ?? [1])),
+      h('span', { class: 'mc-ins-opt-text' }, h('span', { class: 'mc-ins-opt-label' }, item.label), hintKey ? h('span', { class: 'mc-ins-opt-hint' }, t(hintKey)) : null));
+    }
     const visual = item.blockType ? icon(BLOCK_ICON[item.blockType], 24) : layoutPreview(item.ratios ?? [1]);
     return h('div', {
       class: 'mc-ins-opt' + (i === active ? ' on' : ''), role: 'option', id: `${uid}-o${i}`, 'aria-selected': String(i === active), 'data-ins-item': item.id,
@@ -251,7 +270,7 @@ export function createInserter(ctx: EditorCtx, deps: {
       for (const g of ['blocks', 'rows'] as InserterGroup[]) {
         const items = results.filter((r) => r.group === g);
         if (!items.length) continue;
-        const grid = h('div', { class: `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': t(g === 'rows' ? 'insTabRows' : 'insTabBlocks') });
+        const grid = h('div', { class: opts.inline ? 'mc-ins-list1' : `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': t(g === 'rows' ? 'insTabRows' : 'insTabBlocks') });
         if (searching) list.append(h('div', { class: 'mc-ins-group', 'aria-hidden': 'true' }, t(g === 'rows' ? 'insTabRows' : 'insTabBlocks')));
         for (const item of items) grid.append(optionEl(item, i++));
         list.append(grid);
@@ -294,7 +313,7 @@ export function createInserter(ctx: EditorCtx, deps: {
     const g = results[active].group;
     const groupIdx = results.map((r, i) => (r.group === g ? i : -1)).filter((i) => i >= 0);
     const pos = groupIdx.indexOf(active);
-    const cols = COLS[g];
+    const cols = colsOf(g);
     const col = pos % cols;
     if (key === 'ArrowDown') {
       if (pos + cols < groupIdx.length) return setActive(groupIdx[pos + cols]);
@@ -309,7 +328,7 @@ export function createInserter(ctx: EditorCtx, deps: {
       if (prev >= 0) {
         const pg = results[prev].group;
         const pIdx = results.map((r, i) => (r.group === pg ? i : -1)).filter((i) => i >= 0);
-        const lastRow = Math.floor((pIdx.length - 1) / COLS[pg]) * COLS[pg];
+        const lastRow = Math.floor((pIdx.length - 1) / colsOf(pg)) * colsOf(pg);
         return setActive(pIdx[Math.min(lastRow + col, pIdx.length - 1)]);
       }
       return setActive(active);
@@ -333,7 +352,8 @@ export function createInserter(ctx: EditorCtx, deps: {
     const inSearch = opts.focusSearch === false || e.target === input;
     if (k === 'Escape') { close({ cancelled: true }); return true; }
     if (k === 'ArrowDown' || k === 'ArrowUp') { navigating = true; move(k); return true; }
-    if ((k === 'ArrowLeft' || k === 'ArrowRight') && (navigating || !query) && inSearch && active >= 0) { move(k); return true; }
+    // (inline list: Left / Right always move the caret in the text)
+    if ((k === 'ArrowLeft' || k === 'ArrowRight') && !opts.inline && (navigating || !query) && inSearch && active >= 0) { move(k); return true; }
     if ((k === 'Home' || k === 'End') && navigating) { setActive(k === 'Home' ? 0 : results.length - 1); return true; }
     if (k === 'Enter' && inSearch) {
       const item = results[active >= 0 ? active : 0];
@@ -396,7 +416,7 @@ export function createInserter(ctx: EditorCtx, deps: {
     }
     pop.classList.remove('mc-ins-sheet');
     const a = anchorEl ? anchorEl.getBoundingClientRect() : anchorRect() ?? canvasWrap.getBoundingClientRect();
-    const w = Math.min(360, Math.max(240, rr.width - 16));
+    const w = Math.min(opts.inline ? 300 : 360, Math.max(240, rr.width - 16));
     const vh = window.innerHeight || rr.bottom;
     const visTop = Math.max(rr.top, 0) + 8;
     const visBottom = Math.min(rr.bottom, vh) - 8;

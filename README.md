@@ -5,7 +5,7 @@ A source-available, embeddable **drag & drop email editor** — free for noncomm
 - 🧱 Rows → columns → blocks model (text, heading, image, button, divider, spacer, custom HTML)
 - 🖱️ Drag & drop from the palette, reorder blocks and rows, click-to-add (lands right after the selected block and scrolls into view)
 - ➕ Insert in place: `+` on block edges (hover the edge), beside row edges, in the selected block's / row's toolbar, in empty columns and after the email open a searchable inserter (English / Japanese names, kana readings, typos; keyboard and touch friendly, bottom sheet on phones)
-- ⌨️ Slash command: type `/` at the start of a line in a text block (or in an empty one) and keep typing to filter (`/ima`, `/がぞう`, `/2 col`); `Up`/`Down` + `Enter` or a click inserts. An empty block is replaced, otherwise the new block goes right after it. `Esc` keeps what you typed; IME composition never triggers it
+- ⌨️ Slash command: type `/` at the start of a line in a text block (or in an empty one) and keep typing to filter (`/ima`, `/がぞう`, `/2 col`); `Up`/`Down` + `Enter` or a click inserts. An empty block is replaced, otherwise the new block goes right after it. `Esc` keeps what you typed; IME composition never triggers it. Text blocks only (in headings `/` is always a character)
 - ✍️ Inline rich-text editing (bold / italic / underline / link / lists)
 - 📱 Real preview: the exported HTML in a sandboxed iframe (no scripts) with Desktop / Tablet 768 / Mobile 375 + rotate, simulated dark mode, inbox subject/preheader row and HTML size with a Gmail 102 KB clipping warning
 - ↩️ Undo / redo (Ctrl+Z / Ctrl+Shift+Z)
