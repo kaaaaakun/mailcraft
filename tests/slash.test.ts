@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, createSampleDesign, type EditorInstance } from '../src';
-import { atLineStart } from '../src/editor/slash';
+import { atLineStart, dropEmptyLine } from '../src/editor/slash';
+import { visibleViewport } from '../src/editor/inserter';
 
 // ---------------------------------------------------------------- pure: where a `/` starts a command
 describe('atLineStart', () => {
@@ -115,9 +116,12 @@ describe('slash command', () => {
     expect(pop()!.classList.contains('mc-ins-inline')).toBe(true);
     expect(pop()!.classList.contains('mc-ins-sheet')).toBe(false);
     expect(opts()).toHaveLength(15); // blocks + row layouts
+    expect(el.getAttribute('role')).toBe('combobox');
     expect(el.getAttribute('aria-expanded')).toBe('true');
     expect(el.getAttribute('aria-haspopup')).toBe('listbox');
-    expect(document.getElementById(el.getAttribute('aria-controls')!)).not.toBeNull();
+    expect(document.getElementById(el.getAttribute('aria-controls')!)!.getAttribute('role')).toBe('listbox'); // the listbox, not a tabpanel
+    expect(pop()!.hasAttribute('role')).toBe(false); // an inline listbox popup, not a dialog
+    expect(pop()!.querySelector('[role=tabpanel], [role=dialog]')).toBeNull();
     expect(el.getAttribute('aria-activedescendant')).toBe(host.querySelector('.mc-ins-opt.on')!.id);
     expect(document.activeElement).toBe(el); // focus stays in the text
   });
@@ -231,7 +235,9 @@ describe('slash command', () => {
     expect(docKeys).toEqual([]);
     expect(pop()).toBeNull();
     expect(el.textContent).toBe('/ima');
-    expect(el.getAttribute('aria-expanded')).toBe('false');
+    expect(el.getAttribute('role')).toBe('textbox'); // back to a plain textbox: no popup attributes
+    expect(el.hasAttribute('aria-expanded')).toBe(false);
+    expect(el.hasAttribute('aria-haspopup')).toBe(false);
     expect(el.hasAttribute('aria-activedescendant')).toBe(false);
     expect(q('.mc-block.selected')).not.toBeNull();
   });
@@ -346,5 +352,99 @@ describe('slash command', () => {
     typeText(el, '/sp');
     (host.querySelector('.mc-ins-opt[data-ins-item="block:spacer"]') as HTMLElement).click();
     expect(blocks().find((b) => b.id === q('.mc-block.selected').dataset.id)!.type).toBe('spacer');
+  });
+});
+
+describe('dropEmptyLine (a /command on a line of its own leaves no blank line)', () => {
+  /** `html` with a `|` where the `/query` was cut out; returns the editable's HTML after the cleanup. */
+  function run(html: string): string {
+    const el = document.createElement('div');
+    el.innerHTML = html.replace('|', '<i id="c"></i>');
+    const c = el.querySelector('#c')!;
+    const parent = c.parentNode!;
+    const idx = Array.prototype.indexOf.call(parent.childNodes, c);
+    c.remove();
+    parent.normalize();
+    const r = document.createRange();
+    const prev = parent.childNodes[idx - 1];
+    if (prev && prev.nodeType === Node.TEXT_NODE) r.setStart(prev, prev.textContent!.length);
+    else r.setStart(parent, idx);
+    dropEmptyLine(el, r);
+    return el.innerHTML;
+  }
+  it.each([
+    ['<p>Hello</p><p>|</p>', '<p>Hello</p>'],
+    ['<div>Hello</div><div>|<br></div>', '<div>Hello</div>'],
+    ['<p>|</p><p>World</p>', '<p>World</p>'],
+    ['Hello<br>|', 'Hello'],
+    ['Hello<br>|<br>World', 'Hello<br>World'],
+    ['|<br>World', 'World'],
+    ['<ul><li>a</li><li>|</li></ul>', '<ul><li>a</li></ul>'],
+  ])('%s -> %s', (html, out) => { expect(run(html)).toBe(out); });
+  it.each([
+    ['<p>Hello |</p>'], // text before it on the line
+    ['Hello <b>x</b>|'],
+    ['<p>|</p>'], // the whole block is empty: it is replaced as a whole
+    ['|'],
+  ])('keeps %s', (html) => { const before = html.replace('|', ''); expect(run(html)).toBe(before); });
+
+  it.each([
+    ['Hello<br>', (el: HTMLElement) => [el, el.childNodes.length] as const], // Safari / Firefox: Enter inserts a <br>
+    ['<div>Hello</div><div><br></div>', (el: HTMLElement) => [el.lastChild!, 0] as const], // Chrome: Enter adds a <div>
+    ['<p>Hello</p><p></p>', (el: HTMLElement) => [el.lastChild!, 0] as const],
+  ])('in the editor: %s + "/divid" Enter -> the text block keeps just "Hello"', async (html, caret) => {
+    mount();
+    const el = await editText();
+    el.innerHTML = html;
+    const [node, off] = caret(el);
+    const s = getSelection()!;
+    const r = document.createRange(); r.setStart(node, off); r.collapse(true);
+    s.removeAllRanges(); s.addRange(r);
+    typeText(el, '/divid');
+    expect(pop()).not.toBeNull();
+    key(el, 'Enter');
+    const blocks = ed.getDesign().rows.flatMap((x) => x.columns.flatMap((c) => c.blocks));
+    const i = blocks.findIndex((b) => b.type === 'divider');
+    const text = blocks[i - 1] as { type: string; html: string };
+    expect(text.type).toBe('text');
+    expect(text.html.replace(/<\/?(p|div)>/g, '')).toBe('Hello'); // no trailing <br> / empty line
+  });
+
+  it('IME: a "/" inserted right after compositionend (old WebKit) does not open the list', async () => {
+    mount();
+    const el = await editText();
+    caretToEnd(el);
+    el.dispatchEvent(new CompositionEvent('compositionend', { data: '/', bubbles: true }));
+    typeText(el, '/');
+    expect(pop()).toBeNull();
+  });
+});
+
+describe('visibleViewport', () => {
+  afterEach(() => { delete (window as { visualViewport?: unknown }).visualViewport; });
+  it('uses visualViewport when there is one (the soft keyboard shrinks only it)', () => {
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: Object.assign(new EventTarget(), { offsetTop: 30, offsetLeft: 0, width: 390, height: 400 }) });
+    const v = visibleViewport();
+    expect(v.top).toBe(30);
+    expect(v.bottom).toBe(430);
+    expect(v.layoutH).toBe(window.innerHeight);
+  });
+  it('falls back to the layout viewport', () => {
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined });
+    expect(visibleViewport()).toMatchObject({ top: 0, bottom: window.innerHeight });
+  });
+  it('the inline list is placed above the keyboard and follows visualViewport resizes; listeners go on close', async () => {
+    const vv = Object.assign(new EventTarget(), { offsetTop: 0, offsetLeft: 0, width: 1024, height: 768 });
+    const add = vi.spyOn(vv, 'addEventListener');
+    const rem = vi.spyOn(vv, 'removeEventListener');
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv });
+    mount();
+    const el = await editText();
+    caretToEnd(el);
+    typeText(el, '/');
+    expect(add.mock.calls.map((c) => c[0]).sort()).toEqual(['resize', 'scroll']);
+    key(el, 'Escape');
+    expect(rem.mock.calls.map((c) => c[0]).sort()).toEqual(['resize', 'scroll']);
+    expect(rem.mock.calls.map((c) => c[1])).toEqual(add.mock.calls.map((c) => c[1]));
   });
 });

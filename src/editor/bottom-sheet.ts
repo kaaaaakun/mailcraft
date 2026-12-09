@@ -115,6 +115,16 @@ export function createBottomSheet(ctx: EditorCtx, deps: { announce(msg: string):
     if (opts.announce !== false) deps.announce(ctx.t(next === 'peek' ? 'sheetStatePeek' : next === 'half' ? 'sheetStateHalf' : 'sheetStateFull'));
   }
 
+  /** Focus the first control of the properties panel, else the panel itself (as a programmatic focus target). */
+  function focusPanel() {
+    const first = Array.from(panel.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex="0"]'))
+      .find((el) => !el.hasAttribute('disabled') && !el.closest('[hidden], [inert]') && el.getClientRects().length > 0)
+      ?? panel.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
+    if (first) { first.focus({ preventScroll: true }); return; }
+    if (!panel.hasAttribute('tabindex')) panel.setAttribute('tabindex', '-1');
+    panel.focus({ preventScroll: true });
+  }
+
   function dismiss() {
     setState('peek');
     if (store.selection.kind !== 'body') store.select({ kind: 'body' });
@@ -215,9 +225,13 @@ export function createBottomSheet(ctx: EditorCtx, deps: { announce(msg: string):
     setActive(on: boolean) {
       if (on === active) { if (on) apply(); return; }
       active = on;
+      const handleHadFocus = document.activeElement === handle;
       if (on) { state = store.selection.kind === 'body' ? 'peek' : 'half'; panel.prepend(handle); }
       else handle.remove();
       apply();
+      // The sheet became the side panel (e.g. the window was widened) while its handle had focus: the handle is gone, so
+      // keep focus on the same thing in the new layout, the properties panel's first control, instead of letting it fall to <body>.
+      if (!on && handleHadFocus) focusPanel();
     },
     /** Re-measure the snap heights (container resized). */
     refresh: () => { if (active) apply(); },

@@ -114,6 +114,36 @@ describe('bottom sheet (stacked, narrow container)', () => {
     expect(sheet()).toBeUndefined();
   });
 
+  it('#42: widening past the breakpoint while the handle has focus moves focus into the side panel, not <body>', () => {
+    mountNarrow(390);
+    qa('.mc-block')[1].click();
+    const handle = q<HTMLButtonElement>('.mc-sheet-handle');
+    handle.focus();
+    expect(document.activeElement).toBe(handle);
+    resizeTo(1400);
+    expect(host.querySelector('.mc-sheet-handle')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(q('.mc-panel').contains(document.activeElement)).toBe(true);
+    expect((document.activeElement as HTMLElement).matches('button, input, select, textarea')).toBe(true);
+  });
+
+  it('#42: with nothing focusable in the panel, the panel itself takes focus', () => {
+    mountNarrow(390);
+    const handle = q<HTMLButtonElement>('.mc-sheet-handle');
+    handle.focus();
+    q('.mc-panel').querySelectorAll('button, input, select, textarea').forEach((el) => { if (el !== handle) el.setAttribute('disabled', ''); });
+    resizeTo(1400);
+    expect(document.activeElement).toBe(q('.mc-panel'));
+  });
+
+  it('#42: focus elsewhere is left alone when the sheet turns off', () => {
+    mountNarrow(390);
+    const b = q<HTMLElement>('.mc-block');
+    b.focus();
+    resizeTo(1400);
+    expect(document.activeElement).toBe(b);
+  });
+
   it('selecting raises it to half, deselecting lowers it to peek; the handle survives panel re-renders', () => {
     mountNarrow();
     qa('.mc-block')[1].click();

@@ -63,12 +63,49 @@ function lineState(n: Node): 'break' | 'text' | 'empty' {
 }
 
 /**
+ * After the `/query` text was cut out at `r`: when the command was on a line of its own, that line is now empty. Drop the line
+ * (an empty block element such as `<p></p>` / `<div><br></div>`, or one of the `<br>`s around it) so no blank line is left behind.
+ * A block that is empty as a whole is left alone (the new item replaces it).
+ */
+export function dropEmptyLine(el: HTMLElement, r: Range): void {
+  const ZW = /\u200b/g;
+  const blank = (n: Node) => !(n.textContent ?? '').replace(ZW, '').trim() && !(n instanceof Element && n.querySelector('img'));
+  if (blank(el)) return;
+  // 1. an emptied block element (Chrome adds <div>s on Enter, others <p>s)
+  let n: Node | null = r.startContainer;
+  while (n && n !== el && !(n instanceof HTMLElement && /^(P|DIV|LI|H[1-6])$/.test(n.tagName))) n = n.parentNode;
+  if (n && n !== el && blank(n)) { (n as HTMLElement).remove(); return; }
+  // 2. lines separated by <br>: the caret is between two line ends with nothing else on its line
+  const c = r.startContainer;
+  const o = r.startOffset;
+  let before: Node | null;
+  let after: Node | null;
+  if (c.nodeType === Node.TEXT_NODE) {
+    const s = c.textContent ?? '';
+    if (s.slice(0, o).replace(ZW, '').trim() || s.slice(o).replace(ZW, '').trim()) return;
+    before = c.previousSibling;
+    after = c.nextSibling;
+  } else {
+    before = c.childNodes[o - 1] ?? null;
+    after = c.childNodes[o] ?? null;
+  }
+  const isBlankText = (x: Node | null) => !!x && x.nodeType === Node.TEXT_NODE && !(x.textContent ?? '').replace(ZW, '').trim();
+  while (isBlankText(before)) before = before!.previousSibling;
+  while (isBlankText(after)) after = after!.nextSibling;
+  const isBr = (x: Node | null): x is HTMLBRElement => x instanceof HTMLBRElement;
+  if ((before && !isBr(before)) || (after && !isBr(after))) return; // other content on this line
+  if (isBr(before)) before.remove();
+  else if (isBr(after)) after.remove();
+}
+
+/**
  * The `/` slash command (ROADMAP 1-2). In a text block being edited, typing `/` at the start of a line (or in an empty block) opens
  * the inserter as an inline list at the caret; what follows the `/` filters it live. ↑↓ / Enter (or a click) inserts: an empty
  * block is replaced, otherwise the new item goes right after the block. Esc, deleting the `/`, moving the caret before it, a click
  * elsewhere or leaving the text closes the list and keeps the typed text as it is. IME composition never opens it, and keys used
- * to compose (Enter, arrows) are left to the IME. While open, the editable is the combobox (`aria-expanded`, `aria-controls`,
- * `aria-activedescendant`).
+ * to compose (Enter, arrows) are left to the IME. While open, the editable is a combobox (`role=combobox`, `aria-expanded`,
+ * `aria-controls` = the listbox, `aria-activedescendant`); otherwise it is a plain `textbox` without popup attributes.
+ * The list sits above a phone's soft keyboard (placed against `visualViewport`, inserter.ts).
  */
 export function createSlash(ctx: EditorCtx, deps: {
   inserter: Pick<Inserter, 'open' | 'close' | 'isOpen' | 'setQuery' | 'handleKey' | 'controlsId'>;
@@ -118,12 +155,15 @@ export function createSlash(ctx: EditorCtx, deps: {
 
   function setCombobox(el: HTMLElement, on: boolean) {
     if (on) {
+      el.setAttribute('role', 'combobox');
       el.setAttribute('aria-haspopup', 'listbox');
       el.setAttribute('aria-expanded', 'true');
       el.setAttribute('aria-autocomplete', 'list');
       el.setAttribute('aria-controls', inserter.controlsId);
     } else {
-      el.setAttribute('aria-expanded', 'false');
+      el.setAttribute('role', 'textbox'); // (text-edit.ts) aria-expanded / aria-haspopup are not allowed on a textbox
+      el.removeAttribute('aria-expanded');
+      el.removeAttribute('aria-haspopup');
       el.removeAttribute('aria-controls');
       el.removeAttribute('aria-activedescendant');
       el.removeAttribute('aria-autocomplete');
@@ -168,6 +208,7 @@ export function createSlash(ctx: EditorCtx, deps: {
       if (sel && sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer)) r.setEnd(sel.getRangeAt(0).startContainer, sel.getRangeAt(0).startOffset);
       else r.setEnd(cur.slash.startContainer, cur.slash.startOffset + 1);
       r.deleteContents();
+      dropEmptyLine(el, r);
     } catch { /* the text changed under us: insert after the block */ }
     end();
     const empty = isEmptyRich(el);
@@ -217,8 +258,10 @@ export function createSlash(ctx: EditorCtx, deps: {
   /** Text blocks only (headings are one plain line; a `/` there is just a character). Called by text-edit for each live editable. */
   function attach(el: HTMLElement, b: Block) {
     if (b.type !== 'text') return;
-    el.setAttribute('aria-expanded', 'false');
-    el.setAttribute('aria-haspopup', 'listbox');
+    // Old WebKit ends an IME composition with `compositionend` and then a separate `insertText` of the composed text, so a
+    // full-width "／" converted to "/" would look typed. Input right after a composition never opens the command.
+    let composedAt = -1;
+    el.addEventListener('compositionend', () => { composedAt = performance.now(); });
     el.addEventListener('input', (e) => {
       const ie = e as InputEvent;
       if (cur && cur.el === el) {
@@ -227,6 +270,7 @@ export function createSlash(ctx: EditorCtx, deps: {
         return;
       }
       if (ie.isComposing || ie.inputType !== 'insertText' || ie.data !== '/') return;
+      if (composedAt >= 0 && performance.now() - composedAt < 50) return;
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
       const caret = sel.getRangeAt(0);
