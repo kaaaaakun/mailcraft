@@ -72,6 +72,7 @@ interface EditorOptions {
   messages?: Record<string, Partial<Messages>>;
   layout?: MailcraftLayoutInput;                 // see Layout
   onLayoutChange?: (mode: 'wide' | 'compact' | 'stacked') => void;
+  statusBar?: boolean;                           // false hides the selection breadcrumb under the canvas (default true)
 }
 
 interface EditorInstance {
@@ -349,9 +350,9 @@ Moves, additions, deletions, copies and pastes are announced through an `aria-li
 
 The left sidebar has a third tab, **List view**: an outline of the email as a tree of rows → columns → blocks, each with its icon and a readable name (block type plus the first words of its content, e.g. `Text: Welcome to…`; names are plain text, markup is never rendered). Clicking a node (or `Enter`) selects it on the canvas and scrolls it into view; selecting on the canvas highlights the node, expands its parents and scrolls the tree to it. Rows and blocks can be dragged within the tree (blocks also into another column or an empty column; a tree drag can also be dropped on the canvas), or moved with `Alt+Shift+Up/Down`; every move is one undo step. Nodes can be collapsed and expanded.
 
-Under the canvas a status bar shows the selection path, `Body › Row 2 › Column 1 › Button`. `Body`, `Row n` and the block crumb select that level; the column crumb is informational (columns have no settings of their own, they belong to the row). The status bar is hidden in preview.
+Under the canvas a status bar shows the selection path, `Body › Row 2 › Column 1 › Button`. `Body`, `Row n` and the block crumb select that level; the column crumb is informational (columns have no settings of their own, they belong to the row). The status bar is hidden in preview, and can be turned off with `statusBar: false` (e.g. for embeds that need every pixel).
 
-In the wide layout the list view uses the sidebar width. In the compact layout (icon rail) it opens as an overlay next to the rail, so the canvas keeps its width; close it with its × button, `Esc` or another tab. In the stacked layout it is a short, independently scrolling tree in the top strip.
+In the wide layout the list view uses the sidebar width. In the compact layout (icon rail) it opens as an overlay next to the rail; the email keeps its width and is shifted out from under the overlay (the canvas area scrolls sideways while it is open, and a block selected in the tree is scrolled into the visible part). Close it with its × button, `Esc` (from anywhere in the overlay), another tab, or a click on the canvas. In the stacked layout it is a short, independently scrolling tree in the top strip.
 
 ## Email client compatibility
 

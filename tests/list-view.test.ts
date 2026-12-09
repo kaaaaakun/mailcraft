@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createEditor, type EditorInstance } from '../src';
+import { createEditor, mailcraft, type EditorInstance } from '../src';
 import { createDesign } from '../src/core/defaults';
 import { blockSnippet, buildTree, plainText, truncate } from '../src/editor/list-view';
 import type { Design } from '../src/core/types';
@@ -245,7 +245,7 @@ describe('status bar breadcrumb', () => {
     document.body.append(el);
     ed = createEditor(el, { design: design(), locale: 'en' });
   });
-  const crumbs = () => Array.from(el.querySelectorAll<HTMLElement>('.mc-statusbar .mc-crumb')).map((c) => c.textContent);
+  const crumbs = () => Array.from(el.querySelectorAll<HTMLElement>('.mc-statusbar .mc-crumb')).map((c) => c.firstChild!.textContent);
 
   it('shows Body › Row › Column › Block and each crumb selects its level', () => {
     expect(el.querySelector('.mc-statusbar')!.getAttribute('aria-label')).toBe('Selection path');
@@ -253,7 +253,10 @@ describe('status bar breadcrumb', () => {
     el.querySelector<HTMLElement>('.mc-canvas .mc-block[data-id="b1"]')!.click();
     expect(crumbs()).toEqual(['Body', 'Row 2', 'Column 1', 'Button']);
     expect(el.querySelector('.mc-crumb[aria-current]')!.textContent).toBe('Button');
-    expect(el.querySelector('.mc-crumb[data-crumb=column]')!.tagName).toBe('SPAN'); // not a selectable level
+    const col = el.querySelector('.mc-crumb[data-crumb=column]')!;
+    expect(col.tagName).toBe('SPAN'); // not a selectable level
+    // its explanation is real (visually hidden) text, read by screen readers, not only a title tooltip
+    expect(col.querySelector('.mc-vh')!.textContent).toContain('Columns are set up from their row');
     const row = el.querySelector<HTMLElement>('.mc-crumb[data-crumb=row]')!;
     row.focus();
     row.click();
@@ -269,5 +272,112 @@ describe('status bar breadcrumb', () => {
     const center = el.querySelector('.mc-center')!;
     expect(center.firstElementChild!.classList.contains('mc-canvas-wrap')).toBe(true);
     expect(center.lastElementChild!.classList.contains('mc-statusbar')).toBe(true);
+  });
+});
+
+describe('list view polish (follow-up to #26)', () => {
+  let el: HTMLElement;
+  let ed: EditorInstance;
+  const mount = (opts: Record<string, unknown> = {}) => {
+    document.body.replaceChildren();
+    el = document.createElement('div');
+    document.body.append(el);
+    ed = createEditor(el, { design: design(), locale: 'en', ...opts });
+    el.querySelector<HTMLElement>('[data-tab="list"]')!.click();
+  };
+  const node = (id: string) => el.querySelector<HTMLElement>(`.mc-lv [data-id="${id}"]`)!;
+  const undoDisabled = () => el.querySelector<HTMLButtonElement>('.mc-toolbar button[title^="Undo"]')!.disabled;
+
+  it('no-op drops are not drop targets and never add an undo step', () => {
+    mount();
+    expect(undoDisabled()).toBe(true);
+    // row 1 onto the top half of row 2 = same place
+    fire(node('r1'), 'dragstart');
+    expect(fire(node('r2'), 'dragover', -1).defaultPrevented).toBe(false);
+    expect(el.querySelector('[data-drop]')).toBeNull();
+    fire(node('r2'), 'drop', -1);
+    // block before its next sibling / after its previous sibling / into its own column when already last
+    fire(node('h1'), 'dragstart');
+    fire(node('t1'), 'drop', -1);
+    fire(node('t1'), 'dragstart');
+    fire(node('h1'), 'drop', 1);
+    fire(node('t1'), 'dragstart');
+    expect(fire(node('c1'), 'dragover', 1).defaultPrevented).toBe(false);
+    fire(node('c1'), 'drop', 1);
+    expect(ed.getDesign().rows.map((r) => r.id)).toEqual(['r1', 'r2']);
+    expect(ed.getDesign().rows[0].columns[0].blocks.map((b) => b.id)).toEqual(['h1', 't1']);
+    expect(undoDisabled()).toBe(true);
+    // a real move still works and is undoable
+    fire(node('r1'), 'dragstart');
+    fire(node('r2'), 'drop', 1);
+    expect(ed.getDesign().rows.map((r) => r.id)).toEqual(['r2', 'r1']);
+    expect(undoDisabled()).toBe(false);
+  });
+
+  it('compact overlay: Escape closes it from anywhere in the panel (× button too); a canvas press closes it', () => {
+    mount({ layout: { mode: 'compact' } });
+    const root = el.querySelector<HTMLElement>('.mc-root')!;
+    expect(root.dataset.layout).toBe('compact');
+    expect(root.classList.contains('mc-lv-open')).toBe(true);
+    const close = el.querySelector<HTMLElement>('.mc-lv-close')!;
+    close.focus();
+    key(close, 'Escape');
+    expect(el.querySelector('[role=tree]')).toBeNull();
+    expect(root.classList.contains('mc-lv-open')).toBe(false);
+    expect((document.activeElement as HTMLElement).dataset.tab).toBe('list');
+    // a selection made earlier stays (Escape in the overlay closes, it does not deselect)
+    el.querySelector<HTMLElement>('[data-tab="list"]')!.click();
+    node('t1').click();
+    key(node('t1'), 'Escape');
+    expect(el.querySelector('[role=tree]')).toBeNull();
+    expect(el.querySelector('.mc-canvas .selected')!.getAttribute('data-id')).toBe('t1');
+    // pointer press on the canvas closes it
+    el.querySelector<HTMLElement>('[data-tab="list"]')!.click();
+    el.querySelector('.mc-canvas-wrap')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(el.querySelector('[role=tree]')).toBeNull();
+  });
+
+  it('wide layout: Escape in the tree still deselects and the canvas press keeps the list view open', () => {
+    mount();
+    node('t1').click();
+    key(node('t1'), 'Escape');
+    expect(el.querySelector('.mc-canvas .selected')).toBeNull();
+    el.querySelector('.mc-canvas-wrap')!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(el.querySelector('[role=tree]')).not.toBeNull();
+  });
+
+  it('typing rebuilds the tree once per frame (coalesced), structural changes at once', async () => {
+    mount();
+    el.querySelector<HTMLElement>('.mc-canvas .mc-block[data-id="t1"]')!.click();
+    const editable = el.querySelector<HTMLElement>('[contenteditable="true"]')!;
+    const tree = el.querySelector('[role=tree]');
+    editable.innerHTML = '<p>Typed A</p>';
+    editable.dispatchEvent(new Event('input', { bubbles: true }));
+    editable.innerHTML = '<p>Typed AB</p>';
+    editable.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(el.querySelector('[role=tree]')).toBe(tree); // not rebuilt synchronously
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(el.querySelector('[role=tree]')).not.toBe(tree);
+    expect(node('t1').getAttribute('aria-label')).toBe('Text: Typed AB');
+  });
+
+  it('embed SDK passes statusBar: false through (inline mode)', async () => {
+    document.body.replaceChildren();
+    const host = document.createElement('div');
+    host.id = 'lv-embed';
+    document.body.append(host);
+    const inst = mailcraft.init({ id: 'lv-embed', statusBar: false });
+    await inst.ready;
+    expect(host.querySelector('.mc-root')).not.toBeNull();
+    expect(host.querySelector('.mc-statusbar')).toBeNull();
+    inst.destroy();
+  });
+
+  it('statusBar: false hides the breadcrumb', () => {
+    mount({ statusBar: false });
+    expect(el.querySelector('.mc-statusbar')).toBeNull();
+    node('t1').click();
+    expect(el.querySelector('.mc-statusbar')).toBeNull();
+    expect(el.querySelector('.mc-center .mc-canvas-wrap')).not.toBeNull();
   });
 });

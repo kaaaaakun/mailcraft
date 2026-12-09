@@ -24,7 +24,7 @@ const shot = (p, n) => p.screenshot({ path: `${OUT}/${n}.png` });
 const focusedId = (p) => p.evaluate(() => document.activeElement?.closest('[role=treeitem]')?.dataset.id ?? null);
 const focusedLabel = (p) => p.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null);
 const selectedId = (p) => p.evaluate(() => document.querySelector('.mc-canvas .selected')?.dataset.id ?? null);
-const crumbs = (p) => p.$$eval('.mc-statusbar .mc-crumb', (els) => els.map((e) => e.textContent).join(' › '));
+const crumbs = (p) => p.$$eval('.mc-statusbar .mc-crumb', (els) => els.map((e) => e.firstChild.textContent).join(' › ')); // (first text node: the column crumb also has a visually hidden description)
 const rowIds = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.mc-canvas .mc-row')).map((r) => r.dataset.id));
 const treeIds = (p) => p.$$eval('.mc-lv [role=treeitem]', (els) => els.map((e) => e.dataset.id));
 
@@ -133,6 +133,13 @@ await p.context().close();
 p = await page({ width: 1400, height: 900 });
 await p.click('.mc-tab[data-tab=list]');
 const r0 = await rowIds(p);
+const undoOff = () => p.evaluate(() => document.querySelector('.mc-toolbar button[title^="Undo"]').disabled);
+// a no-op drop (row 1 onto the top half of row 2) changes nothing and adds no undo step
+const r2b = await (await p.$(`.mc-lv [data-id="${r0[1]}"] > .mc-lv-line`)).boundingBox();
+check('no undo step before drags', await undoOff());
+await p.dragAndDrop(`.mc-lv [data-id="${r0[0]}"] > .mc-lv-line`, `.mc-lv [data-id="${r0[1]}"] > .mc-lv-line`, { sourcePosition: { x: 30, y: 8 }, targetPosition: { x: 30, y: 2 } });
+await p.waitForTimeout(150);
+check('no-op tree drop: order unchanged and no undo step', (await rowIds(p)).join() === r0.join() && await undoOff(), String(r2b.height));
 const src = await p.$(`.mc-lv [data-id="${r0[2]}"] > .mc-lv-line`);
 await src.scrollIntoViewIfNeeded();
 const sb = await src.boundingBox();
@@ -166,15 +173,34 @@ const wrapAfter = await p.$eval('.mc-canvas-wrap', (e) => e.getBoundingClientRec
 check('compact: list view does not shrink the canvas', Math.abs(wrapBefore - wrapAfter) < 1, `${wrapBefore} -> ${wrapAfter}`);
 const ov = await p.$eval('.mc-sidebar .mc-panel-scroll', (e) => { const r = e.getBoundingClientRect(); return { w: r.width, pos: getComputedStyle(e).position }; });
 check('compact: list view is an overlay with a readable width', ov.pos === 'absolute' && ov.w >= 240, JSON.stringify(ov));
-await p.click('.mc-lv [data-kind=block] > .mc-lv-line');
-check('compact: selecting works', (await selectedId(p)) !== null);
+// select a block in the right-most column of the 3-column row: it must end up clear of the overlay
+const farId = await p.evaluate(() => { const row = Array.from(document.querySelectorAll('.mc-canvas .mc-row')).find((r) => r.querySelectorAll('.mc-col').length >= 3); return row.querySelectorAll('.mc-col')[2].querySelector('.mc-block').dataset.id; });
+const nearId = await p.$eval('.mc-canvas .mc-block', (e) => e.dataset.id);
+const clear = (id, whole = true) => p.evaluate(([id, whole]) => { const o = document.querySelector('.mc-sidebar .mc-panel-scroll').getBoundingClientRect(); const w = document.querySelector('.mc-canvas-wrap').getBoundingClientRect(); const b = document.querySelector(`.mc-canvas [data-id="${id}"]`).getBoundingClientRect(); return b.left >= o.right - 1 && (!whole || b.right <= w.right + 1) && b.top >= w.top - 1 && b.top < w.bottom; }, [id, whole]);
+const canvasW = await p.$eval('.mc-canvas', (e) => e.getBoundingClientRect().width);
+check('compact: email keeps its width while the overlay is open', canvasW >= 590, String(canvasW));
+await p.click(`.mc-lv [data-id="${farId}"] > .mc-lv-line`);
+check('compact: selecting works', (await selectedId(p)) === farId);
+check('compact: block selected from the tree (right column) is visible beside the overlay', await clear(farId));
 await shot(p, '05-compact-overlay');
+await p.click(`.mc-lv [data-id="${nearId}"] > .mc-lv-line`);
+check('compact: full-width block selected from the tree starts right of the overlay (scrolled back)', await clear(nearId, false));
+await shot(p, '05b-compact-overlay-left');
 await p.focus('.mc-lv [role=treeitem][tabindex="0"]');
 await p.keyboard.press('Escape');
 check('compact: Escape closes the overlay, focus on the List view tab', !(await p.isVisible('.mc-lv [role=tree]')) && (await p.evaluate(() => document.activeElement?.dataset.tab)) === 'list');
 await p.click('.mc-tab[data-tab=list]');
 await p.click('.mc-lv-close');
 check('compact: close button closes', !(await p.isVisible('.mc-lv [role=tree]')));
+await p.click('.mc-tab[data-tab=list]');
+await p.focus('.mc-lv-close');
+await p.keyboard.press('Escape');
+check('compact: Escape on the × button closes', !(await p.isVisible('.mc-lv [role=tree]')) && (await p.evaluate(() => document.activeElement?.dataset.tab)) === 'list');
+await p.click('.mc-tab[data-tab=list]');
+const vis = await p.$$eval('.mc-canvas .mc-block', (els) => els.map((e) => e.dataset.id));
+await p.click(`.mc-canvas .mc-block[data-id="${vis[1]}"]`, { position: { x: 5, y: 5 } });
+check('compact: clicking the canvas closes the overlay (and selects)', !(await p.isVisible('.mc-lv [role=tree]')) && (await selectedId(p)) === vis[1]);
+check('compact: closed overlay restores the centered canvas', await p.evaluate(() => getComputedStyle(document.querySelector('.mc-canvas-wrap')).justifyContent === 'center'));
 await p.context().close();
 
 // ---------- 5 stacked (390px): short scrolling tree, no horizontal page scroll ----------

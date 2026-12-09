@@ -135,6 +135,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `appearance` | `{ theme }` | `'light' \| 'dark'` と Unlayer 名(`modern_light` / `modern_dark` / `classic_*` / `default`)、または部分テーマ |
 | `theme` | `Partial<MailcraftTheme>` | エディタ外観(`appearance` より優先してマージ) |
 | `layout` | `MailcraftLayoutInput` | ペイン配置(README「Layout」) |
+| `statusBar` | `boolean` | `false` でキャンバス下のステータスバー(選択位置のパンくず)を出さない(既定 `true`) |
 | `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300。0 でも非同期に 1 回へまとめる) |
 | `maxImageBytes` | `number` | 受け付ける画像の最大サイズ(既定 5 MB。形式は PNG / JPEG / GIF / WebP)。iframe モードでは、ホスト側でも同じ条件で再チェックする |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
