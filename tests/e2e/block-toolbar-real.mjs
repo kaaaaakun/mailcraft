@@ -90,7 +90,7 @@ for (const [vp, mode] of [[{ width: 1400, height: 900 }, 'light'], [{ width: 140
   check(`B1 [${tag}] wide blocks keep the full toolbar`, wide.every((g) => !g.overflow), wide.map((g) => [g.id, g.overflow, g.cw]));
   check(`B1 [${tag}] toolbar never covers its own text`, res.every((g) => !g.coversOwn || /mc-chrome-ghost/.test(g.cls)), res.map((g) => [g.id, g.coversOwn, g.cls, g.reserve, g.c]));
   check(`B1 [${tag}] toolbar never covers another block's text`, res.every((g) => !g.coversOther || /mc-chrome-ghost/.test(g.cls)), res.map((g) => [g.id, g.coversOther]));
-  check(`B1 [${tag}] toolbar stays on screen`, res.every((g) => g.onScreen), res.map((g) => [g.id, g.onScreen]));
+  check(`B1 [${tag}] toolbar stays on screen`, res.every((g) => g.onScreen), res.filter((g) => !g.onScreen).map((g) => [g.id, g.cls, g.c, g.bw]));
   await pick(p, 'h1');
   await shot(p, `01-${vp.width}-${mode}`, vp.width === 1400 ? `narrow-${mode}` : 'narrow-390');
   await p.locator('.mc-block.selected .mc-more-btn').click(); await tick(p);
@@ -256,6 +256,53 @@ for (const vp of [{ width: 1400, height: 900 }, { width: 390, height: 844 }]) {
     await p.locator('.mc-block.selected .mc-more-menu [data-act="del"]').tap(); await tick(p, 300);
     check(`B6 [${id}] tap Delete works`, (await blockCount(p)) === n0 - 1);
   }
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- B7 390 touch: the toolbar stays in the visible band (not under the palette strip / sheet)
+{
+  const { p, ctx } = await fresh({ width: 390, height: 844 }, { hasTouch: true, isMobile: true });
+  for (const id of ['x3', 'h1', 'x1', 'y3', 't2']) {
+    await pick(p, id, true); await tick(p, 450);
+    const r = await p.evaluate(() => {
+      const sel = document.querySelector('.mc-block.selected'); const ch = sel.querySelector(':scope > .mc-chrome');
+      const c = ch.getBoundingClientRect(); const b = sel.getBoundingClientRect();
+      const top = document.querySelector('.mc-sidebar').getBoundingClientRect().bottom;
+      const pn = document.querySelector('.mc-panel'); const bottom = Math.min(innerHeight, pn.hidden ? innerHeight : pn.getBoundingClientRect().top);
+      const blockVisible = b.top >= top && b.bottom <= bottom;
+      const btns = [...ch.querySelectorAll(':scope > button, :scope > .mc-handle, :scope > .mc-more > .mc-more-btn')].filter((x) => x.getBoundingClientRect().width);
+      const hits = btns.map((x) => { const q = x.getBoundingClientRect(); const e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return x.contains(e); });
+      return { blockVisible, inBand: c.top >= top - 1 && c.bottom <= bottom + 1, hits, sheet: document.querySelector('.mc-root').dataset.sheet, c: [Math.round(c.top), Math.round(c.bottom)], band: [Math.round(top), Math.round(bottom)], cls: ch.className };
+    });
+    check(`B7 [${id}] sheet ${r.sheet}: toolbar inside the visible band and every button tappable`, r.inBand && r.hits.length > 0 && r.hits.every(Boolean), r);
+  }
+  await shot(p, '06-390-band');
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- B8 squeezed (translucent) toolbar: icons keep >= 3:1 non-text contrast, light / dark
+for (const mode of ['light', 'dark']) {
+  const { p, ctx } = await fresh({ width: 1400, height: 900 }, { q: `?mode=${mode}` });
+  await pick(p, 'x1'); await tick(p, 200);
+  const r = await p.evaluate(() => {
+    const sel = document.querySelector('.mc-block.selected'); const ch = sel.querySelector(':scope > .mc-chrome');
+    ch.classList.add('mc-chrome-ghost');
+    const parse = (v) => { const m = v.match(/[\d.]+/g).map(Number); return v.startsWith('color(') ? { r: m[0] * 255, g: m[1] * 255, b: m[2] * 255, a: m[3] ?? 1 } : { r: m[0], g: m[1], b: m[2], a: m[3] ?? 1 }; };
+    const over = (f, k) => ({ r: f.r * f.a + k.r * (1 - f.a), g: f.g * f.a + k.g * (1 - f.a), b: f.b * f.a + k.b * (1 - f.a), a: 1 });
+    const lum = (c) => { const ch = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b); };
+    const ratio = (x, y) => { const [a, b] = [lum(x), lum(y)].sort((m, n) => n - m); return (a + 0.05) / (b + 0.05); };
+    // what shows through: the first opaque background behind the block, and the darkest / lightest text that could be under it
+    let e = sel; let behind = null;
+    while (e && !behind) { const c = parse(getComputedStyle(e).backgroundColor); if (c.a > 0.99) behind = c; e = e.parentElement; }
+    const textCol = parse(getComputedStyle(sel.querySelector('.mc-block-content')).color);
+    const bgRaw = getComputedStyle(ch).backgroundColor; const bg = parse(bgRaw);
+    const icon = parse(getComputedStyle(ch.querySelector('button')).color);
+    const op = Number(getComputedStyle(ch).opacity);
+    const res = [behind, textCol, { r: 0, g: 0, b: 0, a: 1 }, { r: 255, g: 255, b: 255, a: 1 }].map((k) => Math.round(ratio(icon, over(bg, k)) * 100) / 100);
+    ch.classList.remove('mc-chrome-ghost');
+    return { res, bgRaw, bgAlpha: bg.a, op, iconAlpha: icon.a };
+  });
+  check(`B8 [${mode}] translucent fallback: background only (icons opaque), non-text contrast >= 3:1 over any content`, r.op === 1 && r.iconAlpha === 1 && r.bgAlpha < 1 && Math.min(...r.res) >= 3, r);
   await ctx.close();
 }
 

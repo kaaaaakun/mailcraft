@@ -23,8 +23,10 @@
 .mc-chrome.mc-chrome-inb.mc-chrome-start{right:auto;left:0;border-radius:0 6px 0 0}
 .mc-chrome.mc-chrome-out{top:0;right:auto;left:calc(100% + 6px);border-radius:6px}
 .mc-chrome.mc-chrome-out.mc-chrome-start{left:auto;right:calc(100% + 6px)}
-.mc-chrome.mc-chrome-ghost{opacity:.45;transition:opacity .12s}
-.mc-chrome.mc-chrome-ghost:hover,.mc-chrome.mc-chrome-ghost:focus-within,.mc-chrome.mc-chrome-ghost:has(.mc-more-open){opacity:1}
+/* Squeezed fallback: only the background lets the text below show through; the icons stay opaque, and the background keeps
+   enough of the accent that they keep >= 3:1 against it on light and dark content (checked in block-toolbar-real B7). */
+.mc-chrome.mc-chrome-ghost{background:color-mix(in srgb,var(--mc-accent) 85%,transparent)}
+.mc-chrome.mc-chrome-ghost:hover,.mc-chrome.mc-chrome-ghost:focus-within,.mc-chrome.mc-chrome-ghost:has(.mc-more-open){background:var(--mc-accent)}
 /* Selecting a text makes it contenteditable, and the browser's default style for that (overflow-wrap:break-word) re-wraps
    long words in narrow columns: the block would grow by a line on selection. Keep the export's wrapping instead. */
 .mc-canvas :is([data-editable],[data-heading-editable])[contenteditable="true"]{overflow-wrap:normal}
