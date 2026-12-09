@@ -203,13 +203,13 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | Keys | Action |
 |---|---|
 | `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`, `Ctrl/Cmd+Y` | Undo, redo, redo (editor history; also while editing canvas text, but not in text inputs) |
-| `Delete` / `Backspace` | Delete the focused / selected block or row, when focus is on the canvas (a block, row or its toolbar) or nothing is focused. Not while typing, and not from panel / sidebar / top-bar controls |
+| `Delete` / `Backspace` | Delete the **selected** block or row (a focused but unselected one is never deleted). Only when focus is on the canvas (the selected block / row or its toolbar), on nothing, or on the editor itself after a click in the canvas area. Not while typing, not from panel / sidebar / top-bar controls, and not after clicking their empty space |
 | `Esc` | Deselect (the right panel returns to the email settings); also ends text editing |
 | `Tab` | Moves into the canvas (one tab stop), then through the toolbar and panel |
 | `Arrow keys`, `Home`, `End` (on a focused block or row) | Move the selection through rows and blocks in document order; focus follows |
 | `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
 | `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |
-| `Alt+Up` / `Alt+Down` | Move the selected block (within its column) or row up / down. Not while editing text or in form fields (there `Option+Up/Down` keeps its native caret movement) |
+| `Alt+Up` / `Alt+Down` | Move the selected block (within its column) or row up / down. Same focus rule as `Delete`; not while editing text or in form fields (there `Option+Up/Down` keeps its native caret movement) |
 | Sidebar tabs: `Left`/`Right` (or `Up`/`Down`), `Home`, `End` | Switch between Content and Rows |
 | Number fields: `Up`/`Down`, `Shift+Up`/`Down` | Step by 1 step / 10 steps; the value is clamped on blur or `Enter` |
 

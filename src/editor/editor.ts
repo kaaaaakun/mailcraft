@@ -87,6 +87,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const uploading = new Set<string>(); // image block ids with an upload in flight
   const maxImageBytes = resolveMaxBytes(options.maxImageBytes);
   let interacted = false; // was the last pointer/focus interaction inside this editor? (keyboard scope when nothing is focused)
+  let pointerOutsideCanvas = false; // last mousedown in this editor was outside the canvas area (panel / sidebar / top-bar empty space)
   let focusOverride: string | null = null; // where focus should land after the next render
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   let liveToggle = false;
@@ -277,8 +278,10 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     if (!override && snap && snap.el.isConnected) return; // untouched by this render
     let el = resolveFocusKey(key);
     if (el) el.focus({ preventScroll: true });
-    if (!el || document.activeElement !== el) { // target gone or not focusable (e.g. a now-disabled button): fall back to the roving tab stop, then the root
-      el = canvas.querySelector<HTMLElement>('[tabindex="0"]');
+    if (!el || document.activeElement !== el) { // target gone or not focusable (e.g. a now-disabled button): fall back to the selected item, then the root
+      // (never to an unselected block / row: keyboard actions on an invisible, unselected focus target would be surprising)
+      const s = store.selection;
+      el = s.kind === 'body' ? null : canvas.querySelector<HTMLElement>(`:is(.mc-block, .mc-row)[data-id="${s.id}"]`);
       el?.focus({ preventScroll: true });
       if (!el || document.activeElement !== el) root.focus({ preventScroll: true });
       return;
@@ -752,7 +755,10 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   // ---------- keyboard ----------
   // Handled on the document, but only for events from this editor: focus inside it, or (focus on <body>, e.g. after the focused
   // element was removed) when the last pointer / focus interaction happened inside it. Several editors on one page never interfere.
-  const onDocInteract = (e: Event) => { interacted = root.contains(e.target as Node); };
+  const onDocInteract = (e: Event) => {
+    interacted = root.contains(e.target as Node);
+    if (e.type === 'mousedown') pointerOutsideCanvas = interacted && !canvasWrap.contains(e.target as Node);
+  };
   document.addEventListener('mousedown', onDocInteract, true);
   document.addEventListener('focusin', onDocInteract, true);
 
@@ -776,7 +782,11 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     const editing = isEditing(el);
     const item = isItemEl(el) ? el : null; // an editor block / row itself has focus
     const sel = store.selection;
-    const cur: { kind: 'block' | 'row'; id: string } | null = item ? { kind: kindOf(item), id: item.dataset.id! } : sel.kind === 'body' ? null : { kind: sel.kind, id: sel.id };
+    // Delete / Alt+arrows act on the selection only: a focused block / row that is not selected is never the target.
+    const cur: { kind: 'block' | 'row'; id: string } | null = sel.kind === 'body' || (item && !isSelected(item.dataset.id!)) ? null : { kind: sel.kind, id: sel.id };
+    // ...and only from the canvas (a block / row or its floating toolbar), with nothing focused, or on the editor root unless the
+    // last click was on panel / sidebar / top-bar empty space. Focused panel / sidebar / top-bar controls never trigger them.
+    const fromCanvas = stray || (el === root && !pointerOutsideCanvas) || (!!el && canvas.contains(el));
 
     if (mod && !e.altKey && key.toLowerCase() === 'z') {
       if (isTextInput) return;
@@ -791,15 +801,12 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       e.preventDefault();
       deselect();
     } else if (!mod && !e.altKey && !isField && !editing && (key === 'Delete' || key === 'Backspace')) {
-      // Only from the canvas (a block / row or its floating toolbar), the editor root (focus fallback after a re-render)
-      // or with nothing focused: a focused panel / sidebar / top-bar button must not delete the selection behind it.
-      if (!cur || !(stray || el === root || (el && canvas.contains(el)))) return;
+      if (!cur || !fromCanvas) return;
       e.preventDefault();
       deleteItem(cur.kind, cur.id);
-    } else if (e.altKey && !mod && !e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown') && !isField && !editing && cur) {
+    } else if (e.altKey && !mod && !e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown') && !isField && !editing && cur && fromCanvas) {
       // (not while editing text: Option+Up/Down is the macOS paragraph caret move)
       e.preventDefault();
-      if (!isSelected(cur.id)) selectItem(cur.kind, cur.id);
       focusOverride = itemKey(cur.id);
       moveItem(cur.kind, cur.id, key === 'ArrowUp' ? -1 : 1);
     } else if (item && !mod && !e.altKey) {

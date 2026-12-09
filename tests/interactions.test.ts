@@ -375,10 +375,11 @@ describe('B6 / Escape / keyboard navigation', () => {
     mount();
     const blk = qa('.mc-block')[1]; // 2nd block of the hero column
     const id = blk.dataset.id!;
-    blk.focus();
+    blk.click(); // select it (Delete / Alt+arrows act on the selection only)
+    q('.mc-block.selected').focus();
     const idx = () => qa('.mc-block').findIndex((b) => b.dataset.id === id);
     const i0 = idx();
-    key(blk, 'ArrowDown', { altKey: true });
+    key(document.activeElement!, 'ArrowDown', { altKey: true });
     expect(idx()).toBe(i0 + 1);
     expect(q('.mc-live').textContent).toMatch(/moved/i);
     key(document.activeElement!, 'ArrowUp', { altKey: true });
@@ -424,6 +425,81 @@ describe('B6 / Escape / keyboard navigation', () => {
     q('.mc-block.selected').focus();
     key(document.activeElement!, 'Backspace'); // still works from the canvas
     expect(blocks().length).toBe(n - 1);
+  });
+
+  it('Delete -> toolbar Undo -> Delete never deletes an unselected block / row (focus falls back to the selection or the root)', () => {
+    mount();
+    const nRows = ed.getDesign().rows.length;
+    const n = blocks().length;
+    qa('.mc-block')[1].click();
+    q('.mc-block.selected').focus();
+    key(document.activeElement!, 'Delete');
+    expect(blocks().length).toBe(n - 1);
+    const undo = qa('.mc-toolbar button').find((b) => b.title.startsWith('Undo'))!;
+    undo.focus();
+    undo.click();
+    expect(blocks().length).toBe(n);
+    const a = document.activeElement as HTMLElement;
+    expect(a.matches('.mc-block, .mc-row') && !a.matches('.selected')).toBe(false); // not an unselected item
+    key(document.activeElement ?? document.body, 'Delete');
+    key(document.activeElement ?? document.body, 'Backspace');
+    expect(blocks().length).toBe(n);
+    expect(ed.getDesign().rows.length).toBe(nRows);
+  });
+
+  it('a focused but unselected block / row is not deleted or moved (also right after a Delete)', () => {
+    mount();
+    const n = blocks().length;
+    const order = () => blocks().map((b) => b.id).join();
+    qa('.mc-block')[1].click();
+    q('.mc-block.selected').focus();
+    key(document.activeElement!, 'Delete'); // focus moves to the (unselected) neighbour
+    expect(blocks().length).toBe(n - 1);
+    const o = order();
+    q('.mc-block').focus();
+    key(q('.mc-block'), 'Delete');
+    key(q('.mc-block'), 'ArrowDown', { altKey: true });
+    q('.mc-row').focus();
+    key(q('.mc-row'), 'Backspace');
+    expect(blocks().length).toBe(n - 1);
+    expect(order()).toBe(o);
+    // Esc then Backspace: the still-focused block is no longer selected, so nothing is deleted
+    qa('.mc-block')[0].click();
+    q('.mc-block.selected').focus();
+    key(document.activeElement!, 'Escape');
+    key(document.activeElement!, 'Backspace');
+    expect(blocks().length).toBe(n - 1);
+  });
+
+  it('root focus: Delete works after keyboard / canvas focus, not after clicking panel or sidebar empty space', () => {
+    mount();
+    const n = blocks().length;
+    qa('.mc-block')[0].click();
+    mousedown(q('.mc-panel'));
+    rootEl().focus();
+    key(rootEl(), 'Backspace');
+    key(rootEl(), 'ArrowDown', { altKey: true });
+    mousedown(q('.mc-sidebar'));
+    key(rootEl(), 'Delete');
+    expect(blocks().length).toBe(n);
+    mousedown(q('.mc-block.selected'));
+    rootEl().focus();
+    key(rootEl(), 'Delete');
+    expect(blocks().length).toBe(n - 1);
+  });
+
+  it('Alt+ArrowUp/Down on a focused panel / toolbar / sidebar control does not move the selected block', () => {
+    mount();
+    qa('.mc-block')[1].click();
+    const order = () => blocks().map((b) => b.id).join();
+    const o = order();
+    for (const sel of ['.mc-panel button', '.mc-toolbar button', '.mc-sidebar [data-block-type]']) {
+      const c = q(sel);
+      c.focus();
+      expect(key(c, 'ArrowUp', { altKey: true }).defaultPrevented).toBe(false);
+      key(c, 'ArrowDown', { altKey: true });
+    }
+    expect(order()).toBe(o);
   });
 
   it('aria-live announces additions (en + ja)', () => {

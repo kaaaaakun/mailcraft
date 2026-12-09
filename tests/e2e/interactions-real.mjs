@@ -30,6 +30,7 @@ const shot = (p, n) => p.screenshot({ path: `${OUT}/${n}.png` });
 const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; });
 const blockOf = (p, type) => p.locator(`.mc-block:has(${{ button: '.mc-block-content a', text: '[data-editable]' }[type]})`).first();
 const tickle = (p) => p.waitForTimeout(120);
+const order2 = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.mc-block')).map((b) => b.dataset.id).join());
 
 // ---------------------------------------------------------------- B1 focus & shortcuts
 {
@@ -112,6 +113,32 @@ const tickle = (p) => p.waitForTimeout(120);
   await p.locator('.mc-panel button').first().focus();
   await p.keyboard.press('Backspace'); await p.keyboard.press('Delete'); await tickle(p);
   check('B1D Backspace/Delete on a focused panel button keeps the selected block', (await counts(p)).blocks === nB, await counts(p));
+  await ctx.close();
+
+  // E: Delete -> toolbar Undo -> Delete must not delete an unselected (invisibly focused) row / block
+  ({ p, ctx } = await fresh());
+  const c0 = await counts(p);
+  await p.locator('.mc-block:not(:has([data-editable]))').nth(1).click(); await tickle(p);
+  await p.keyboard.press('Delete'); await tickle(p);
+  check('B1E Delete removes the clicked block', (await counts(p)).blocks === c0.blocks - 1, await counts(p));
+  await p.locator('.mc-toolbar button[title^="Undo"]').click(); await tickle(p);
+  check('B1E Undo restores it', (await counts(p)).blocks === c0.blocks, await counts(p));
+  check('B1E focus is not on an unselected block / row after Undo', await p.evaluate(() => { const a = document.activeElement; return !(a?.matches('.mc-block, .mc-row') && !a.matches('.selected')); }), await active(p));
+  await p.keyboard.press('Delete'); await p.keyboard.press('Backspace'); await tickle(p);
+  const c1 = await counts(p);
+  check('B1E Delete/Backspace after Undo deletes nothing', c1.blocks === c0.blocks && c1.rows === c0.rows, c1);
+  // Alt+Up/Down from a focused panel / toolbar button does not move the selection
+  await p.locator('.mc-block:not(:has([data-editable]))').nth(1).click(); await tickle(p);
+  const o1 = await order2(p);
+  for (const sel of ['.mc-panel button', '.mc-toolbar button']) { await p.locator(sel).first().focus(); await p.keyboard.press('Alt+ArrowDown'); }
+  await tickle(p);
+  check('B1E Alt+Up/Down on panel / toolbar buttons does not move the block', await order2(p) === o1);
+  // Backspace after clicking empty panel space (focus goes to the editor root) does not delete
+  const nE = (await counts(p)).blocks;
+  const pr = await rect(p.locator('.mc-panel'));
+  await p.mouse.click(pr.x + pr.w / 2, pr.b - 10); await tickle(p);
+  await p.keyboard.press('Backspace'); await tickle(p);
+  check('B1E Backspace after clicking empty panel space keeps the block', (await counts(p)).blocks === nE, [await counts(p), await active(p)]);
   await ctx.close();
 }
 
