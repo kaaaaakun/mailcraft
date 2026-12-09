@@ -38,6 +38,9 @@ describe('Outlook (MSO) document head', () => {
     expect(fontRules).toEqual(['.mc-font']);
     expect(out).toContain('<span style="font-family:Georgia, serif">serif</span>');
     expect(out).toContain('<tr><td class="mc-font" style="padding:');
+    expect(out).toContain('<div class="mc-font" style="font-size:');
+    const h = createBlock('heading') as Extract<Block, { type: 'heading' }>;
+    expect(renderHtml(one(h))).toMatch(/<h1 class="mc-font" style="margin:0;/);
   });
   it('MSO font stack drops CSS-only system font keywords and anything outside the safe charset', () => {
     expect(msoFontStack("-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif")).toBe("'Segoe UI', Roboto, sans-serif");

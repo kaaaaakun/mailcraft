@@ -238,7 +238,7 @@ Design
 
 - 条件コメント・VML は **レンダラが生成したものだけ**。ユーザー入力(text / html ブロック)のコメントは従来どおり `sanitizeHtml` が除去する(`trustedHtml: true` を除く)。
 - VML に入る値はすべて `esc()` 済み(ラベル・URL・色・フォント)か数値。URL は `safeUrl` を通す(不正なら `#`)。`<head>` の MSO 用 `<style>` に入るフォント名は検証済み + 文字種フィルタ(`msoFontStack`)。
-- MSO 用 `<style>` のフォント指定(`!important`)は、レンダラが付けた `.mc-font` クラス(ブロックの `<td>` と VML の `<center>`)だけが対象。作成者が text / html ブロックの中で指定したフォント(`<span style="font-family:…">`、`<font face>`)は Outlook でもそのまま効く。
+- MSO 用 `<style>` のフォント指定(`!important`)は、レンダラが付けた `.mc-font` クラス(ブロックの `<td>`、text ブロックの `<div>`、見出し `<h1-3>`、VML の `<center>`)だけが対象。Outlook は見出しなどへフォントを確実には継承しないため、レンダラが出す要素には直接付ける。作成者が text / html ブロックの中で指定したフォント(`<span style="font-family:…">`、`<font face>`)は Outlook でもそのまま効く。
 - 透明なボタン背景(`transparent`、alpha 0)は VML で `filled="f"`(塗らない)にする。VML の幅は列幅を超えない。
 
 ### Outlook での手動確認手順
