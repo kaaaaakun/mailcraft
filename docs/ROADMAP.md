@@ -97,7 +97,7 @@
 | ブロックの種類 | ✅ 15 種(Button, Carousel, Columns, Divider, Form, Heading, HTML, Image, Menu, Paragraph, Social, Table, Text, Timer, Video)[U2] | コアブロック多数 | 🟨 7 種(text, heading, image, button, divider, spacer, html) | **大** | 3-5 |
 | 行・列 | ✅ Columns ツール、デバイス別に隠す [U3] | Columns / Group | ✅ 1〜4 列、比率、モバイルで縦積み | 小(デバイス別非表示が無い) | 3-5 / 6-3 |
 | 保存ブロック・同期ブロック | ✅ User Saved Blocks / Synced Blocks / `registerProvider('blocks')` [U15] | ✅ 同期 / 非同期パターン [W7] | ❌ | **大** | 4-2, 4-3 |
-| テンプレート | ✅ テンプレート管理・権限・多言語 [U16] | テーマのテンプレート / パターンディレクトリ | 🟨 サンプル 1 通のみ | **大** | 4-4 |
+| テンプレート | ✅ テンプレート管理・権限・多言語 [U16] | テーマのテンプレート / パターンディレクトリ | 🟨 組み込みテンプレート 8 種(en / ja、`starterTemplates`。ギャラリー UI は 4-4) | **大** | 4-4 |
 | グローバルスタイル | 🟨 本文設定(フォント等)[U4] | ✅ `theme.json`、スタイルバリエーション [W9][W10] | 🟨 本文の背景・幅・フォント・プリヘッダー | 中 | 4-1, 4-5 |
 | 画像アップロード | ✅ `registerCallback('image')` で進捗・エラー [U20] | Media Library | ✅ `imageUploader`(#10 で検証付き) | 小 | 5-1 |
 | メディアライブラリ | ✅ `selectImage` コールバック、File Manager、S3 [U21][U22] 💰 | ✅ Media Library、Openverse [W13] | ❌ | **大** | 5-x |

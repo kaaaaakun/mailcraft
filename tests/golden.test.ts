@@ -11,6 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createSampleDesign } from '../src/core/defaults';
+import { createFromTemplate } from '../src/templates';
 import { renderHtml, type RenderOptions } from '../src/core/render';
 import type { Design } from '../src/core/types';
 import { byteLength, htmlProblems } from './helpers/htmlCheck';
@@ -25,6 +26,9 @@ const unpretty = (s: string) => s.replace(/\n(?=<tr|<!--\[if)/g, '');
 const cases: Case[] = [
   { name: 'sample-en', design: createSampleDesign('en'), opts: { title: 'Maple & Co.' } },
   { name: 'sample-ja', design: createSampleDesign('ja'), opts: { title: 'Maple & Co.', lang: 'ja' } },
+  // Starter templates (src/templates): one marketing email in English, one transactional email in Japanese.
+  { name: 'template-welcome-en', design: createFromTemplate('welcome', { locale: 'en' })!, opts: { title: 'Welcome' } },
+  { name: 'template-order-receipt-ja', design: createFromTemplate('order-receipt', { locale: 'ja' })!, opts: { title: 'ご注文の確認' } },
   { name: 'sample-en-minified', design: createSampleDesign('en'), opts: { title: 'Maple & Co.', minify: true } },
   {
     name: 'options',

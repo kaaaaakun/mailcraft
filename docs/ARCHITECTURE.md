@@ -75,6 +75,7 @@ Design
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
 | `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
+| `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
 ## エディタのモジュール構成
@@ -287,6 +288,20 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
 2. Litmus / Email on Acid などのプレビューサービス、または Outlook 2016/2019/365 (Windows) に HTML を送る(例: ESP のテスト送信)。
 3. 確認項目: 列が横並びのまま崩れない / 画像が列からはみ出さない / ボタンが角丸の塗りで、全体がクリックできる / 120 DPI 環境で画像や列幅が拡大されない / 行間が詰まりすぎない。
 4. 新しい Outlook (Windows, Chromium 系) と Outlook.com は条件コメントを使わず通常の HTML ボタン・div 列で表示される。
+
+## スターターテンプレート (`src/templates`) 🧩
+
+```
+starterTemplates[i].create({ locale, brand })
+   └─ starters/<id>.ts : 文言表 { en, ja } ─▶ kit.ts の部品(heading / text / button / row / header / footer)
+                         └─ core の createDesign / createRow / createBlock(毎回新しい id)
+```
+
+- 配色は `kit.ts` の `C`(スレート系)と `ACCENTS`(テンプレートごとのアクセント 1 色)。ダーク用の色も同じ表に持ち、本文・行・文字・ボタンに `dark` を付ける。
+- リンクの色は `color:inherit`。テキストブロックの色(とそのダーク色)をリンクも引き継ぐので、ダークモードでも読める。
+- 画像は使わない(ホストする画像が無くても見た目が完成する)。リンクと個人情報はすべてマージタグ。
+- `core/defaults.ts`(`createSampleDesign`)→ `starters/launch.ts` → `kit.ts` → `core/defaults.ts` は循環 import になる。`kit.ts` の文字列ヘルパー(`link` など)は巻き上げられる関数宣言にしてあり、ほかはすべて関数の中でしか使わないので問題ない(ESM / CJS の両方の成果物で確認済み)。
+- テスト: `tests/templates.test.ts`(全テンプレート × en / ja で、検証・HTML の問題・サイズ・マージタグ一覧・フォントサイズ・ライト / ダークの WCAG コントラスト)。golden は `template-welcome-en` と `template-order-receipt-ja`。スクリーンショットは `tests/e2e/template-shots.mts`。
 
 ## 検証方法 🧪
 

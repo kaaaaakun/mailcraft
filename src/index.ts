@@ -22,3 +22,6 @@ export { checkContrast, parseColor, normalizeColor } from './editor/color.js';
 export type { ContrastResult } from './editor/color.js';
 export { mailcraft, createMailcraft, init, startFrame, MailcraftError } from './embed/index.js';
 export type * from './embed/index.js';
+/** Starter templates (roadmap Phase 4). */
+export { starterTemplates, getStarterTemplate, createFromTemplate } from './templates/index.js';
+export type { StarterTemplate, StarterTemplateCategory, StarterTemplateOptions, LocalizedText } from './templates/index.js';

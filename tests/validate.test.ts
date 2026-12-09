@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
 import { renderHtml } from '../src/core/render';
 import { designJsonSchema, normalizeDesign, validateDesign } from '../src';
-import { createEditor } from '../src';
+import { createEditor, starterTemplates } from '../src';
 import { ALL_HOSTILE } from './helpers/hostile';
 import forAiMd from '../docs/for-ai.md?raw';
 import llmsTxt from '../llms.txt?raw';
@@ -94,8 +94,9 @@ describe('JSON Schema', () => {
     expect(designJsonSchema.$schema).toBe('https://json-schema.org/draft/2020-12/schema');
     expect(() => JSON.parse(JSON.stringify(designJsonSchema))).not.toThrow();
   });
-  it('accepts the built-in sample designs (en / ja), the default design and every default block', () => {
+  it('accepts the built-in sample designs (en / ja), every starter template, the default design and every default block', () => {
     for (const d of [createSampleDesign('en'), createSampleDesign('ja'), createDesign()]) expect(schemaErrors(d)).toEqual([]);
+    for (const t of starterTemplates) for (const locale of ['en', 'ja']) expect(schemaErrors(t.create({ locale })), `${t.id} ${locale}`).toEqual([]);
     for (const t of ['text', 'heading', 'image', 'button', 'divider', 'spacer', 'html'] as const) expect(schemaErrors({ rows: [{ columns: [{ blocks: [createBlock(t)] }] }] })).toEqual([]);
   });
   it('accepts 200 generated designs, and validateDesign agrees (ok, no errors, unchanged)', () => {

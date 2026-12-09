@@ -91,7 +91,7 @@ interface EditorInstance {
 }
 ```
 
-Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `renderHtmlWithReport`, `GMAIL_CLIP_BYTES`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
+Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `renderHtmlWithReport`, `GMAIL_CLIP_BYTES`, `createDesign`, `createSampleDesign(locale?)`, `starterTemplates`, `createFromTemplate(id, { locale, brand })`, `getStarterTemplate(id)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
 
 ## Layout
 
@@ -285,6 +285,41 @@ An adapter over `createEditor` with an API that feels familiar to Unlayer users:
 ```
 
 Guide (Japanese, with diagrams, the protocol and an Unlayer migration table): [docs/EMBEDDING.md](docs/EMBEDDING.md). Demo: `examples/embed.html`.
+
+## Starter templates
+
+Eight ready-made, accessible designs (English and Japanese copy) to start from. They need no DOM and can be used on a
+server too:
+
+```js
+import { starterTemplates, createFromTemplate } from 'mailcraft';
+
+starterTemplates.map((t) => [t.id, t.name.en, t.category]);
+// welcome, newsletter, product-launch, sale-coupon, event-invitation, order-receipt, password-reset, re-engagement
+const design = createFromTemplate('order-receipt', { locale: 'ja', brand: 'Northwind' }); // fresh ids every call
+editor.loadDesign(design);
+```
+
+| id | category | |
+| --- | --- | --- |
+| `welcome` | onboarding | greeting + three first steps |
+| `newsletter` | newsletter | lead story, two articles side by side, short news |
+| `product-launch` | promotion | dark hero with CTA, three highlights, offer panel (also `createSampleDesign()`) |
+| `sale-coupon` | promotion | time-limited discount, coupon code, featured products |
+| `event-invitation` | event | date / place / dress code, RSVP, agenda, calendar link |
+| `order-receipt` | transactional | line items, totals, shipping and payment |
+| `password-reset` | transactional | expiring link, plain-URL fallback, request details |
+| `re-engagement` | retention | what is new, a gift, an easy opt-out |
+
+- **No images**: nothing to host. Add your logo and photos in the editor (with `alt` text).
+- **Links and personal data are `{{merge_tags}}`** (`{{first_name}}`, `{{shop_url}}`, `{{unsubscribe_url}}`,
+  `{{preferences_url}}`, `{{company_address}}`, ...). Each template lists its tags in `mergeTags`.
+- Every template has a preheader, a footer with the sender address and a preferences link, and an unsubscribe link
+  (transactional ones: preferences only, `transactional: true`). Text is at least 14px, every text / button color has at
+  least 4.5:1 contrast (3:1 for large text) in light and dark mode, and dark-mode colors are included.
+- Colors are neutral slate plus one accent per template; change them in the editor like any other design.
+
+Screenshots: `docs/images/templates/` (regenerate with `npx tsx tests/e2e/template-shots.mts`).
 
 ## Security notes
 

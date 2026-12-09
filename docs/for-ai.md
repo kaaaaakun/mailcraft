@@ -152,6 +152,13 @@ The renderer never emits a field from the JSON without validation or escaping:
 
 These guarantees concern output safety, not correctness: a design can be valid and still look bad. Validate then iterate.
 
+## Starting from a template
+
+`createFromTemplate(id, { locale: 'en' | 'ja' })` returns a complete, valid design (`welcome`, `newsletter`,
+`product-launch`, `sale-coupon`, `event-invitation`, `order-receipt`, `password-reset`, `re-engagement`). Editing one of
+these is usually easier than writing a design from scratch: keep the footer (sender address, preferences / unsubscribe
+links), the preheader and the dark-mode colors, and replace the copy.
+
 ## Validating from code
 
 ```ts
