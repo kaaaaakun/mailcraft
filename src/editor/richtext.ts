@@ -65,3 +65,55 @@ export function setCaretOffset(el: HTMLElement, offset: number): void {
   sel.removeAllRanges();
   sel.addRange(range);
 }
+
+/**
+ * True when a text editable shows nothing the reader would see: no text (whitespace / `<br>` / empty `<p>` only) and no
+ * image, list item or rule. Drives the placeholder (`data-empty`); the placeholder text itself lives in an attribute and a
+ * CSS `::before`, so it is never part of `innerHTML`, the design or the export.
+ */
+export function isEmptyRich(el: Element): boolean {
+  return !(el.textContent ?? '').replace(/[\s​﻿]/g, '') && !el.querySelector('img, li, hr');
+}
+
+export type LinkInputResult = { ok: true; url: string } | { ok: false; reason: 'empty' | 'unsafe' };
+
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const EMAIL = /^[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+$/;
+const BARE_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/i;
+
+/**
+ * Turn what a person typed into the link popover into a URL, or say why it cannot be used. `name@example.com` becomes a
+ * `mailto:` link and `example.com/path` gets `https://`; everything is then checked with the same `safeUrl` rules as the
+ * exporter (http(s) / mailto / tel / `#` / `/path` / `{{merge_tag}}`), so `javascript:` and friends are refused here too.
+ */
+export function normalizeLinkInput(raw: string, safe: (u: string) => string): LinkInputResult {
+  let v = raw.trim();
+  if (!v) return { ok: false, reason: 'empty' };
+  if (EMAIL.test(v)) v = `mailto:${v}`;
+  else if (BARE_DOMAIN.test(v)) v = `https://${v}`; // (checked before HAS_SCHEME: `example.com:8080` is not a scheme)
+  else if (!HAS_SCHEME.test(v) && /^www\./i.test(v)) v = `https://${v}`;
+  const url = safe(v);
+  return url ? { ok: true, url } : { ok: false, reason: 'unsafe' };
+}
+
+/**
+ * Remove the inline color that `foreColor` applied with the marker color `marker` (used to reset text to the block's default
+ * color: the browser wraps exactly the selected text, then the marker is stripped again). Works for both `<span style>` and
+ * `<font color>` output. Returns how many elements were touched.
+ */
+export function stripColor(root: Element, marker: { hex: string; rgb: string }): number {
+  let n = 0;
+  root.querySelectorAll<HTMLElement>('font[color]').forEach((f) => {
+    if ((f.getAttribute('color') ?? '').toLowerCase() !== marker.hex) return;
+    f.removeAttribute('color'); n++;
+    if (!f.attributes.length) f.replaceWith(...Array.from(f.childNodes));
+  });
+  root.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
+    const c = el.style.color.replace(/\s+/g, '').toLowerCase();
+    if (c !== marker.rgb && c !== marker.hex) return;
+    el.style.removeProperty('color'); n++;
+    if (!(el.getAttribute('style') ?? '').trim()) el.removeAttribute('style');
+    if (el.tagName === 'SPAN' && !el.attributes.length) el.replaceWith(...Array.from(el.childNodes));
+  });
+  return n;
+}
