@@ -155,6 +155,24 @@ Design
   - `list-view.ts` の要約、`text-edit.ts` / `text-toolbar.ts` / `clipboard.ts` の text・heading 専用処理。いずれも未知の種類では何もしないので、新しい種類を足しても壊れない。
 - **公開(Phase 3)に向けて**: 形はそのまま `registerBlock()` で受け付けられるようにしてある(`types.ts` は DOM 非依存)。公開 API の案は ROADMAP 3-1 / 3-2 を参照。
 
+## カスタムブロック (`src/core/blocks/custom.ts`, `src/editor/blocks.ts`, Phase 3 第 1 段階) 🧩
+
+詳細と図は [PLUGINS.md](PLUGINS.md)。
+
+- **コア**: `defineBlocks(defs, { trustedBlocks })` が定義を検証して `BlockRegistry`(凍結、`get(type)` / `types()`)を作る。
+  `renderHtml` / `renderPlainText` / `auditDesign` は `opts.blocks` を受け、組み込みに無い type をレジストリに回す
+  (`render/blocks/index.ts` の 1 行)。レンダラー側が知っているのは `custom-types.ts` のインターフェースだけなので、
+  renderHtml だけのバンドルに `custom.ts` は入らない。
+- **データ**: `CustomBlock { id, type: 'vendor/name', padding, v?, attrs }`。`normalizeBlock` は `vendor/name` を捨てずに保持
+  (attrs は JSON として掃除するだけ。型の正規化はプラグインの `attributes` で描画時に行う)。`BlockType` は組み込みだけのまま。
+- **エディタ**: `ctx.blocks`(`createEditorBlocks`)が「このエディタのブロック種」の唯一の窓口。パレット・「+」・「/」・
+  リスト表示・パンくず・履歴ラベル・パネルのタイトルは `ctx.blocks.name / icon / types / create` を使う
+  (以前の `BLOCK_LABEL` / `BLOCK_ICON` 直参照を置き換え)。プロパティは `panel` の宣言から組み込みと同じ部品で作る。
+- **履歴ラベル**: カスタムブロックはラベルに type をそのまま入れ、`formatLabel` がエディタのブロック表で名前に直す。
+- **プラグイン無し**: キャンバスはプレースホルダ(`.mc-cb-missing`)、書き出しは出力しない + 監査 `block-unknown`、
+  埋め込み SDK の警告 `custom-block-missing`。
+- **埋め込み**: inline は `init({ blocks })`、iframe はフレーム側の `startFrame({ blocks })`(関数は postMessage を越えられない)。
+
 ## ブロックインサーター (`inserter.ts`, ROADMAP 1-1)
 
 ```

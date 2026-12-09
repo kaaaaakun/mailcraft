@@ -50,3 +50,9 @@
    must never shift the content under the pointer, otherwise a drop near an edge re-targets itself. */
 .mc-indicator{position:relative;z-index:6;height:4px;margin:0 0 -4px;transform:translateY(-2px);background:var(--mc-accent);border-radius:2px;pointer-events:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--mc-accent) 20%,transparent)}
 .mc-preview .mc-block,.mc-preview .mc-row{outline:none!important;cursor:default}
+/* custom (plugin) block whose plugin is not loaded: a placeholder that keeps the block visible and editable around */
+.mc-cb-missing{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;border:1px dashed var(--mc-warning-line);border-radius:var(--mc-radius);background:var(--mc-warning-soft);color:var(--mc-warning-ink);font:13px/1.5 var(--mc-font,system-ui,sans-serif);text-align:left}
+.mc-cb-missing > strong{display:flex;align-items:center;gap:6px;font-weight:600;overflow-wrap:anywhere}
+.mc-cb-missing > strong > svg{flex:none}
+p.mc-cb-missing{flex-direction:row;gap:8px;margin:0 0 14px}
+p.mc-cb-missing > svg{flex:none;margin-top:2px}

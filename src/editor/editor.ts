@@ -162,7 +162,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
-  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined });
+  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, { ...o, blocks: ctx.blocks.registry }), checks: checks.enabled ? checks : undefined });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   const history = createHistory(ctx, { announce: notice.announce });
@@ -231,7 +231,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   return {
     getDesign: () => structuredClone(store.design),
     loadDesign: (d) => store.replace(normalizeDesign(d)),
-    exportHtml: (opts) => renderHtml(store.design, opts),
+    exportHtml: (opts) => renderHtml(store.design, { ...opts, blocks: ctx.blocks.registry }),
     undo: () => store.undo(),
     redo: () => store.redo(),
     getHistory: () => history.history(),

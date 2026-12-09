@@ -1,4 +1,5 @@
-import { createEditor, type LayoutMode, createSampleDesign, normalizeColor } from '../src';
+import { createEditor, defineBlocks, type LayoutMode, createSampleDesign, normalizeColor } from '../src';
+import { productCard } from '../examples/plugins/acme-product-card';
 
 const KEY = 'mailcraft-demo-design';
 let saved = null;
@@ -40,8 +41,13 @@ let showRight = params.get('right') !== '0';
 const pw = Number(params.get('width'));
 let boxWidth = pw >= 320 ? Math.round(pw) : 0;
 
+// Custom block example (docs/PLUGINS.md): "Product card" in the palette, "+" and "/". `?plugins=0` turns it off (its
+// blocks then show the "missing plugin" placeholder and are left out of the export).
+const blocks = params.get('plugins') === '0' ? undefined : defineBlocks([productCard]);
+
 const editor = createEditor($('editor'), {
   design: saved ?? createSampleDesign(lang),
+  blocks,
   locale: lang,
   theme: { mode, brand: { ...brand } },
   layout: { mode: layoutMode, sidebars: { left: showLeft, right: showRight } },

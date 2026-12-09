@@ -402,6 +402,37 @@ heuristics: text colors inside rich text (`<span style="color">`) and remote ima
 `textContent` (or escape them), never with `innerHTML`. String params are cut to 200 characters.
 Contrast uses the same color parser and WCAG formula as the editor's `checkContrast` (`src/core/color.ts`).
 
+## Custom blocks (plugins)
+
+Add your own block types, like WordPress's `registerBlockType` or Unlayer's `registerTool` (Phase 3, stage 1). Full guide with diagrams: [docs/PLUGINS.md](docs/PLUGINS.md); a complete example: [examples/plugins/acme-product-card.ts](examples/plugins/acme-product-card.ts) (also loaded in the demo; `?plugins=0` turns it off).
+
+```ts
+import { createEditor, defineBlocks, renderHtml, type CustomBlockDefinition } from 'mailcraft';
+
+const notice: CustomBlockDefinition<{ text: string; tone: string }> = {
+  type: 'acme/notice',                                   // namespaced: vendor/name
+  title: { en: 'Notice', ja: 'お知らせ' },
+  icon: 'info',                                          // a built-in icon name, or allow-listed 24x24 SVG shapes
+  attributes: { text: { type: 'string', default: 'Heads up!' }, tone: { type: 'enum', options: ['info', 'warn'], default: 'info' } },
+  panel: [{ id: 'content', title: { en: 'Content', ja: '内容' }, fields: [
+    { kind: 'textarea', key: 'text', label: { en: 'Text', ja: '本文' } },
+    { kind: 'select', key: 'tone', label: { en: 'Tone', ja: '種類' }, options: [['info', { en: 'Info', ja: '情報' }], ['warn', { en: 'Warning', ja: '注意' }]] },
+  ] }],
+  render: (a, ctx) => ctx.box({ backgroundColor: a.tone === 'warn' ? '#fff4e5' : '#eef4ff', padding: 16, borderRadius: 6 }, ctx.html`<p style="margin:0">${a.text}</p>`),
+  plainText: (a, ctx) => ctx.line(a.text),
+};
+
+const blocks = defineBlocks([notice]);   // validated, frozen; per editor / per render (no global registration)
+createEditor(el, { blocks });            // palette, "+", "/", list view, properties panel, canvas
+renderHtml(design, { blocks });          // same output on the server; also renderPlainText / auditDesign
+```
+
+- **Safe by default**: attrs are normalized from `attributes` before `render`; `render` builds markup only with `ctx.html` (values escaped) and helpers (`button`, `image`, `box`, `mso` / `notMso`, `url`, `color`, ...), and the result is sanitized like the Custom HTML block. Outlook / VML / dark-mode markup comes from the helpers, never from raw strings. Only the host can skip sanitizing a type: `defineBlocks(defs, { trustedBlocks: ['acme/notice'] })`.
+- **Versioned**: `version` + `migrate(attrs, from)` upgrade older saved attrs.
+- **Never lost**: a `vendor/name` block whose plugin is not loaded is kept as it is (placeholder in the editor, left out of the export with a `block-unknown` audit warning).
+- **Embed**: `mailcraft.init({ blocks })` (inline), or `startFrame({ blocks })` in the frame page for `isolation: 'iframe'`.
+- `getDesignJsonSchema(blocks)` / `getBlockTypes(blocks)` include the registered types (`designJsonSchema` stays built-in only).
+
 ## Starter templates
 
 Eight ready-made, accessible designs (English and Japanese copy) to start from. They need no DOM and can be used on a
@@ -495,7 +526,8 @@ Design JSON is treated as **untrusted input** by the renderer. What happens to e
   - URLs that are not `http(s)` / `mailto` / `tel` / `#` / root-relative `/path` / `{{merge_tag}}`: e.g. `cid:` images, relative `images/a.png`, protocol-relative `//host`, and merge tags in other syntaxes such as `*|UNSUB|*`, `%%unsubscribe%%`, `[unsubscribe]` (the attribute is dropped; an `<img>` without a valid `src` is dropped).
 
   Opt-out: `renderHtml(design, { trustedHtml: true })` (and `editor.exportHtml({ trustedHtml: true })`) emits the `html` block **verbatim** (text blocks are still sanitized). Use it only when every person who can author designs is trusted; never for designs from end users or from an LLM.
-- **Structure is repaired, not trusted.** `renderHtml` and `createEditor({ design })` / `editor.loadDesign()` run the input through `normalizeDesign()` (fills defaults, drops unknown block types, makes `columns.length === ratios.length`, de-duplicates ids, never throws). It is one O(size) pass that allocates a copy; for very large designs you can normalize once and reuse the result.
+- **Custom blocks** (`defineBlocks`, [docs/PLUGINS.md](docs/PLUGINS.md)): plugin attrs are normalized from their declared types, `render` output is built with escaping helpers and then sanitized with the Custom HTML allow-list (unless the host lists the type in `trustedBlocks`); Outlook conditional comments / VML come only from the helpers. Plugin code itself runs with your page's privileges: load only plugins you trust.
+- **Structure is repaired, not trusted.** `renderHtml` and `createEditor({ design })` / `editor.loadDesign()` run the input through `normalizeDesign()` (fills defaults, drops unknown block types (namespaced `vendor/name` plugin blocks are kept), makes `columns.length === ratios.length`, de-duplicates ids, never throws). It is one O(size) pass that allocates a copy; for very large designs you can normalize once and reuse the result.
 - **Server-side usage** (e.g. a design JSON received from an API or generated by an LLM):
 
 ```ts

@@ -78,7 +78,7 @@ import 'mailcraft/style.css';
 const editor = createMailcraft({ container: el, design, updateDebounceMs: 500 });
 await editor.ready;
 const { html, design: json, warnings } = await editor.exportHtml({ title: 'Newsletter' });
-if (warnings.length) console.warn(warnings); // 例: data-image(base64 画像)、html-sanitized
+if (warnings.length) console.warn(warnings); // 例: data-image(base64 画像)、html-sanitized、custom-block-missing(プラグインの無いカスタムブロック。出力されない)
 ```
 
 ### 2.3 iframe 分離
@@ -141,6 +141,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
 | `displayMode` | `'email'` | Unlayer 互換。`'email'` 以外はエラー |
 | `projectId` | | Unlayer 互換。受け取って無視(アカウント不要) |
+| `blocks` | `BlockRegistry` | カスタムブロック(`defineBlocks`、[PLUGINS.md](PLUGINS.md))。**inline モードだけ**。iframe モードではフレーム側のページで `startFrame({ allowedOrigins, blocks })` に渡す(関数は postMessage を越えられないため。ホストにプラグインのコードは不要) |
 | `isolation` | `'none' \| 'iframe'` | 既定 `'none'` |
 | `frameUrl` | `string` | iframe モード: `startFrame` を実行するページ(http(s) のみ) |
 | `scriptUrl` / `styleUrl` | `string` | iframe モード: srcdoc 方式 |

@@ -198,7 +198,7 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
 
   function build(): HTMLElement {
     const id = `mc-pv-${++seq}`;
-    const html = renderHtml(store.design);
+    const html = renderHtml(store.design, { blocks: ctx.blocks?.registry });
     const bytes = htmlBytes(html);
     const level = sizeLevel(bytes);
     const info = inboxInfo(store.design, html);

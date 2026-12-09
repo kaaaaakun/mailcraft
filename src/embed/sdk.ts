@@ -2,6 +2,7 @@
  * Unlayer-style embed SDK: `mailcraft.init({ id | container, ... })` / `createMailcraft(...)`.
  * A thin adapter over `createEditor` (inline) or over the postMessage protocol (iframe). See docs/EMBEDDING.md.
  */
+import type { BlockRegistry } from '../core/blocks/custom-types.js';
 import type { Design } from '../core/types.js';
 import { createBackend, type BackendMethod } from './backend.js';
 import { Emitter } from './emitter.js';
@@ -80,7 +81,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if (initial) emit('design:loaded', initial);
     });
   } else {
-    const backend = createBackend(container, init, { emit, uploadImage });
+    const backend = createBackend(container, init, { emit, uploadImage, blocks: (opts as { blocks?: BlockRegistry }).blocks });
     transport = {
       request: async (method, params = {}) => {
         if (destroyed) throw new MailcraftError('destroyed', 'mailcraft: instance destroyed');

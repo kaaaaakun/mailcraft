@@ -7,6 +7,7 @@ import { BACKEND_METHODS, createBackend, type Backend, type BackendMethod } from
 import { isChannelId, Peer } from './protocol.js';
 import { MailcraftError } from './errors.js';
 import type { MailcraftSerializableOptions } from './types.js';
+import type { BlockRegistry } from '../core/blocks/custom-types.js';
 
 export const FRAME_NAME_PREFIX = 'mailcraft:';
 /** Requests the host may send to the frame. */
@@ -28,6 +29,11 @@ export interface StartFrameOptions {
   channel?: string;
   /** Timeout for requests to the host (image upload). Default 120000. */
   timeoutMs?: number;
+  /**
+   * Custom blocks (`defineBlocks`, docs/PLUGINS.md), registered here because plugin code cannot cross postMessage. The
+   * host's exportHtml / audit then include them; the host needs no plugin code (only the design JSON travels).
+   */
+  blocks?: BlockRegistry;
 }
 
 export interface FrameHandle {
@@ -71,6 +77,7 @@ export function startFrame(opts: StartFrameOptions): FrameHandle {
         const options = (typeof params.options === 'object' && params.options !== null ? params.options : {}) as MailcraftSerializableOptions;
         backend = createBackend(container!, options, {
           emit: (event, data) => peer.emit(event, data),
+          blocks: opts.blocks,
           uploadImage: async (file) => {
             const res = await peer.request<{ url?: unknown }>('callback:image', { file });
             if (!res || typeof res.url !== 'string') throw new Error('image callback returned no url');

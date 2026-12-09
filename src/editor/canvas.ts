@@ -80,7 +80,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
       content.append(h('div', { class: 'mc-img-ph', ...(pending ? { 'aria-busy': 'true' } : {}) }, pending ? h('span', { class: 'mc-spin', 'aria-hidden': 'true' }) : icon('image', 28), h('span', {}, pending ? t('uploading') : t('imagePlaceholder'))));
     } else if (b.type.includes('/') && !ctx.blocks.custom(b.type)) {
       // a plugin block whose plugin is not loaded: kept in the design, shown as a placeholder, never exported
-      content.append(h('div', { class: 'mc-cb-missing', role: 'note' }, icon('warn', 20), h('strong', {}, t('cbMissing', { type: b.type })), h('span', {}, t('cbMissingHint'))));
+      content.append(h('div', { class: 'mc-cb-missing', role: 'note' }, h('strong', {}, icon('warn', 16), t('cbMissing', { type: b.type })), h('span', {}, t('cbMissingHint'))));
     } else content.innerHTML = renderBlockContent(b, { blocks: ctx.blocks.registry }); // coerces fields + sanitizes text/html / plugin output (same code as the export)
     // Links never navigate and never take part in keyboard navigation inside the canvas.
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
