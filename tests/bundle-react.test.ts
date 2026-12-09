@@ -4,8 +4,8 @@
  * - the renderHtml-only and createEditor-only bundles do not reference React;
  * - the React entry, built like `npm run build:lib` (mode `lib-react`: `mailcraft` / `react` external), imports the core
  *   from the package and contains none of it (no editor / renderer code), and stays small.
- * The main dist files themselves are byte-identical with and without the React entry (checked when the entry was added;
- * `build:lib` builds it in its own mode, so it cannot change the other outputs).
+ * `build:lib` builds the React entry in its own mode, so it cannot change the other outputs (checked when the entry was
+ * added: the 196 non-React dist files were byte-identical; later core changes such as `setOptions` are ordinary features).
  */
 import { describe, expect, it } from 'vitest';
 import { build, type InlineConfig } from 'vite';

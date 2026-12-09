@@ -216,6 +216,56 @@ describe('mailcraft.init (inline)', () => {
   });
 });
 
+describe('setOptions (PR #66 review: creation options without re-creation)', () => {
+  it('statusBar / messages / maxImageBytes / updateDebounceMs change in place; design and history stay; undefined restores the default', async () => {
+    inst = createMailcraft({ container: el, locale: 'en', updateDebounceMs: 10_000 });
+    await inst.ready;
+    const updates: number[] = [];
+    const count = (d: { rows: { columns: { blocks: unknown[] }[] }[] }) => d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).length;
+    inst.on('design:updated', ({ design }) => updates.push(count(design)));
+    clickTile(el, 'button');
+    expect(updates).toEqual([]); // pending (10 s)
+    await inst.setOptions({ updateDebounceMs: 0 });
+    expect(updates).toEqual([1]); // the pending update went out when the delay changed
+    clickTile(el, 'heading');
+    await tick();
+    expect(updates).toEqual([1, 2]);
+
+    expect(el.querySelector('.mc-statusbar')).not.toBeNull();
+    await inst.setOptions({ statusBar: false });
+    expect(el.querySelector('.mc-statusbar')).toBeNull();
+    await inst.setOptions({ statusBar: undefined });
+    expect(el.querySelector('.mc-statusbar')).not.toBeNull();
+
+    await inst.setOptions({ messages: { en: { tabRows: 'Sections' } } });
+    expect(el.textContent).toContain('Sections');
+    await inst.setOptions({ messages: undefined });
+    expect(el.textContent).not.toContain('Sections');
+
+    const before = (await inst.getHistory()).entries.length;
+    await inst.setOptions({ maxImageBytes: 10 });
+    expect((await inst.getHistory()).entries.length).toBe(before);
+    expect(count(await inst.saveDesign())).toBe(2);
+  });
+
+  it('maxImageBytes applies to the next upload', async () => {
+    const { createEditor } = await import('../src');
+    const ed = createEditor(el, { maxImageBytes: 10 });
+    const big = new File([new Uint8Array(100)], 'a.png', { type: 'image/png' });
+    const drop = () => {
+      const dt = { files: [big], types: ['Files'], items: [], getData: () => '' };
+      el.querySelector('.mc-canvas')!.dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: dt, clientX: 0, clientY: 0 }));
+    };
+    drop();
+    expect(el.querySelector('.mc-notices')!.textContent).toMatch(/too large/);
+    el.querySelector('.mc-notices')!.replaceChildren();
+    ed.setOptions({ maxImageBytes: 1000 });
+    drop();
+    expect(el.querySelector('.mc-notices')!.textContent).not.toMatch(/too large/);
+    ed.destroy();
+  });
+});
+
 describe('helpers', () => {
   it('classifyChange picks the most significant change', () => {
     const a = createSampleDesign();

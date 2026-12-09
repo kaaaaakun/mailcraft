@@ -99,11 +99,14 @@ const { html } = await ref.current!.exportHtml();
  ─────                                  ───────────────                     ──────────────
  render ──▶ <div data-mailcraft-react>  (SSR ではここまで。window に触れない)
  useEffect(mount) ─────────────────────▶ createMailcraft({ container, ... }) ─▶ createEditor / iframe
- props: locale/theme/layout 変更 ──────▶ setLocale / setTheme / setLayout(再マウントなし)
- props: mode / frameUrl / messages 変更 ▶ destroy → createMailcraft(作り直し)
+ props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
+ props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
+ props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、live prop を undefined に戻す
+        ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
+            (作業内容は引き継ぐ。undo 履歴だけリセット)
  props: design 変更 ───────────────────▶ onChange で返したものと同じなら無視、違えば loadDesign
  SDK 'design:updated' ─────────────────▶ onChange(design, type) → onAudit(差分があれば)
- useEffect(cleanup) ───────────────────▶ destroy()(StrictMode の 2 回マウントでも 1 つだけ残る)
+ useEffect(cleanup) ───────────────────▶ destroy()(StrictMode の 2 回マウントでも 1 つだけ残る。仮のアンマウント前の ref 呼び出しは次のエディタへ回す)
 ```
 
 - **非制御を推奨**: `design` は初期値として渡し、保存は `onChange` で行う。`onChange` の値を state 経由で `design` に戻しても、エコーは検出されて再読み込みしない。外部から別のデザインを入れたときだけ `loadDesign`(undo 履歴はリセット)。1 秒に 5 回を超えて再読み込みが続くと、開発時に警告を出す。
@@ -188,6 +191,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `undo()` / `redo()` | `Promise<void>` | |
 | `getHistory()` / `goToHistory(index)` | `Promise` | undo 履歴(翻訳済みラベル・時刻、古い順)と適用済みの数 / 指定位置へ移動(0 = 読み込んだ時点) |
 | `setLocale(code)` / `setTheme(partial)` / `setAppearance({ theme })` / `setLayout(partial)` / `getLayout()` | `Promise` | |
+| `setOptions({ statusBar, messages, maxImageBytes, updateDebounceMs })` | `Promise` | 作成時オプションを作り直さずに変更(デザイン・選択・undo 履歴はそのまま)。指定したキーだけ変わり、`undefined` は既定値に戻す。`updateDebounceMs` を変えると保留中の `design:updated` は先に送られる |
 | `audit({ subject?, locale?, disable?, placeholders? })` | `Promise<{ issues, counts }>` | 送信前チェック(`auditDesign`)を現在のデザインに実行。`exportHtml` の前に呼んでエラーがあれば止める、などに使う。メッセージはプレーンテキスト(`textContent` で表示)。postMessage 越しでは上記 4 項目だけが通る。`createEditor().audit()` は `AuditIssue[]` を返すが、SDK は `exportHtml`(エディタは文字列、SDK は `{ html, design, warnings }`)と同じく結果をオブジェクト `{ issues, counts }` で返す |
 | `showPreview('desktop' \| 'mobile' \| { device })` / `hidePreview()` | | 書き出し HTML を `sandbox=""` の iframe でオーバーレイ表示(スクリプト不可)。Esc で閉じる |
 | `on(ev, fn)` → `off()` / `off(ev, fn)` | | `addEventListener` / `removeEventListener` は別名 |
@@ -342,7 +346,7 @@ ASCII 版:
 
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
-| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` |
+| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setOptions` |
 | Frame → Host (req) | `callback:image` `media:list` `media:upload` `media:delete` `media:update` `media:abort` |
 | Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` `history:changed` |
 | Host → Frame (evt) | `media:progress` |

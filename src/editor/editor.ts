@@ -111,14 +111,24 @@ export interface EditorInstance {
    * `opts` overrides them for this call (e.g. `{ subject: 'Autumn sale' }`). Messages are plain text: render with textContent.
    */
   audit(opts?: Partial<AuditOptions>): AuditIssue[];
+  /**
+   * Change creation options in place (no re-creation, the design / selection / undo history stay): `statusBar` shows or
+   * hides the status bar, `messages` replaces the custom dictionaries (re-renders in the current locale),
+   * `maxImageBytes` applies to the next upload. Keys that are absent are left alone; `undefined` restores the default.
+   */
+  setOptions(opts: EditorLiveOptions): void;
   destroy(): void;
 }
+
+/** Options that `setOptions` can change after creation. */
+export type EditorLiveOptions = Partial<Pick<EditorOptions, 'statusBar' | 'messages' | 'maxImageBytes'>>;
 
 /**
  * Assembles the editor from its modules (see docs/ARCHITECTURE.md "エディタのモジュール構成"). Each module is a factory
  * `createX(ctx, deps)` over the shared `EditorCtx`; this function only wires them together and exposes the public API.
  */
-export function createEditor(container: HTMLElement, options: EditorOptions = {}): EditorInstance {
+export function createEditor(container: HTMLElement, input: EditorOptions = {}): EditorInstance {
+  const options: EditorOptions = { ...input }; // own copy: setOptions changes it
   const store = new EditorStore(options.design ? normalizeDesign(options.design) : createDesign());
   let userTheme: Partial<MailcraftTheme> = mergeThemeInput({}, options.theme);
   const collapsed = new Set<string>(); // panel sections the user collapsed (kept across panel re-renders)
@@ -223,7 +233,9 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
 
   renderAll();
 
-  return {
+  /** The locale last asked for (setOptions({ messages }) re-resolves it against the new dictionaries). */
+  let localeCode = options.locale;
+  const api: EditorInstance = {
     getDesign: () => structuredClone(store.design),
     loadDesign: (d) => store.replace(normalizeDesign(d)),
     exportHtml: (opts) => renderHtml(store.design, opts),
@@ -238,6 +250,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     getTheme: () => resolveTheme(userTheme),
     getBrandPalette: () => resolveTheme(userTheme).palette,
     setLocale: (code) => {
+      localeCode = code;
       ctx.i18n = createI18n(code, options.messages);
       root.lang = ctx.i18n.locale;
       renderAll();
@@ -253,6 +266,19 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     getResolvedLayout: () => layout.getResolvedLayout(),
     // without overrides: the editor's own check run (refreshes the badge and calls onAudit); with overrides: a one-off result
     audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run()),
+    setOptions: (o) => {
+      if ('maxImageBytes' in o) options.maxImageBytes = o.maxImageBytes; // read at each upload (image-upload.ts / dnd.ts)
+      if ('statusBar' in o && (o.statusBar !== false) !== (options.statusBar !== false)) {
+        options.statusBar = o.statusBar;
+        if (o.statusBar === false) status.el.remove();
+        else { center.append(status.el); status.render(); }
+      }
+      if ('messages' in o) {
+        options.messages = o.messages;
+        api.setLocale(localeCode ?? ctx.i18n.locale); // rebuilds the dictionaries and re-renders
+      }
+    },
     destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
+  return api;
 }

@@ -13,16 +13,18 @@
  *   rendering (Next.js, `renderToString`) only outputs the empty container `<div>`.
  * - StrictMode: effects mount → unmount → mount; every mount creates its own SDK instance and its cleanup destroys
  *   exactly that one, so the double mount leaves one live editor and no leaked listeners.
- * - Props after mount: `locale` / `theme` / `appearance` / `layout` are applied with the SDK setters (no remount);
- *   callbacks (`onChange`, `imageUploader`, ...) are read through refs (always the latest); `mode`, the iframe URLs /
- *   origin and `messages` recreate the editor (they are fixed at init). `design`: see `MailcraftReactOptions.design`.
+ * - Props after mount: `locale` / `theme` / `appearance` / `layout` (SDK setters) and `statusBar` / `messages` /
+ *   `maxImageBytes` / `updateDebounceMs` (`setOptions`) are applied in place; callbacks (`onChange`, `imageUploader`, ...)
+ *   are read through refs (always the latest). Only `mode`, the iframe URLs / origin / attributes, and a live prop going
+ *   back to `undefined` (= default) recreate the editor; the current design is carried over (see RECREATE_KEYS).
+ *   `design`: see `MailcraftReactOptions.design`.
  */
 import { createElement, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ForwardedRef, ReactElement, RefAttributes } from 'react';
 import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
   AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
-  MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout,
+  MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
   MailcraftLayoutInput, MailcraftTheme, Messages, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
 
@@ -81,7 +83,8 @@ export interface MailcraftReactOptions {
 /**
  * Imperative API (ref of `<MailcraftEditor>`, `useMailcraft().api`). Same names and shapes as the embed SDK instance
  * (`MailcraftInstance`), so Unlayer callback styles keep working: `ref.current.exportHtml((data) => ...)`.
- * Calls made before the editor is ready wait for it; calls after unmount reject with `MailcraftError('destroyed')`.
+ * Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls
+ * after a real unmount reject with `MailcraftError('destroyed')`.
  */
 export interface MailcraftEditorApi {
   /** The SDK instance (null before the first mount / after unmount). */
@@ -106,6 +109,8 @@ export interface MailcraftEditorApi {
   setTheme(theme: Partial<MailcraftTheme>): Promise<void>;
   setAppearance(appearance: MailcraftAppearance): Promise<void>;
   setLayout(layout: MailcraftLayoutInput): Promise<void>;
+  /** SDK `setOptions` (in place). Props of the same names win at their next change. */
+  setOptions(opts: MailcraftLiveOptions): Promise<void>;
   getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
   showPreview(device?: PreviewDevice | { device?: PreviewDevice }): Promise<void>;
   hidePreview(): void;
@@ -123,7 +128,17 @@ export interface UseMailcraftResult {
   ready: boolean;
 }
 
-const INIT_KEYS = ['mode', 'frameUrl', 'scriptUrl', 'styleUrl', 'frameOrigin', 'timeoutMs', 'readyTimeoutMs', 'statusBar', 'maxImageBytes', 'updateDebounceMs', 'displayMode'] as const;
+/**
+ * Props whose change recreates the editor (they define where / how it runs). The design is carried over: the old editor
+ * is asked for its current design (a pending `onChange` is delivered first) and the new one starts from it; only the undo
+ * history starts over. `timeoutMs` / `readyTimeoutMs` / `displayMode` / `projectId` are read at creation and do not
+ * recreate by themselves.
+ */
+const RECREATE_KEYS = ['frameUrl', 'scriptUrl', 'styleUrl', 'frameOrigin'] as const; // + `mode`, `iframeAttributes`
+/** Applied in place (SDK setters / `setOptions`). A live prop going back to `undefined` recreates instead (= its default). */
+const LIVE_KEYS = ['locale', 'theme', 'appearance', 'layout', 'statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs'] as const;
+/** How long the design capture before a re-creation may take (iframe round-trip) before the last reported design is used. */
+const CAPTURE_TIMEOUT_MS = 2000;
 const LOOP_WINDOW_MS = 1000;
 const LOOP_LIMIT = 5;
 const json = (v: unknown) => { try { return JSON.stringify(v) ?? ''; } catch { return ''; } };
@@ -131,6 +146,7 @@ const isDev = () => {
   const p = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
   return p?.env?.NODE_ENV !== 'production';
 };
+const liveKeyOf = (o: MailcraftReactOptions) => json(LIVE_KEYS.map((k) => o[k]));
 const destroyedError = () => new MailcraftError('destroyed', 'mailcraft/react: the editor is unmounted');
 
 /** Hook form of `<MailcraftEditor>`: you render the container yourself. */
@@ -147,9 +163,19 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
   const lastAudit = useRef<string>('');
   const reloads = useRef<number[]>([]);
   const mounted = useRef(true);
+  /** The design the next editor starts from, while the previous one is being captured and destroyed (re-creation). */
+  const handoff = useRef<Promise<Design | undefined> | null>(null);
+  /** The last design the editor reported or was given (fallback when a capture fails). */
+  const lastDesign = useRef<Design | undefined>(undefined);
+  /** The `design` prop changed while no editor existed: the next editor starts from the prop, not from the handoff. */
+  const propPending = useRef(false);
+  const created = useRef(false);
+  /** Bumped to force a re-creation (e.g. a frame of an older version without `setOptions`). */
+  const [rev, setRev] = useState(0);
 
-  // Messages and init-only options: a change recreates the editor.
-  const initKey = json([INIT_KEYS.map((k) => options[k]), options.messages, options.mode === 'iframe' ? options.iframeAttributes : null]);
+  // A change of these recreates the editor (design carried over).
+  const iframe = options.mode === 'iframe';
+  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, rev]);
 
   const current = useCallback((): Promise<MailcraftInstance> => {
     const i = instRef.current;
@@ -178,6 +204,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       setTheme: (t) => via((i) => i.setTheme(t)),
       setAppearance: (a) => via((i) => i.setAppearance(a)),
       setLayout: (l) => via((i) => i.setLayout(l)),
+      setOptions: (o) => via((i) => i.setOptions(o)),
       getLayout: () => via((i) => i.getLayout()),
       showPreview: (d) => via((i) => i.showPreview(d)),
       hidePreview: () => instRef.current?.hidePreview(),
@@ -197,82 +224,131 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
   useEffect(() => {
     mounted.current = true;
     if (!el) return undefined;
-    const o = opts.current;
-    const report = (e: unknown) => o.onError?.(e instanceof Error ? e : new Error(String(e)));
-    const base = {
-      design: o.design, locale: o.locale, messages: o.messages, theme: o.theme, appearance: o.appearance, layout: o.layout,
-      statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode,
-      // Always the latest prop; the SDK default (data URL) when none is given.
-      imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
-    };
-    const init = (o.mode === 'iframe'
-      ? { ...base, container: el, isolation: 'iframe', frameUrl: o.frameUrl, scriptUrl: o.scriptUrl, styleUrl: o.styleUrl, frameOrigin: o.frameOrigin, timeoutMs: o.timeoutMs, readyTimeoutMs: o.readyTimeoutMs, iframeAttributes: o.iframeAttributes }
-      : { ...base, container: el, isolation: 'none' }) as MailcraftInitOptions;
-    // Strip undefined values: the SDK validates what it gets (e.g. `design: undefined` is fine, but keep it clean).
-    for (const k of Object.keys(init) as (keyof typeof init)[]) if (init[k] === undefined) delete init[k];
-
-    let inst: MailcraftInstance;
-    try {
-      inst = createMailcraft(init);
-    } catch (e) {
-      report(e);
-      return undefined;
-    }
-    instRef.current = inst;
-    lastEmitted.current = o.design ? json(o.design) : null;
-    propDesign.current = lastEmitted.current;
-    applied.current = { inst, key: json([o.locale, o.theme, o.appearance, o.layout]) };
-    lastAudit.current = '';
-    for (const [name, fn] of Object.entries(callbacks.current)) inst.registerCallback(name as MailcraftCallbackName, fn as MailcraftCallbackMap[MailcraftCallbackName]);
-    for (const w of waiters.current.splice(0)) w.resolve(inst);
-
     let alive = true;
-    const runAudit = () => {
-      if (!opts.current.onAudit) return;
-      inst.audit(opts.current.auditOptions).then((r) => {
-        const k = json(r);
-        if (!alive || k === lastAudit.current) return;
-        lastAudit.current = k;
-        opts.current.onAudit?.(r);
+    let inst: MailcraftInstance | null = null;
+    let instReady = false;
+    let offs: (() => void)[] = [];
+    const report = (e: unknown) => opts.current.onError?.(e instanceof Error ? e : new Error(String(e)));
+
+    const start = (seed: Design | undefined) => {
+      if (!alive) return;
+      const o = opts.current;
+      const first = !created.current;
+      // The previous editor's design, unless this is the first editor or the prop changed in between.
+      const design = first || propPending.current || seed === undefined ? o.design : seed;
+      propPending.current = false;
+      const base = {
+        design, locale: o.locale, messages: o.messages, theme: o.theme, appearance: o.appearance, layout: o.layout,
+        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode,
+        // Always the latest prop; the SDK default (data URL) when none is given.
+        imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
+      };
+      const init = (o.mode === 'iframe'
+        ? { ...base, container: el, isolation: 'iframe', frameUrl: o.frameUrl, scriptUrl: o.scriptUrl, styleUrl: o.styleUrl, frameOrigin: o.frameOrigin, timeoutMs: o.timeoutMs, readyTimeoutMs: o.readyTimeoutMs, iframeAttributes: o.iframeAttributes }
+        : { ...base, container: el, isolation: 'none' }) as MailcraftInitOptions;
+      for (const k of Object.keys(init) as (keyof typeof init)[]) if (init[k] === undefined) delete init[k];
+
+      let i: MailcraftInstance;
+      try {
+        i = createMailcraft(init);
+      } catch (e) {
+        report(e);
+        return;
+      }
+      inst = i;
+      created.current = true;
+      instRef.current = i;
+      lastDesign.current = design;
+      lastEmitted.current = design ? json(design) : null;
+      if (first) propDesign.current = o.design ? json(o.design) : null;
+      applied.current = { inst: i, key: liveKeyOf(o) };
+      lastAudit.current = '';
+      for (const [name, fn] of Object.entries(callbacks.current)) i.registerCallback(name as MailcraftCallbackName, fn as MailcraftCallbackMap[MailcraftCallbackName]);
+      for (const w of waiters.current.splice(0)) w.resolve(i);
+
+      const runAudit = () => {
+        if (!opts.current.onAudit) return;
+        i.audit(opts.current.auditOptions).then((r) => {
+          const k = json(r);
+          if (!alive || k === lastAudit.current) return;
+          lastAudit.current = k;
+          opts.current.onAudit?.(r);
+        }, () => {});
+      };
+      offs = [
+        i.on('design:updated', ({ design: d, type }) => {
+          lastDesign.current = d;
+          lastEmitted.current = json(d);
+          opts.current.onChange?.(d, type);
+          runAudit();
+        }),
+        i.on('design:loaded', ({ design: d }) => { lastDesign.current = d; }),
+        i.on('history:changed', ({ history }) => opts.current.onHistoryChange?.(history)),
+        i.on('layout:changed', ({ layout }) => opts.current.onLayoutChange?.(layout)),
+        // Also carries a failed start (the SDK reports ready rejections here), so `ready` below does not report again.
+        i.on('error', ({ message }) => opts.current.onError?.(new Error(message))),
+      ];
+      i.ready.then(() => {
+        if (!alive) return;
+        instReady = true;
+        setReady(true);
+        opts.current.onReady?.(api);
+        opts.current.onLoad?.(api);
+        runAudit();
       }, () => {});
     };
-    const offs = [
-      inst.on('design:updated', ({ design, type }) => {
-        lastEmitted.current = json(design);
-        opts.current.onChange?.(design, type);
-        runAudit();
-      }),
-      inst.on('history:changed', ({ history }) => opts.current.onHistoryChange?.(history)),
-      inst.on('layout:changed', ({ layout }) => opts.current.onLayoutChange?.(layout)),
-      inst.on('error', ({ message }) => opts.current.onError?.(new Error(message))),
-    ];
-    inst.ready.then(() => {
-      if (!alive) return;
-      setReady(true);
-      opts.current.onReady?.(api);
-      opts.current.onLoad?.(api);
-      runAudit();
-    }, (e) => { if (alive) report(e); });
+
+    // Wait for the previous editor's design when it is being replaced (re-creation); otherwise start now.
+    const prev = handoff.current;
+    handoff.current = null;
+    if (prev) prev.then(start); else start(undefined);
 
     return () => {
       alive = false;
+      const i = inst;
+      if (!i) {
+        handoff.current = prev; // still waiting: pass the pending design on
+        return;
+      }
       for (const off of offs) off();
-      inst.destroy();
-      if (instRef.current === inst) instRef.current = null;
+      if (instRef.current === i) instRef.current = null;
       setReady(false);
+      if (!instReady) {
+        // Never ready (e.g. StrictMode's immediate re-mount, a frame still handshaking): nothing was edited.
+        i.destroy();
+        return;
+      }
+      // Capture the current design (incl. an edit still inside the onChange debounce), deliver it, then destroy.
+      // The next editor (if any: re-creation, StrictMode, fast refresh) starts from it; on unmount nobody waits.
+      handoff.current = new Promise<Design | undefined>((resolve) => {
+        const timer = setTimeout(() => resolve(undefined), CAPTURE_TIMEOUT_MS);
+        i.saveDesign().then((d) => { clearTimeout(timer); resolve(d); }, () => { clearTimeout(timer); resolve(undefined); });
+      }).then((d) => {
+        i.destroy();
+        if (d && json(d) !== lastEmitted.current) {
+          lastEmitted.current = json(d);
+          lastDesign.current = d;
+          opts.current.onChange?.(d, 'design:updated');
+        }
+        return d ?? lastDesign.current;
+      });
     };
-    // `initKey` stands for the init-only options; everything else is applied below or read through `opts`.
+    // `initKey` stands for the options that need a new editor; everything else is applied below or read through `opts`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [el, initKey, api]);
 
-  // Unmount: pending calls reject.
+  // Unmount: pending calls reject. Deferred: StrictMode's simulated unmount is followed by a re-mount right away, and
+  // calls queued before it go to the next editor instead.
   useEffect(() => () => {
     mounted.current = false;
-    for (const w of waiters.current.splice(0)) w.reject(destroyedError());
+    queueMicrotask(() => {
+      if (mounted.current) return;
+      for (const w of waiters.current.splice(0)) w.reject(destroyedError());
+    });
   }, []);
 
   // Live options (no remount). Skipped on the first run after (re)creation: the editor already got them at init.
-  const liveKey = json([options.locale, options.theme, options.appearance, options.layout]);
+  const liveKey = liveKeyOf(options);
   const applied = useRef<{ inst: MailcraftInstance | null; key: string }>({ inst: null, key: '' });
   useEffect(() => {
     const inst = instRef.current;
@@ -281,12 +357,21 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
     const prev = JSON.parse(applied.current.key || '[]') as unknown[];
     applied.current.key = liveKey;
     const o = opts.current;
-    const changed = (i: number, v: unknown) => json(prev[i]) !== json(v);
+    // Back to `undefined` = back to the default: the setters merge, so only a new editor (design carried over) resets.
+    if (LIVE_KEYS.some((k, n) => prev[n] != null && o[k] === undefined)) {
+      setRev((r) => r + 1);
+      return;
+    }
+    const changed = (k: (typeof LIVE_KEYS)[number]) => o[k] !== undefined && json(prev[LIVE_KEYS.indexOf(k)]) !== json(o[k]);
     const fail = (e: unknown) => o.onError?.(e instanceof Error ? e : new Error(String(e)));
-    if (o.locale && changed(0, o.locale)) inst.setLocale(o.locale).catch(fail);
-    if (o.theme && changed(1, o.theme)) inst.setTheme(o.theme).catch(fail);
-    if (o.appearance && changed(2, o.appearance)) inst.setAppearance(o.appearance).catch(fail);
-    if (o.layout && changed(3, o.layout)) inst.setLayout(o.layout).catch(fail);
+    if (changed('locale')) inst.setLocale(o.locale!).catch(fail);
+    if (changed('theme')) inst.setTheme(o.theme!).catch(fail);
+    if (changed('appearance')) inst.setAppearance(o.appearance!).catch(fail);
+    if (changed('layout')) inst.setLayout(o.layout!).catch(fail);
+    const set: MailcraftLiveOptions = {};
+    for (const k of ['statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs'] as const) if (changed(k)) (set as Record<string, unknown>)[k] = o[k];
+    // A frame of an older version may not know `setOptions`: fall back to a re-creation (the design is carried over).
+    if (Object.keys(set).length) inst.setOptions(set).catch(() => { if (instRef.current === inst) setRev((r) => r + 1); });
   }, [liveKey, ready]);
 
   // `design` prop changes after mount.
@@ -296,7 +381,8 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
     if (designKey === propDesign.current) return;
     propDesign.current = designKey;
     const inst = instRef.current;
-    if (!inst || designKey === null || designKey === lastEmitted.current) return;
+    if (!inst) { if (designKey !== null && created.current) propPending.current = true; return; }
+    if (designKey === null || designKey === lastEmitted.current) return;
     lastEmitted.current = designKey;
     if (isDev()) {
       const now = Date.now();

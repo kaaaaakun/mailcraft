@@ -36,6 +36,12 @@ export interface MailcraftSerializableOptions {
   updateDebounceMs?: number;
 }
 
+/**
+ * Creation options that `setOptions` changes in place (the design, selection and undo history stay). Absent keys are
+ * left alone; a key set to `undefined` restores the default.
+ */
+export type MailcraftLiveOptions = Partial<Pick<MailcraftSerializableOptions, 'statusBar' | 'messages' | 'maxImageBytes' | 'updateDebounceMs'>>;
+
 export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
   /** Unlayer's `displayMode`. Only `'email'` is supported; anything else throws. */
   displayMode?: 'email';
@@ -188,6 +194,8 @@ export interface MailcraftInstance {
   /** Unlayer-style: `setAppearance({ theme: 'dark' })`. */
   setAppearance(appearance: MailcraftAppearance): Promise<void>;
   setLayout(layout: MailcraftLayoutInput): Promise<void>;
+  /** Change `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` without re-creating the editor. */
+  setOptions(opts: MailcraftLiveOptions): Promise<void>;
   getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
   /** Run the pre-send checks (`auditDesign`) on the current design, e.g. before `exportHtml`. Messages are plain text. */
   audit(opts?: AuditCallOptions): Promise<AuditResult>;

@@ -115,12 +115,14 @@ describe('<MailcraftEditor>', () => {
     expect(document.querySelector('.mc-root')).toBe(root); // same DOM, no remount
     expect(ref.current!.editor).toBe(editor);
     expect(onReady).toHaveBeenCalledOnce();
-    // init-only option → new editor instance
-    rerender(createElement(MailcraftEditor, { ...props, locale: 'ja', statusBar: false, ref }));
+    // a live prop back to undefined → its default (a new editor, the design carried over)
+    rerender(createElement(MailcraftEditor, { ...props, locale: 'ja', ref }));
     await waitFor(() => expect(ref.current!.editor).not.toBe(editor));
     await ref.current!.ready();
     expect(editorRoots()).toHaveLength(1);
     expect(document.querySelector('.mc-root')!.getAttribute('lang')).toBe('ja');
+    rerender(createElement(MailcraftEditor, { ref }));
+    await waitFor(() => expect(document.querySelector('.mc-root')!.getAttribute('lang')).toBe('en'));
   });
 
   it('controlled design: echo of onChange is skipped, an external change is loaded, a reload loop warns', async () => {
@@ -162,8 +164,10 @@ describe('<MailcraftEditor>', () => {
     api.registerCallback('image', image);
     await api.ready();
     const spy = vi.spyOn(api.editor!, 'registerCallback');
-    rerender(createElement(MailcraftEditor, { statusBar: false, ref }));
+    rerender(createElement(MailcraftEditor, { locale: 'ja', ref }));
+    rerender(createElement(MailcraftEditor, { ref })); // back to the default locale → a new editor
     await waitFor(() => expect(api.editor).not.toBeNull());
+    await waitFor(() => expect(spy.mock.instances).toHaveLength(0));
     expect(spy).not.toHaveBeenCalled(); // old instance untouched; the new one got it at creation
     expect(() => api.registerCallback('image', 'x' as never)).toThrow(TypeError);
     unmount();

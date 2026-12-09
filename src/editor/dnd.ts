@@ -48,7 +48,6 @@ export function createDnd(ctx: EditorCtx, deps: {
   const { root, canvas, canvasWrap, indicator } = ctx.dom;
   const { actions, upload, announce, showNotice } = deps;
   const { itemName, positionOf, selectBlock } = actions;
-  const { maxImageBytes } = upload;
   let drag: Payload | null = null;
   let dragInput: DragInput = 'html5';
   let dropTarget: DropTarget | null = null;
@@ -199,8 +198,8 @@ export function createDnd(ctx: EditorCtx, deps: {
       const all = Array.from(e.dataTransfer?.files ?? []);
       const errors: string[] = [];
       files = all.filter((f) => {
-        const bad = validateImageFile(f, maxImageBytes);
-        if (bad) errors.push(t(bad, { name: f.name, max: formatBytes(maxImageBytes) }));
+        const bad = validateImageFile(f, upload.maxImageBytes);
+        if (bad) errors.push(t(bad, { name: f.name, max: formatBytes(upload.maxImageBytes) }));
         return !bad;
       });
       if (errors.length) showNotice(errors);
