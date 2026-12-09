@@ -63,7 +63,8 @@ Design
 | `src/editor/shortcuts-help.ts` | `?` で開くショートカット一覧ダイアログ(`role="dialog"`・`aria-modal`・フォーカストラップ・Esc / 背景クリックで閉じてフォーカスを戻す)。一覧の定義 `SHORTCUT_GROUPS` と OS 別のキー表記(⌘ / Ctrl) |
 | `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
 | `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボードで共用 |
-| `src/editor/toolbar.ts` | 上部バー(undo/redo、デバイス切替、プレビュー) |
+| `src/editor/toolbar.ts` | 上部バー(undo/redo、編集キャンバスのデスクトップ/モバイル幅の切替、プレビューを開くボタン) |
+| `src/editor/preview.ts` | プレビューダイアログ(1-5)。**書き出し HTML** を sandbox 付き iframe に表示。端末プリセット・回転・ダーク表示シミュレーション・受信箱の見え方・HTML サイズ(102KB 警告)。純関数(`buildPreviewDoc` / `htmlBytes` / `sizeLevel` / `inboxInfo`)は再利用可。詳細は「プレビュー」 |
 | `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs: コンテンツ / 行 / リスト表示)/ 追加タイル(ブロック・行レイアウト) |
 | `src/editor/list-view.ts` | リスト表示(行 → 列 → ブロックの WAI-ARIA tree)。名前は `DOMParser` の不活性文書で平文化して `textContent` で描画。キャンバスとの選択同期、キーボード操作、ツリー内 D&D(`core/ops` の `moveBlock` / `moveRow`、`actions.moveItem`) |
 | `src/editor/statusbar.ts` | キャンバス下のステータスバー(選択位置のパンくず `Body › Row n › Column n › Block`) |
@@ -77,7 +78,7 @@ Design
 | `src/editor/color.ts` | OKLCH 計算(ブランドカラー導出用の純関数)。色のパースと WCAG コントラストは `core/color.ts` を再 export |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
 ## エディタのモジュール構成
@@ -130,7 +131,29 @@ Design
 - **ステータスバー**(`statusbar.ts`): キャンバスと縦に並ぶ `.mc-center` の下端。パンくずの各段(Body / 行 / ブロック)で選択できる。列は選択単位が無い(設定は行に属する)ので表示のみ。プレビュー中は非表示。
 - **右パネル** (`renderPanelEl`): 選択状態から表示を決めます。何も選択していなければ全体設定、行/ブロックを選択すればそのプロパティ(テキストブロックは文字装飾セクション付き)。キャンバスの空白クリックで選択解除すると全体設定に戻ります。`data-view="body|props"` で状態を確認できます。
 - アコーディオンの開閉状態は `collapsed` セットに保持し、再描画しても維持します。
-- プレビュー中は両サイドバーを非表示。レイアウトの切替は次節。配色は `--mc-*` テーマ変数のみを使うためダークモードにも追従します。
+- 「プレビュー」はエディタ全体を覆うダイアログを開く(次の「プレビュー」節)。上部バーのデスクトップ/モバイルは **編集キャンバスの幅** の切替のまま。レイアウトの切替は次節。配色は `--mc-*` テーマ変数のみを使うためダークモードにも追従します。
+
+## プレビュー (`preview.ts`, ROADMAP 1-5)
+
+キャンバスの見た目ではなく、**実際に送られる HTML(`renderHtml(design)`)** を iframe で表示します。書き出しの `<head>` の `@media` もそのまま効くので、モバイル幅では `stackOnMobile` の行が縦積みになります。
+
+```
+ [プレビュー] ─▶ renderHtml(design) ─┬─▶ htmlBytes ─▶ 「HTML 9.5 KB」(90KB〜 黄 / 102KB 超 赤「Gmail で切れます」)
+                                    ├─▶ inboxInfo ─▶ 受信箱の 1 行(件名 = <title> / プリヘッダー。無ければ本文冒頭 + ヒント)
+                                    └─▶ buildPreviewDoc(DOMParser の不活性文書で加工 → 再シリアライズ) ─▶ <iframe sandbox="" srcdoc>
+                                           ├ CSP meta: default-src 'none'; img-src http: https: data: blob: cid:; style-src 'unsafe-inline'
+                                           ├ <meta name="referrer" content="no-referrer"> / <base target="_blank">(リンクの target は除去)
+                                           ├ <a>/<area> の target を除去、<meta http-equiv="refresh"> を削除(正規表現ではなく DOM で)
+                                           └ ダーク時: <style> 内に prefers-color-scheme: dark があればそれを有効化(本文テキストは触らない)、無ければ色反転
+ 端末: デスクトップ(ペイン幅、最小 max(640, 本文幅+40)) / タブレット 768×1024 / モバイル 375×667、回転で縦横入替
+```
+
+- **セキュリティ**: iframe は `sandbox=""`(allow-* なし = スクリプト・フォーム・ポップアップ・top 遷移不可、opaque origin)。**`allow-scripts` と `allow-same-origin` を同時に付けてはいけない**(iframe が自分の sandbox を外せる)。通信は CSP によりメール内の画像のみ(スタイルシート・フォント・iframe・fetch は遮断)。普通のクリックではリンクは開かない(ポップアップがブロックされる)。中クリック / Ctrl・Shift クリックはブラウザ自身の「新しいタブで開く」で、エディタや iframe は遷移しない(`tests/e2e/preview-real.mjs`・`interactions-real.mjs` B3 で確認)。
+- **ダーク表示はシミュレーション** であることを UI(ボタンの「simulated」バッジと説明文)で明示する。実際の各メールソフトの挙動(Apple Mail はメールの CSS を尊重、Gmail / Outlook アプリは独自に反転、など)は再現しない。iframe 要素には `color-scheme: dark` も付ける。
+- **操作**: Esc / 閉じるボタンで閉じ、フォーカスは開いたボタンに戻る。ダイアログ外は `inert`、Tab は先頭と末尾の番兵で循環。ダイアログ内の keydown はエディタのショートカット(undo・Delete 等)に届かない。最後に選んだ端末・回転・ダークは `localStorage`(`mailcraft:preview`)に保存(使えなければそのエディタ内だけで記憶)。
+- 旧「キャンバスのプレビューモード」(`state.preview` / `.mc-previewing` / `.mc-preview`)はツールバーから使われなくなった。`canvas.ts`・`shell.css`・`canvas.css` の分岐は他 PR の所有範囲のため残置(`exitPreview` の文言は埋め込み SDK の `showPreview` が使用中)。整理は別 PR で。
+- **プレーンテキストのタブ** は `createPreview(ctx, { plainText })` の差し込み口だけ用意(2-3 で使う。未指定ならタブ自体を出さない)。
+- 既知の制限: iframe の中にフォーカスがあると Esc は届かない(sandbox で script 不可のため)。外部 `<link>` の Web フォントは読み込まない(代替フォントで表示)。プレビューは常に安全側(`trustedHtml` なし)の書き出しを表示する。埋め込み SDK の `showPreview()`(`src/embed/preview.ts`)は別実装のままで、上記の純関数への寄せは今後の課題。
 
 ## レイアウトの切替 (`layout.ts`)
 

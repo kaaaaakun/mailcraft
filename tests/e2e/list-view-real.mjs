@@ -15,7 +15,8 @@ const page = async (vp, q = '') => {
   const ctx = await b.newContext({ viewport: vp, locale: q.includes('lang=ja') ? 'ja-JP' : 'en-US' });
   const p = await ctx.newPage();
   p.on('pageerror', (e) => check('no page error', false, e.message));
-  await p.addInitScript(() => localStorage.removeItem('mailcraft-demo-design'));
+  // (try: Playwright also runs init scripts in the sandboxed preview iframe (1-5), where localStorage throws)
+  await p.addInitScript(() => { try { localStorage.removeItem('mailcraft-demo-design'); } catch {} });
   await p.goto(BASE + q); await p.waitForTimeout(250);
   return p;
 };
@@ -229,6 +230,8 @@ check('status bar visible while editing', await p.isVisible('.mc-statusbar'));
 await p.click('.mc-toolbar [data-act=preview], .mc-toolbar button[title*="review"]').catch(() => {});
 await p.waitForTimeout(100);
 if (await p.evaluate(() => document.querySelector('.mc-root').classList.contains('mc-previewing'))) check('status bar hidden in preview', !(await p.isVisible('.mc-statusbar')));
+// 1-5: Preview is a dialog over the whole editor; the status bar stays behind it, inert
+if (await p.locator('.mc-pv').count()) check('status bar covered and inert behind the preview dialog', await p.evaluate(() => !!document.querySelector('.mc-statusbar').closest('[inert]')));
 await p.context().close();
 
 await b.close();

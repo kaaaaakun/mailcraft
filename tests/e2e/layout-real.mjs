@@ -84,9 +84,12 @@ for (const m of ['split', 'compact', 'stacked']) {
 p = await page({ width: 1000, height: 850 }, '?lang=ja&mode=dark');
 await shot(p, '11-ja-dark-compact');
 await p.click('.mc-tb-text'); await p.waitForTimeout(150);
-check('preview hides sidebars (compact)', !(await p.isVisible('.mc-sidebar')) && !(await p.isVisible('.mc-panel'))); await shot(p, '12-preview-compact-dark-ja');
+// 1-5: preview is a dialog covering the whole editor (sidebars stay in the DOM but are inert behind it)
+const covers = () => p.evaluate(() => { const d = document.querySelector('.mc-pv'); const r = document.querySelector('.mc-root'); if (!d) return false; const a = d.getBoundingClientRect(), b = r.getBoundingClientRect(); return Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1 && r.querySelector('.mc-main').inert; });
+check('preview dialog covers the editor (compact)', await covers()); await shot(p, '12-preview-compact-dark-ja');
 await p.setViewportSize({ width: 600, height: 850 }); await p.waitForTimeout(200); await shot(p, '13-preview-stacked-dark-ja');
-await p.click('.mc-tb-text'); await p.waitForTimeout(150);
+check('preview dialog covers the editor (stacked)', await covers());
+await p.keyboard.press('Escape'); await p.waitForTimeout(150);
 check('exit preview restores sidebars (stacked)', await p.isVisible('.mc-sidebar') && await p.isVisible('.mc-panel') && await lay(p) === 'stacked');
 await shot(p, '14-ja-dark-stacked');
 await p.context().close();

@@ -15,6 +15,7 @@ import { createTextEditing } from './text-edit.js';
 import { createActions } from './actions.js';
 import { createImageUpload } from './image-upload.js';
 import { createToolbar } from './toolbar.js';
+import { createPreview } from './preview.js';
 import { createChrome } from './chrome.js';
 import { createDnd } from './dnd.js';
 import { createPalette } from './palette.js';
@@ -113,7 +114,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
-  const tb = createToolbar(ctx, { renderAll });
+  const preview = createPreview(ctx);
+  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open() });
   const chrome = createChrome(ctx, { actions });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
@@ -152,6 +154,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     // Outside withFocus: both keep focus on their own node / crumb across re-renders (any scope: text edits update names).
     sb.renderList(scope);
     if (options.statusBar !== false) status.render();
+    preview.refresh(); // e.g. loadDesign() while the preview is open
     options.onChange?.(structuredClone(store.design));
   });
 
@@ -176,11 +179,12 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       ctx.i18n = createI18n(code, options.messages);
       root.lang = ctx.i18n.locale;
       renderAll();
+      preview.refresh();
     },
     getLocale: () => ctx.i18n.locale,
     setLayout: (patch) => layout.setLayout(patch),
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
-    destroy: () => { unsubscribe(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); preview.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

@@ -5,7 +5,8 @@ A source-available, embeddable **drag & drop email editor** — free for noncomm
 - 🧱 Rows → columns → blocks model (text, heading, image, button, divider, spacer, custom HTML)
 - 🖱️ Drag & drop from the palette, reorder blocks and rows, click-to-add
 - ✍️ Inline rich-text editing (bold / italic / underline / link / lists)
-- 📱 Desktop / mobile preview, undo / redo (Ctrl+Z / Ctrl+Shift+Z)
+- 📱 Real preview: the exported HTML in a sandboxed iframe (no scripts) with Desktop / Tablet 768 / Mobile 375 + rotate, simulated dark mode, inbox subject/preheader row and HTML size with a Gmail 102 KB clipping warning
+- ↩️ Undo / redo (Ctrl+Z / Ctrl+Shift+Z)
 - 🎨 Themeable editor chrome (CSS variables, light / dark presets) and 🌐 i18n (English and Japanese built in, bring your own)
 - 📤 Exports **email-safe HTML** (tables, inline styles, responsive stacking, preheader, bulletproof buttons) and a portable **design JSON**
 - 🔒 Escapes text, allow-lists URL schemes, sanitizes rich text
