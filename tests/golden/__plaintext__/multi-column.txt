@@ -1,0 +1,27 @@
+Left half
+---------
+
+Right half with a link (https://example.com/a?x=1&y=2).
+
+One third
+
+Two thirds of the content width.
+
+1
+-
+
+2
+-
+
+4
+-
+
+Wide column
+-----------
+
+Text bold and italic.
+
+- One
+- Two
+
+[Go] https://example.com/go

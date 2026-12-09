@@ -119,7 +119,7 @@
 | HTML 書き出し | ✅ `exportHtml`(cleanup / minify / `outlookSupport` 既定 ON / `inlineStyles` / mergeTags)[U7] | — | ✅ table + インライン style、レスポンシブ、プリヘッダー | — | — |
 | Outlook(MSO / VML) | ✅ `outlookSupport` [U7] | — | ❌ MSO 条件コメント・VML ボタン・px 幅の img が無い | **大** | 2-2 |
 | ダークモード対応 | ❌(記載なし) | — | ❌ `color-scheme` meta 無し | 中 | 2-5 |
-| プレーンテキスト | ✅ `exportPlainText` [U8] | — | ❌ | 中 | 2-3 |
+| プレーンテキスト | ✅ `exportPlainText` [U8] | — | ✅ `renderPlainText`(2-3) | 中 | 2-3 |
 | 画像 / PDF / ZIP 書き出し | ✅ Cloud API 経由 [U13] 💰 | — | ❌ | 小(ホスト側で可能) | 対象外 |
 | AMP | ✅ Carousel [U2] | — | ❌ | 小 | 対象外 |
 | 送信前チェック(監査) | ✅ `audit()`、alt 不足・リンク不足、`setValidator` で追加 [U17] 💰 | — | ❌(`validateDesign` は構造の検証のみ) | **大** | 2-4 |

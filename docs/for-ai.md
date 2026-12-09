@@ -140,6 +140,12 @@ with `width height valign bgcolor cellpadding cellspacing border colspan rowspan
 - Put the unsubscribe link in a footer `text` block (`<a href="{{unsubscribe_url}}">`).
 - Use `html` blocks sparingly; prefer built-in blocks.
 
+## Plain-text part
+
+`renderPlainText(design)` produces the `text/plain` alternative from the same design (headings, paragraphs, lists, links as
+`text (url)`, buttons as `[Label] url`, image `alt` text). Give every image a meaningful `alt` and every button a clear label:
+that is what readers of the plain-text part see.
+
 ## Safety guarantees (what you do not have to worry about)
 
 The renderer never emits a field from the JSON without validation or escaping:
