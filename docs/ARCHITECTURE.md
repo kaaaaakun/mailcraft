@@ -43,7 +43,9 @@ Design
 | `src/core/render/dark.ts` | ダークモード: `dark` 色を持つ要素に生成クラス `mc-dkN` を付け、`<head>` に `@media (prefers-color-scheme:dark)` と `[data-ogsc]`/`[data-ogsb]` の上書きを出す |
 | `src/core/render/report.ts` | `renderHtmlWithReport`: HTML + バイト数 + 警告(Gmail の 102KB クリップ) |
 | `src/core/render/mso.ts` | Outlook(Word エンジン)用の部品: `msoOnly` / `notMso` 条件コメント、`<head>` の `OfficeDocumentSettings`、VML 用の色変換、ボタン幅の見積もり |
-| `src/core/render/block.ts` / `render/blocks/*.ts` | `renderBlockContent`(キャンバスと書き出しで共通)と、ブロック種ごとの HTML(1 種 1 ファイル) |
+| `src/core/render/block.ts` / `render/blocks/index.ts` | `renderBlockContent`(キャンバスと書き出しで共通)。ブロック種ごとの HTML は登録表の定義(`src/core/blocks/*.ts`)から引く |
+| `src/core/blocks/*` | **ブロックの登録表**(内部、ROADMAP 0-7)。`registry.ts`(type → 定義)、`types.ts`(`BlockDefinition`)、`fields.ts`(正規化の部品と `LIMITS`)、1 種 1 ファイルの定義(`text.ts` … `html.ts`)。詳細は「ブロックの登録表」 |
+| `src/core/ids.ts` | `uid` / `pad`(`defaults.ts` から re-export) |
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式) |
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
@@ -105,6 +107,41 @@ Design
 - 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。リスト表示(タブが開いているときだけ。`none` = テキスト入力は 1 フレーム 1 回にまとめる)とステータスバー(`statusBar: false` なら無し)は **すべての** 変更通知の後に、`withFocus` の外で再描画する。どちらも自分の要素内のフォーカスを ID / 階層キーで自前で戻す(位置番号で戻す `withFocus` だと並べ替え後に別ノードへ飛ぶため)。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
 - 共有の可変状態は `ctx.state`(`device` / `preview` / `focusTextId` / `focusOverride`)だけ。ドラッグ状態は `dnd.ts`、サイドバーのタブは `sidebar.ts`、アップロード中の ID は `image-upload.ts` が持つ。
 - 新しい UI 部品は新しいファイル(`createX(ctx, deps)`)として作り、`editor.ts` には組み立ての数行だけを足す。CSS は `styles/<部品>.css` を作り `styles/index.css` に `@import` を 1 行足す(`layout.css` に上書きされる必要がある場合は `layout.css` より前、それ以外は末尾)。
+
+## ブロックの登録表 (`src/core/blocks`, ROADMAP 0-7) 🧱
+
+ブロック種ごとの分岐(`switch (b.type)`)を、**1 種 = 1 つの定義オブジェクト** に集めた。core もエディタも、種類ごとの処理は登録表から引く。
+
+```
+                    src/core/blocks/registry.ts
+                    BUILTIN_BLOCKS = [text, heading, image, button, divider, spacer, html]
+                                │  (type → BlockDefinition の Map。並び順 = パレット・schema の順)
+        ┌───────────────┬───────┴───────┬────────────────┬──────────────────┐
+  defaults.createBlock  validate         schema.ts        render/blocks      render/plaintext
+   def.create(id)       def.normalize    def.schema(parts) def.render(b, x)  def.plainText(b, env)
+                        (fieldReader)                                          │
+        └──────── editor/panel.ts: def.panel(宣言的なセクション / 部品) → 部品を生成
+                  BLOCK_ICON / BLOCK_LABEL = def.icon / def.label からの派生ビュー
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `type` / `label` / `icon` | 種類名、表示名の i18n キー、`editor/icons.ts` のアイコン名 |
+| `create(id, labels)` | 既定値(キーの並び = 保存される JSON の並び) |
+| `normalize(f, base, d)` | `f` は `fieldReader`(`num` / `str` / `color` / `enum` / `dark`)。id・padding は共通処理で検証済みのものが `base` に入る |
+| `schema(parts)` | JSON Schema のプロパティと説明。範囲は `LIMITS` を共有 |
+| `render(b, x, trustedHtml)` | HTML。`x`(書き出しの文脈)が無いときはキャンバス用の素の HTML |
+| `plainText(b, env)` | text/plain の行。`env` が段落化・見出し・折り返し・リンク表記を提供するので、定義は renderer を import しない(循環しない) |
+| `panel` | プロパティパネルの宣言(セクション id・タイトル・部品 `text` / `number` / `color` / `align` / `select` / `upload` / `hint`)。DOM は panel.ts が作る。間隔(padding)セクションは全種共通で panel.ts が足す |
+
+- **組み込みブロックを 1 種足すには**: `src/core/blocks/<type>.ts` を 1 つ書き、`BUILTIN_BLOCKS` に 1 行足す(+ `types.ts` の型と i18n の表示名)。
+- **依存は一方向**: 定義 → `fields` / `ids` / `render/mso` / `render/dark` / `safe` / `sanitize-html`。登録表を import するのは利用側だけ。副作用 import に頼らない(配列から Map を作る)ので、バンドラーが登録を落とすことはない。
+- **出力は 1 バイトも変えていない**: ゴールデン(HTML / plaintext)、`designJsonSchema`、`createBlock` / `normalizeBlock` の結果とエラー、パネルの DOM を、移行前の main と突き合わせて確認した。パネルの DOM は `tests/golden/__panel__/*.html` に固定している。
+- **まだ登録表を通っていないもの**(後続の PR):
+  - `auditDesign`: 種類ごとのチェックが、共通の補助関数(`add` / コントラスト / リンク検査)と絡んでいる。3-3 の `audit.checks` フックでまとめて扱う予定。
+  - `editor/canvas.ts`(画像のプレースホルダ)と `editor/palette.ts`(種類の一覧)は #30 が編集中のため、マージ後に `blockTypes()` / 定義へ寄せる。
+  - `list-view.ts` の要約、`text-edit.ts` / `text-toolbar.ts` / `clipboard.ts` の text・heading 専用処理。いずれも未知の種類では何もしないので、新しい種類を足しても壊れない。
+- **公開(Phase 3)に向けて**: 形はそのまま `registerBlock()` で受け付けられるようにしてある(`types.ts` は DOM 非依存)。公開 API の案は ROADMAP 3-1 / 3-2 を参照。
 
 ## 設計の判断メモ
 

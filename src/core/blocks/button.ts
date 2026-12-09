@@ -1,0 +1,74 @@
+import { pad } from '../ids.js';
+import { classAttr } from '../render/dark.js';
+import { estimateTextWidth, MSO_FONT_CLASS, msoFontStack, msoOnly, notMso, vmlColor, vmlFill } from '../render/mso.js';
+import { esc, safeUrl } from '../safe.js';
+import type { ButtonBlock } from '../types.js';
+import { ALIGNS, LIMITS } from './fields.js';
+import { defineBlock } from './types.js';
+
+/** Line height of the button label (shared by the HTML button and the VML height). */
+const LINE = 1.2;
+
+/**
+ * Call-to-action button. The HTML version (padding on the link, so the whole area is clickable) is what every client
+ * shows. With an export context, Outlook (Word engine) instead gets a "bulletproof" VML `<v:roundrect>` (rounded
+ * corners, fill color, whole shape clickable) and the HTML version is hidden from it with `<!--[if !mso]>`.
+ */
+export const buttonBlock = defineBlock<ButtonBlock>({
+  type: 'button',
+  label: 'blockButton',
+  icon: 'button',
+  create: (id, labels) => ({ id, type: 'button', text: labels.button ?? 'Click me', href: 'https://example.com', backgroundColor: '#2f6fed', color: '#ffffff', borderRadius: 6, fontSize: 16, innerPaddingY: 12, innerPaddingX: 28, align: 'center', padding: pad(14, 20, 14, 20) }),
+  normalize: (f, base, d) => ({ ...base, text: f.str('text', d.text), href: f.str('href', d.href), backgroundColor: f.color('backgroundColor', d.backgroundColor), color: f.color('color', d.color), borderRadius: f.num('borderRadius', LIMITS.borderRadius, d.borderRadius), fontSize: f.num('fontSize', LIMITS.fontSize, d.fontSize), innerPaddingY: f.num('innerPaddingY', LIMITS.innerPaddingY, d.innerPaddingY), innerPaddingX: f.num('innerPaddingX', LIMITS.innerPaddingX, d.innerPaddingX), align: f.enum('align', ALIGNS, d.align), ...f.dark(['backgroundColor', 'color']) }),
+  schema: (s) => ({
+    properties: { text: { type: 'string' }, href: { type: 'string' }, backgroundColor: s.color, color: s.color, borderRadius: s.range(LIMITS.borderRadius), fontSize: s.range(LIMITS.fontSize), innerPaddingY: s.range(LIMITS.innerPaddingY), innerPaddingX: s.range(LIMITS.innerPaddingX), align: s.align, dark: s.dark('backgroundColor', 'color') },
+    description: 'Call-to-action button.',
+  }),
+  render(b, x) {
+    const href = esc(safeUrl(b.href) || '#');
+    const tdCls = classAttr(x?.dark.add({ backgroundColor: b.dark?.backgroundColor }));
+    const aCls = classAttr(x?.dark.add({ color: b.dark?.color }));
+    const margin = b.align === 'center' ? '0 auto' : b.align === 'right' ? '0 0 0 auto' : '0';
+    const html =
+      `<table role="presentation" align="${b.align}" cellpadding="0" cellspacing="0" border="0" style="margin:${margin};border-collapse:separate;"><tr>` +
+      `<td${tdCls} align="center" bgcolor="${esc(b.backgroundColor)}" style="background-color:${esc(b.backgroundColor)};border-radius:${b.borderRadius}px;">` +
+      `<a${aCls} href="${href}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:${b.innerPaddingY}px ${b.innerPaddingX}px;font-size:${b.fontSize}px;font-weight:600;line-height:${LINE};color:${esc(b.color)};text-decoration:none;border-radius:${b.borderRadius}px;">${esc(b.text)}</a>` +
+      `</td></tr></table>`;
+    if (!x) return html;
+
+    const height = Math.round(b.fontSize * LINE + 2 * b.innerPaddingY);
+    // at least as wide as tall, but never wider than the column (clamped last)
+    const width = Math.max(1, Math.min(x.width, Math.max(height, estimateTextWidth(b.text, b.fontSize) + 2 * b.innerPaddingX)));
+    // arcsize = corner radius as a percentage of the shorter side (same formula as buttons.cm); 50% = pill.
+    const arc = Math.min(50, Math.round((b.borderRadius / Math.min(width, height)) * 100));
+    const fill = vmlFill(b.backgroundColor); // generated from a validated color: `filled="f"` or `fillcolor="#rrggbb"`
+    const vml =
+      `<table role="presentation" align="${b.align}" cellpadding="0" cellspacing="0" border="0"><tr><td>` +
+      `<v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}" style="height:${height}px;v-text-anchor:middle;width:${width}px;" arcsize="${arc}%" stroke="f" ${fill}>` +
+      `<w:anchorlock/><center class="${MSO_FONT_CLASS}" style="color:${esc(vmlColor(b.color))};font-family:${esc(msoFontStack(x.fontFamily))};font-size:${b.fontSize}px;font-weight:bold;">${esc(b.text)}</center>` +
+      `</v:roundrect></td></tr></table>`;
+    return msoOnly(vml) + notMso(html);
+  },
+  plainText(b, env) {
+    const label = b.text.replace(/\s+/g, ' ').trim();
+    const href = safeUrl(b.href);
+    const target = href && href !== '#' ? env.showUrl(href) : '';
+    if (!label && !target) return [];
+    return env.line([label ? `[${label}]` : '', target].filter(Boolean).join(' '));
+  },
+  panel: [
+    { id: 'content', title: 'secContent', fields: [
+      { kind: 'text', key: 'text', label: 'fLabel' },
+      { kind: 'text', key: 'href', label: 'fLinkUrl' },
+    ] },
+    { id: 'style', title: 'secStyle', fields: [
+      { kind: 'color', key: 'backgroundColor', label: 'fBackground' },
+      { kind: 'color', key: 'color', label: 'fTextColor' },
+      { kind: 'number', key: 'fontSize', label: 'fFontSize', min: 10, max: 32 },
+      { kind: 'number', key: 'borderRadius', label: 'fCornerRadius', min: 0, max: 40 },
+      { kind: 'number', key: 'innerPaddingY', label: 'fInnerPaddingY', min: 0, max: 40 },
+      { kind: 'number', key: 'innerPaddingX', label: 'fInnerPaddingX', min: 0, max: 80 },
+      { kind: 'align', key: 'align' },
+    ] },
+  ],
+});

@@ -299,7 +299,7 @@ flowchart LR
 | 0-4 | `chore/ci-lint-e2e` | CI に `npm run lint` を追加。E2E 用の共通ヘルパー(`tests/e2e/lib.mjs`: ブラウザパス解決・JSON Lines ログ・スクショ)と `npm run e2e` | `.github/workflows/ci.yml`, `tests/e2e/lib.mjs`(新), `package.json` scripts | 0-1 | CI 緑。e2e スクリプトが `CHROME` / `BASE_URL` を共通で受け取る。ワークフロー変更の確認範囲は WORKFLOW.md §6 に従う。`permissions:` の拡大・シークレットの追加はしない | G0-C |
 | 0-5 | `refactor/split-styles` 🔄 | `styles.css` を役割別に分割(REQUIREMENTS-design.md の P4 と同一)。**0-3 と同じ PR**(`refactor/split-editor`)で実施: `styles/index.css`(`@import` の順 = カスケード順)+ `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` | `src/editor/styles.css` → `src/editor/styles/*.css` | — | 見た目のピクセル差分なし(e2e のスクショ比較) | G0-C |
 | 0-6 | `refactor/split-render` | `render.ts` を `render/document.ts` / `render/row.ts` / `render/blocks/*.ts` に分割(出力文字列は 1 バイトも変えない) | `src/core/render.ts` → `src/core/render/*` | 0-2 | サンプル + fixture の `renderHtml` 出力がスナップショットと完全一致 | G0-B と並列可(core のみ) |
-| 0-7 | `refactor/block-registry-internal` | ブロックごとの分岐(`BLOCK_ICON` / `BLOCK_LABEL` / panel の switch / render の switch / defaults / validate)を **内部の登録表** に集約。公開はまだしない | `src/core/registry.ts`(新), `src/core/defaults.ts`, `src/core/validate.ts`, `src/editor/panel.ts` の分岐部分, `src/editor/icons.ts` | 0-3, 0-6 | 新しいブロック種を追加するのに触るファイルが「1 ファイル + 登録 1 行」になる。全テスト通過 | 単独 |
+| 0-7 | `refactor/block-registry-internal` | ブロックごとの分岐(`BLOCK_ICON` / `BLOCK_LABEL` / panel の switch / render の switch / defaults / validate / schema / plaintext)を **内部の登録表** に集約。公開はまだしない。audit・canvas・palette は後続(ARCHITECTURE「ブロックの登録表」) | `src/core/blocks/*`(新: `registry.ts` / `types.ts` / `fields.ts` / 種類ごとの定義), `src/core/ids.ts`(新), `src/core/defaults.ts`, `src/core/validate.ts`, `src/core/schema.ts`, `src/core/render/blocks/*`, `src/core/render/plaintext.ts`, `src/editor/panel.ts` | 0-3, 0-6 | 新しいブロック種を追加するのに触るファイルが「1 ファイル + 登録 1 行」になる。全テスト通過 | 単独 |
 
 ```
  #8 #10 マージ
@@ -364,6 +364,32 @@ flowchart LR
 | 3-3 | `feat/hooks` | `addFilter` / `addAction`(`@wordpress/hooks` と同じ考え方、依存なしの自作): `render.block`, `render.document`, `editor.blockAdded`, `palette.items`, `audit.checks` など | `src/core/hooks.ts`(新), 呼び出し点(1 行ずつ) | 3-1 | フィルタの例外はエディタを落とさず `onError` へ。優先度順に実行 | G3-B |
 | 3-4 | `feat/plugin-bundle` | `createEditor({ plugins: [ { name, blocks, controls, filters, messages } ] })` でまとめて登録。プラグインの i18n 辞書をマージ | `src/editor/plugins.ts`(新), `src/i18n/index.ts` | 3-1〜3-3 | サンプルプラグイン(例: 「カウントダウン画像」)を `demo/` に同梱し e2e で確認 | 単独 |
 | 3-5 | `feat/blocks-*` | 新ブロックを **公開 API で** 追加(1 ブロック = 1 PR): `social`(SNS アイコン)、`menu`(横並びリンク)、`table`、`video`(サムネイル + 再生アイコン)、`list`、`columns-image-text` 等 | `src/blocks/<name>.ts`(新), `src/editor/icons.ts`(アイコン追加のみ), i18n キー | 3-1, 3-2 | ブロックごとに render の golden テスト・監査ルール・en/ja ラベル | **G3-C: ブロック同士は並列**(icons.ts と i18n は追記のみ、後発が merge) |
+
+#### Phase 3 の公開 API 案(下書き。0-7 の内部定義が土台)
+
+```ts
+import { registerBlock, registerControl } from 'mailcraft';
+
+registerBlock({
+  type: 'acme/countdown',            // 名前空間付き(組み込みと衝突しない)。Design JSON の version 2 で未知の type も保持
+  title: { en: 'Countdown', ja: 'カウントダウン' },   // 内部定義の label(i18n キー)の公開版
+  icon: '<path d="…"/>',             // 24x24 のストロークアイコン(SVG の中身)。組み込みアイコン名も可
+  category: 'content', keywords: ['timer', 'タイマー'],
+  defaults: { until: '', color: '#111111', fontSize: 28 },          // create() の公開版(id / type / padding は共通)
+  attributes: {                      // normalize と schema を 1 つの宣言から作る(内部の fieldReader / SchemaParts を利用)
+    until: { type: 'string' }, color: { type: 'color' }, fontSize: { type: 'number', range: [10, 64] },
+  },
+  render: (b, ctx) => `<img src="https://img.example/countdown?until=${ctx.esc(b.until)}" alt="">`, // 戻り値は既定でサニタイズ(html プロファイル)
+  plainText: (b, env) => env.line(`Ends ${b.until}`),
+  panel: [{ id: 'content', title: { en: 'Content', ja: '内容' }, fields: [{ kind: 'text', key: 'until', label: { en: 'Ends at', ja: '終了日時' } }] }],
+  audit: (b, report) => { if (!b.until) report('text-empty'); },   // 3-3 の audit.checks フックと同じ形
+});
+
+registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // panel の fields に { kind: 'acme/date' } で使う
+```
+
+- 内部定義との差分: 表示名 / ラベルは i18n キーの代わりにロケール別の文字列も受け付ける。`normalize` / `schema` は `attributes` から生成(手書きも可)。`render` の戻り値は信頼しない(既定でサニタイズ、`trusted: true` で素通し)。
+- 未決: 名前空間の規則、`version: 2` へのマイグレーション、未登録 type のプレースホルダ表示、プラグイン同士の type 衝突時の扱い(後勝ち / エラー)。
 
 ### Phase 4 — テーマ・パターン・テンプレート(theme.json / Patterns / テンプレートギャラリー)
 
@@ -552,3 +578,4 @@ flowchart LR
 | 2026-12-10 | 初版(機能ギャップ表、UX 監査、Phase 0〜7 の作業項目) |
 | 2026-12-10 | #13 レビュー対応: 進捗状況(Phase 2 グループ A・埋め込み SDK が着手中)を追加、波とファイル所有の矛盾(1-2/1-4 の `richtext.ts`、Phase 4〜6 の `types.ts`)を解消、§6.1 の表を修正、0-3 に `toolbar.ts`、1-4 の初期文言の場所、3-1 の依存、2-6 の波、ワークフロー変更の確認範囲の参照先(WORKFLOW.md §6)、監査スクリプトのブラウザパス・ログのキー名、画像 06 を追加 |
 | 2026-12-10 | 0-3 / 0-5 を `refactor/split-editor` 1 本で実施。分割後の実ファイル名(`selection.ts` → `actions.ts`、`chrome.ts` / `palette.ts` / `text-edit.ts` などを追加)に §4.1・0-3・0-5・1-1・1-4・1-5・1-6・1-8 の所有範囲を合わせた |
+| 2026-12-10 | 0-7 を実施: 実際のファイル構成(`src/core/blocks/*`)に合わせて行を更新し、Phase 3 に公開 API 案(下書き)を追加 |
