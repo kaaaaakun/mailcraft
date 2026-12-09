@@ -1,0 +1,4 @@
+/* Main area shell: sidebar / canvas / panel row, hidden and preview states. */
+.mc-sidebar[hidden],.mc-panel[hidden]{display:none!important}
+.mc-main{flex:1;display:flex;min-height:0}
+.mc-root.mc-previewing .mc-panel,.mc-root.mc-previewing .mc-sidebar{display:none}

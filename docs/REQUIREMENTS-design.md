@@ -348,10 +348,10 @@ PR #8(`feat(theme): brand colors ... [experimental]`、head `1f120ec`)の本文�
 | --- | --- | --- | --- | --- | --- |
 | P1 `feat/demo-settings` | デモ専用の切替を Settings ポップオーバーへ | #2-7 ✅ | `demo/main.ts`, `index.html` | P2, P3 | #8 |
 | P2 `feat/theme-tokens` | セマンティックトークン・プリセット・旧キーエイリアス。**`mode:'auto'` 既定化(O9)と既定アクセント変更(O5)は含めない**。既定の見た目を変えない範囲で experimental | #4 🟡(O7 の判断待ち) | `src/editor/theme.ts`, `src/editor/color.ts`, `src/editor/styles.css`(`:root` / ルートの CSS 変数定義と、新トークンを使う箇所), `src/index.ts`(export 追加のみ), `tests/theme*.test.ts`, README のテーマ節 | P1, P3 | #8 |
-| P3 `feat/fewer-hints` | 説明文を削り、空状態のみ表示 | #2-4 ✅ | `src/i18n/en.ts`, `src/i18n/ja.ts`, `src/editor/editor.ts`(`renderContentTab` / `renderRowsTab` の `mc-hint` 行)、`src/editor/panel.ts`(`panelTitle(..., t('panelBodyHint'))` の行) | P1, P2 | #10 |
+| P3 `feat/fewer-hints` | 説明文を削り、空状態のみ表示 | #2-4 ✅ | `src/i18n/en.ts`, `src/i18n/ja.ts`, `src/editor/palette.ts`(`renderContentTab` / `renderRowsTab` の `mc-hint` 行。0-3 で `editor.ts` から分離)、`src/editor/panel.ts`(`panelTitle(..., t('panelBodyHint'))` の行) | P1, P2 | #10 |
 | P4 `refactor/split-styles` | `styles.css` を役割ごとに分割(見た目は変えない) | — (並列化のため) | `src/editor/styles.css` → `styles/*.css` | なし(単独で先に入れる) | P2(P2 が `styles.css` を触るため、P2 のマージ後。P2 が O7 待ちで止まるなら P2 を待たずに先に入れ、P2 は分割後のファイルを触る) |
 | P5 `feat/panel-density` | パネルの文字 12–13px・行高 24–28px。密度オプション(`compact` / `comfortable`)は O10 の判断後 | #2-6 ✅ / 密度オプション 🟡 | `styles/tokens.css`(または `density.css`), `theme.ts` の density 部分(オプションを作る場合) | P6, P7 | P4 |
-| P6 `feat/palette-a` | 左パレット: 見出しでグループ化、リスト表示、線画アイコン、ショートカット表示。既定表示・グループ名・ホバー色は 🟡(O11) | #1 ✅, #2-1 ✅, #2-3 ✅, #2-8 ✅ / #6 🟡 | 新規 `src/editor/palette.ts`(`editor.ts` からパレット描画を移す), `icons.ts`, `styles/palette.css`, i18n キー追加 | P5, P7 | P4 |
+| P6 `feat/palette-a` | 左パレット: 見出しでグループ化、リスト表示、線画アイコン、ショートカット表示。既定表示・グループ名・ホバー色は 🟡(O11) | #1 ✅, #2-1 ✅, #2-3 ✅, #2-8 ✅ / #6 🟡 | `src/editor/palette.ts`(0-3 で `editor.ts` から分離済み), `icons.ts`, `styles/palette.css`, i18n キー追加 | P5, P7 | P4 |
 | P7 `feat/properties-classic` | 右プロパティ: アコーディオン化 | #1 ✅ | `src/editor/panel.ts`, `styles/panel.css` | P5, P6 | P4 |
 | P8 `feat/micro-details` | `kbd`、フォーカスリング、ドロップ位置表示、ステータスバー | #2-8 ✅ | `editor.ts`(ステータスバー), `styles/canvas.css` | P9 | P6 |
 | P9 `feat/layout-*` | フライアウト / ボトムシート / リサイズ / タッチ DnD | #5 ✅ | `src/editor/layout.ts`, `styles/layout.css`(タッチ DnD は `dnd` 部分) | P8 | P4 |
