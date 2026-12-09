@@ -1,16 +1,24 @@
 import { ensureContrast, mix, normalizeColor, onColor, parseColor, fromOklch, rgba, shiftLightness, toHex, toOklch, contrastRatio, type RGB } from './color.js';
 
-/** The three brand colors, by importance. All optional; any accepted CSS color format. */
+/** @experimental (issue #4) The three brand colors, by importance. All optional; any accepted CSS color format. */
 export interface BrandColors { primary?: string; secondary?: string; normal?: string }
 
-/** A contrast problem found while deriving the theme (never thrown; read it from `getTheme().warnings`). */
+/**
+ * @experimental May change with the theme API discussion in issue #4.
+ * A problem found while deriving the theme (never thrown; read it from `getTheme().warnings`).
+ * - `onPrimary` / `onSecondary` / `primaryOnPanel` / `secondaryOnPanel`: contrast below the threshold (`ratio` is the measured ratio).
+ * - `accentNotDerived`: `accent` is valid CSS but not a format `parseColor` understands (e.g. `steelblue`, `oklch()`, `var(--x)`).
+ *   It is still applied verbatim to `--mc-accent`; only the derived tokens (hover/active/focus ring, computed contrast,
+ *   contrast checks) are skipped and the stylesheet's `color-mix()` fallbacks apply. `ratio` is `NaN`.
+ * - `invalidColor`: an `accent` value was rejected as unsafe/invalid CSS and the default accent is used. `ratio` is `NaN`.
+ */
 export interface ThemeWarning {
-  code: 'onPrimary' | 'onSecondary' | 'primaryOnPanel' | 'secondaryOnPanel';
+  code: 'onPrimary' | 'onSecondary' | 'primaryOnPanel' | 'secondaryOnPanel' | 'accentNotDerived' | 'invalidColor';
   message: string;
   ratio: number;
 }
 
-/** Derived variants of one brand color. */
+/** @experimental (issue #4) Derived variants of one brand color. */
 export interface BrandTones {
   /** The color as used in the current mode (lifted in dark mode when needed for contrast). */
   color: string;
@@ -26,6 +34,7 @@ export interface BrandTones {
   ink: string;
 }
 
+/** @experimental (issue #4) The brand colors plus their derived tints, as returned by `getBrandPalette()`. */
 export interface BrandPalette {
   primary: string;
   secondary: string;
@@ -48,12 +57,19 @@ export interface MailcraftTheme {
    * `primary`: selection outline, focus ring, primary buttons, active tabs, drop indicator.
    * `secondary`: row-level chrome, secondary buttons, badges, icon highlights, tile hover tints.
    * `normal`: the neutral/ink color; text, muted text, borders, surfaces and panels are a tinted scale of it.
-   * Accepts #rgb/#rrggbb/#rrggbbaa, rgb(), hsl() and basic color names; invalid values are ignored.
+   * Accepts #rgb/#rgba/#rrggbb/#rrggbbaa (alpha ignored), rgb(), hsl() and basic color names; invalid values are ignored.
+   * If both `accent` and `brand.primary` are given in the same object, `brand.primary` wins.
    */
   brand?: BrandColors;
   /** Base palette. `dark` swaps the default surfaces/text for a dark set. */
   mode: 'light' | 'dark';
-  /** Primary / selection color. Alias of `brand.primary` (used verbatim when no `brand` is set). Invalid values are ignored. Hover, focus rings and soft fills are derived from it. */
+  /**
+   * Primary / selection color. Alias of `brand.primary`. Without any `brand` colors it is written verbatim to
+   * `--mc-accent` as before, so any CSS color works (`steelblue`, `oklch(...)`, `var(--x)`, `#rrggbbaa` with its alpha).
+   * Derived tokens (hover, focus ring, computed contrast) need a format `parseColor` understands; for other values they are
+   * skipped and `getTheme().warnings` reports `accentNotDerived`. Values that are not a safe CSS color (containing `;`, `{`,
+   * `}`, `<`, `>`, a backslash or control characters, or rejected by `CSS.supports('color', v)` where available) are ignored.
+   */
   accent: string;
   /** Text/icon color on top of the accent. Computed (white/black, AA) for a custom accent when omitted. */
   accentContrast: string;
@@ -71,7 +87,7 @@ export interface MailcraftTheme {
   fontFamily: string;
 }
 
-/** The theme after derivation: every field filled, plus the CSS variables, the palette and any warnings. */
+/** @experimental (issue #4) The theme after derivation: every field filled, plus the CSS variables, the palette and any warnings. */
 export interface ResolvedTheme extends MailcraftTheme {
   brand: Required<BrandColors>;
   palette: BrandPalette;
@@ -117,6 +133,27 @@ const ALL_VARS = [
 
 const hex = (c: RGB) => toHex(c);
 
+/** `true`/`false` from `CSS.supports('color', v)` when the browser has it, `null` when it is not available (e.g. Node/jsdom). */
+function cssSupportsColor(v: string): boolean | null {
+  const css = (globalThis as { CSS?: { supports?: (p: string, v: string) => boolean } }).CSS;
+  if (!css || typeof css.supports !== 'function') return null;
+  try { return css.supports('color', v); } catch { return null; }
+}
+
+/**
+ * Whether `v` may be written verbatim into a CSS custom property as a color. Blocks anything that could escape the
+ * declaration (`;`, braces, angle brackets, backslash escapes, control chars) and, where `CSS.supports` exists, anything
+ * the browser does not accept as a color. Values are only ever written with `style.setProperty`.
+ */
+export function isSafeCssColor(v: unknown): v is string {
+  if (typeof v !== 'string') return false;
+  const s = v.trim();
+  if (!s || s.length > 200) return false;
+  // eslint-disable-next-line no-control-regex
+  if (/[;{}<>\\\u0000-\u001f\u007f]/.test(s)) return false;
+  return cssSupportsColor(s) !== false;
+}
+
 interface Neutrals { background: string; panel: string; input: string; border: string; text: string; muted: string }
 
 /** Tinted neutral scale from the `normal` brand color: hue/chroma are kept (capped), lightness is re-mapped per mode. */
@@ -151,6 +188,7 @@ function tones(c: RGB, panel: RGB, softAmount: number): BrandTones {
 }
 
 /**
+ * @experimental May change with the theme API discussion in issue #4.
  * Pure derivation: partial theme in, fully resolved theme out. Never throws.
  * Precedence: explicit legacy keys (`background`, `panel`, `text`, ...) > brand-derived values > mode preset.
  * Without any `brand` colors the result is the plain preset (legacy behavior), except that a custom `accent`
@@ -161,10 +199,24 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
   const preset = dark ? darkTheme : defaultTheme;
   const b = input.brand ?? {};
   const bPrimary = normalizeColor(b.primary), bSecondary = normalizeColor(b.secondary), bNormal = normalizeColor(b.normal);
-  const accentIn = typeof input.accent === 'string' && parseColor(input.accent) ? input.accent : null;
   const brandMode = !!(bPrimary || bSecondary || bNormal);
-  const customAccent = !!bPrimary || (!!accentIn && accentIn.toLowerCase() !== preset.accent.toLowerCase());
   const warnings: ThemeWarning[] = [];
+  const rawAccent = typeof input.accent === 'string' && input.accent.trim() ? input.accent.trim() : null;
+  const accentParsed = rawAccent && !bPrimary ? parseColor(rawAccent) : null;
+  // A safe CSS color that parseColor cannot read: passed through as-is when no brand colors are set (legacy behavior).
+  let passAccent: string | null = null;
+  if (rawAccent && !bPrimary && !accentParsed) {
+    if (brandMode || !isSafeCssColor(rawAccent)) {
+      warnings.push({ code: 'invalidColor', ratio: NaN, message: brandMode
+        ? `accent "${rawAccent}" cannot be used together with brand colors (unsupported format); the default accent is used.`
+        : `accent "${rawAccent}" is not a valid/safe CSS color and was ignored.` });
+    } else {
+      passAccent = rawAccent;
+      warnings.push({ code: 'accentNotDerived', ratio: NaN, message: `accent "${rawAccent}" is applied as-is, but derived tokens (hover, focus ring, contrast) need a hex/rgb()/hsl()/named color.` });
+    }
+  }
+  const accentIn = accentParsed ? rawAccent : null;
+  const customAccent = !!bPrimary || (!!accentIn && accentIn.toLowerCase() !== preset.accent.toLowerCase());
 
   const neutrals: Neutrals = bNormal
     ? deriveNeutrals(parseColor(bNormal)!, dark)
@@ -178,22 +230,24 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
   const adapt = !!bPrimary || (brandMode && !!accentIn);
   const basePrimary = parseColor(bPrimary ?? accentIn ?? preset.accent)!;
   const primary = adapt && dark ? ensureContrast(basePrimary, panelRgb, 4.5) : basePrimary;
-  const bareAccent = !adapt && accentIn ? accentIn : null;
-  const accent = bareAccent ?? hex(primary);
+  // A bare accent is written verbatim (as before) unless the browser says it is not valid CSS (e.g. `rgb(1,2,3,)`,
+  // which parseColor tolerates); then its normalized hex is written instead.
+  const bareAccent = !adapt && accentIn ? (cssSupportsColor(accentIn) === false ? hex(primary) : accentIn) : null;
+  const accent = passAccent ?? bareAccent ?? hex(primary);
   const accentContrast = typeof input.accentContrast === 'string' && input.accentContrast ? input.accentContrast : customAccent ? onColor(primary).color : preset.accentContrast;
   const secondaryBase = parseColor(bSecondary ?? '') ?? primary;
   const secondary = bSecondary && dark ? ensureContrast(secondaryBase, panelRgb, 4.5) : secondaryBase;
 
   const pT = tones(primary, panelRgb, dark ? 0.22 : 0.12);
   const sT = tones(secondary, panelRgb, dark ? 0.18 : 0.1);
-  const ratioP = contrastRatio(accentContrast, primary);
+  const ratioP = passAccent ? NaN : contrastRatio(accentContrast, primary);
   if (ratioP < 4.5) warnings.push({ code: 'onPrimary', ratio: ratioP, message: `Text on the primary color has contrast ${ratioP.toFixed(2)}:1 (< 4.5:1, WCAG AA).` });
   if (brandMode) {
     const ratioS = contrastRatio(sT.contrast, secondary);
     if (ratioS < 4.5) warnings.push({ code: 'onSecondary', ratio: ratioS, message: `Text on the secondary color has contrast ${ratioS.toFixed(2)}:1 (< 4.5:1, WCAG AA).` });
   }
   const pOnPanel = contrastRatio(primary, panelRgb), sOnPanel = contrastRatio(secondary, panelRgb);
-  if (pOnPanel < 3) warnings.push({ code: 'primaryOnPanel', ratio: pOnPanel, message: `The primary color is hard to see on the panel background (${pOnPanel.toFixed(2)}:1, < 3:1).` });
+  if (!passAccent && pOnPanel < 3) warnings.push({ code: 'primaryOnPanel', ratio: pOnPanel, message: `The primary color is hard to see on the panel background (${pOnPanel.toFixed(2)}:1, < 3:1).` });
   if (brandMode && sOnPanel < 3) warnings.push({ code: 'secondaryOnPanel', ratio: sOnPanel, message: `The secondary color is hard to see on the panel background (${sOnPanel.toFixed(2)}:1, < 3:1).` });
 
   const accentSoft = typeof input.accentSoft === 'string' && input.accentSoft ? input.accentSoft : brandMode ? pT.soft : undefined;
@@ -206,7 +260,7 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
     '--mc-text': text, '--mc-muted': muted, '--mc-font': fontFamily,
   };
   if (accentSoft) vars['--mc-accent-soft'] = accentSoft;
-  if (customAccent || brandMode) {
+  if ((customAccent || brandMode) && !passAccent) {
     const pc = bareAccent ? parseColor(bareAccent)! : primary;
     const d = onColor(pc).color === '#ffffff' ? -1 : 1;
     vars['--mc-accent-hover'] = bareAccent ? hex(shiftLightness(pc, d * 0.05)) : pT.hover;
@@ -245,16 +299,21 @@ export function resolveTheme(partial: Partial<MailcraftTheme> = {}): ResolvedThe
 const THEME_STRING_KEYS = ['accentContrast', 'accentSoft', 'background', 'panel', 'border', 'text', 'muted', 'fontFamily'] as const;
 
 /**
+ * @experimental May change with the theme API discussion in issue #4.
  * Accumulate `patch` into `prev` (what `createEditor({theme})` and `setTheme` use). Never throws:
- * invalid colors (`accent`, `brand.*`), unknown modes and non-finite radii are ignored and the previous value is kept;
- * `undefined` removes a key. `accent` and `brand.primary` are the same setting, so the one set last wins.
+ * invalid values are ignored and the previous value is kept (`brand.*` must be a format `parseColor` reads; `accent` may be
+ * any safe CSS color, see `MailcraftTheme.accent`; unknown modes; non-finite radii).
+ * An explicit `undefined` removes a key, including `mode` (`{ mode: undefined }` goes back to the light preset).
+ * `accent` and `brand.primary` are the same setting, so the one set in the later call wins; if one patch contains both,
+ * `brand.primary` wins regardless of key order.
  */
 export function mergeThemeInput(prev: Partial<MailcraftTheme>, patch: Partial<MailcraftTheme> | undefined | null): Partial<MailcraftTheme> {
   const out: Partial<MailcraftTheme> = { ...prev };
   if (!patch || typeof patch !== 'object') return out;
   const o = out as Record<string, unknown>;
   const p = patch as Record<string, unknown>;
-  if (p.mode === 'light' || p.mode === 'dark') out.mode = p.mode;
+  if ('mode' in p && p.mode === undefined) delete out.mode;
+  else if (p.mode === 'light' || p.mode === 'dark') out.mode = p.mode;
   if ('radius' in p) {
     if (p.radius === undefined) delete out.radius;
     else if (typeof p.radius === 'number' && Number.isFinite(p.radius)) out.radius = p.radius;
@@ -266,7 +325,7 @@ export function mergeThemeInput(prev: Partial<MailcraftTheme>, patch: Partial<Ma
   }
   if ('accent' in p) {
     if (p.accent === undefined) delete out.accent;
-    else if (normalizeColor(p.accent)) {
+    else if (normalizeColor(p.accent) || isSafeCssColor(p.accent)) {
       out.accent = p.accent as string;
       if (out.brand) { out.brand = { ...out.brand }; delete out.brand.primary; }
     }

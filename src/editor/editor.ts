@@ -38,9 +38,9 @@ export interface EditorInstance {
   redo(): void;
   /** Merge a partial theme into the current one and re-apply it. Does not touch the design. */
   setTheme(theme: Partial<MailcraftTheme>): void;
-  /** The resolved theme including derived tokens (`vars`, `palette`, `warnings`). */
+  /** The resolved theme including derived tokens (`vars`, `palette`, `warnings`; these extra fields are @experimental, issue #4). Do not pass it back to `setTheme`: it contains all three brand colors and would switch on brand mode. */
   getTheme(): ResolvedTheme;
-  /** The three resolved brand colors and their derived tints (for hosts and UI). */
+  /** @experimental (issue #4) The three resolved brand colors and their derived tints (for hosts and UI). */
   getBrandPalette(): BrandPalette;
   /** Switch the UI language and re-render. */
   setLocale(locale: string): void;

@@ -110,13 +110,13 @@ describe('mergeThemeInput', () => {
     t = mergeThemeInput(t, { brand: { secondary: undefined } });
     expect(t.brand).toEqual({ primary: '#112233', normal: '#445566' });
   });
-  it('last write wins between accent and brand.primary; invalid accent keeps the old one', () => {
+  it('last write wins between accent and brand.primary; an unsafe accent keeps the old one', () => {
     let t = mergeThemeInput({}, { brand: { primary: '#112233' } });
     t = mergeThemeInput(t, { accent: '#445566' });
     expect(deriveTheme(t).accent).toBe('#445566');
     t = mergeThemeInput(t, { brand: { primary: '#778899' } });
     expect(t.accent).toBeUndefined();
-    t = mergeThemeInput(t, { accent: 'red!' });
+    t = mergeThemeInput(t, { accent: 'red;color:blue' });
     expect(t.brand?.primary).toBe('#778899');
   });
   it('ignores bad mode and radius, never throws on null', () => {
@@ -171,5 +171,94 @@ describe('editor integration', () => {
   it('getTheme exposes warnings for low-contrast brand colors', () => {
     const ed = createEditor(el, { theme: { brand: { primary: '#ffffff' } } });
     expect(ed.getTheme().warnings.length).toBeGreaterThan(0);
+  });
+});
+
+describe('accent backward compatibility (no brand colors)', () => {
+  const codes = (t: { warnings: { code: string }[] }) => t.warnings.map((w) => w.code);
+
+  it('passes any safe CSS color through verbatim and reports that derived tokens were skipped', () => {
+    for (const c of ['steelblue', 'rebeccapurple', 'oklch(60% 0.2 250)', 'var(--brand)', 'color-mix(in srgb, red 50%, blue)', 'hsl(1turn 50% 50%)', 'hwb(200 10% 20%)']) {
+      const t = deriveTheme({ accent: c });
+      expect(t.accent, c).toBe(c);
+      expect(t.vars['--mc-accent'], c).toBe(c);
+      expect(codes(t), c).toContain('accentNotDerived');
+      expect(codes(t), c).not.toContain('onPrimary');
+      expect(t.vars['--mc-accent-hover'], c).toBeUndefined(); // CSS color-mix() fallbacks apply
+      expect(t.vars['--mc-focus-ring'], c).toBeUndefined();
+      expect(t.accentContrast, c).toBe(defaultTheme.accentContrast);
+    }
+    expect(deriveTheme({ accent: 'steelblue', mode: 'dark' }).accentContrast).toBe(darkTheme.accentContrast);
+  });
+
+  it('keeps #rrggbbaa (with alpha) verbatim like before, but derives from the opaque color', () => {
+    const t = deriveTheme({ accent: '#ff006680' });
+    expect(t.vars['--mc-accent']).toBe('#ff006680');
+    expect(t.vars['--mc-accent-hover']).toMatch(/^#[0-9a-f]{6}$/);
+    expect(codes(t)).not.toContain('accentNotDerived');
+  });
+
+  it('rejects values that could inject CSS and reports invalidColor', () => {
+    for (const c of ['red;background:url(x)', 'red}body{color:red', '</style><script>', 'red\;', 'red\nx', `${'a'.repeat(201)}`]) {
+      const t = deriveTheme({ accent: c });
+      expect(t.vars['--mc-accent'], c).toBe(defaultTheme.accent);
+      expect(codes(t), c).toContain('invalidColor');
+    }
+  });
+
+  it('uses CSS.supports when available (invalid colors are rejected, parseColor-tolerated invalid CSS is normalized)', () => {
+    const g = globalThis as { CSS?: unknown };
+    const prev = g.CSS;
+    g.CSS = { supports: (_p: string, v: string) => v !== 'notacolor' && v !== 'rgb(1,2,3,)' };
+    try {
+      expect(codes(deriveTheme({ accent: 'notacolor' }))).toContain('invalidColor');
+      expect(deriveTheme({ accent: 'notacolor' }).vars['--mc-accent']).toBe(defaultTheme.accent);
+      expect(deriveTheme({ accent: 'rgb(1,2,3,)' }).vars['--mc-accent']).toBe('#010203');
+      expect(deriveTheme({ accent: 'steelblue' }).vars['--mc-accent']).toBe('steelblue');
+      expect(mergeThemeInput({ accent: '#123456' }, { accent: 'notacolor' }).accent).toBe('#123456');
+    } finally {
+      g.CSS = prev;
+    }
+  });
+
+  it('mergeThemeInput accepts pass-through accents and keeps the previous one for unsafe values', () => {
+    let t = mergeThemeInput({}, { accent: 'var(--host-accent)' });
+    expect(t.accent).toBe('var(--host-accent)');
+    t = mergeThemeInput(t, { accent: 'red;color:blue' });
+    expect(t.accent).toBe('var(--host-accent)');
+  });
+
+  it('an unparseable accent is not used once brand colors are set (warned, default primary)', () => {
+    const t = deriveTheme({ accent: 'steelblue', brand: { secondary: '#00aa88' } });
+    expect(t.vars['--mc-accent']).toBe(defaultTheme.accent);
+    expect(codes(t)).toContain('invalidColor');
+  });
+
+  it('createEditor/setTheme write the pass-through accent with style.setProperty', () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const ed = createEditor(el, { theme: { accent: 'var(--host-accent)' } });
+    const root = el.querySelector<HTMLElement>('.mc-root')!;
+    expect(root.style.getPropertyValue('--mc-accent')).toBe('var(--host-accent)');
+    expect(ed.getTheme().warnings.map((w) => w.code)).toContain('accentNotDerived');
+    ed.setTheme({ accent: 'red;background:url(x)' });
+    expect(root.style.getPropertyValue('--mc-accent')).toBe('var(--host-accent)');
+    expect(root.style.getPropertyValue('background')).toBe('');
+  });
+});
+
+describe('precedence and mode semantics', () => {
+  it('brand.primary wins over accent in the same patch regardless of key order', () => {
+    const a = mergeThemeInput({}, { accent: '#111111', brand: { primary: '#ff0066' } });
+    const b = mergeThemeInput({}, { brand: { primary: '#ff0066' }, accent: '#111111' });
+    expect(deriveTheme(a).accent).toBe('#ff0066');
+    expect(deriveTheme(b).accent).toBe('#ff0066');
+  });
+
+  it('{ mode: undefined } removes the mode (back to the light preset)', () => {
+    const t = mergeThemeInput({ mode: 'dark' }, { mode: undefined });
+    expect('mode' in t).toBe(false);
+    expect(deriveTheme(t).mode).toBe('light');
+    expect(mergeThemeInput({ mode: 'dark' }, {}).mode).toBe('dark');
   });
 });

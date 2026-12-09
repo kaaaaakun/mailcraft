@@ -39,6 +39,7 @@ function parseParts(body: string): string[] | null {
 }
 
 /**
+ * @experimental Exported for hosts while the theme API is discussed in issue #4; may change.
  * Parse `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()/rgba()`, `hsl()/hsla()` (comma or space syntax) and a few
  * basic named colors. Alpha is accepted and ignored. Returns `null` for anything else (never throws).
  */
@@ -70,7 +71,7 @@ export function parseColor(input: unknown): RGB | null {
 
 const hex2 = (n: number) => byte(n).toString(16).padStart(2, '0');
 export function toHex(c: RGB): string { return `#${hex2(c.r)}${hex2(c.g)}${hex2(c.b)}`; }
-/** Normalize any accepted color to `#rrggbb`, or `null` if invalid. */
+/** @experimental (issue #4) Normalize any accepted color to `#rrggbb`, or `null` if invalid. */
 export function normalizeColor(input: unknown): string | null {
   const c = parseColor(input);
   return c ? toHex(c) : null;
@@ -95,8 +96,9 @@ export function contrastRatio(a: string | RGB, b: string | RGB): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
+/** @experimental (issue #4) */
 export interface ContrastResult { ratio: number; aa: boolean; aaLarge: boolean; aaa: boolean }
-/** WCAG check for a foreground/background pair (any accepted color format). `null` if either color is invalid. */
+/** @experimental (issue #4) WCAG check for a foreground/background pair (any accepted color format). `null` if either color is invalid. */
 export function checkContrast(a: string, b: string): ContrastResult | null {
   const ratio = contrastRatio(a, b);
   if (Number.isNaN(ratio)) return null;
