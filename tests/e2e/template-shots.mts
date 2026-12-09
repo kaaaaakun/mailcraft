@@ -10,6 +10,9 @@ import { renderHtml } from '../../src/core/render.js';
 import { starterTemplates } from '../../src/templates/index.js';
 
 const OUT = process.env.OUT ?? 'docs/images/templates';
+// English: desktop + mobile, light + dark. Japanese: desktop light only (keeps the committed images small); ALL=1 shoots every variant.
+const ALL = process.env.ALL === '1';
+const wanted = (lang: string, label: string, scheme: string) => ALL || lang === 'en' || (label === 'desktop' && scheme === 'light');
 const SAMPLE: Record<'en' | 'ja', Record<string, string>> = {
   en: {
     first_name: 'Alex', company_name: 'Northwind', company_address: '500 Market Street, San Francisco, CA 94105', email: 'alex@example.com',
@@ -38,6 +41,7 @@ for (const t of starterTemplates) {
     // 640 = desktop (the 600px email with room around it; a 600px viewport would hit the <=620px stacking breakpoint), 375 = phone
     for (const [w, label] of [[640, 'desktop'], [375, 'mobile']] as const) {
       for (const scheme of ['light', 'dark'] as const) {
+        if (!wanted(lang, label, scheme)) continue;
         const ctx = await b.newContext({ viewport: { width: w, height: 800 }, colorScheme: scheme });
         const p = await ctx.newPage();
         await p.route(/^(?!about:|data:)/, (r) => r.abort());
