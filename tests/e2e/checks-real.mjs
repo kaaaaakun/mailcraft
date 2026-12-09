@@ -122,26 +122,49 @@ const badgeData = (p) => p.$eval('[data-checks-badge]', (e) => ({ ...e.dataset, 
   await tick(p, 600);
   check('3 ja badge label', (await badgeData(p)).label.includes('送信前チェック'));
   await shot(p, '05-badge-stacked-ja');
-  // stacked: the area scrolls; the badge must stay in view (sticky in the visible part of the canvas), not scroll away
-  const where = () => p.evaluate(() => {
-    const m = document.querySelector('.mc-main'), bd = document.querySelector('[data-checks-badge]').getBoundingClientRect();
-    const mr = m.getBoundingClientRect(), cv = document.querySelector('.mc-canvas-wrap').getBoundingClientRect();
-    return { layout: document.querySelector('.mc-root').dataset.layout, scrollTop: m.scrollTop, badgeTop: Math.round(bd.top), mainTop: Math.round(mr.top), mainBottom: Math.round(mr.bottom), canvasTop: Math.round(cv.top), canvasRight: Math.round(cv.right), badgeRight: Math.round(bd.right) };
-  });
-  const w0 = await where();
-  check('3 stacked: badge at the top-right of the canvas, not overlapping the strip above', w0.layout === 'stacked' && w0.badgeTop >= w0.canvasTop && w0.badgeRight <= w0.canvasRight + 1, w0);
-  await p.evaluate(() => { const m = document.querySelector('.mc-main'); m.scrollTop = Math.min(m.scrollHeight - m.clientHeight, 900); });
-  await tick(p);
-  const w1 = await where();
-  check('3 stacked: badge stays in view after scrolling into the email', w1.scrollTop > 200 && w1.badgeTop >= w1.mainTop && w1.badgeTop + 30 <= w1.mainBottom, w1);
-  await shot(p, '09-badge-stacked-scrolled');
-  await p.click('[data-checks-badge]'); await p.waitForSelector('.mc-ck'); await p.keyboard.press('Escape'); await tick(p);
-  await p.evaluate(() => { document.querySelector('.mc-main').scrollTop = 0; }); await tick(p);
   await p.click('[data-checks-badge]'); await p.waitForSelector('.mc-ck'); await tick(p);
   check('3 ja messages + fix hints', (await p.textContent('.mc-ck')).includes('直し方'));
   await shot(p, '06-checks-ja');
   const hs = await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   check('3 no page h-scroll at 700', !hs);
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- 3b stacked / bottom-sheet widths: the sticky badge stays in view
+// and never covers the (sticky) palette strip, its tiles or the inserter + buttons, after real wheel scrolling
+for (const width of [360, 390, 430, 600]) {
+  const { p, ctx } = await fresh(flawed(), '', { width, height: 844 });
+  await tick(p, 600);
+  const geo = () => p.evaluate(() => {
+    const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+    const hit = (a, c) => a.l < c.r && c.l < a.r && a.t < c.b && c.t < a.b;
+    const visible = (c, m) => c.b > m.t && c.t < m.b && c.r > c.l && c.b > c.t;
+    const badge = r(document.querySelector('[data-checks-badge]')), main = r(document.querySelector('.mc-main'));
+    const sidebar = r(document.querySelector('.mc-sidebar'));
+    const tiles = [...document.querySelectorAll('.mc-sidebar .mc-item, .mc-sidebar .mc-tab')].map(r).filter((c) => visible(c, main));
+    const ins = [...document.querySelectorAll('[data-ins]')].map(r).filter((c) => visible(c, main));
+    // a tap on each visible palette tile reaches the tile, not the badge
+    const stolen = [...document.querySelectorAll('.mc-sidebar .mc-item')].filter((e) => {
+      const c = r(e); if (!visible(c, main)) return false;
+      const x = Math.min(Math.max((c.l + c.r) / 2, 1), innerWidth - 1), y = (c.t + c.b) / 2;
+      return !!document.elementFromPoint(x, y)?.closest('[data-checks-badge]');
+    }).length;
+    return {
+      layout: document.querySelector('.mc-root').dataset.layout, sheet: document.querySelector('.mc-root').dataset.sheet ?? null,
+      scrollTop: Math.round(document.querySelector('.mc-main').scrollTop), badgeTop: Math.round(badge.t), sidebarBottom: Math.round(sidebar.b),
+      inView: badge.t >= main.t && badge.b <= main.b, onSidebar: hit(badge, sidebar), onTile: tiles.some((c) => hit(badge, c)),
+      onIns: ins.filter((c) => hit(badge, c)).length, stolen,
+    };
+  });
+  const g0 = await geo();
+  check(`3b ${width}: at rest the badge is in view and covers no palette tile / inserter +`, g0.layout === 'stacked' && g0.inView && !g0.onSidebar && !g0.onTile && g0.onIns === 0 && g0.stolen === 0, g0);
+  const box = await p.$eval('.mc-canvas-wrap', (e) => { const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: Math.max(b.top, 0) + 40 }; });
+  await p.mouse.move(box.x, Math.min(box.y, 700));
+  for (let i = 0; i < 8; i++) { await p.mouse.wheel(0, 150); await tick(p, 60); }
+  await tick(p, 300);
+  const g1 = await geo();
+  check(`3b ${width}: after wheel scrolling the badge stays in view below the sticky strip`, g1.scrollTop > 300 && g1.inView && !g1.onSidebar && !g1.onTile && g1.stolen === 0, g1);
+  if (width === 390) await shot(p, '09-badge-stacked-scrolled');
   await ctx.close();
 }
 

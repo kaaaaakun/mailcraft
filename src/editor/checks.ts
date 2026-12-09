@@ -84,10 +84,12 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
   let destroyed = false;
   let notifying = false; // re-entrancy guard: onAudit is never invoked synchronously from inside itself
   let notified: string | null = null; // the issues last sent to onAudit (serialized), to notify only on real changes
-  // Follow-up notifications in a row (see below) are capped so a host that changes the result on every call cannot
-  // keep the microtask queue busy forever; the next edit / poll / audit() notifies normally again.
+  // Follow-up notifications in a row (see below) are capped so a host that changes the result on every call cannot keep
+  // the microtask queue busy. Past the cap the follow-up goes through the debounced run instead (throttled: at most one
+  // notification per AUDIT_DEBOUNCE_MS until the result settles), so the final result is still always delivered.
   const MAX_FOLLOW_UPS = 3;
   let followUps = 0;
+  let throttled = false;
   const notify = (followUp = false) => {
     if (destroyed || notifying || !options.onAudit) return;
     if (!followUp) followUps = 0;
@@ -98,9 +100,14 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
     try { options.onAudit(issues.map((i) => ({ ...i, params: { ...i.params } }))); } finally { notifying = false; }
     // The callback may have changed the design and called audit(): that run updated `issues` (and cancelled the debounced
     // run) while the guard suppressed its notification. Deliver the newer result right after this call returns.
-    if (!destroyed && JSON.stringify(issues) !== notified && followUps < MAX_FOLLOW_UPS) {
+    if (destroyed) return;
+    if (JSON.stringify(issues) === notified) { throttled = false; return; }
+    if (!throttled && followUps < MAX_FOLLOW_UPS) {
       followUps++;
       queueMicrotask(() => notify(true));
+    } else {
+      throttled = true;
+      schedule();
     }
   };
   const keyOf = () => `${ctx.i18n.locale}|${subjectOf(cfg) ?? '\u0000'}|${JSON.stringify(store.design)}`;
@@ -191,6 +198,17 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
     return h('div', { class: 'mc-ck', 'data-checks': '' }, head, ...notes, ...groups);
   }
 
+  // In the stacked layout the badge is sticky in the scrolling area. When the palette strip above it is sticky too (touch
+  // bottom-sheet mode), keep the badge below that strip so it never covers (or steals taps from) the palette tiles.
+  const updateStickyTop = () => {
+    const sb = ctx.dom.sidebar;
+    const h = sb.isConnected && getComputedStyle(sb).position === 'sticky' ? sb.offsetHeight : 0;
+    badge.style.setProperty('--mc-ck-sticky-top', `${h + 12}px`);
+  };
+  const stickyObserver = enabled && typeof ResizeObserver === 'function' ? new ResizeObserver(updateStickyTop) : undefined;
+  stickyObserver?.observe(ctx.dom.sidebar);
+  stickyObserver?.observe(ctx.dom.root); // layout / sheet mode switches follow the container size
+
   const active = enabled || !!options.onAudit;
   if (active) {
     run(true);
@@ -215,7 +233,7 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
     counts: () => countAuditIssues(issues),
     /** Re-label after `setLocale` (messages are localized by auditDesign). */
     relocalize: () => { lastKey = ''; run(); }, // re-render badge text in the new language
-    destroy: () => { destroyed = true; clearTimeout(timer); clearInterval(poll); badge.remove(); },
+    destroy: () => { destroyed = true; clearTimeout(timer); clearInterval(poll); stickyObserver?.disconnect(); badge.remove(); },
   };
 }
 export type Checks = ReturnType<typeof createChecks>;
