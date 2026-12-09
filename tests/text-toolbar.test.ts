@@ -147,6 +147,7 @@ describe('floating text toolbar', () => {
   it('appears for a non-collapsed selection in the text and hides for a caret', async () => {
     mount();
     expect(bar().hidden).toBe(true);
+    expect(host.querySelectorAll('.mc-tt-pop[role="dialog"]')).toHaveLength(0); // hidden popovers are not dialogs
     const el = await selectText();
     expect(bar().hidden).toBe(false);
     expect(bar().getAttribute('role')).toBe('toolbar');
@@ -208,6 +209,8 @@ describe('floating text toolbar', () => {
     key(el, 'k', { ctrlKey: true });
     expect(linkPop().hidden).toBe(false);
     expect(bar().hidden).toBe(true);
+    expect(linkPop().getAttribute('role')).toBe('dialog');
+    expect(linkPop().getAttribute('aria-label')).toBe(en.link);
     const input = q<HTMLInputElement>('.mc-tt-url');
     expect(document.activeElement).toBe(input);
     input.value = 'javascript:alert(1)';
@@ -225,6 +228,7 @@ describe('floating text toolbar', () => {
     q<HTMLInputElement>('.mc-tt-check input').checked = true;
     key(input, 'Enter');
     expect(linkPop().hidden).toBe(true);
+    expect(linkPop().hasAttribute('role')).toBe(false);
     expect(textBlock(id).html).toMatch(/<a href="https:\/\/example\.com" target="_blank"[^>]*>.{4}<\/a>/);
     expect(document.activeElement).toBe(q('[contenteditable="true"]'));
   });
@@ -264,8 +268,11 @@ describe('floating text toolbar', () => {
     expect(e.defaultPrevented).toBe(true);
     expect(bar().hidden).toBe(true);
     expect(q('.mc-block.selected')).not.toBeNull();
-    key(el, 'Escape'); // a second Esc (toolbar closed) deselects as before
-    expect(host.querySelector('.mc-block.selected')).toBeNull();
+    // A second Esc (toolbar closed) is not swallowed by the toolbar: the editor's staged Esc takes over
+    // (leave the text -> the block -> deselect), so the text editor is left one way or the other.
+    key(el, 'Escape');
+    expect(!host.querySelector('.mc-block.selected') || document.activeElement !== el).toBe(true);
+    expect(bar().hidden).toBe(true);
   });
 
   it('Alt+F10 moves focus into the toolbar; arrows / Home / End rove; Esc returns to the text', async () => {
@@ -305,6 +312,7 @@ describe('floating text toolbar', () => {
     expect(el.style.textAlign).toBe('right');
     expect(q('[data-tt="align-right"]').getAttribute('aria-pressed')).toBe('true');
     expect(q('.mc-panel .mc-seg button.on').getAttribute('aria-label')).toBe(en.alignRight);
+    expect(q<HTMLButtonElement>(`.mc-toolbar button[title^="${en.undo}"]`).disabled).toBe(false); // history buttons refreshed
     ed.undo();
     expect(textBlock(id).align).not.toBe('right');
   });
@@ -347,13 +355,22 @@ describe('heading inline editing', () => {
     const h = blocks().find((b) => b.id === id) as { text: string };
     expect(h.text).toBe('New title');
     expect(q<HTMLInputElement>(`.mc-panel [data-heading-text="${id}"]`).value).toBe('New title');
-    expect(key(el, 'Enter').defaultPrevented).toBe(true);
-    const ime = key(el, 'Enter', { isComposing: true } as KeyboardEventInit);
+    // Ctrl+Z while editing the heading keeps the caret in the (re-rendered) heading editor
+    el.focus();
+    key(el, 'z', { ctrlKey: true });
+    const back = q('[data-heading-editable][contenteditable="true"]');
+    expect((blocks().find((b) => b.id === id) as { text: string }).text).not.toBe('New title');
+    expect(document.activeElement).toBe(back);
+    key(back, 'z', { ctrlKey: true, shiftKey: true });
+    expect(document.activeElement).toBe(q('[data-heading-editable][contenteditable="true"]'));
+    const el2 = q('[data-heading-editable][contenteditable="true"]');
+    expect(key(el2, 'Enter').defaultPrevented).toBe(true);
+    const ime = key(el2, 'Enter', { isComposing: true } as KeyboardEventInit);
     expect(ime.defaultPrevented).toBe(false); // Enter confirms the IME candidate
-    el.textContent = '';
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(el.hasAttribute('data-empty')).toBe(true);
-    expect(el.dataset.placeholder).toBe(en.phHeading);
+    el2.textContent = '';
+    el2.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(el2.hasAttribute('data-empty')).toBe(true);
+    expect(el2.dataset.placeholder).toBe(en.phHeading);
     expect(ed.exportHtml()).not.toContain(en.phHeading + '<');
   });
 

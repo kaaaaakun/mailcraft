@@ -175,8 +175,9 @@ async function selectWord(p, n = 0, kind = 'text') {
 // ---------------------------------------------------------------- T4 keyboard only
 {
   const { p, ctx } = await fresh();
-  await p.locator('.mc-block:has([data-editable])').nth(1).click(); // (one click to put us in the canvas; then keyboard only)
-  await p.keyboard.press('Escape'); await tick(p); // deselect: focus stays on the canvas
+  // Start from "nothing selected" without depending on the staged Esc order (text -> block -> deselect): click the gray margin.
+  await p.locator('.mc-canvas-wrap').click({ position: { x: 5, y: 5 } }); await tick(p);
+  check('T4 nothing selected at start', (await p.locator('.mc-block.selected').count()) === 0);
   // Tab into the canvas and select the text block with arrows
   await p.locator('.mc-block:has([data-editable])').nth(1).focus();
   await p.keyboard.press('Enter'); await tick(p); // select
@@ -206,8 +207,9 @@ async function selectWord(p, n = 0, kind = 'text') {
   await p.keyboard.type('https://kb.example'); await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.press('Space');
   await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Shift+Tab'); await p.keyboard.press('Enter'); await tick(p);
   check('T4 keyboard-only link with new tab', /<a href="https:\/\/kb\.example" target="_blank"/.test((await blockById(p, id)).html), (await blockById(p, id)).html.slice(0, 200));
-  await p.keyboard.press('Escape'); await tick(p); // toolbar closes first
+  await p.keyboard.press('Escape'); await tick(p); // toolbar closes first (then the usual Esc order: text -> block -> deselect)
   check('T4 first Esc closes the toolbar, block still selected', !(await barVisible(p)) && (await p.locator('.mc-block.selected').count()) === 1);
+  check('T4 hidden popovers never match [role=dialog]', (await p.locator('.mc-tt-pop[role="dialog"]').count()) === 0);
   await ctx.close();
 }
 

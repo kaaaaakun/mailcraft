@@ -47,6 +47,8 @@ export interface TextToolbarDeps {
   brandColors(): { primary: string; secondary: string; normal: string };
   /** Re-render the right panel (after a block-level change made from the toolbar, e.g. alignment). */
   refreshPanel(): void;
+  /** Refresh the undo / redo buttons after a `render:'none'` change. */
+  syncHistory(): void;
 }
 
 type Mode = 'bar' | 'link' | 'color';
@@ -65,10 +67,15 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
   const { canvas, canvasWrap } = ctx.dom;
 
   const bar = h('div', { class: 'mc-tt', role: 'toolbar', 'aria-orientation': 'horizontal', hidden: true });
-  const linkPop = h('div', { class: 'mc-tt-pop mc-tt-link', role: 'dialog', hidden: true });
-  const colorPop = h('div', { class: 'mc-tt-pop mc-tt-colors', role: 'dialog', hidden: true });
+  // The popovers only carry role="dialog" (and their label) while open, so a hidden one never matches `[role="dialog"]`.
+  const linkPop = h('div', { class: 'mc-tt-pop mc-tt-link', hidden: true });
+  const colorPop = h('div', { class: 'mc-tt-pop mc-tt-colors', hidden: true });
   canvasWrap.append(bar, linkPop, colorPop);
   const floating = [bar, linkPop, colorPop];
+  function hideAll() {
+    floating.forEach((f) => { f.hidden = true; });
+    for (const p of [linkPop, colorPop]) { p.removeAttribute('role'); p.removeAttribute('aria-label'); }
+  }
 
   const items: TextToolbarItem[] = [];
   let activeId: string | null = null;
@@ -112,17 +119,21 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     const el = editable();
     mode = null;
     editingLink = null;
-    floating.forEach((f) => { f.hidden = true; });
+    hideAll();
     if (returnFocus && el) restoreSelection();
   }
 
   function open(m: Mode) {
     if (mode !== m) {
       if (m === 'bar') buildBar();
-      floating.forEach((f) => { f.hidden = true; });
+      const label = m === 'link' ? linkPop.getAttribute('aria-label') : m === 'color' ? colorPop.getAttribute('aria-label') : null;
+      hideAll();
+      if (m !== 'bar' && label) ({ link: linkPop, color: colorPop })[m].setAttribute('aria-label', label);
       mode = m;
     }
-    ({ bar, link: linkPop, color: colorPop })[m].hidden = false;
+    const shown = ({ bar, link: linkPop, color: colorPop })[m];
+    shown.hidden = false;
+    if (m !== 'bar') shown.setAttribute('role', 'dialog');
     refreshStates();
     position();
   }
@@ -292,6 +303,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     if (!id || !el) return;
     store.change((d) => { const loc = findBlock(d, id); if (loc && (loc.block.type === 'text' || loc.block.type === 'heading')) loc.block.align = a; }, { render: 'none', coalesceKey: `align:${id}` });
     el.style.textAlign = a; // the content element carries the block's text-align (same markup as the export)
+    deps.syncHistory();
     deps.refreshPanel();
     refreshStates();
     position();
@@ -305,6 +317,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
       if (!color) return;
       store.change((d) => { const loc = findBlock(d, id); if (loc && loc.block.type === 'heading') loc.block.color = color; }, { render: 'none', coalesceKey: `hcolor:${id}` });
       el.style.color = color;
+      deps.syncHistory();
       deps.refreshPanel();
       return;
     }
