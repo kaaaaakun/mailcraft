@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { blockDefs, blockTypes, getBlockDef } from '../src/core/blocks/registry';
-import { createBlock, createSampleDesign } from '../src/core/defaults';
+import { createBlock } from '../src/core/defaults';
+import { createSampleDesign } from '../src/templates/sample';
 import { designJsonSchema } from '../src/core/schema';
 import { EditorStore } from '../src/core/store';
 import { BLOCK_TYPES, normalizeBlock, validateDesign } from '../src/core/validate';
