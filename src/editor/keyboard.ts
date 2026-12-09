@@ -135,9 +135,15 @@ export function createKeyboard(ctx: EditorCtx, deps: {
       e.preventDefault();
       // Escape steps outward: text editing -> the block itself (still selected, so Ctrl+C / Delete now act on the block) -> deselected.
       const blockEl = editing && el ? el.closest<HTMLElement>('.mc-block') : null;
-      if (blockEl && canvas.contains(blockEl) && isSelected(blockEl.dataset.id!)) { blockEl.focus({ preventScroll: true }); return; }
+      if (blockEl && canvas.contains(blockEl) && isSelected(blockEl.dataset.id!)) {
+        // drop the text selection too, or the next Ctrl+C / X would still copy the selected text (hasTextSelection) instead of the block
+        document.getSelection?.()?.removeAllRanges();
+        blockEl.focus({ preventScroll: true });
+        return;
+      }
       deselect();
-    } else if (key === '?' && !mod && !e.altKey && !isField && !editing) {
+    } else if (key === '?' && !e.metaKey && !(e.ctrlKey && !e.altKey) && !isField && !editing) {
+      // by the produced character, whatever it takes on the layout (Shift+/, AltGr, a dedicated key); Ctrl+Alt = AltGr on Windows
       e.preventDefault();
       help.open();
     } else if (!mod && !e.altKey && (key === 'Delete' || key === 'Backspace')) {

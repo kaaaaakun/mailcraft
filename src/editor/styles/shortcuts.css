@@ -1,14 +1,14 @@
 /* Keyboard shortcuts dialog (shortcuts-help.ts). Colors come from the --mc-* tokens, so light / dark / brand themes apply. */
-.mc-sc-overlay{position:absolute;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,#0b1020 45%,transparent)}
-.mc-sc-dialog{width:min(720px,100%);max-height:calc(100% - 16px);display:flex;flex-direction:column;background:var(--mc-panel);color:var(--mc-text);border:1px solid var(--mc-border);border-radius:calc(var(--mc-radius) + 4px);box-shadow:0 18px 48px rgba(16,24,40,.28);outline:none}
+.mc-sc-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,#0b1020 45%,transparent)}
+.mc-sc-dialog{width:min(720px,100%);max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);display:flex;flex-direction:column;background:var(--mc-panel);color:var(--mc-text);border:1px solid var(--mc-border);border-radius:calc(var(--mc-radius) + 4px);box-shadow:0 18px 48px rgba(16,24,40,.28);outline:none}
 .mc-sc-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px 10px;border-bottom:1px solid var(--mc-border)}
 .mc-sc-head h2{margin:0;font-size:15px;font-weight:600}
 .mc-sc-close{border:0;background:transparent;color:var(--mc-muted);font-size:20px;line-height:1;cursor:pointer;padding:2px 8px;border-radius:6px}
 .mc-sc-close:hover{color:var(--mc-text);background:var(--mc-hover)}
 .mc-sc-close:focus-visible{outline:2px solid var(--mc-focus-ring,var(--mc-accent));outline-offset:1px}
-.mc-sc-body{overflow:auto;padding:8px 16px 4px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 24px}
+.mc-sc-body{overflow:auto;overscroll-behavior:contain;min-height:0;padding:8px 16px 4px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 24px}
 .mc-sc-group h3{margin:10px 0 6px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mc-muted)}
-.mc-sc-group dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center}
+.mc-sc-group dl{margin:0;display:grid;grid-template-columns:minmax(130px,1fr) minmax(0,max-content);gap:6px 12px;align-items:center}
 .mc-sc-group dt{font-size:12.5px}
 .mc-sc-group dd{margin:0;display:flex;align-items:center;gap:4px;justify-content:flex-end;flex-wrap:wrap}
 .mc-sc-combo{display:inline-flex;align-items:center;gap:2px;white-space:nowrap}

@@ -76,6 +76,7 @@ export const ja: Messages = {
   scCut: 'ブロック / 行を切り取り',
   scPaste: '選択の後ろに貼り付け',
   scMoveUpDown: '上 / 下へ移動',
+  scListMove: 'リスト表示で上 / 下へ移動',
   scTextNote: 'テキスト編集中のコピー・切り取り・貼り付けは通常どおり文字に対して働きます。ブロックごとコピーするには先に Esc を押してください。',
   uploadErrType: '{name}: 対応していないファイル形式です。PNG、JPEG、GIF、WebPを使用してください。',
   uploadErrSize: '{name}: 画像が大きすぎます(最大{max})。',

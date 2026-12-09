@@ -391,7 +391,13 @@ describe('editor: other shortcuts', () => {
     qa('.mc-block')[2].click();
     const editable = q('.mc-block.selected [contenteditable="true"]');
     editable.focus();
+    // select some of its text first: Esc must drop it, or Ctrl+C would keep copying the text
+    const r = document.createRange();
+    r.selectNodeContents(editable);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(r);
     key(editable, 'Escape');
+    expect(document.getSelection()!.isCollapsed).toBe(true);
     expect(q('.mc-panel').dataset.view).toBe('props');
     expect(document.activeElement).toBe(q('.mc-block.selected'));
     // now Ctrl+C copies the whole block
@@ -437,6 +443,46 @@ describe('shortcuts help dialog', () => {
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(q('.mc-panel').dataset.view).toBe('props');
     expect(document.activeElement).toBe(sel.isConnected ? sel : q('.mc-block.selected'));
+  });
+
+  it('makes the rest of the editor inert while open and restores it (close and destroy); keeps pre-existing inert', () => {
+    ed = mount();
+    const live = q('.mc-live');
+    live.setAttribute('inert', ''); // the host made it inert itself: must stay inert afterwards
+    q('.mc-root').focus();
+    key(q('.mc-root'), '?');
+    const overlay = q('.mc-sc-overlay');
+    const others = Array.from(q('.mc-root').children).filter((c) => c !== overlay);
+    expect(others.length).toBeGreaterThan(2);
+    expect(others.every((c) => c.hasAttribute('inert'))).toBe(true);
+    expect(overlay.hasAttribute('inert')).toBe(false);
+    key(document.activeElement!, 'Escape');
+    expect(q('.mc-toolbar').hasAttribute('inert')).toBe(false);
+    expect(q('.mc-main').hasAttribute('inert')).toBe(false);
+    expect(live.hasAttribute('inert')).toBe(true);
+    key(q('.mc-root'), '?');
+    const root = q('.mc-root');
+    const toolbar = q('.mc-toolbar');
+    ed.destroy();
+    expect(toolbar.hasAttribute('inert')).toBe(false);
+    void root;
+  });
+
+  it('opens on the produced "?" character whatever the modifiers of the layout (Shift, AltGr = Ctrl+Alt), not on Ctrl+? / Cmd+?', () => {
+    ed = mount();
+    const root = q('.mc-root');
+    root.focus();
+    key(root, '?', { ctrlKey: true, altKey: true }); // AltGr on Windows
+    expect(host.querySelector('.mc-sc-overlay')).not.toBeNull();
+    key(document.activeElement!, 'Escape');
+    key(root, '?', { altKey: true }); // macOS / Linux layouts with Option / AltGr
+    expect(host.querySelector('.mc-sc-overlay')).not.toBeNull();
+    key(document.activeElement!, 'Escape');
+    key(root, '?', { ctrlKey: true });
+    key(root, '?', { metaKey: true });
+    expect(host.querySelector('.mc-sc-overlay')).toBeNull();
+    key(root, '/', { shiftKey: true }); // only the produced character counts
+    expect(host.querySelector('.mc-sc-overlay')).toBeNull();
   });
 
   it('closes on the close button and on a backdrop click; not opened from text fields or while editing', () => {

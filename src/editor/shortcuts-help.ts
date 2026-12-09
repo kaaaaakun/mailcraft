@@ -39,6 +39,7 @@ export const SHORTCUT_GROUPS: { title: MessageKey; items: Shortcut[] }[] = [
     { label: 'duplicate', combos: [['Mod', 'D']] },
     { label: 'delete', combos: [['Del']] },
     { label: 'scMoveUpDown', combos: [['Alt', 'Up'], ['Alt', 'Down']] },
+    { label: 'scListMove', combos: [['Alt', 'Shift', 'Up'], ['Alt', 'Shift', 'Down']] },
   ] },
 ];
 
@@ -53,13 +54,26 @@ export function createShortcutsHelp(ctx: EditorCtx, opts: { mac?: boolean } = {}
   const { root } = ctx.dom;
   let overlay: HTMLElement | null = null;
   let returnTo: HTMLElement | null = null;
+  /** Editor regions made `inert` while the dialog is open (only those that were not inert already), restored on close. */
+  let inerted: HTMLElement[] = [];
 
   const isOpen = () => !!overlay;
+
+  function setBackgroundInert(on: boolean) {
+    if (on) {
+      inerted = Array.from(root.children).filter((c): c is HTMLElement => c instanceof HTMLElement && c !== overlay && !c.hasAttribute('inert'));
+      for (const el of inerted) el.setAttribute('inert', '');
+    } else {
+      for (const el of inerted) el.removeAttribute('inert');
+      inerted = [];
+    }
+  }
 
   function close() {
     if (!overlay) return;
     overlay.remove();
     overlay = null;
+    setBackgroundInert(false);
     const back = returnTo && returnTo.isConnected ? returnTo : root;
     returnTo = null;
     back.focus({ preventScroll: true });
@@ -99,9 +113,10 @@ export function createShortcutsHelp(ctx: EditorCtx, opts: { mac?: boolean } = {}
       }
     });
     root.append(overlay);
+    setBackgroundInert(true); // the rest of the editor is unreachable by pointer, Tab and assistive tech
     closeBtn.focus();
   }
 
-  return { open, close, isOpen, destroy: () => { overlay?.remove(); overlay = null; } };
+  return { open, close, isOpen, destroy: () => { overlay?.remove(); overlay = null; setBackgroundInert(false); returnTo = null; } };
 }
 export type ShortcutsHelp = ReturnType<typeof createShortcutsHelp>;

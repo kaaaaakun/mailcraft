@@ -80,6 +80,7 @@ export const en = {
   scCut: 'Cut block or row',
   scPaste: 'Paste after the selection',
   scMoveUpDown: 'Move up / down',
+  scListMove: 'Move up / down in the list view',
   scTextNote: 'While you edit text, copy, cut and paste work on the text as usual. Press Esc first to copy the whole block.',
   // image upload
   uploadErrType: '{name}: unsupported file type. Use PNG, JPEG, GIF or WebP.',

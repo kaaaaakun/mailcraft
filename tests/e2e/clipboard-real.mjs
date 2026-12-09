@@ -124,7 +124,10 @@ async function selectBlock(p, n) {
   check('2 Ctrl+V while editing inserts text, never a block', (await counts(p)).blocks === c0.blocks);
   await p.keyboard.press('Control+z'); await tickle(p);
   await p.locator('.mc-block').nth(2).click(); await tickle(p);
+  await p.keyboard.press('Control+a'); await tickle(p); // a real text selection inside the editable
+  check('2 text is selected before Esc', await p.evaluate(() => !document.getSelection().isCollapsed));
   await p.keyboard.press('Escape'); await tickle(p);
+  check('2 Esc clears the text selection', await p.evaluate(() => document.getSelection().isCollapsed || !document.getSelection().toString().trim()));
   check('2 Esc while editing keeps the block selected and focuses it', (await activeDesc(p)).startsWith('DIV.mc-block') && await p.evaluate(() => document.querySelector('.mc-panel').dataset.view) === 'props', await activeDesc(p));
   await p.keyboard.press('Control+c'); await tickle(p);
   check('2 ...then Ctrl+C copies the whole text block', JSON.parse(await readClip(p)).data?.type === 'text');
@@ -212,6 +215,8 @@ for (const [mode, mac] of [['light', false], ['dark', false], ['light', true]]) 
   check(`5 [${mode}${mac ? ' mac' : ''}] aria-modal + labelled`, await dlg.evaluate((d) => d.getAttribute('aria-modal') === 'true' && !!document.getElementById(d.getAttribute('aria-labelledby'))?.textContent));
   const kbds = await p.evaluate(() => Array.from(document.querySelectorAll('.mc-sc-dialog kbd')).map((k) => k.textContent));
   check(`5 [${mode}${mac ? ' mac' : ''}] OS key labels`, mac ? kbds.includes('⌘') && !kbds.includes('Ctrl') : kbds.includes('Ctrl') && !kbds.includes('⌘'), kbds.slice(0, 6));
+  check(`5 [${mode}${mac ? ' mac' : ''}] background inert`, await p.evaluate(() => { const o = document.querySelector('.mc-sc-overlay'); return Array.from(o.parentElement.children).filter((c) => c !== o).every((c) => c.inert); }));
+  check(`5 [${mode}${mac ? ' mac' : ''}] list-view move listed`, kbds.filter((k) => k === (mac ? '⇧' : 'Shift')).length >= 4);
   check(`5 [${mode}${mac ? ' mac' : ''}] focus inside the dialog`, await p.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')));
   for (let i = 0; i < 3; i++) await p.keyboard.press('Tab');
   await p.keyboard.press('Shift+Tab');
@@ -220,7 +225,19 @@ for (const [mode, mac] of [['light', false], ['dark', false], ['light', true]]) 
   check(`5 [${mode}${mac ? ' mac' : ''}] dialog fits the viewport`, overflow);
   await p.screenshot({ path: `${SHOTS}/shortcuts-${mode}${mac ? '-mac' : ''}.png` });
   await p.keyboard.press('Escape'); await tickle(p);
+  check(`5 [${mode}${mac ? ' mac' : ''}] inert removed after close`, await p.evaluate(() => !document.querySelector('.mc-root [inert]')));
   check(`5 [${mode}${mac ? ' mac' : ''}] Esc closes; selection kept; focus restored`, !(await dlg.count()) && await p.evaluate(() => document.querySelector('.mc-panel').dataset.view) === 'props' && (await activeDesc(p)) === before, await activeDesc(p));
+  await ctx.close();
+}
+// short viewport: the dialog stays within the viewport (position fixed) and its body scrolls
+{
+  const ctx = await newCtx({ vp: { width: 1000, height: 420 } });
+  const p = await open(ctx);
+  await p.evaluate(() => window.scrollTo(0, 200));
+  await p.locator('.mc-root').focus();
+  await p.keyboard.press('Shift+Slash'); await tickle(p);
+  const r = await p.evaluate(() => { const d = document.querySelector('.mc-sc-dialog').getBoundingClientRect(); const b = document.querySelector('.mc-sc-body'); return { top: d.top, bottom: d.bottom, h: innerHeight, scrolls: b.scrollHeight > b.clientHeight }; });
+  check('5 [420px tall] dialog within the viewport, body scrolls', r.top >= 0 && r.bottom <= r.h && r.scrolls, r);
   await ctx.close();
 }
 // narrow viewport + Japanese
