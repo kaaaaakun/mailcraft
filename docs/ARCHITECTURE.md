@@ -48,6 +48,7 @@ Design
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
 | `src/core/sanitize-html.ts` | DOM 非依存の allow-list HTML サニタイザ `sanitizeHtml(html, 'rich' \| 'html')`。トークナイズして allow-list のタグ・属性・CSS だけを再シリアライズする。属性値の文字参照は HTML 仕様どおりに decode してから検証する(`&num=20` のような `;` なしの参照は decode しない)。`rich` は text ブロック用、`html` は Custom HTML ブロック用(table 等も保持)。html ブロックで除去されるもの(MSO 条件コメント、`<style>`、`class`/`id`、`cid:` や相対 URL、`*\|UNSUB\|*` 形式のマージタグ等)は README の Security notes を参照 |
 | `src/core/sanitize.ts` | `sanitizeRichText`(エディタ canvas 用の公開名)。中身は `sanitizeHtml` への委譲で DOM 非依存。canvas と export は同じ実装を通る |
+| `src/core/audit.ts` / `audit-messages.ts` / `contrast.ts` | `auditDesign`: 送信前チェック(alt 不足・空リンク・プリヘッダー・102KB・配信停止リンク・WCAG コントラスト・ダークモードの色など)。メッセージは en / ja。`contrast.ts` は DOM 非依存の色パースと WCAG コントラスト比 |
 | `src/core/validate.ts` | `validateDesign` / `normalizeDesign`。部分的・不正な JSON を既定値補完・clamp・allow-list で正規化する(throw しない)。`renderHtml` / `createEditor({design})` / `loadDesign` が通す |
 | `src/core/schema.ts` | `designJsonSchema`(JSON Schema draft 2020-12。範囲は `validate.ts` の `LIMITS` と共通) |
 | `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
@@ -166,6 +167,23 @@ Design
 - **`accent` の後方互換**: `brand` 未使用時の `accent` は従来どおり `--mc-accent` にそのまま書きます(ダークでも明るくしない)。`steelblue` / `oklch()` / `var(--x)` / `#rrggbbaa`(アルファ付きのまま)も従来どおり効きます。`parseColor` で読める形式なら派生トークン(hover / active / focus-ring / AA の accentContrast)も作り、読めない形式なら派生だけ省いて CSS の `color-mix()` フォールバックに任せ、`warnings` に `accentNotDerived` を出します。
 - **入力の検証**: `brand.*` は `parseColor` で検証し、不正値は無視して前の値を保持します(例外は投げません)。素通しする `accent` は `isSafeCssColor`(`;` `{` `}` `<` `>` バックスラッシュ・制御文字を拒否し、ブラウザでは `CSS.supports('color', v)` も要求)を通ったものだけで、書き込みは常に `style.setProperty` 経由です。拒否した値は `deriveTheme` が `invalidColor` として報告し、`mergeThemeInput` は前の値を保持します。`setTheme` / `createEditor` は `mergeThemeInput` を通ります。`{ mode: undefined }` は mode を消して light プリセットに戻します。
 - 既知の未対応: hover/active/disabled のトークンは用意しましたが、コンポーネントの CSS はまだ多くが参照していません(CSS は別作業の担当範囲のため)。
+
+## 送信前チェック (`auditDesign`) ✅
+
+```
+design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリヘッダー / サイズ(renderHtmlWithReport)/ 配信停止リンク / 画像だけ / ダーク色が使われない
+                           └─ ブロックごと(行 → 列 → ブロックの順)
+                                 text・html : sanitizeHtml した結果の <a> を見る(空・#・http・「こちら」)、初期文言、WCAG コントラスト、ダーク時のコントラスト
+                                 heading    : 空・初期文言・コントラスト(太字 19px 以上は大きい文字扱いで 3:1)
+                                 button     : リンク無し・http・文言・ラベルとボタン背景のコントラスト(ダーク時も)
+                                 image      : src 不正・alt・data URL・サイズ・http
+─▶ AuditIssue[] { severity, code, message(en/ja), path, rowId, columnId, blockId, params }
+```
+
+- 背景色の決め方: 行の背景 → 本文の背景 → ページの背景 の順に重ね(半透明は合成)、その上の文字色と比べる。ダーク時は `body.dark` / `row.dark` / ブロックの `dark` を使い、書き出しと同じ条件(`colorScheme` が `auto` なら `body.dark` に背景色があるときだけ)で有効になる。
+- `path` は `normalizeDesign` 後のデザインでの位置。エディタが作ったデザインならそのまま一致するので、UI は `blockId` で該当ブロックを選択できる。
+- エディタ UI(件数バッジ・クリックで選択)は別 PR(プレビュー担当)で載せる。コアは DOM 非依存。
+- 限界: リッチテキスト内の `<span style="color">` の色、リモート画像の実サイズ、リンク先の存在は確認しない(ヒューリスティック)。
 
 ## 多言語 (i18n)
 

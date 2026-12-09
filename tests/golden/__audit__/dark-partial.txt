@@ -1,0 +1,4 @@
+warning preheader-missing      body.preheader  No preheader. Inboxes will show the first text of the email as the preview instead.
+warning unsubscribe-missing    (email)  No unsubscribe link found. Marketing emails need one (and Gmail / Yahoo bulk-sender rules require it).
+info    dark-ignored           rows[0]  Dark-mode colors are set here but are not used: the body has no dark background (color scheme "light").
+info    link-text-generic      rows[0].columns[0].blocks[1]  Link text "link" does not say where it goes; describe the destination.

@@ -1,0 +1,4 @@
+warning preheader-missing      body.preheader  No preheader. Inboxes will show the first text of the email as the preview instead.
+warning unsubscribe-missing    (email)  No unsubscribe link found. Marketing emails need one (and Gmail / Yahoo bulk-sender rules require it).
+warning all-images             (email)  The email is almost only images. It is unreadable with images off and more likely to be filtered as spam.
+error   image-src-missing      rows[0].columns[0].blocks[3]  The image has no valid source; it will not appear in the email.

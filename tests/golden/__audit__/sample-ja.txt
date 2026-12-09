@@ -1,0 +1,3 @@
+warning link-empty             rows[5].columns[0].blocks[1]  リンク「配信停止」にリンク先がありません(href: #)。
+info    font-small             rows[5].columns[0].blocks[1]  文字サイズ 12px はスマートフォンで読みにくいです(14px 以上を推奨)。
+warning contrast-low           rows[5].columns[0].blocks[1]  文字色 #9ca3af と背景 #ffffff のコントラストが低すぎます(2.53:1、必要なのは 4.5:1)。

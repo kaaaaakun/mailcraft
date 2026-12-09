@@ -1,0 +1,3 @@
+warning preheader-missing      body.preheader  No preheader. Inboxes will show the first text of the email as the preview instead.
+warning unsubscribe-missing    (email)  No unsubscribe link found. Marketing emails need one (and Gmail / Yahoo bulk-sender rules require it).
+error   button-link-missing    rows[0].columns[0].blocks[3]  The button has no link.

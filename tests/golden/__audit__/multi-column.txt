@@ -1,0 +1,4 @@
+warning preheader-missing      body.preheader  No preheader. Inboxes will show the first text of the email as the preview instead.
+warning unsubscribe-missing    (email)  No unsubscribe link found. Marketing emails need one (and Gmail / Yahoo bulk-sender rules require it).
+info    link-text-generic      rows[3].columns[1].blocks[0]  Link text "Go" does not say where it goes; describe the destination.
+warning contrast-low           rows[3].columns[1].blocks[0]  Low contrast between text #ffffff and background #16a34a (3.29:1, needs 4.5:1).
