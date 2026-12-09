@@ -13,6 +13,7 @@
 | 🚧 着手中(別エージェント) | **Phase 2 グループ A**: 0-6 split-render → 2-1 golden → 2-2 export-outlook → 2-5 export-dark-mode → 2-6 export-options(`src/core/render*` を所有) |
 | 🚧 着手中(別エージェント) | **埋め込み SDK** `feat/embed-sdk`(Unlayer 互換の初期化・iframe 埋め込み・postMessage ブリッジ)。§5 Phase 7 の 7-0 |
 | 🔄 PR 作成済み | **0-3 split-editor + 0-5 split-styles**(`refactor/split-editor`。1 本にまとめた。分割後のファイル一覧は ARCHITECTURE.md「エディタのモジュール構成」) |
+| 🔄 PR 作成済み | **1-6 list-view**(`feat/list-view`。左サイドバーの「リスト表示」タブ + キャンバス下のパンくず) |
 | 🔄 PR 作成済み | **1-7 clipboard-shortcuts**(`feat/clipboard-shortcuts`。ブロック / 行のコピー・切り取り・貼り付け、`Ctrl/Cmd+D`、Esc の段階的な解除、`?` のショートカット一覧) |
 | ⏳ 未着手 | 上記以外 |
 

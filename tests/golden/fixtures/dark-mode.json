@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "body": { "backgroundColor": "#eef0f3", "contentBackgroundColor": "#ffffff", "contentWidth": 600, "fontFamily": "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif", "preheader": "Dark mode test",
+    "dark": { "backgroundColor": "#0b0f17", "contentBackgroundColor": "#161b26" } },
+  "rows": [
+    { "id": "r_hero", "ratios": [1], "backgroundColor": "#24345c", "padding": { "top": 28, "right": 20, "bottom": 28, "left": 20 }, "stackOnMobile": true,
+      "dark": { "backgroundColor": "#0f1a33" },
+      "columns": [ { "id": "c_hero", "blocks": [
+        { "id": "b_h", "type": "heading", "text": "Dark mode ready", "level": 1, "fontSize": 30, "color": "#ffffff", "align": "center", "padding": { "top": 6, "right": 20, "bottom": 6, "left": 20 } },
+        { "id": "b_t", "type": "text", "html": "<p style=\"margin:0\">Colors switch with prefers-color-scheme.</p>", "color": "#d6def5", "fontSize": 16, "lineHeight": 1.6, "align": "center", "padding": { "top": 6, "right": 20, "bottom": 6, "left": 20 } },
+        { "id": "b_b", "type": "button", "text": "Open", "href": "https://example.com/", "backgroundColor": "#ffffff", "color": "#24345c", "borderRadius": 24, "fontSize": 16, "innerPaddingY": 12, "innerPaddingX": 28, "align": "center", "padding": { "top": 10, "right": 20, "bottom": 10, "left": 20 },
+          "dark": { "backgroundColor": "#8ab4ff", "color": "#0b0f17" } }
+      ] } ] },
+    { "id": "r_body", "ratios": [1, 1], "backgroundColor": "", "padding": { "top": 16, "right": 10, "bottom": 16, "left": 10 }, "stackOnMobile": true,
+      "columns": [
+        { "id": "c_a", "blocks": [
+          { "id": "b_ah", "type": "heading", "text": "With dark colors", "level": 3, "fontSize": 18, "color": "#111827", "align": "left", "padding": { "top": 6, "right": 10, "bottom": 4, "left": 10 }, "dark": { "color": "#f3f4f6" } },
+          { "id": "b_at", "type": "text", "html": "<p style=\"margin:0\">This text turns light in dark mode.</p>", "color": "#374151", "fontSize": 14, "lineHeight": 1.6, "align": "left", "padding": { "top": 0, "right": 10, "bottom": 6, "left": 10 }, "dark": { "color": "#cbd5e1" } }
+        ] },
+        { "id": "c_b", "blocks": [
+          { "id": "b_bh", "type": "heading", "text": "Without", "level": 3, "fontSize": 18, "color": "#111827", "align": "left", "padding": { "top": 6, "right": 10, "bottom": 4, "left": 10 } },
+          { "id": "b_bt", "type": "text", "html": "<p style=\"margin:0\">No dark color set: the client decides.</p>", "color": "#374151", "fontSize": 14, "lineHeight": 1.6, "align": "left", "padding": { "top": 0, "right": 10, "bottom": 6, "left": 10 } }
+        ] }
+      ] },
+    { "id": "r_foot", "ratios": [1], "backgroundColor": "", "padding": { "top": 0, "right": 10, "bottom": 20, "left": 10 }, "stackOnMobile": true,
+      "columns": [ { "id": "c_f", "blocks": [
+        { "id": "b_d", "type": "divider", "color": "#e5e7eb", "thickness": 1, "padding": { "top": 10, "right": 10, "bottom": 10, "left": 10 }, "dark": { "color": "#334155" } },
+        { "id": "b_f", "type": "text", "html": "<p style=\"margin:0\">Footer</p>", "color": "#9ca3af", "fontSize": 12, "lineHeight": 1.6, "align": "center", "padding": { "top": 0, "right": 10, "bottom": 0, "left": 10 }, "dark": { "color": "#94a3b8" } }
+      ] } ] }
+  ]
+}

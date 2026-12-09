@@ -1,21 +1,56 @@
 import { esc } from '../safe.js';
 import type { Design, Row } from '../types.js';
 import { renderNormalizedBlock } from './blocks/index.js';
+import { classAttr, type DarkSink } from './dark.js';
+import { MSO_FONT_CLASS, msoOnly } from './mso.js';
 import { paddingCss, pct } from './shared.js';
 
-/** One `<tr>` of the content table: a nested table with one `<td class="mc-col">` per column. */
-export function renderRow(row: Row, d: Design, trustedHtml: boolean): string {
+const TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
+
+/**
+ * One `<tr>` of the content table.
+ *
+ * - `stackOnMobile: true` (default): "hybrid" columns. Each column is an `inline-block` `<div>` with a pixel
+ *   `max-width`, so it sits side by side on desktop and wraps on narrow screens even where `@media` is not supported
+ *   (Gmail app with non-Google accounts, ...). The `@media` rule in the head makes wrapped columns full width.
+ *   Outlook (Word engine) does not know `inline-block` / `max-width`, so it gets an invisible "ghost" table with
+ *   fixed-width cells around the divs (`<!--[if mso]>`).
+ * - `stackOnMobile: false`: a plain table with percentage cells (never stacks; works everywhere incl. Outlook).
+ */
+export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkSink): string {
   const total = row.ratios.reduce((a, b) => a + b, 0) || 1;
+  const inner = Math.max(1, d.body.contentWidth - row.padding.left - row.padding.right);
+  const font = d.body.fontFamily;
+  const colPx = row.ratios.map((r) => Math.max(1, Math.floor((inner * r) / total)));
+
+  const colTable = (ci: number) => {
+    const blocks = row.columns[ci].blocks
+      .map((b) => {
+        const width = Math.max(1, colPx[ci] - b.padding.left - b.padding.right);
+        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};">${renderNormalizedBlock(b, trustedHtml, { width, fontFamily: font, dark })}</td></tr>`;
+      })
+      .join('');
+    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${blocks || `<tr><td style="font-size:0;line-height:0;">&nbsp;</td></tr>`}</table>`;
+  };
+
+  const bgAttr = classAttr(dark.add({ backgroundColor: row.dark?.backgroundColor })) + (row.backgroundColor ? ` bgcolor="${esc(row.backgroundColor)}"` : '');
+  const bgCss = row.backgroundColor ? `background-color:${esc(row.backgroundColor)};` : '';
+
+  if (!row.stackOnMobile) {
+    const cols = row.columns
+      .map((_, i) => {
+        const w = pct((row.ratios[i] / total) * 100);
+        return `<td width="${w}%" valign="top" style="width:${w}%;vertical-align:top;">${colTable(i)}</td>`;
+      })
+      .join('');
+    return `<tr><td${bgAttr} style="${bgCss}padding:${paddingCss(row.padding)};"><table ${TABLE} width="100%"><tr>${cols}</tr></table></td></tr>`;
+  }
+
   const cols = row.columns
-    .map((col, i) => {
-      const w = pct((row.ratios[i] / total) * 100);
-      const blocks = col.blocks
-        .map((b) => `<tr><td style="padding:${paddingCss(b.padding)};font-family:${esc(d.body.fontFamily)};">${renderNormalizedBlock(b, trustedHtml)}</td></tr>`)
-        .join('');
-      const inner = blocks || `<tr><td style="font-size:0;line-height:0;">&nbsp;</td></tr>`;
-      return `<td class="${row.stackOnMobile ? 'mc-col' : ''}" width="${w}%" valign="top" style="width:${w}%;vertical-align:top;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${inner}</table></td>`;
+    .map((_, i) => {
+      const ghost = i === 0 ? msoOnly(`<table ${TABLE} width="${inner}"><tr><td width="${colPx[i]}" valign="top" style="width:${colPx[i]}px;">`) : msoOnly(`</td><td width="${colPx[i]}" valign="top" style="width:${colPx[i]}px;">`);
+      return `${ghost}<div class="mc-col" style="display:inline-block;width:100%;max-width:${colPx[i]}px;vertical-align:top;font-size:16px;">${colTable(i)}</div>`;
     })
     .join('');
-  const bg = row.backgroundColor ? ` bgcolor="${esc(row.backgroundColor)}" style="background-color:${esc(row.backgroundColor)};padding:${paddingCss(row.padding)};"` : ` style="padding:${paddingCss(row.padding)};"`;
-  return `<tr><td${bg}><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${cols}</tr></table></td></tr>`;
+  return `<tr><td${bgAttr} style="${bgCss}padding:${paddingCss(row.padding)};font-size:0;">${cols}${msoOnly('</td></tr></table>')}</td></tr>`;
 }
