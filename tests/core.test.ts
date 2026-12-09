@@ -12,15 +12,21 @@ describe('renderHtml', () => {
     expect(html).toContain('<title>T</title>');
     expect(html).toContain('role="presentation"');
     expect(html).toContain('autumn collection');
-    expect(html).toContain('width="33.33%"'); // 1:1:1 row
+    expect(html).toContain('max-width:192px'); // 1:1:1 row: (600 - 2*12 padding) / 3, hybrid column
   });
 
   it('computes column widths from ratios', () => {
     const d = createDesign();
-    d.rows.push(createRow([1, 2]));
+    const r = createRow([1, 2]);
+    d.rows.push(r);
     const html = renderHtml(d);
-    expect(html).toContain('width="33.33%"');
-    expect(html).toContain('width="66.67%"');
+    expect(html).toContain('max-width:200px');
+    expect(html).toContain('max-width:400px');
+    expect(html).toContain('<td width="200" valign="top" style="width:200px;">'); // Outlook ghost cell
+    r.stackOnMobile = false;
+    const fixed = renderHtml(d);
+    expect(fixed).toContain('width="33.33%"');
+    expect(fixed).toContain('width="66.67%"');
   });
 
   it('escapes user text and blocks unsafe URLs', () => {

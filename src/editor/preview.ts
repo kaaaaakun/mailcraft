@@ -39,8 +39,16 @@ export function formatKB(bytes: number): string {
   return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
 }
 
-/** Does the email carry its own dark-mode CSS? */
-export const hasDarkStyles = (html: string) => /prefers-color-scheme\s*:\s*dark/i.test(html);
+/** Parse into an inert document (DOMParser: no scripts run, no resources load). */
+const parseInert = (html: string) => new DOMParser().parseFromString(html, 'text/html');
+const DARK_RE = /\(\s*prefers-color-scheme\s*:\s*dark\s*\)/gi;
+const LIGHT_RE = /\(\s*prefers-color-scheme\s*:\s*light\s*\)/gi;
+const styleEls = (doc: Document) => Array.from(doc.querySelectorAll('style'));
+
+/** Does the email carry its own dark-mode CSS? Only `<style>` contents count (not body text that mentions it). */
+export function hasDarkStyles(html: string): boolean {
+  return styleEls(parseInert(html)).some((s) => { DARK_RE.lastIndex = 0; return DARK_RE.test(s.textContent ?? ''); });
+}
 
 /** Content-Security-Policy of the previewed copy: images (any scheme an email uses) and inline styles only. */
 export const PREVIEW_CSP = "default-src 'none'; img-src http: https: data: blob: cid:; style-src 'unsafe-inline'; form-action 'none'";
@@ -55,39 +63,43 @@ const INVERT_CSS =
   `img,video,picture,svg,[background],[style*="background-image"]{filter:invert(1) hue-rotate(180deg)!important}`;
 
 /**
- * The document put into the preview iframe: a copy of the exported HTML with the CSP / link guard (and, in dark mode, the
- * dark-mode simulation) injected right after `<head>`. The exported HTML itself is never modified.
- *  - dark + the email has `prefers-color-scheme: dark` rules: those rules are switched on (the media condition is rewritten to
- *    always match, light-only rules are switched off) and `color-scheme: dark` is declared.
+ * The document put into the preview iframe: a copy of the exported HTML, parsed into an inert document, changed there and
+ * re-serialized (so odd attribute values such as `title="a>b"` cannot confuse it). The exported HTML itself is never modified.
+ *  - Injected first in `<head>`: CSP meta, `no-referrer`, `<base target="_blank">`.
+ *  - Links (`a`, `area`) lose `target`, so the base target applies and a click is a popup the sandbox blocks instead of
+ *    `target="_self"` navigating the preview frame. `<meta http-equiv="refresh">` is removed.
+ *  - dark + the email has `prefers-color-scheme: dark` rules (in `<style>` only): those rules are switched on (the media
+ *    condition is rewritten to always match, light-only rules are switched off) and `color-scheme: dark` is declared.
  *  - dark + no such rules: forced color inversion (see INVERT_CSS).
  */
 export function buildPreviewDoc(html: string, opts: { dark?: boolean } = {}): string {
-  let doc = neutralizeNavigation(html);
-  let inject = `<meta ${MARK} http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"><meta ${MARK} name="referrer" content="no-referrer"><base ${MARK} target="_blank">`;
+  const doc = parseInert(html);
+  doc.querySelectorAll('a[target], area[target]').forEach((a) => a.removeAttribute('target'));
+  doc.querySelectorAll('meta[http-equiv]').forEach((m) => { if (m.getAttribute('http-equiv')!.trim().toLowerCase() === 'refresh') m.remove(); });
+  const add = (tag: string, attrs: Record<string, string>, text?: string) => {
+    const el = doc.createElement(tag);
+    el.setAttribute(MARK, '');
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    if (text) el.textContent = text;
+    return el;
+  };
+  const inject = [
+    add('meta', { 'http-equiv': 'Content-Security-Policy', content: PREVIEW_CSP }),
+    add('meta', { name: 'referrer', content: 'no-referrer' }),
+    add('base', { target: '_blank' }),
+  ];
   if (opts.dark) {
-    if (hasDarkStyles(doc)) {
-      doc = doc
-        .replace(/\(\s*prefers-color-scheme\s*:\s*dark\s*\)/gi, '(min-width:0px)')
-        .replace(/\(\s*prefers-color-scheme\s*:\s*light\s*\)/gi, '(max-width:0px)');
-      inject += `<meta ${MARK} name="color-scheme" content="dark"><style ${MARK}>:root{color-scheme:dark}</style>`;
+    const styles = styleEls(doc).filter((s) => { DARK_RE.lastIndex = 0; return DARK_RE.test(s.textContent ?? ''); });
+    if (styles.length) {
+      for (const s of styleEls(doc)) s.textContent = (s.textContent ?? '').replace(DARK_RE, '(min-width:0px)').replace(LIGHT_RE, '(max-width:0px)');
+      inject.push(add('meta', { name: 'color-scheme', content: 'dark' }), add('style', {}, ':root{color-scheme:dark}'));
     } else {
-      inject += `<style ${MARK}>${INVERT_CSS}</style>`;
+      inject.push(add('style', {}, INVERT_CSS));
     }
   }
-  const head = /<head(\s[^>]*)?>/i.exec(doc);
-  if (head) return doc.slice(0, head.index + head[0].length) + inject + doc.slice(head.index + head[0].length);
-  const dt = /^\s*<!doctype[^>]*>/i.exec(doc);
-  return dt ? dt[0] + inject + doc.slice(dt[0].length) : inject + doc;
-}
-
-/**
- * Links keep their href but lose `target` (so the injected `<base target="_blank">` applies and a click is a popup the
- * sandbox blocks, instead of `target="_self"` navigating the preview frame), and `<meta http-equiv="refresh">` is disarmed.
- */
-function neutralizeNavigation(html: string): string {
-  return html
-    .replace(/<(a|area)\b[^>]*>/gi, (tag) => tag.replace(/\starget\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, ''))
-    .replace(/http-equiv\s*=\s*(["']?)refresh\1/gi, 'data-mc-preview-removed="refresh"');
+  doc.head.prepend(...inject);
+  const dt = doc.doctype ? `<!DOCTYPE ${doc.doctype.name}>\n` : '';
+  return dt + doc.documentElement.outerHTML;
 }
 
 /**
@@ -115,7 +127,7 @@ function loadPrefs(): Partial<PreviewPrefs> {
     const v = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
     if (!v || typeof v !== 'object') return {};
     return {
-      device: v.device in PREVIEW_DEVICES ? v.device : undefined,
+      device: typeof v.device === 'string' && Object.hasOwn(PREVIEW_DEVICES, v.device) ? (v.device as PreviewDeviceId) : undefined,
       landscape: typeof v.landscape === 'boolean' ? v.landscape : undefined,
       dark: typeof v.dark === 'boolean' ? v.dark : undefined,
     };
@@ -354,8 +366,11 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
     destroy: () => {
       document.removeEventListener('focusin', onFocusIn, true);
       for (const c of inerted) c.inert = false;
+      inerted = [];
       el?.remove();
       el = null;
+      opener = null;
+      root.classList.remove('mc-pv-open');
     },
   };
 }

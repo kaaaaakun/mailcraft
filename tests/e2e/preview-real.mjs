@@ -76,9 +76,10 @@ const open = async (p) => { await p.click('[data-action="preview"]'); await p.wa
   const { p, ctx } = await fresh();
   await open(p);
   const cols = async () => (await pvFrame(p)).evaluate(() => {
-    // the first row with several columns (sample: 3 feature columns, stackOnMobile)
-    const row = Array.from(document.querySelectorAll('tr')).find((tr) => tr.querySelectorAll(':scope > td.mc-col').length > 1);
-    const tds = Array.from(row.querySelectorAll(':scope > td.mc-col')).map((td) => td.getBoundingClientRect());
+    // the first row with several columns (sample: 3 feature columns, stackOnMobile). Columns are `.mc-col` siblings
+    // (hybrid inline-block <div>s since the Outlook export change; any element type is accepted here)
+    const parent = Array.from(document.querySelectorAll('.mc-col')).map((c) => c.parentElement).find((p) => p.querySelectorAll(':scope > .mc-col').length > 1);
+    const tds = Array.from(parent.querySelectorAll(':scope > .mc-col')).map((td) => td.getBoundingClientRect());
     return { n: tds.length, xs: tds.map((r) => Math.round(r.x)), ys: tds.map((r) => Math.round(r.y)), vw: innerWidth };
   });
   const d = await cols();

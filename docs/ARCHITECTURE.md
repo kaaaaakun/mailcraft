@@ -38,7 +38,10 @@ Design
 | `src/core/ops.ts` | 移動・複製・削除などの純粋関数(テスト容易) |
 | `src/core/render.ts` | 書き出しの公開窓口(re-export のみ)。実装は `src/core/render/*` |
 | `src/core/render/document.ts` | `renderHtml`: JSON → メール HTML(DOM 不要、Node でも動く)。doctype・`<head>`・外枠テーブル。入力は `normalizeDesign` を通し、text ブロックは常に、Custom HTML ブロックは既定でサニタイズする(`renderHtml(d, { trustedHtml: true })` のときだけ html ブロックを素通し) |
-| `src/core/render/row.ts` | 1 行(列のテーブル)の HTML |
+| `src/core/render/row.ts` | 1 行の HTML。`stackOnMobile` の行は hybrid 列(inline-block の div + Outlook 用ゴーストテーブル)、そうでない行は % 幅の table |
+| `src/core/render/dark.ts` | ダークモード: `dark` 色を持つ要素に生成クラス `mc-dkN` を付け、`<head>` に `@media (prefers-color-scheme:dark)` と `[data-ogsc]`/`[data-ogsb]` の上書きを出す |
+| `src/core/render/report.ts` | `renderHtmlWithReport`: HTML + バイト数 + 警告(Gmail の 102KB クリップ) |
+| `src/core/render/mso.ts` | Outlook(Word エンジン)用の部品: `msoOnly` / `notMso` 条件コメント、`<head>` の `OfficeDocumentSettings`、VML 用の色変換、ボタン幅の見積もり |
 | `src/core/render/block.ts` / `render/blocks/*.ts` | `renderBlockContent`(キャンバスと書き出しで共通)と、ブロック種ごとの HTML(1 種 1 ファイル) |
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式) |
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
@@ -57,7 +60,9 @@ Design
 | `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボードで共用 |
 | `src/editor/toolbar.ts` | 上部バー(undo/redo、編集キャンバスのデスクトップ/モバイル幅の切替、プレビューを開くボタン) |
 | `src/editor/preview.ts` | プレビューダイアログ(1-5)。**書き出し HTML** を sandbox 付き iframe に表示。端末プリセット・回転・ダーク表示シミュレーション・受信箱の見え方・HTML サイズ(102KB 警告)。純関数(`buildPreviewDoc` / `htmlBytes` / `sizeLevel` / `inboxInfo`)は再利用可。詳細は「プレビュー」 |
-| `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs)/ 追加タイル(ブロック・行レイアウト) |
+| `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs: コンテンツ / 行 / リスト表示)/ 追加タイル(ブロック・行レイアウト) |
+| `src/editor/list-view.ts` | リスト表示(行 → 列 → ブロックの WAI-ARIA tree)。名前は `DOMParser` の不活性文書で平文化して `textContent` で描画。キャンバスとの選択同期、キーボード操作、ツリー内 D&D(`core/ops` の `moveBlock` / `moveRow`、`actions.moveItem`) |
+| `src/editor/statusbar.ts` | キャンバス下のステータスバー(選択位置のパンくず `Body › Row n › Column n › Block`) |
 | `src/editor/text-edit.ts` | テキストブロックの contenteditable → design への同期、安全な貼り付け |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`imageUploader` / data URL、アップロード中の表示)。検証の純関数は `upload.ts` |
 | `src/editor/notices.ts` | スクリーンリーダー向けの読み上げ(`.mc-live`)とエラー通知 |
@@ -68,7 +73,7 @@ Design
 | `src/editor/color.ts` | 色のパース・WCAG コントラスト・OKLCH 計算(ブランドカラー導出用の純関数) |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `preview` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `preview` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
 ## エディタのモジュール構成
@@ -80,15 +85,16 @@ Design
                          editor.ts  (createEditor: 骨組み + 組み立て + 公開 API + 右パネルの差し替え)
                              │ ctx = { store, options, dom, state, i18n, t }   ← context.ts
    ┌──────────────┬──────────┼───────────┬──────────────┬───────────────┬──────────────────┐
- toolbar.ts    sidebar.ts  canvas.ts    keyboard.ts   layout-controller  notices.ts
- (上部バー)     └ palette.ts  ├ chrome.ts (浮動ツールバー)  (document keydown)  (ResizeObserver)   (読み上げ / 通知)
-                  (追加タイル)  ├ dnd.ts   (D&D, ハンドル)
+ toolbar.ts    sidebar.ts  canvas.ts    keyboard.ts   layout-controller  notices.ts   statusbar.ts
+ (上部バー)     ├ palette.ts  ├ chrome.ts (浮動ツールバー)  (document keydown)  (ResizeObserver)   (読み上げ / 通知)  (パンくず)
+               │ (追加タイル)  ├ dnd.ts   (D&D, ハンドル)
+               └ list-view.ts (アウトライン tree)
                               └ text-edit.ts (contenteditable 同期・貼り付け)
         共通: actions.ts (追加 / 削除 / 複製 / 移動 / 選択)  focus.ts (再描画をまたぐフォーカス)  image-upload.ts
         純関数・部品: panel.ts  richtext.ts  upload.ts  layout.ts  theme.ts  color.ts  icons.ts  dom.ts
 ```
 
-- 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
+- 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。リスト表示(タブが開いているときだけ)とステータスバーは **すべての** 変更通知(`none` を含む。テキスト入力で名前が変わるため)の後に、`withFocus` の外で再描画する。どちらも自分の要素内のフォーカスを ID / 階層キーで自前で戻す(位置番号で戻す `withFocus` だと並べ替え後に別ノードへ飛ぶため)。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
 - 共有の可変状態は `ctx.state`(`device` / `preview` / `focusTextId` / `focusOverride`)だけ。ドラッグ状態は `dnd.ts`、サイドバーのタブは `sidebar.ts`、アップロード中の ID は `image-upload.ts` が持つ。
 - 新しい UI 部品は新しいファイル(`createX(ctx, deps)`)として作り、`editor.ts` には組み立ての数行だけを足す。CSS は `styles/<部品>.css` を作り `styles/index.css` に `@import` を 1 行足す(`layout.css` に上書きされる必要がある場合は `layout.css` より前、それ以外は末尾)。
 
@@ -98,7 +104,7 @@ Design
 2. **undo はスナップショット方式**(JSON 文字列を積む)。実装が単純で壊れにくい。連続入力は `coalesceKey` で 1 ステップにまとめる(800ms)。
 3. **再描画スコープ** (`all` / `canvas` / `none`): パネルの input 操作中にパネルを作り直すとフォーカスが飛ぶため、プロパティ編集は canvas のみ再描画、テキスト入力は再描画なし。
 4. **D&D は HTML5 Drag and Drop**。`dragover` 中は `dataTransfer` が読めないため、ドラッグ中の中身は `dnd.ts` 内の変数 `drag` に保持。ドロップ位置は「ポインタ Y 座標とブロック中央の比較」でインデックスを決める。
-5. **メール HTML は table + inline style**。Outlook 等は `<div>` レイアウトや外部 CSS に弱いため。モバイルは `@media` で `.mc-col` を `display:block` にして縦積み。
+5. **メール HTML は table + inline style**。Outlook 等は `<div>` レイアウトや外部 CSS に弱いため。詳細は下の「書き出し HTML の構造」。
 
 ## UI の構成
 
@@ -106,14 +112,16 @@ Design
 ┌ 上部バー: [元に戻す/やり直す]        [デスクトップ|モバイル]            [プレビュー] ┐
 ├──────────────────┬────────────────────────────┬───────────────────────┤
 │ 左: 追加ツール    │ キャンバス(ページ背景>本体) │ 右: コンテキストパネル  │
-│ タブ: コンテンツ|行│ 行・ブロックにホバー/選択で │ ・未選択: 全体設定(Body)│
+│ タブ: コンテンツ|行|リスト│ 行・ブロックにホバー/選択で │ ・未選択: 全体設定(Body)│
 │ ・コンテンツ:     │ 枠と浮動ツールバー          │ ・選択中: プロパティ    │
 │   ツールのタイル  │                            │   (折りたたみ式セクション)│
 │ ・行: 列レイアウト │                            │                       │
+│                  │ ステータスバー: Body › Row 2 › …│                       │
 └──────────────────┴────────────────────────────┴───────────────────────┘
 ```
 
-- **左サイドバー** (`renderSidebarEl`): 「追加」系のみ。選択状態に依存しないため、選択変更では再描画しません(ドロップ完了時にドラッグ元タイルが差し替わるのを避けるため)。タブ状態は `tab`(`content` | `rows`)。
+- **左サイドバー** (`renderSidebarEl`): 「追加」系のみ。選択状態に依存しないため、選択変更では再描画しません(ドロップ完了時にドラッグ元タイルが差し替わるのを避けるため)。タブ状態は `tab`(`content` | `rows` | `list`)。例外は **リスト表示** タブで、選択と構成を映すため変更通知ごとに `sidebar.renderList()` でツリーだけを描き直す(タイルは描き直さない)。サイドバー要素の `data-active-tab` でレイアウト別の見せ方を切り替える: wide はサイドバー幅、compact はアイコンレールの横に重ねるオーバーレイ(キャンバス幅を変えない。× / Esc / 他タブで閉じる)、stacked は上部ストリップ内で高さ 260px 上限のスクロール。
+- **ステータスバー**(`statusbar.ts`): キャンバスと縦に並ぶ `.mc-center` の下端。パンくずの各段(Body / 行 / ブロック)で選択できる。列は選択単位が無い(設定は行に属する)ので表示のみ。プレビュー中は非表示。
 - **右パネル** (`renderPanelEl`): 選択状態から表示を決めます。何も選択していなければ全体設定、行/ブロックを選択すればそのプロパティ(テキストブロックは文字装飾セクション付き)。キャンバスの空白クリックで選択解除すると全体設定に戻ります。`data-view="body|props"` で状態を確認できます。
 - アコーディオンの開閉状態は `collapsed` セットに保持し、再描画しても維持します。
 - 「プレビュー」はエディタ全体を覆うダイアログを開く(次の「プレビュー」節)。上部バーのデスクトップ/モバイルは **編集キャンバスの幅** の切替のまま。レイアウトの切替は次節。配色は `--mc-*` テーマ変数のみを使うためダークモードにも追従します。
@@ -125,16 +133,18 @@ Design
 ```
  [プレビュー] ─▶ renderHtml(design) ─┬─▶ htmlBytes ─▶ 「HTML 9.5 KB」(90KB〜 黄 / 102KB 超 赤「Gmail で切れます」)
                                     ├─▶ inboxInfo ─▶ 受信箱の 1 行(件名 = <title> / プリヘッダー。無ければ本文冒頭 + ヒント)
-                                    └─▶ buildPreviewDoc(コピーに注入) ─▶ <iframe sandbox="" srcdoc>
+                                    └─▶ buildPreviewDoc(DOMParser の不活性文書で加工 → 再シリアライズ) ─▶ <iframe sandbox="" srcdoc>
                                            ├ CSP meta: default-src 'none'; img-src http: https: data: blob: cid:; style-src 'unsafe-inline'
                                            ├ <meta name="referrer" content="no-referrer"> / <base target="_blank">(リンクの target は除去)
-                                           └ ダーク時: メールに prefers-color-scheme: dark があればそれを有効化、無ければ色反転
+                                           ├ <a>/<area> の target を除去、<meta http-equiv="refresh"> を削除(正規表現ではなく DOM で)
+                                           └ ダーク時: <style> 内に prefers-color-scheme: dark があればそれを有効化(本文テキストは触らない)、無ければ色反転
  端末: デスクトップ(ペイン幅、最小 max(640, 本文幅+40)) / タブレット 768×1024 / モバイル 375×667、回転で縦横入替
 ```
 
 - **セキュリティ**: iframe は `sandbox=""`(allow-* なし = スクリプト・フォーム・ポップアップ・top 遷移不可、opaque origin)。**`allow-scripts` と `allow-same-origin` を同時に付けてはいけない**(iframe が自分の sandbox を外せる)。通信は CSP によりメール内の画像のみ(スタイルシート・フォント・iframe・fetch は遮断)。普通のクリックではリンクは開かない(ポップアップがブロックされる)。中クリック / Ctrl・Shift クリックはブラウザ自身の「新しいタブで開く」で、エディタや iframe は遷移しない(`tests/e2e/preview-real.mjs`・`interactions-real.mjs` B3 で確認)。
 - **ダーク表示はシミュレーション** であることを UI(ボタンの「simulated」バッジと説明文)で明示する。実際の各メールソフトの挙動(Apple Mail はメールの CSS を尊重、Gmail / Outlook アプリは独自に反転、など)は再現しない。iframe 要素には `color-scheme: dark` も付ける。
 - **操作**: Esc / 閉じるボタンで閉じ、フォーカスは開いたボタンに戻る。ダイアログ外は `inert`、Tab は先頭と末尾の番兵で循環。ダイアログ内の keydown はエディタのショートカット(undo・Delete 等)に届かない。最後に選んだ端末・回転・ダークは `localStorage`(`mailcraft:preview`)に保存(使えなければそのエディタ内だけで記憶)。
+- 旧「キャンバスのプレビューモード」(`state.preview` / `.mc-previewing` / `.mc-preview`)はツールバーから使われなくなった。`canvas.ts`・`shell.css`・`canvas.css` の分岐は他 PR の所有範囲のため残置(`exitPreview` の文言は埋め込み SDK の `showPreview` が使用中)。整理は別 PR で。
 - **プレーンテキストのタブ** は `createPreview(ctx, { plainText })` の差し込み口だけ用意(2-3 で使う。未指定ならタブ自体を出さない)。
 - 既知の制限: iframe の中にフォーカスがあると Esc は届かない(sandbox で script 不可のため)。外部 `<link>` の Web フォントは読み込まない(代替フォントで表示)。プレビューは常に安全側(`trustedHtml` なし)の書き出しを表示する。埋め込み SDK の `showPreview()`(`src/embed/preview.ts`)は別実装のままで、上記の純関数への寄せは今後の課題。
 
@@ -211,6 +221,92 @@ Design
 - **タッチ端末**: HTML5 D&D はタッチで不安定なため、タイルの **クリックで追加** を併用する(ポインタイベント版は未実装)。
 - **実ポインタ E2E**: `tests/e2e/dnd-real.mjs`(`npm test` には含まれない)。`npm i --no-save playwright-core` の上で `BROWSER=chromium|firefox node tests/e2e/dnd-real.mjs`(`BASE_URL` でデモ URL を指定、`SAFARI_SIM=1` で WebKit 風の `relatedTarget=null` を再現)。
 
+## 書き出し HTML の構造(メールクライアント対策) 📮
+
+```
+<html lang dir xmlns:v xmlns:o>             ← lang/dir: オプション > design.body > en/ltr。VML / Office 名前空間
+<head>
+  meta color-scheme / supported-color-schemes ← auto: body.dark に背景色があれば light dark、無ければ light
+  <!--[if mso]> OfficeDocumentSettings: PixelsPerInch=96, AllowPNG    ← 高 DPI の Windows で画像が拡大されない
+                <style> mso-line-height-rule:exactly; font-family(-apple-system 等を除いた stack) <![endif]-->
+  <style> :root{color-scheme} + リセット + @media (max-width: 幅+20px) { .mc-col / .mc-img を 100% に }
+          + (light dark のときだけ) .mc-wrap a{color:#0000ee} と @media (prefers-color-scheme:dark){ .mc-dkN{…!important} } [data-ogsc]/[data-ogsb] … </style>
+  [headHtml オプション(信頼できる入力のみ・素通し)]
+<body>
+  [プリヘッダー(非表示) + 埋め草文字 &zwnj;&#847;&nbsp;…]           ← 受信箱のプレビューに本文が混ざらない
+  div role=article aria-roledescription=email aria-label=title lang dir ← スクリーンリーダー向け。<html> を捨てるクライアント対策で lang を再掲
+      (light dark のときは class=mc-wrap style=color:#000000 も付ける)
+  table 100% (背景色)
+   └ table.mc-container width=600 (本文背景)
+      └ <tr> 行 ─┬ stackOnMobile=true  : hybrid 列(下図)
+                 └ stackOnMobile=false : <td width="50%"> の普通の table(縦積みしない)
+```
+
+### hybrid 列 + ゴーストテーブル
+
+```
+<td style="font-size:0">                                  ← inline-block 間の隙間を消す
+  <!--[if mso]><table width=576><tr><td width=192><![endif]-->   ← Outlook だけが見る「ゴースト」
+  <div class="mc-col" style="display:inline-block;width:100%;max-width:192px">…列 1…</div>
+  <!--[if mso]></td><td width=192><![endif]-->
+  <div class="mc-col" …>…列 2…</div>
+  <!--[if mso]></td></tr></table><![endif]-->
+</td>
+```
+
+| クライアント | 何が効くか | 結果 |
+|---|---|---|
+| Outlook (Windows, Word エンジン) | div の inline-block / max-width を無視 → ゴーストテーブルの px 幅のセル | 常に横並び・固定幅 |
+| `@media` 対応 (Apple Mail, iOS, Gmail Web/アプリ等) | 幅 ≤ 本文幅+20px で `.mc-col` を `display:block; max-width:100%` | 縦積み・全幅 |
+| `@media` 非対応 (Gmail アプリ + 他社アカウント等) | `max-width` のおかげで幅が足りなくなると自然に折り返す | 縦積み(全幅にはならないことがある) |
+
+列の px 幅は `floor((本文幅 - 行の左右 padding) * 比率 / 合計)`。合計が本文幅を超えないよう切り捨てる。
+
+### ブロックごとの対策
+
+- **画像**: `<img width="px">` を「列幅 - ブロックの左右 padding」× `widthPercent` で計算(Outlook は % の width を無視して原寸で出すため)。他のクライアント向けに `style="width:%;max-width:px;height:auto;display:block"`、`border="0"`。
+- **ボタン**: Outlook には VML `<v:roundrect>`(角丸・塗り・全体がクリック可能)を `<!--[if mso]>` で、他のクライアントには従来の HTML ボタンを `<!--[if !mso]><!-->` で出す。VML は固定幅が必要なので、文字幅を見積もって(CJK は 1em、他は 0.62em)列幅を上限に決める。`arcsize` = 角丸半径 / 短辺(上限 50%)。色は VML が読める `#rrggbb` に変換。
+- **スペーサー**: Outlook は div の height を無視するので `<td height>` の table。
+- キャンバス(`renderBlockContent` に書き出しコンテキストを渡さない場合)は従来どおりのシンプルなマークアップのまま。
+
+### セキュリティ上の約束
+
+- 条件コメント・VML は **レンダラが生成したものだけ**。ユーザー入力(text / html ブロック)のコメントは従来どおり `sanitizeHtml` が除去する(`trustedHtml: true` を除く)。
+- VML に入る値はすべて `esc()` 済み(ラベル・URL・色・フォント)か数値。URL は `safeUrl` を通す(不正なら `#`)。`<head>` の MSO 用 `<style>` に入るフォント名は検証済み + 文字種フィルタ(`msoFontStack`)。
+- MSO 用 `<style>` のフォント指定(`!important`)は、レンダラが付けた `.mc-font` クラス(ブロックの `<td>`、text ブロックの `<div>`、見出し `<h1-3>`、VML の `<center>`)だけが対象。Outlook は見出しなどへフォントを確実には継承しないため、レンダラが出す要素には直接付ける。作成者が text / html ブロックの中で指定したフォント(`<span style="font-family:…">`、`<font face>`)は Outlook でもそのまま効く。
+- 透明なボタン背景(`transparent`、alpha 0)は VML で `filled="f"`(塗らない)にする。VML の幅は列幅を超えない。
+
+### ダークモード
+
+```
+design JSON の dark 色(任意)          書き出し
+body.dark.backgroundColor   ──▶  <body class="mc-dk0">  ┐
+row.dark.backgroundColor    ──▶  <td class="mc-dk2">     ├─ <head> に
+text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (prefers-color-scheme:dark){ .mc-dk0{background-color:…!important} … }
+                                                               [data-ogsb] .mc-dk0{…}  /  [data-ogsc] .mc-dk3{…}   ← Outlook.com
+```
+
+- 対応: Apple Mail / iOS Mail / Outlook (Mac・iOS・Android) などは `prefers-color-scheme`、Outlook.com / 新 Outlook は `data-ogsc`(文字色)/ `data-ogsb`(背景)。ただし `data-ogs*` は **非公式の挙動で、このプロジェクトでは未検証**。Gmail は `prefers-color-scheme` 非対応で独自に色を反転する(制御不可)。
+- **いつ有効になるか**: `colorScheme: 'auto'`(既定)では、`body.dark` に背景色があるときだけ `light dark` を宣言し、上書き CSS を出す。行やブロックだけに dark 色があっても `light` のまま(上書きは出さない)。`'light dark'` を指定すれば常に有効、`'light'` / `'light only'` では dark 色をすべて無視する。
+- **なぜ**: `light dark` を宣言すると、クライアントは既定の文字色・リンク色を明るい色に切り替える。本文の背景が白のままだと、色指定のない文字(Custom HTML など)が白地に白になる。そのため `light dark` のときはラッパーに light 用の既定色(文字 `#000000`、リンク `#0000ee`)を固定する(golden `dark-partial-forced`)。暗い背景の上に色指定のない文字を置く場合は、そのブロックに dark 色を付ける。
+- **限界**: `text.dark.color` は text ブロックの `<div>` にだけ効く。リッチテキスト内でインラインの色を持つ `<a>` / `<span>`(サンプルの Unsubscribe リンクなど)は、ダーク時もライトの色のまま。
+- 色は `normalizeDesign` で `isSafeColor` を通ったものだけ(`;{}<>` を含められない)、クラス名は連番の生成物なので `<style>` を抜けられない。
+- 背景だけ dark にして文字色を指定しないと「暗い背景に暗い文字」になりうる(golden の `dark-mode` の右列が例)。将来の送信前チェック(ロードマップ 2-4)で警告する想定。
+- エディタ UI からはまだ編集できない(デザイン JSON で指定する)。
+
+### 書き出しオプション
+
+`RenderOptions`(`src/core/render/shared.ts`): `title` / `lang` / `dir` / `preheader` / `colorScheme` / `minify` / `headHtml` / `trustedHtml`。詳細は README の Export options。`headHtml` と `trustedHtml` だけは素通しなので、開発者の設定値以外(デザイン作成者・エンドユーザー・LLM 由来の値)を渡さないこと。
+
+### Outlook での手動確認手順
+
+自動テストは構文(`htmlProblems`)と構造(golden)まで。Word エンジンの描画は実機かサービスで確認する。
+
+1. 確認用の HTML を用意する: テストの出力 `tests/golden/__output__/*.html` をそのまま使うか、`renderHtml(design)` の結果をファイルに保存する。
+2. Litmus / Email on Acid などのプレビューサービス、または Outlook 2016/2019/365 (Windows) に HTML を送る(例: ESP のテスト送信)。
+3. 確認項目: 列が横並びのまま崩れない / 画像が列からはみ出さない / ボタンが角丸の塗りで、全体がクリックできる / 120 DPI 環境で画像や列幅が拡大されない / 行間が詰まりすぎない。
+4. 新しい Outlook (Windows, Chromium 系) と Outlook.com は条件コメントを使わず通常の HTML ボタン・div 列で表示される。
+
 ## 検証方法 🧪
 
 ```bash
@@ -229,6 +325,9 @@ createSampleDesign('en'|'ja') ─┴─▶ renderHtml() ─▶ tests/golden/__ou
                                         └─ サイズ < 102KB(Gmail のクリップ閾値)
 ```
 
-- 出力を意図して変えたときは `npx vitest run tests/golden.test.ts -u` で更新し、`__output__/*.html` の差分を PR でレビューしてもらう。
+- 出力を意図して変えたときは `npx vitest run tests/golden.test.ts -u` で更新し、**コミット前に必ず `git diff tests/golden/__output__` を自分で読む**(`-u` は差分を無条件に受け入れるので、意図しない変化もそのまま通ってしまう)。その差分を PR でレビューしてもらう。
+- `__output__/*.html` は読みやすさのため `<tr` と `<!--[if` の直前に改行を入れた形(`pretty()`)で保存している。製品の出力は変えていない。改行の挿入は可逆なので、比較はバイト単位のまま(`unpretty(pretty(html)) === html` もテストしている)。
+- fixture には、壊れた / 攻撃的なデザイン(`malformed.json`: 不正な色・数値・型、未知のブロック、`<script>` 入りの文字列)と、`trustedHtml: true` の書き出し(`blocks-trusted-html`)も含めている。正規化や trusted 経路の変化も golden の差分に出る。
+- `htmlProblems` は「Outlook から見た HTML」(`[if mso]` の中身を出し、`[if !mso]` 部分を消したもの)のタグの釣り合いも確認する。ゴーストテーブルや VML の閉じ忘れを検出するため。
 - 見た目の確認: `npm i --no-save playwright-core && node tests/e2e/export-shots.mjs` で `__output__` の HTML を Chromium で 700px / 600px / 375px 幅に描画し、`docs/images/export/*.png` に保存する(画像は `img.example.com` をローカルのプレースホルダ SVG に差し替えるのでネット不要)。
 ブラウザでの D&D は Playwright(headless Chromium)で確認済み。

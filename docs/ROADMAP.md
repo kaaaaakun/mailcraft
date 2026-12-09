@@ -14,6 +14,7 @@
 | 🚧 着手中(別エージェント) | **埋め込み SDK** `feat/embed-sdk`(Unlayer 互換の初期化・iframe 埋め込み・postMessage ブリッジ)。§5 Phase 7 の 7-0 |
 | 🔄 PR 作成済み | **1-5 preview-iframe**(`feat/preview-iframe`。書き出し HTML を sandbox iframe で表示、端末プリセット・ダーク表示シミュレーション・受信箱の見え方・102KB 警告。プレーンテキストのタブは 2-3 待ちの差し込み口のみ) |
 | 🔄 PR 作成済み | **0-3 split-editor + 0-5 split-styles**(`refactor/split-editor`。1 本にまとめた。分割後のファイル一覧は ARCHITECTURE.md「エディタのモジュール構成」) |
+| 🔄 PR 作成済み | **1-6 list-view**(`feat/list-view`。左サイドバーの「リスト表示」タブ + キャンバス下のパンくず) |
 | ⏳ 未着手 | 上記以外 |
 
 > 着手中の項目が所有するファイル(`src/core/render*`、埋め込み SDK の新規ファイル)を他の PR で触らないこと。

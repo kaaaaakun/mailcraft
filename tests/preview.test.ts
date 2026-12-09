@@ -8,22 +8,32 @@ import { en } from '../src/i18n/en';
 describe('preview helpers (pure)', () => {
   const html = renderHtml(createSampleDesign());
 
-  it('injects the CSP + link guard right after <head> without touching the email', () => {
+  const parse = (h: string) => new DOMParser().parseFromString(h, 'text/html');
+  const strip = (h: string) => { const d = parse(h); d.querySelectorAll('[data-mc-preview]').forEach((n) => n.remove()); d.querySelectorAll('a, area').forEach((a) => a.removeAttribute('target')); return d.documentElement.outerHTML; };
+
+  it('injects the CSP + link guard first in <head>; apart from that (and link targets) the email is unchanged', () => {
     const doc = buildPreviewDoc(html);
-    const at = doc.indexOf('<head>') + '<head>'.length;
-    expect(doc.slice(at)).toMatch(/^<meta data-mc-preview http-equiv="Content-Security-Policy"/);
-    expect(doc).toContain(PREVIEW_CSP);
-    expect(doc).toContain('<base data-mc-preview target="_blank">');
-    // apart from the injected tags, only link targets differ
-    expect(doc.replace(/<(meta|base|style) data-mc-preview[^>]*>(?:[^<]*<\/style>)?/g, '')).toBe(html.replace(/ target="_blank"/g, ''));
+    expect(doc.startsWith('<!DOCTYPE html>\n')).toBe(true);
+    const head = parse(doc).head;
+    expect(head.firstElementChild?.getAttribute('http-equiv')).toBe('Content-Security-Policy');
+    expect(head.firstElementChild?.getAttribute('content')).toBe(PREVIEW_CSP);
+    expect(head.querySelector('meta[name="referrer"]')?.getAttribute('content')).toBe('no-referrer');
+    expect(head.querySelector('base')?.getAttribute('target')).toBe('_blank');
+    expect(strip(doc)).toBe(strip(html));
+    expect(buildPreviewDoc(html)).toBe(doc); // deterministic
   });
 
-  it('links lose target (so the blocked-popup <base> applies) and meta refresh is disarmed', () => {
-    const doc = buildPreviewDoc('<html><head><meta http-equiv="refresh" content="0;url=https://x.test"></head><body><a href="https://a.test" target="_self" style="x">a</a><A TARGET=_top href="/b">b</A><map><area target=\'_parent\' href="/c"></map><p target="_self">p</p></body></html>');
-    expect(doc).not.toMatch(/<a [^>]*target|TARGET=_top|target='_parent'/);
-    expect(doc).toContain('<a href="https://a.test" style="x">');
-    expect(doc).toContain('<p target="_self">'); // non-links untouched
-    expect(doc).not.toMatch(/http-equiv="refresh"/i);
+  it('links lose target (so the blocked-popup <base> applies) and meta refresh is removed, even with ">" in attribute values', () => {
+    const src = '<html><head><meta http-equiv=" Refresh " content="0;url=https://x.test"><meta http-equiv="content-type" content="text/html"></head><body>'
+      + '<a title="a>b target=_self" href="https://a.test" target="_self" style="x">a</a><A TARGET=_top href="/b">b</A>'
+      + '<map><area alt=">" target=\'_parent\' href="/c"></map><p target="_self">p</p></body></html>';
+    const d = parse(buildPreviewDoc(src));
+    expect(d.querySelectorAll('a[target], area[target]')).toHaveLength(0);
+    expect(d.querySelector('a')!.getAttribute('title')).toBe('a>b target=_self'); // attribute values untouched
+    expect(d.querySelector('a')!.getAttribute('href')).toBe('https://a.test');
+    expect(d.querySelector('p')!.getAttribute('target')).toBe('_self'); // non-links untouched
+    expect(d.querySelectorAll('meta[http-equiv]')).toHaveLength(2); // CSP + content-type; refresh gone
+    expect(Array.from(d.querySelectorAll('meta[http-equiv]')).map((m) => m.getAttribute('http-equiv')?.toLowerCase())).not.toContain(' refresh ');
   });
 
   it('CSP allows images only (no script / connect / font / frame sources)', () => {
@@ -32,24 +42,28 @@ describe('preview helpers (pure)', () => {
     expect(PREVIEW_CSP).not.toMatch(/script-src|connect-src|font-src|frame-src|unsafe-eval/);
   });
 
-  it('handles documents without <head> (after the doctype, or at the start)', () => {
-    expect(buildPreviewDoc('<!DOCTYPE html><p>x</p>')).toMatch(/^<!DOCTYPE html><meta data-mc-preview/);
-    expect(buildPreviewDoc('<p>x</p>')).toMatch(/^<meta data-mc-preview/);
-    expect(buildPreviewDoc('<html><HEAD lang="x"><title>t</title>')).toMatch(/<HEAD lang="x"><meta data-mc-preview/);
+  it('handles fragments and documents without <head>', () => {
+    for (const src of ['<!DOCTYPE html><p>x</p>', '<p>x</p>', '<html><HEAD lang="x"><title>t</title>']) {
+      const d = parse(buildPreviewDoc(src));
+      expect(d.head.firstElementChild?.getAttribute('http-equiv'), src).toBe('Content-Security-Policy');
+    }
   });
 
-  it('dark without dark styles = forced inversion; with dark styles = the media rules switched on', () => {
-    expect(hasDarkStyles(html)).toBe(false);
-    const inv = buildPreviewDoc(html, { dark: true });
+  it('dark without dark styles = forced inversion; with dark styles (in <style> only) = the media rules switched on', () => {
+    const plain = '<!DOCTYPE html><html><head><style>body{margin:0}</style></head><body><p>Our tip: use @media (prefers-color-scheme: dark) in CSS</p></body></html>';
+    expect(hasDarkStyles(plain)).toBe(false); // body text that mentions it does not count
+    const inv = buildPreviewDoc(plain, { dark: true });
     expect(inv).toContain('filter:invert(1) hue-rotate(180deg)');
-    const withDark = html.replace('</style>', '@media (prefers-color-scheme: dark){body{background:#000!important}}@media (prefers-color-scheme:light){.x{color:red}}</style>');
+    expect(inv).toContain('@media (prefers-color-scheme: dark) in CSS'); // body text never rewritten
+    const withDark = plain.replace('</style>', '@media (prefers-color-scheme: dark){body{background:#000!important}}@media (prefers-color-scheme:light){.x{color:red}}</style>');
     expect(hasDarkStyles(withDark)).toBe(true);
     const med = buildPreviewDoc(withDark, { dark: true });
     expect(med).toContain('@media (min-width:0px){body{background:#000!important}}');
     expect(med).toContain('@media (max-width:0px){.x{color:red}}');
-    expect(med).toContain('name="color-scheme" content="dark"');
+    expect(med).toContain('@media (prefers-color-scheme: dark) in CSS');
+    expect(med).toMatch(/<meta data-mc-preview="" name="color-scheme" content="dark">/);
     expect(med).not.toContain('invert(1)');
-    expect(buildPreviewDoc(withDark)).toContain('prefers-color-scheme: dark'); // light preview leaves them alone
+    expect(buildPreviewDoc(withDark)).toContain('(prefers-color-scheme: dark){'); // light preview leaves them alone
   });
 
   it('measures UTF-8 bytes and classifies against the Gmail 102 KB clip', () => {

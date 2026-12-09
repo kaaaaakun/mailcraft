@@ -99,6 +99,28 @@ function fPadding(c: Ctx, raw: unknown, path: string, def: Padding): Padding {
   };
 }
 
+/**
+ * Optional dark-mode colors: only valid colors are kept; returns undefined when nothing valid is left
+ * (so designs without dark colors normalize to exactly the same JSON as before).
+ */
+function fDark<K extends string>(c: Ctx, o: Obj, path: string, keys: readonly K[]): { dark?: Partial<Record<K, string>> } {
+  const raw = o.dark;
+  if (raw === undefined) return {};
+  if (!isObj(raw)) { err(c, `${path}.dark`, 'expected an object; ignored'); return {}; }
+  const out: Partial<Record<K, string>> = {};
+  for (const k of keys) {
+    const v = raw[k];
+    if (v === undefined || v === '') continue;
+    if (isSafeColor(v)) out[k] = v.trim();
+    else err(c, `${path}.dark.${k}`, 'invalid color; ignored');
+  }
+  return Object.keys(out).length ? { dark: out } : {};
+}
+
+/** BCP 47-ish language tag ("en", "ja", "pt-BR", "zh-Hant-TW"). */
+export const LANG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8}){0,4}$/;
+export const DIRS = ['ltr', 'rtl', 'auto'] as const;
+
 /** Normalize one block. Returns null (and records an error) for unknown / invalid blocks. Never throws. */
 export function normalizeBlock(raw: unknown, c: Ctx = newCtx(), path = 'block'): Block | null {
   if (!isObj(raw)) { err(c, path, 'block must be an object; skipped'); return null; }
@@ -112,15 +134,15 @@ export function normalizeBlock(raw: unknown, c: Ctx = newCtx(), path = 'block'):
   const padding = fPadding(c, raw.padding, `${path}.padding`, d.padding);
   switch (d.type) {
     case 'text':
-      return { id, type: 'text', padding, html: fStr(c, raw, 'html', path, d.html), color: fColor(c, raw, 'color', path, d.color), fontSize: fNum(c, raw, 'fontSize', path, LIMITS.fontSize, d.fontSize), lineHeight: fNum(c, raw, 'lineHeight', path, LIMITS.lineHeight, d.lineHeight, false), align: fEnum(c, raw, 'align', path, ALIGNS, d.align) };
+      return { id, type: 'text', padding, html: fStr(c, raw, 'html', path, d.html), color: fColor(c, raw, 'color', path, d.color), fontSize: fNum(c, raw, 'fontSize', path, LIMITS.fontSize, d.fontSize), lineHeight: fNum(c, raw, 'lineHeight', path, LIMITS.lineHeight, d.lineHeight, false), align: fEnum(c, raw, 'align', path, ALIGNS, d.align), ...fDark(c, raw, path, ['color']) };
     case 'heading':
-      return { id, type: 'heading', padding, text: fStr(c, raw, 'text', path, d.text), level: fNum(c, raw, 'level', path, LIMITS.level, d.level) as 1 | 2 | 3, color: fColor(c, raw, 'color', path, d.color), fontSize: fNum(c, raw, 'fontSize', path, LIMITS.fontSize, d.fontSize), align: fEnum(c, raw, 'align', path, ALIGNS, d.align) };
+      return { id, type: 'heading', padding, text: fStr(c, raw, 'text', path, d.text), level: fNum(c, raw, 'level', path, LIMITS.level, d.level) as 1 | 2 | 3, color: fColor(c, raw, 'color', path, d.color), fontSize: fNum(c, raw, 'fontSize', path, LIMITS.fontSize, d.fontSize), align: fEnum(c, raw, 'align', path, ALIGNS, d.align), ...fDark(c, raw, path, ['color']) };
     case 'image':
       return { id, type: 'image', padding, src: fStr(c, raw, 'src', path, ''), alt: fStr(c, raw, 'alt', path, ''), href: fStr(c, raw, 'href', path, ''), widthPercent: fNum(c, raw, 'widthPercent', path, LIMITS.widthPercent, d.widthPercent), align: fEnum(c, raw, 'align', path, ALIGNS, d.align) };
     case 'button':
-      return { id, type: 'button', padding, text: fStr(c, raw, 'text', path, d.text), href: fStr(c, raw, 'href', path, d.href), backgroundColor: fColor(c, raw, 'backgroundColor', path, d.backgroundColor), color: fColor(c, raw, 'color', path, d.color), borderRadius: fNum(c, raw, 'borderRadius', path, LIMITS.borderRadius, d.borderRadius), fontSize: fNum(c, raw, 'fontSize', path, LIMITS.fontSize, d.fontSize), innerPaddingY: fNum(c, raw, 'innerPaddingY', path, LIMITS.innerPaddingY, d.innerPaddingY), innerPaddingX: fNum(c, raw, 'innerPaddingX', path, LIMITS.innerPaddingX, d.innerPaddingX), align: fEnum(c, raw, 'align', path, ALIGNS, d.align) };
+      return { id, type: 'button', padding, text: fStr(c, raw, 'text', path, d.text), href: fStr(c, raw, 'href', path, d.href), backgroundColor: fColor(c, raw, 'backgroundColor', path, d.backgroundColor), color: fColor(c, raw, 'color', path, d.color), borderRadius: fNum(c, raw, 'borderRadius', path, LIMITS.borderRadius, d.borderRadius), fontSize: fNum(c, raw, 'fontSize', path, LIMITS.fontSize, d.fontSize), innerPaddingY: fNum(c, raw, 'innerPaddingY', path, LIMITS.innerPaddingY, d.innerPaddingY), innerPaddingX: fNum(c, raw, 'innerPaddingX', path, LIMITS.innerPaddingX, d.innerPaddingX), align: fEnum(c, raw, 'align', path, ALIGNS, d.align), ...fDark(c, raw, path, ['backgroundColor', 'color']) };
     case 'divider':
-      return { id, type: 'divider', padding, color: fColor(c, raw, 'color', path, d.color), thickness: fNum(c, raw, 'thickness', path, LIMITS.thickness, d.thickness) };
+      return { id, type: 'divider', padding, color: fColor(c, raw, 'color', path, d.color), thickness: fNum(c, raw, 'thickness', path, LIMITS.thickness, d.thickness), ...fDark(c, raw, path, ['color']) };
     case 'spacer':
       return { id, type: 'spacer', padding, height: fNum(c, raw, 'height', path, LIMITS.spacerHeight, d.height) };
     case 'html':
@@ -175,7 +197,25 @@ function normalizeRow(raw: unknown, c: Ctx, path: string): Row | null {
     backgroundColor: fColor(c, raw, 'backgroundColor', path, '', true),
     padding: fPadding(c, raw.padding, `${path}.padding`, pad0),
     stackOnMobile: stackOnMobile(c, raw, path),
+    ...fDark(c, raw, path, ['backgroundColor']),
   };
+}
+
+function fLang(c: Ctx, o: Obj): { lang?: string; dir?: (typeof DIRS)[number] } {
+  const out: { lang?: string; dir?: (typeof DIRS)[number] } = {};
+  // Same rule as the JSON Schema (`LANG_RE`); the normalizer additionally trims, but reports it.
+  if (o.lang !== undefined) {
+    const v = typeof o.lang === 'string' ? o.lang.trim() : '';
+    if (LANG_RE.test(v)) {
+      out.lang = v;
+      if (v !== o.lang) err(c, 'body.lang', 'surrounding whitespace removed');
+    } else err(c, 'body.lang', 'invalid language tag (BCP 47, e.g. "en", "ja", "pt-BR"); ignored');
+  }
+  if (o.dir !== undefined) {
+    if ((DIRS as readonly unknown[]).includes(o.dir)) out.dir = o.dir as (typeof DIRS)[number];
+    else err(c, 'body.dir', `must be one of ${DIRS.join(', ')}; ignored`);
+  }
+  return out;
 }
 
 function normalizeBody(raw: unknown, c: Ctx): Design['body'] {
@@ -192,6 +232,8 @@ function normalizeBody(raw: unknown, c: Ctx): Design['body'] {
     contentWidth: fNum(c, o, 'contentWidth', 'body', LIMITS.contentWidth, 600),
     fontFamily,
     preheader: fStr(c, o, 'preheader', 'body', ''),
+    ...fDark(c, o, 'body', ['backgroundColor', 'contentBackgroundColor']),
+    ...fLang(c, o),
   };
 }
 

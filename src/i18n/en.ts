@@ -39,6 +39,20 @@ export const en = {
   tabRows: 'Rows',
   tabBody: 'Body',
   tabProperties: 'Properties',
+  // --- list view (1-6) ---
+  tabListView: 'List view',
+  lvTreeLabel: 'Email structure',
+  lvHint: 'Click or press Enter to select. Drag, or press Alt+Shift+Up/Down, to reorder.',
+  lvEmptyDesign: 'No rows yet. Add one from the Rows tab.',
+  lvClose: 'Close list view',
+  lvRowN: 'Row {n}',
+  lvColumnN: 'Column {n}',
+  lvEmpty: 'empty',
+  lvBlockName: '{type}: {text}',
+  lvBreadcrumbLabel: 'Selection path',
+  lvCrumbBody: 'Body',
+  lvColumnCrumbHint: 'Columns are set up from their row',
+  // --- end list view (1-6) ---
   // palette
   paletteContentHint: 'Drag a tool onto the canvas, or click to add it.',
   paletteRowsHint: 'Pick a column layout and drop it between rows.',

@@ -118,6 +118,6 @@ describe('regression: the QA exploit', () => {
   it('valid sample designs render with the expected structure', () => {
     const html = renderHtml(createSampleDesign());
     assertSafe(html);
-    expect(html).toContain('width="33.33%"');
+    expect(html).toContain('max-width:192px');
   });
 });
