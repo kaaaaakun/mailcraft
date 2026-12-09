@@ -99,14 +99,15 @@ The three panes adapt to the width of the **editor's own container** (observed w
 | Resolved (`data-layout`) | Container width (default) | Arrangement |
 |---|---|---|
 | `wide` | >= 1100px | palette (264px) / canvas / properties (320px) |
-| `compact` | 820-1100px | palette becomes a 92px icon rail (drag and click still work), slimmer properties panel |
+| `compact` | 820-1100px | a narrow rail of tabs; **Content / Rows open the palette as a flyout** beside it (overlay, the canvas keeps its width), slimmer properties panel |
 | `stacked` | < 820px | palette strip on top, canvas, properties below; the area scrolls |
+| `stacked` + `data-sheet` | <= 600px | as stacked, but the properties panel is a **bottom sheet** and the palette strip stays at the top while the canvas scrolls |
 
 ```ts
 const editor = createEditor(el, {
   layout: {
     mode: 'auto',                                   // 'auto' (default) | 'split' | 'compact' | 'stacked'
-    breakpoints: { compact: 1100, stacked: 820 },   // container px, used by 'auto'
+    breakpoints: { compact: 1100, stacked: 820, sheet: 600 }, // container px; `sheet`: bottom sheet in stacked at <= this (0 = off)
     sidebars: { left: true, right: true },          // false hides a pane
     leftWidth: 264,                                 // px, wide layout only; clamped to 160-480
     rightWidth: 320,                                // px; clamped to 240-560 (compact caps at 288)
@@ -123,6 +124,9 @@ editor.getResolvedLayout();                         // what is in effect right n
 - `sidebars.left: false` hides the palette. Click-to-add and drag-from-palette are then **not available**; the host has to provide its own way to add content (or load designs). `sidebars.right: false` hides the properties panel.
 - The resolved arrangement is exposed as `data-layout="wide|compact|stacked"` on `.mc-root`, so host CSS can react to it. Layout changes never re-render the canvas or lose the selection.
 - Without `ResizeObserver` (old browsers, jsdom) the editor falls back to re-measuring on window `resize`, and to `wide` when the width is unknown.
+- **Compact flyout.** The palette opens from the rail's Content / Rows tab (`aria-expanded` on the tab) and closes on a second press of the tab, `Esc` (focus returns to the tab), a press outside, after a tile adds something (focus moves to the new selection), and when a drag from it ends. While a tile is dragged the flyout fades and lets the pointer through to the canvas.
+- **Bottom sheet** (stacked, container <= `breakpoints.sheet`; `data-sheet="peek|half|full"` on the root). The panel overlays the editor's bottom with three snap points: `peek` (a 72px strip with the panel title), `half` (50% of the editor) and `full` (everything below the top bar). Drag the handle and release to snap; a fast swipe moves one step; a swipe down from `peek` dismisses (deselects). A tap on the handle toggles peek / half; with the keyboard the handle is a button (`Enter` / `Space` toggle, `Up` / `Down` step). Selecting a block or row raises a peeking sheet to `half` and scrolls the selection into the visible band above it; deselecting lowers it. In `full` the sheet is a modal dialog and the rest of the editor is `inert`.
+- **Touch and pen drag & drop** (Pointer Events; the mouse keeps HTML5 drag & drop). Long-press a block, a row or a palette tile (400 ms) to pick it up, or drag a selected item's handle right away. The item lifts, a label follows the finger, the usual drop indicator shows the target, and the editor auto-scrolls when the finger is near its top or bottom edge. Release to drop; `Esc`, a cancelled touch or a release outside the canvas cancels. A quick swipe without the long press scrolls as usual.
 - The demo accepts `?layout=auto|split|compact|stacked`, `?left=0`, `?right=0` and `?width=<px>` (simulates a narrow container).
 
 ## Theming

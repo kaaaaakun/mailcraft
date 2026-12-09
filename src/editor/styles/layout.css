@@ -1,16 +1,19 @@
 /* Pane arrangements (layout-controller.ts sets data-layout on the root): compact and stacked overrides. Must stay after the area files. */
 /* Layouts are chosen from the editor's own width (data-layout on the root, set in JS), never from the viewport. */
 
-/* compact: the palette becomes a narrow icon rail (one column of tiles), the properties panel is a bit slimmer */
-.mc-root[data-layout=compact] .mc-sidebar{width:92px}
+/* compact: a narrow rail of tabs; Content / Rows open the palette as a flyout beside it (layout-controller.ts sets
+   data-flyout on the sidebar). The list view tab has its own overlay (list-view.css). The properties panel is a bit slimmer. */
+.mc-root[data-layout=compact] .mc-sidebar{width:76px;position:relative}
 .mc-root[data-layout=compact] .mc-panel{width:min(var(--mc-right-w,320px),288px)}
-.mc-root[data-layout=compact] .mc-tab span:last-child{display:none}
-.mc-root[data-layout=compact] .mc-tab{padding:12px 4px 10px}
-.mc-root[data-layout=compact] .mc-sidebar .mc-hint{display:none}
-.mc-root[data-layout=compact] .mc-sidebar .mc-panel-inner{padding:10px 8px}
-.mc-root[data-layout=compact] .mc-sidebar .mc-palette,.mc-root[data-layout=compact] .mc-sidebar .mc-palette-rows{grid-template-columns:1fr;gap:6px}
-.mc-root[data-layout=compact] .mc-sidebar .mc-item{min-height:68px;padding:10px 4px 8px;gap:6px}
-.mc-root[data-layout=compact] .mc-sidebar .mc-item-label{font-size:11px}
+.mc-root[data-layout=compact] .mc-sidebar .mc-tabs{flex-direction:column;border-bottom:0;padding:6px 0;gap:2px}
+.mc-root[data-layout=compact] .mc-tab{flex:none;padding:10px 2px 8px;border-bottom:0;border-left:3px solid transparent;margin:0;font-size:10.5px}
+.mc-root[data-layout=compact] .mc-tab.on{border-left-color:transparent;color:var(--mc-muted)}
+.mc-root[data-layout=compact] .mc-sidebar[data-flyout] .mc-tab.on,.mc-root[data-layout=compact] .mc-sidebar[data-active-tab=list] .mc-tab.on{border-left-color:var(--mc-accent);color:var(--mc-accent-ink)}
+.mc-root[data-layout=compact] .mc-sidebar:not([data-active-tab=list]) .mc-panel-scroll{display:none;position:absolute;top:0;bottom:0;left:100%;width:min(292px,calc(100vw - 100px));z-index:20;background:var(--mc-panel);border-right:1px solid var(--mc-border);box-shadow:6px 0 24px rgba(16,24,40,.14);transition:opacity .12s}
+.mc-root[data-layout=compact] .mc-sidebar[data-flyout]:not([data-active-tab=list]) .mc-panel-scroll{display:block}
+.mc-root[data-layout=compact].mc-dnd-active .mc-sidebar[data-flyout] .mc-panel-scroll{opacity:.35}
+/* (pointer-events are released a moment after the drag started: doing it inside dragstart can abort the drag) */
+.mc-root[data-layout=compact] .mc-sidebar[data-flyout][data-passthrough] .mc-panel-scroll{pointer-events:none}
 .mc-root[data-layout=compact] .mc-canvas-wrap{padding:36px 16px 48px}
 
 /* stacked: palette strip on top, canvas, then the context panel; the whole area scrolls */
@@ -31,3 +34,15 @@
 .mc-root[data-layout=stacked] .mc-tb-text>span:not(.mc-ico-wrap){display:none}
 .mc-root[data-layout=stacked] .mc-tb-text{padding:0 8px}
 .mc-root[data-layout=stacked] .mc-toolbar{padding:0 8px}
+
+/* touch / pen drag (dnd.ts, Pointer Events): no callout / text selection on what can be long-pressed, a lifted source and a ghost */
+.mc-root .mc-handle{touch-action:none}
+@media (pointer:coarse){
+  .mc-root .mc-canvas .mc-block,.mc-root .mc-canvas .mc-row,.mc-root .mc-item{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+  .mc-root .mc-canvas [contenteditable=true]{-webkit-user-select:text;user-select:text}
+  .mc-root .mc-handle{width:32px;height:32px}
+}
+.mc-root .mc-lifted{opacity:.45;transform:scale(.985);transition:opacity .12s,transform .12s;outline:2px dashed var(--mc-accent);outline-offset:2px}
+.mc-touch-ghost{position:absolute;left:0;top:0;z-index:70;pointer-events:none;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:var(--mc-accent);color:var(--mc-accent-contrast);font-size:12.5px;font-weight:600;box-shadow:0 10px 28px rgba(16,24,40,.32);transform-origin:left center;will-change:transform;white-space:nowrap}
+.mc-touch-ghost .mc-ico-wrap{color:inherit}
+@media (prefers-reduced-motion:reduce){.mc-root .mc-lifted{transition:none}}
