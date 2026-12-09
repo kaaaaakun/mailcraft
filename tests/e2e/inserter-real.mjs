@@ -158,8 +158,7 @@ section = 'keyboard';
   await p.keyboard.press('Enter');
   const sel = await selectedId(p);
   // Tab -> the selected block's "+ after"
-  guard = 0;
-  while (!((await activeInfo(p)).ins ?? '').startsWith('chrome|') && guard++ < 15) await p.keyboard.press('Tab');
+  await toChrome(p);
   const a = await activeInfo(p);
   check('Tab reaches the + in the selected block\'s toolbar', a.ins === `chrome|${sel}`, a);
   check('the focused + is visible', await p.evaluate(() => getComputedStyle(document.activeElement).opacity === '1'));
@@ -190,8 +189,7 @@ section = 'keyboard';
     check(`${type}: keyboard focus moved to the new block`, f.id === now || (type === 'text' && f.tag !== 'BODY'), f);
   }
   // arrows: tabs -> rows, ArrowDown into the grid, arrows across the grid, Enter
-  guard = 0;
-  while (!((await activeInfo(p)).ins ?? '').startsWith('chrome|') && guard++ < 15) await p.keyboard.press('Tab');
+  await toChrome(p);
   await p.keyboard.press('Enter');
   await p.keyboard.press('Tab'); // search -> tab list
   check('Tab moves from search to the tab list', (await activeInfo(p)).cls.includes('mc-ins-tab'));

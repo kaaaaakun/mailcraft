@@ -63,22 +63,24 @@ Design
 | `src/editor/shortcuts-help.ts` | `?` で開くショートカット一覧ダイアログ(`role="dialog"`・`aria-modal`・フォーカストラップ・Esc / 背景クリックで閉じてフォーカスを戻す)。一覧の定義 `SHORTCUT_GROUPS` と OS 別のキー表記(⌘ / Ctrl) |
 | `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
 | `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボード / インサーターで共用。挿入は `insertBlockAt(type, at)` / `insertRowAt(ratios, at)`(`InsertAt` = 列内の位置 or 行間)に集約し、選択・必要時だけスクロール(`reveal`)・位置付きの読み上げまで行う。パレットのクリック追加は「選択中ブロックの直後 → 選択中の行の後 → 末尾」 |
-| `src/editor/toolbar.ts` | 上部バー(undo/redo、デバイス切替、プレビュー) |
+| `src/editor/toolbar.ts` | 上部バー(undo/redo、編集キャンバスのデスクトップ/モバイル幅の切替、プレビューを開くボタン) |
+| `src/editor/preview.ts` | プレビューダイアログ(1-5)。**書き出し HTML** を sandbox 付き iframe に表示。端末プリセット・回転・ダーク表示シミュレーション・受信箱の見え方・HTML サイズ(102KB 警告)。純関数(`buildPreviewDoc` / `htmlBytes` / `sizeLevel` / `inboxInfo`)は再利用可。詳細は「プレビュー」 |
 | `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs: コンテンツ / 行 / リスト表示)/ 追加タイル(ブロック・行レイアウト) |
 | `src/editor/list-view.ts` | リスト表示(行 → 列 → ブロックの WAI-ARIA tree)。名前は `DOMParser` の不活性文書で平文化して `textContent` で描画。キャンバスとの選択同期、キーボード操作、ツリー内 D&D(`core/ops` の `moveBlock` / `moveRow`、`actions.moveItem`) |
 | `src/editor/statusbar.ts` | キャンバス下のステータスバー(選択位置のパンくず `Body › Row n › Column n › Block`) |
 | `src/editor/inserter.ts` | ブロックインサーター(1-1): キャンバスの `+` から開く検索付きポップオーバー(ブロック / 行レイアウト / パターン(予定)タブ、390px 未満相当の幅ではボトムシート)。検索の純関数 `searchItems` / `foldSearch` / `inserterItems`(英日ラベル・かな読み・別名・ASCII のタイプミス許容)。スラッシュコマンド(1-2)向けに `open(at, { query, focusSearch: false })` / `setQuery` / `handleKey` / `close` を返す |
-| `src/editor/text-edit.ts` | テキストブロックの contenteditable → design への同期、安全な貼り付け |
+| `src/editor/text-edit.ts` | テキスト / 見出しブロックの編集化(`attachEditable`。キャンバスから 1 行で呼ぶ)、contenteditable → design への同期、空ブロックのプレースホルダ(`data-empty` / `data-placeholder`)、安全な貼り付け(見出しはプレーンテキスト) |
+| `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。将来のマージタグ用)。IME 変換中は状態を凍結 |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`imageUploader` / data URL、アップロード中の表示)。検証の純関数は `upload.ts` |
 | `src/editor/notices.ts` | スクリーンリーダー向けの読み上げ(`.mc-live`)とエラー通知 |
 | `src/editor/layout-controller.ts` | コンテナ幅によるペイン配置の適用(ResizeObserver)。判定の純関数は `layout.ts` |
-| `src/editor/panel.ts` | プロパティパネル(アコーディオン式セクション) |
+| `src/editor/panel.ts` | プロパティパネル(アコーディオン式セクション)。文字の書式ボタンは浮動書式バーへ移り、テキストの「文字装飾」セクションは案内のみ |
 | `src/editor/upload.ts` | 画像アップロードの検証(`IMAGE_TYPES`、`maxImageBytes` の解決、型/サイズチェック)。パネルと OS ドロップで共用 |
-| `src/editor/richtext.ts` | contenteditable が出す HTML の整形(`cleanRichHtml`)、貼り付けの正規化(`normalizePasted`)、キャレット位置の保存・復元。安全性は `sanitize.ts` 側 |
+| `src/editor/richtext.ts` | contenteditable が出す HTML の整形(`cleanRichHtml`)、貼り付けの正規化(`normalizePasted`)、キャレット位置の保存・復元、空判定(`isEmptyRich`)、リンク入力の正規化(`normalizeLinkInput`)、色のリセット(`stripColor`)。安全性は `sanitize.ts` 側 |
 | `src/editor/color.ts` | OKLCH 計算(ブランドカラー導出用の純関数)。色のパースと WCAG コントラストは `core/color.ts` を再 export |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `inserter` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `inserter` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
 ## エディタのモジュール構成
@@ -93,8 +95,8 @@ Design
  toolbar.ts    sidebar.ts  canvas.ts    keyboard.ts   layout-controller  notices.ts   statusbar.ts
  (上部バー)     ├ palette.ts  ├ chrome.ts (浮動ツールバー)  (document keydown)  (ResizeObserver)   (読み上げ / 通知)  (パンくず)
                │ (追加タイル)  ├ dnd.ts   (D&D, ハンドル)
-               └ list-view.ts (アウトライン tree)
-                              ├ text-edit.ts (contenteditable 同期・貼り付け)
+               └ list-view.ts ├ text-edit.ts (contenteditable 同期・貼り付け・プレースホルダ)
+                (アウトライン)  ├ text-toolbar.ts (浮動書式バー・リンク / 色ポップオーバー。.mc-canvas-wrap に配置)
                               └ inserter.ts (`+` から開く挿入ポップオーバー → actions.insertBlockAt / insertRowAt)
         keyboard.ts (keydown に加え copy / cut / paste も受ける) ├ clipboard.ts (封筒の生成・検証・挿入)
                                                           └ shortcuts-help.ts (`?` のダイアログ)
@@ -158,7 +160,29 @@ Design
 - **ステータスバー**(`statusbar.ts`): キャンバスと縦に並ぶ `.mc-center` の下端。パンくずの各段(Body / 行 / ブロック)で選択できる。列は選択単位が無い(設定は行に属する)ので表示のみ。プレビュー中は非表示。
 - **右パネル** (`renderPanelEl`): 選択状態から表示を決めます。何も選択していなければ全体設定、行/ブロックを選択すればそのプロパティ(テキストブロックは文字装飾セクション付き)。キャンバスの空白クリックで選択解除すると全体設定に戻ります。`data-view="body|props"` で状態を確認できます。
 - アコーディオンの開閉状態は `collapsed` セットに保持し、再描画しても維持します。
-- プレビュー中は両サイドバーを非表示。レイアウトの切替は次節。配色は `--mc-*` テーマ変数のみを使うためダークモードにも追従します。
+- 「プレビュー」はエディタ全体を覆うダイアログを開く(次の「プレビュー」節)。上部バーのデスクトップ/モバイルは **編集キャンバスの幅** の切替のまま。レイアウトの切替は次節。配色は `--mc-*` テーマ変数のみを使うためダークモードにも追従します。
+
+## プレビュー (`preview.ts`, ROADMAP 1-5)
+
+キャンバスの見た目ではなく、**実際に送られる HTML(`renderHtml(design)`)** を iframe で表示します。書き出しの `<head>` の `@media` もそのまま効くので、モバイル幅では `stackOnMobile` の行が縦積みになります。
+
+```
+ [プレビュー] ─▶ renderHtml(design) ─┬─▶ htmlBytes ─▶ 「HTML 9.5 KB」(90KB〜 黄 / 102KB 超 赤「Gmail で切れます」)
+                                    ├─▶ inboxInfo ─▶ 受信箱の 1 行(件名 = <title> / プリヘッダー。無ければ本文冒頭 + ヒント)
+                                    └─▶ buildPreviewDoc(DOMParser の不活性文書で加工 → 再シリアライズ) ─▶ <iframe sandbox="" srcdoc>
+                                           ├ CSP meta: default-src 'none'; img-src http: https: data: blob: cid:; style-src 'unsafe-inline'
+                                           ├ <meta name="referrer" content="no-referrer"> / <base target="_blank">(リンクの target は除去)
+                                           ├ <a>/<area> の target を除去、<meta http-equiv="refresh"> を削除(正規表現ではなく DOM で)
+                                           └ ダーク時: <style> 内に prefers-color-scheme: dark があればそれを有効化(本文テキストは触らない)、無ければ色反転
+ 端末: デスクトップ(ペイン幅、最小 max(640, 本文幅+40)) / タブレット 768×1024 / モバイル 375×667、回転で縦横入替
+```
+
+- **セキュリティ**: iframe は `sandbox=""`(allow-* なし = スクリプト・フォーム・ポップアップ・top 遷移不可、opaque origin)。**`allow-scripts` と `allow-same-origin` を同時に付けてはいけない**(iframe が自分の sandbox を外せる)。通信は CSP によりメール内の画像のみ(スタイルシート・フォント・iframe・fetch は遮断)。普通のクリックではリンクは開かない(ポップアップがブロックされる)。中クリック / Ctrl・Shift クリックはブラウザ自身の「新しいタブで開く」で、エディタや iframe は遷移しない(`tests/e2e/preview-real.mjs`・`interactions-real.mjs` B3 で確認)。
+- **ダーク表示はシミュレーション** であることを UI(ボタンの「simulated」バッジと説明文)で明示する。実際の各メールソフトの挙動(Apple Mail はメールの CSS を尊重、Gmail / Outlook アプリは独自に反転、など)は再現しない。iframe 要素には `color-scheme: dark` も付ける。
+- **操作**: Esc / 閉じるボタンで閉じ、フォーカスは開いたボタンに戻る。ダイアログ外は `inert`、Tab は先頭と末尾の番兵で循環。ダイアログ内の keydown はエディタのショートカット(undo・Delete 等)に届かない。最後に選んだ端末・回転・ダークは `localStorage`(`mailcraft:preview`)に保存(使えなければそのエディタ内だけで記憶)。
+- 旧「キャンバスのプレビューモード」(`state.preview` / `.mc-previewing` / `.mc-preview`)はツールバーから使われなくなった。`canvas.ts`・`shell.css`・`canvas.css` の分岐は他 PR の所有範囲のため残置(`exitPreview` の文言は埋め込み SDK の `showPreview` が使用中)。整理は別 PR で。
+- **プレーンテキストのタブ** は `createPreview(ctx, { plainText })` の差し込み口だけ用意(2-3 で使う。未指定ならタブ自体を出さない)。
+- 既知の制限: iframe の中にフォーカスがあると Esc は届かない(sandbox で script 不可のため)。外部 `<link>` の Web フォントは読み込まない(代替フォントで表示)。プレビューは常に安全側(`trustedHtml` なし)の書き出しを表示する。埋め込み SDK の `showPreview()`(`src/embed/preview.ts`)は別実装のままで、上記の純関数への寄せは今後の課題。
 
 ## レイアウトの切替 (`layout.ts`)
 
@@ -230,7 +254,7 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
 - 翻訳は `createI18n(locale, custom)` が返す `t(key, params)` で行います。探索順は `messages[完全一致] → messages[言語のみ] → 内蔵[完全一致] → 内蔵[言語のみ] → messages.en → en → キー文字列` で、**欠けたキーでも落ちません**。`{n}` 形式のプレースホルダを置換できます。
 - ロケール未指定時は `navigator.language` から推定し、見つからなければ `en`。
 - `setLocale()` は `i18n` を差し替えて全体を再描画します(キャンバスの内容=メール本文は翻訳対象外)。
-- 新規ブロックの初期文言(`defaultText` など)も辞書から取り、`createBlock(type, labels)` に渡します。コア(`src/core`)は DOM にも i18n にも依存しません。
+- 新規ブロックの初期文言(`defaultText` など)も辞書から取り、`createBlock(type, labels)` に渡します。`defaultText` は既定で空文字(1-4): 新しいテキストブロックは空で始まり、CSS のプレースホルダ(`phText`)を表示します(書き出しには出ない)。初期文言を入れたいホストは **ロケールごとに** `messages.<locale>.defaultText` を指定する(組み込みの `ja` も空文字で、ロケール自身の値が `en` より優先されるため、`en` だけ指定しても `ja` では空のまま)。コア(`src/core`)は DOM にも i18n にも依存しません。
 
 ## ドラッグ&ドロップの仕組み
 

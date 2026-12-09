@@ -91,7 +91,7 @@ beforeEach(() => { host = document.createElement('div'); document.body.append(ho
 afterEach(() => { ed?.destroy(); host.remove(); document.body.innerHTML = ''; vi.useRealTimers(); });
 
 describe('inserter entry points on the canvas', () => {
-  it('renders + after every block, + before the first block of each column, row edges, an appender; none in preview', () => {
+  it('renders + after every block, + before the first block of each column, row edges, an appender', () => {
     mount();
     const nBlocks = qa('.mc-block').length;
     expect(qa('.mc-block > .mc-ins-after .mc-ins-btn')).toHaveLength(nBlocks);
@@ -106,9 +106,6 @@ describe('inserter entry points on the canvas', () => {
     // the edge strips are mouse-only (tabindex -1); the visible round + is a decorative child
     expect(qa('.mc-ins-btn, .mc-ins-rbtn').every((b) => b.tabIndex === -1)).toBe(true);
     expect(q('.mc-ins-btn > .mc-ins-dot').getAttribute('aria-hidden')).toBe('true');
-    q<HTMLButtonElement>('.mc-toolbar button[title="Preview"]').click();
-    expect(qa('.mc-ins')).toHaveLength(0);
-    expect(q('.mc-ins-append').hidden).toBe(true);
   });
 
   it('only the controls around the selection are in the tab order', () => {

@@ -6,7 +6,8 @@ A source-available, embeddable **drag & drop email editor** — free for noncomm
 - 🖱️ Drag & drop from the palette, reorder blocks and rows, click-to-add (lands right after the selected block and scrolls into view)
 - ➕ Insert in place: `+` on block edges (hover the edge), beside row edges, in the selected block's / row's toolbar, in empty columns and after the email open a searchable inserter (English / Japanese names, kana readings, typos; keyboard and touch friendly, bottom sheet on phones)
 - ✍️ Inline rich-text editing (bold / italic / underline / link / lists)
-- 📱 Desktop / mobile preview, undo / redo (Ctrl+Z / Ctrl+Shift+Z)
+- 📱 Real preview: the exported HTML in a sandboxed iframe (no scripts) with Desktop / Tablet 768 / Mobile 375 + rotate, simulated dark mode, inbox subject/preheader row and HTML size with a Gmail 102 KB clipping warning
+- ↩️ Undo / redo (Ctrl+Z / Ctrl+Shift+Z)
 - 🎨 Themeable editor chrome (CSS variables, light / dark presets) and 🌐 i18n (English and Japanese built in, bring your own)
 - 📤 Exports **email-safe HTML** (tables, inline styles, responsive stacking, preheader, bulletproof buttons) and a portable **design JSON**
 - 🔒 Escapes text, allow-lists URL schemes, sanitizes rich text
@@ -418,6 +419,10 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | List view: `Alt+Shift+Up` / `Alt+Shift+Down` | Move the focused row, or block within its column, up / down (one undo step; nothing at the edge) |
 | List view: `Esc` | Deselect without leaving the tree; in the compact layout, close the list view overlay |
 | Number fields: `Up`/`Down`, `Shift+Up`/`Down` | Step by 1 step / 10 steps; the value is clamped on blur or `Enter` |
+| `Ctrl/Cmd+B` / `I` / `U` (editing text) | Bold / italic / underline the selection |
+| `Ctrl/Cmd+K` (editing text) | Open the link popover (URL, "Open in new tab", remove link). `Enter` applies, `Esc` goes back to the text |
+| `Alt+F10` (editing text or a heading) | Move focus into the floating text toolbar; `Left`/`Right`, `Home`/`End` move between its buttons, `Esc` returns to the text |
+| `Esc` (text toolbar / link or color popover) | With focus in the toolbar or a popover: close it and return to the text. In the text itself: the toolbar closes and the usual staged `Esc` continues (leave the text → the block → deselect) |
 
 **Block / row clipboard.** Copy writes a versioned JSON envelope to the system clipboard as `text/plain`: `{"mailcraft":1,"kind":"block"|"row","data":<Block|Row>}`. Pasting treats the clipboard as untrusted input: texts over 16 MB are refused, the item goes through `validateDesign` (unknown block types are rejected, values are clamped / allow-listed), text and Custom HTML markup are sanitized again at paste time (so even `exportHtml({ trustedHtml: true })` never ships script from someone else's clipboard), and every id is regenerated. Note that this re-sanitizing is lossy for a Custom HTML block that relies on `trustedHtml`: whatever the `html` profile removes (Outlook `<!--[if mso]>` comments, `<style>`, `class` / `id`, …) is gone from the pasted copy. `Ctrl/Cmd+D` (and the toolbar's Duplicate) copies the block verbatim within the same editor, so use it to duplicate such blocks. Malformed data, unknown types, a newer envelope version or oversized input show an error notice and change nothing; ordinary text is ignored (screen readers hear "Nothing to paste"). The native `copy` / `cut` / `paste` events are used first (no permission prompt); when a browser fires none (e.g. Safari with nothing selected), the async Clipboard API is tried, and when that is unavailable or denied an in-memory clipboard shared by the editors on the page is used.
 
@@ -430,6 +435,18 @@ The left sidebar has a third tab, **List view**: an outline of the email as a tr
 Under the canvas a status bar shows the selection path, `Body › Row 2 › Column 1 › Button`. `Body`, `Row n` and the block crumb select that level; the column crumb is informational (columns have no settings of their own, they belong to the row). The status bar is hidden in preview, and can be turned off with `statusBar: false` (e.g. for embeds that need every pixel).
 
 In the wide layout the list view uses the sidebar width. In the compact layout (icon rail) it opens as an overlay next to the rail; the email keeps its width and is shifted out from under the overlay (the canvas area scrolls sideways while it is open, and a block selected in the tree is scrolled into the visible part). Close it with its × button, `Esc` (from anywhere in the overlay), another tab, or a click on the canvas. In the stacked layout it is a short, independently scrolling tree in the top strip.
+
+## Text editing
+
+Select a text or heading block, then select some of its text: a **floating toolbar** appears next to the selection (above it, or below when there is no room; it stays inside the visible canvas, follows scrolling and never covers the selected text).
+
+- **Text blocks**: bold, italic, underline, strikethrough, link, text color, alignment, bulleted / numbered list, clear formatting.
+- **Headings** are edited in place as plain text (one line; the design stores `heading.text` as a string): the toolbar offers alignment and the heading color.
+- **Links** use a popover instead of `window.prompt`: `example.com` becomes `https://example.com`, `name@example.com` becomes `mailto:`, and anything the exporter would drop (`javascript:`, `data:`, `//host`, `cid:` ...) is refused with a message. The same `safeUrl` rules as the export apply (http(s), `mailto:`, `tel:`, `#`, `/path`, `{{merge_tag}}`).
+- **Text color** swatches are the theme's brand colors (`brand.primary` / `secondary` / `normal`, or the resolved palette), two neutrals, a custom color and "Default color" (removes the inline color).
+- **New text blocks start empty** and show a placeholder ("Type your text…" / 「テキストを入力…」). The placeholder is drawn by CSS from a `data-placeholder` attribute, so it never ends up in the design JSON or the exported HTML. Hosts that want an initial text can set `defaultText` **per locale** — every built-in dictionary (including `ja`) has it empty, and a locale's own value wins over `en`, so set it for each locale you use: `messages: { en: { defaultText: 'Write here…' }, ja: { defaultText: 'ここに入力…' } }`.
+- IME (Japanese etc.) composition is respected: the toolbar does not move or flicker while composing, and `Enter` confirms the candidate rather than submitting the link popover.
+- Everything the toolbar produces goes through `sanitizeRichText` before it is stored, like typing and pasting.
 
 ## Email client compatibility
 

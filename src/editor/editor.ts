@@ -12,9 +12,12 @@ import type { EditorCtx } from './context.js';
 import { createNotices } from './notices.js';
 import { createFocus } from './focus.js';
 import { createTextEditing } from './text-edit.js';
+import { createTextToolbar } from './text-toolbar.js';
+import { isSafeColor } from '../core/safe.js';
 import { createActions } from './actions.js';
 import { createImageUpload } from './image-upload.js';
 import { createToolbar } from './toolbar.js';
+import { createPreview } from './preview.js';
 import { createChrome } from './chrome.js';
 import { createDnd } from './dnd.js';
 import { createPalette } from './palette.js';
@@ -114,7 +117,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
-  const tb = createToolbar(ctx, { renderAll });
+  const preview = createPreview(ctx);
+  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open() });
   const chrome = createChrome(ctx, { actions });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
@@ -122,11 +126,20 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const status = createStatusbar(ctx, { announce: notice.announce });
   if (options.statusBar !== false) center.append(status.el);
   const inserter = createInserter(ctx, { actions });
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, renderToolbar: tb.render });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
+
+  /** Text color swatches: the host's brand colors as given (not the dark-mode-adapted chrome tones), else the resolved palette. */
+  function brandColors() {
+    const p = resolveTheme(userTheme).palette;
+    const b = userTheme.brand ?? {};
+    const pick = (v: unknown, fallback: string) => (isSafeColor(v) ? v.trim() : fallback);
+    return { primary: pick(b.primary ?? userTheme.accent, p.primary), secondary: pick(b.secondary, p.secondary), normal: pick(b.normal, p.normal) };
+  }
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, syncText: text.syncText, getEditable: text.getEditable, collapsed, upload: upload.uploadFile, announce: notice.announce };
+    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -154,6 +167,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     // Outside withFocus: both keep focus on their own node / crumb across re-renders (any scope: text edits update names).
     sb.renderList(scope);
     if (options.statusBar !== false) status.render();
+    preview.refresh(); // e.g. loadDesign() while the preview is open
     options.onChange?.(structuredClone(store.design));
   });
 
@@ -178,11 +192,12 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       ctx.i18n = createI18n(code, options.messages);
       root.lang = ctx.i18n.locale;
       renderAll();
+      preview.refresh();
     },
     getLocale: () => ctx.i18n.locale,
     setLayout: (patch) => layout.setLayout(patch),
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
-    destroy: () => { unsubscribe(); listView.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); preview.destroy(); textToolbar.destroy(); listView.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

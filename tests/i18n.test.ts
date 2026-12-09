@@ -5,7 +5,10 @@ import { en } from '../src/i18n/en';
 describe('i18n dictionaries', () => {
   it('ja has exactly the same keys as en (parity) and no empty strings', () => {
     expect(Object.keys(locales.ja).sort()).toEqual(Object.keys(en).sort());
-    for (const [k, v] of Object.entries(locales.ja)) expect(v, k).not.toBe('');
+    // `defaultText` is deliberately empty (1-4): new text blocks start empty and show the `phText` placeholder.
+    for (const [k, v] of Object.entries(locales.ja)) if (k !== 'defaultText') expect(v, k).not.toBe('');
+    expect(en.defaultText).toBe('');
+    expect(locales.ja.defaultText).toBe('');
   });
 
   it('keeps {placeholders} identical across locales', () => {
