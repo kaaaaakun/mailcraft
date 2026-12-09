@@ -16,6 +16,8 @@ import { createTextToolbar } from './text-toolbar.js';
 import { isSafeColor } from '../core/safe.js';
 import { createActions } from './actions.js';
 import { createImageUpload } from './image-upload.js';
+import { createMediaLibrary } from './media-library.js';
+import type { MediaAdapter } from './media.js';
 import { createToolbar } from './toolbar.js';
 import { createHistory, inferLabel, type EditorHistory } from './history.js';
 import { createPreview } from './preview.js';
@@ -44,6 +46,12 @@ export interface EditorOptions {
   onChange?: (design: Design) => void;
   /** Return a hosted URL for an uploaded image. Default: embed as a base64 data URL. Errors/rejections are caught and shown inline. */
   imageUploader?: (file: File) => Promise<string>;
+  /**
+   * Media Library (image storage) adapter: list / upload (with progress and cancel) / delete / update in your own storage.
+   * With it, image uploads go through `media.upload` and the image properties and empty image placeholders offer
+   * "Choose from library". Takes precedence over `imageUploader`. See `MediaAdapter` and docs/EMBEDDING.md.
+   */
+  media?: MediaAdapter;
   /** Largest accepted image file in bytes (checked before `imageUploader` / FileReader run). Default 5 MB. Allowed types: PNG, JPEG, GIF, WebP. */
   maxImageBytes?: number;
   /** Editor chrome theme (not the email content). Partial values are merged over the light or dark preset. */
@@ -147,6 +155,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
+  const media = createMediaLibrary(ctx, { upload, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
   const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
@@ -162,7 +171,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   if (options.statusBar !== false) center.append(status.el);
   const inserter = createInserter(ctx, { actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
 
   /** Text color swatches: the host's brand colors as given (not the dark-mode-adapted chrome tones), else the resolved palette. */
@@ -175,7 +184,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce };
+    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -244,6 +253,6 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     getResolvedLayout: () => layout.getResolvedLayout(),
     // without overrides: the editor's own check run (refreshes the badge and calls onAudit); with overrides: a one-off result
     audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run()),
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

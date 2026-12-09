@@ -71,9 +71,14 @@ export class EditorStore {
   change(mutator: (d: Design) => void, opts: ChangeOptions = {}): void {
     const now = Date.now();
     const coalesce = !!opts.coalesceKey && opts.coalesceKey === this.lastKey && now - this.lastTime < COALESCE_MS && this.past.length > 0;
+    const before = coalesce ? null : JSON.stringify(this.design);
+    mutator(this.design);
+    // A change that changes nothing (Alt+Up on the first block, a drop back in place, ...) records no empty undo step,
+    // keeps the redo steps and notifies nobody. (A coalesced change always continues its step.)
+    if (before !== null && JSON.stringify(this.design) === before) return;
     let entry: HistoryEntry | null = null;
-    if (!coalesce) {
-      entry = { snap: JSON.stringify(this.design), label: opts.label ?? null, time: now };
+    if (before !== null) {
+      entry = { snap: before, label: opts.label ?? null, time: now };
       this.past.push(entry);
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
     }
@@ -81,7 +86,6 @@ export class EditorStore {
     this.lastTime = now;
     const hadFuture = this.future.length > 0;
     this.future = [];
-    mutator(this.design);
     if (entry && entry.label === null && this.labeler) {
       try { entry.label = this.labeler(JSON.parse(entry.snap), this.design); } catch { entry.label = null; }
     }

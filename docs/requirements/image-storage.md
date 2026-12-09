@@ -1,21 +1,28 @@
-# 要件定義: 画像の S3 保存 + 画像ライブラリ (v3 / 2026-12-10)
+# 要件定義: 画像の S3 保存 + メディアライブラリ (v4 / 2026-12-10)
 
 > ステータス凡例: ✅ オーナー決定済み / 🟡 推奨(オーナー未承認) / ❓ オーナー判断待ち
 > 議論の経緯: 草案 v1 を UX・セキュリティ/運用・API/統合 の 3 観点でサブエージェントがレビューし、統合したもの。
 
+## 変更履歴
+| 版 | 日付 | 内容 |
+|---|---|---|
+| v4 | 2026-12-10 | ✅ **名前を `MediaAdapter` / `EditorOptions.media` に決定**(旧案 `ImageStorage` / `imageStorage`)。将来の動画・ファイルも扱えるよう画像に限らない名前にした。まだ公開前なので別名(alias)は設けない。関連: `createMemoryImageStorage` → `createMemoryMediaAdapter`、`createHttpImageStorage` → `createHttpMediaAdapter`(未実装)、`ImageAsset` → `MediaAsset`、`capabilities` は廃止し任意メソッド(`delete` / `update`)の有無で判定。第 1 段は PR #64(アダプタ API・ダイアログ・iframe 中継・S3 例) |
+| v3 | 2026-12-10 | MinIO E2E の非必須ジョブ承認、削除方式をホスト選択に |
+
 ## 0. 決定済み事項
+- ✅ アダプタの名前は `MediaAdapter`、オプションは `EditorOptions.media`(v4。画像以外にも広げるため)。
 - ✅ 保存先は S3 前提。ブラウザに AWS 鍵は置かない。**署名付きアップロード + 参考サーバー同梱**。
 - ✅ 開発中の検証は **MinIO (Docker)**。本番の AWS には触らない。
 - ✅ 画像一覧は **画像プロパティから開くモーダル**。
 - ✅ 既存 PR (#11→#9→#10→#8) を先にレビュー&マージしてから着手。
 - ✅ MinIO E2E は GitHub Actions に **非必須ジョブ** として追加 (2026-12-10 オーナー承認。権限・シークレットは追加しない)。
-- ✅ 削除の中身は **組み込む側(ホスト)が選べる**。エディタは `storage.delete(id)` を呼ぶだけ。参考サーバーは `DELETE_MODE=soft|hard` で「一覧から隠す」か「即時に完全削除」を切り替えられる (2026-12-10 オーナー回答「1か3」→ 既定値は確認中)。
+- ✅ 削除の中身は **組み込む側(ホスト)が選べる**。エディタは `media.delete(id)` を呼ぶだけ。参考サーバーは `DELETE_MODE=soft|hard` で「一覧から隠す」か「即時に完全削除」を切り替えられる (2026-12-10 オーナー回答「1か3」→ 既定値は確認中)。
 
 ## 1. 全体像
 
 ```
  ブラウザ (Mailcraft ライブラリ: 依存ゼロ)
-   ImageStorage アダプタ ── createHttpImageStorage() ──┐   (他: createMemoryImageStorage / 独自実装 / onSelectImage)
+   MediaAdapter ── createHttpMediaAdapter() ──┐   (他: createMemoryMediaAdapter / 独自実装 / onSelectImage)
                                                        │ HTTPS + ホストの認証ヘッダ
  参考サーバー server/ (独立パッケージ, AWS SDK) ◀──────┘
    authorize(req) → { tenant }   ← ホストが必ず実装 (未設定なら起動拒否)
@@ -37,7 +44,7 @@
 ### Must (v1)
 | # | 要件 |
 |---|---|
-| F1 | `ImageStorage` アダプタ API (upload 必須, list/delete/get 任意, `capabilities`)。`imageUploader` は後方互換で内部変換。`imageStorage` 優先 |
+| F1 | `MediaAdapter` API (`EditorOptions.media`。upload / list 必須、delete / update 任意。能力は「メソッドがあるか」で判定)。`imageUploader` は後方互換で内部変換。`media` 優先 |
 | F2 | アップロード経路の一本化: プロパティ / キャンバスへの D&D / モーダル内 すべて同じ経路。PR #10 の型・サイズ検証を先に実行 |
 | F3 | 進捗表示・キャンセル (AbortSignal)・失敗表示。モーダルを閉じる / ブロック削除 / destroy で中断 |
 | F4 | 画像ライブラリモーダル: サムネイルのグリッド、新しい順、「さらに読み込む」、選択でブロックに反映、モーダル内アップロード(複数・ドロップ可) |
@@ -47,7 +54,7 @@
 | F8 | a11y: role=dialog, フォーカストラップ, Esc, 矢印キー, Enter。en/ja |
 | F9 | エラーは型付きコード → i18n 文言。サーバーの message はそのまま表示しない |
 | F10 | 認証ヘッダは関数で毎回評価、401 時 `onUnauthorized` → 1 回だけ再試行 |
-| F11 | `createMemoryImageStorage()` (GitHub Pages デモ用。src は data URL、blob: はサムネのみ) |
+| F11 | `createMemoryMediaAdapter()` (GitHub Pages デモ用。src は data URL、blob: はサムネのみ) |
 | F12 | デザイン JSON に任意項目 `ImageBlock.assetId` (HTML 出力には出ない, URL 手入力でクリア) |
 | F13 | `onSelectImage` フック: ホスト独自のピッカー (自社 CMS / Cloudinary 等) に差し替え可能 |
 
@@ -106,7 +113,7 @@
 | Method | Path | 入力 | 出力 |
 |---|---|---|---|
 | POST | `/presign` | `{name, contentType, size}` | `{protocol:1, id, token, upload:{method,url,fields|headers}, expiresAt}` |
-| POST | `/complete` | `{id, token}` (token = HMAC(tenant, key, size, contentType, exp)) | `ImageAsset` |
+| POST | `/complete` | `{id, token}` (token = HMAC(tenant, key, size, contentType, exp)) | `MediaAsset` |
 | GET | `/` | `?cursor&limit(1..100, 既定30)&q` | `{items, nextCursor?}` |
 | DELETE | `/{encodeURIComponent(id)}` | — | 204 |
 エラー: `{error:{code,message}}`。code = unsupported_type / too_large / unauthorized / forbidden / not_found / rate_limited / expired / bad_request / internal (クライアント側で network / aborted を追加)。S3 の XML エラー (EntityTooLarge 等) もクライアントでコードに変換。

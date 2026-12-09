@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, createSampleDesign, locales, type EditorInstance } from '../src';
+import { smallDesign } from './helpers/small-design';
 import { en } from '../src/i18n/en';
 import { cleanRichHtml, normalizePasted } from '../src/editor/richtext';
 import { validateImageFile, DEFAULT_MAX_IMAGE_BYTES } from '../src/editor/upload';
@@ -20,7 +21,7 @@ const qa = <T extends HTMLElement = HTMLElement>(sel: string) => Array.from(host
 const rootEl = () => q('.mc-root');
 const insideRoot = () => !!document.activeElement && rootEl().contains(document.activeElement);
 const blocks = () => ed.getDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks));
-const mount = (opts: Parameters<typeof createEditor>[1] = {}) => { ed = createEditor(host, { locale: 'en', design: createSampleDesign(), ...opts }); };
+const mount = (opts: Parameters<typeof createEditor>[1] = {}) => { ed = createEditor(host, { locale: 'en', design: smallDesign(), ...opts }); };
 
 beforeEach(() => { host = document.createElement('div'); document.body.append(host); });
 afterEach(() => { ed?.destroy(); host.remove(); document.body.innerHTML = ''; vi.useRealTimers(); });

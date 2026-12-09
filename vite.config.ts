@@ -28,5 +28,13 @@ export default defineConfig(({ mode }) => ({
           emptyOutDir: false,
         }
       : { outDir: 'dist-demo' },
-  test: { environment: 'jsdom', include: ['tests/**/*.test.ts'] },
+  test: {
+    environment: 'jsdom',
+    include: ['tests/**/*.test.ts'],
+    // Editor tests mount the real editor in jsdom, where one canvas re-render costs ~0.2 ms per element (the sample design
+    // is ~1,000 canvas elements). Such a test takes 1-3 s alone, and 3-4x that when the files run in parallel on a busy
+    // machine (several agents / CI), which tripped the 5 s default. 15 s keeps a real hang failing fast while ending
+    // load-dependent flakes. Tests that are slow by design set their own (security fuzz: 120 s).
+    testTimeout: 15_000,
+  },
 }));

@@ -177,6 +177,20 @@ function searchIcon(): SVGSVGElement {
  * The insert popover. One instance per editor; `open()` while open re-targets it. Listeners on the document are added while open
  * and removed on close / `destroy()`.
  */
+/**
+ * The part of the page the user can see, in client (layout-viewport) coordinates. On phones the soft keyboard (and pinch zoom)
+ * shrinks only `window.visualViewport`, not `innerHeight`, so a list placed against `innerHeight` can end up under the keyboard.
+ */
+export function visibleViewport(): { top: number; bottom: number; left: number; right: number; layoutH: number } {
+  const layoutH = window.innerHeight || document.documentElement.clientHeight || 0;
+  const layoutW = window.innerWidth || document.documentElement.clientWidth || 0;
+  const vv = window.visualViewport;
+  if (vv && vv.height > 0 && vv.width > 0) {
+    return { top: vv.offsetTop, bottom: vv.offsetTop + vv.height, left: vv.offsetLeft, right: vv.offsetLeft + vv.width, layoutH };
+  }
+  return { top: 0, bottom: layoutH, left: 0, right: layoutW, layoutH };
+}
+
 export function createInserter(ctx: EditorCtx, deps: {
   actions: Pick<Actions, 'insertBlockAt' | 'insertRowAt'>;
   /** The host's `layout.breakpoints.sheet` (0 = never a sheet). Default: `SHEET_BREAKPOINT`. */
@@ -261,10 +275,11 @@ export function createInserter(ctx: EditorCtx, deps: {
     }
     const list = h('div', { class: 'mc-ins-list', role: 'listbox', id: `${uid}-list`, 'aria-label': searching ? t('insResults', { n: results.length }) : t(tab === 'rows' ? 'insTabRows' : 'insTabBlocks') });
     if (!searching && tab === 'patterns') {
-      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, icon('sparkle', 22), h('p', {}, t('insPatternsSoon'))));
+      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, icon('sparkle', 22), h('p', {}, t('insPatternsSoon'))), list);
     } else if (!results.length) {
       // the query is user text: always via a text node (h() never parses strings as HTML)
-      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, h('p', {}, t('insNoResults', { q: query.trim() }))));
+      // (the empty listbox stays: `aria-controls` of the combobox always points at it)
+      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, h('p', {}, t('insNoResults', { q: query.trim() }))), list);
     } else {
       let i = 0;
       for (const g of ['blocks', 'rows'] as InserterGroup[]) {
@@ -403,11 +418,13 @@ export function createInserter(ctx: EditorCtx, deps: {
     const rr = root.getBoundingClientRect();
     if (sheet()) {
       // the sheet spans the editor (not the whole page when embedded in a narrow container) and sits at the visible bottom of it
-      const vw = window.innerWidth || rr.right;
-      const vh = window.innerHeight || rr.bottom;
-      const left = Math.max(0, rr.left);
+      // (fixed position: `bottom` counts from the layout viewport, so a soft keyboard that only shrinks the visual one is added)
+      const vp = visibleViewport();
+      const vw = vp.right || rr.right;
+      const vh = vp.layoutH || rr.bottom;
+      const left = Math.max(vp.left, rr.left);
       const right = Math.min(vw, rr.right || vw);
-      const bottom = Math.max(0, vh - Math.min(vh, rr.bottom || vh));
+      const bottom = Math.max(0, vh - Math.min(vp.bottom || vh, rr.bottom || vh));
       const box = `left:${Math.round(left)}px;width:${Math.round(Math.max(0, right - left)) || vw}px;bottom:${Math.round(bottom)}px`;
       pop.classList.add('mc-ins-sheet');
       pop.style.cssText = box;
@@ -417,14 +434,15 @@ export function createInserter(ctx: EditorCtx, deps: {
     pop.classList.remove('mc-ins-sheet');
     const a = anchorEl ? anchorEl.getBoundingClientRect() : anchorRect() ?? canvasWrap.getBoundingClientRect();
     const w = Math.min(opts.inline ? 300 : 360, Math.max(240, rr.width - 16));
-    const vh = window.innerHeight || rr.bottom;
-    const visTop = Math.max(rr.top, 0) + 8;
-    const visBottom = Math.min(rr.bottom, vh) - 8;
+    const vp = visibleViewport(); // above a phone's soft keyboard, not just inside the layout viewport
+    const visTop = Math.max(rr.top, vp.top) + 8;
+    const visBottom = Math.min(rr.bottom, vp.bottom || rr.bottom) - 8;
     const below = visBottom - a.bottom - 6;
     const above = a.top - visTop - 6;
     const maxH = Math.max(200, Math.min(440, Math.max(below, above)));
     const h0 = Math.min(maxH, pop.offsetHeight || maxH);
-    const top = below >= h0 || below >= above ? a.bottom + 6 : a.top - 6 - h0;
+    let top = below >= h0 || below >= above ? a.bottom + 6 : a.top - 6 - h0;
+    top = Math.min(top, visBottom - Math.min(h0, maxH)); // never under the bottom of what is visible (e.g. the soft keyboard)
     const cx = a.left + a.width / 2;
     // inline (caret) lists start at the caret, like a text-editor completion list; others are centred on their anchor
     const left = Math.max(rr.left + 8, Math.min(opts.inline ? a.left - 12 : cx - w / 2, rr.right - w - 8));
@@ -462,17 +480,19 @@ export function createInserter(ctx: EditorCtx, deps: {
 
     input = h('input', {
       type: 'search', class: 'mc-ins-input', placeholder: t('insSearch'), 'aria-label': t('insSearch'), role: 'combobox', 'aria-autocomplete': 'list',
-      'aria-controls': `${uid}-body`, 'aria-expanded': 'true', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go', value: query,
+      'aria-controls': `${uid}-list`, 'aria-expanded': 'true', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go', value: query,
       'on:input': () => { query = input!.value; navigating = false; active = query.trim() ? 0 : -1; renderBody(); },
     });
     const tabs: [InserterTab, MessageKey][] = [['blocks', 'insTabBlocks'], ['rows', 'insTabRows'], ['patterns', 'insTabPatterns']];
     tabsEl = h('div', { class: 'mc-ins-tabs', role: 'tablist', 'aria-label': t('insDialog') }, ...tabs.map(([k, key]) =>
       h('button', { type: 'button', role: 'tab', class: 'mc-ins-tab', 'data-ins-tab': k, 'aria-controls': `${uid}-body`, 'on:click': () => setTab(k) }, t(key))));
-    body = h('div', { class: 'mc-ins-body', role: 'tabpanel', id: `${uid}-body` });
+    body = h('div', { class: 'mc-ins-body', id: `${uid}-body`, ...(opts.inline ? {} : { role: 'tabpanel' }) });
     countEl = h('span', { class: 'mc-ins-count' });
     srEl = h('span', { class: 'mc-ins-sr', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' });
     const asSheet = sheet();
-    pop = h('div', { class: 'mc-ins-pop' + (opts.inline ? ' mc-ins-inline' : ''), role: 'dialog', 'aria-label': t('insDialog'), ...(asSheet ? { 'aria-modal': 'true' } : {}), tabindex: '-1', 'on:keydown': onPopKeydownOuter, 'on:focusout': onFocusOut },
+    // inline (slash) mode is a plain listbox popup of the editable (the combobox), not a dialog: focus never leaves the text
+    const popRole = opts.inline ? {} : { role: 'dialog', 'aria-label': t('insDialog'), ...(asSheet ? { 'aria-modal': 'true' } : {}) };
+    pop = h('div', { class: 'mc-ins-pop' + (opts.inline ? ' mc-ins-inline' : ''), ...popRole, tabindex: '-1', 'on:keydown': onPopKeydownOuter, 'on:focusout': onFocusOut },
       srEl,
       h('div', { class: 'mc-ins-head' },
         h('label', { class: 'mc-ins-search' }, searchIcon(), input),
@@ -494,6 +514,9 @@ export function createInserter(ctx: EditorCtx, deps: {
     document.addEventListener('pointerdown', onDocPointer, true);
     document.addEventListener('scroll', schedulePlace, { passive: true, capture: true }); // any scroller (canvas, stacked main, page)
     window.addEventListener('resize', schedulePlace);
+    // the soft keyboard opening / closing and pinch zoom change only the visual viewport
+    window.visualViewport?.addEventListener('resize', schedulePlace);
+    window.visualViewport?.addEventListener('scroll', schedulePlace);
   }
 
   /** Bottom sheet: the page / editor behind it does not scroll (restored on close). */
@@ -527,6 +550,8 @@ export function createInserter(ctx: EditorCtx, deps: {
     document.removeEventListener('pointerdown', onDocPointer, true);
     document.removeEventListener('scroll', schedulePlace, { capture: true });
     window.removeEventListener('resize', schedulePlace);
+    window.visualViewport?.removeEventListener('resize', schedulePlace);
+    window.visualViewport?.removeEventListener('scroll', schedulePlace);
     root.querySelectorAll('.mc-ins-on').forEach((el) => el.classList.remove('mc-ins-on'));
     const back = cb.returnFocus !== undefined ? cb.returnFocus : anchorEl;
     anchorEl = null;
@@ -570,7 +595,7 @@ export function createInserter(ctx: EditorCtx, deps: {
   return {
     open, close: () => close({ cancelled: true }), isOpen, setQuery, handleKey,
     /** Id of the element holding the options (for `aria-controls` on an outside combobox). */
-    controlsId: `${uid}-body`,
+    controlsId: `${uid}-list`,
     /** The current insertion target (undefined when closed). */
     target: (): InsertAt | undefined => (pop ? at : undefined),
     destroy: () => {

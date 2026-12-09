@@ -1,7 +1,8 @@
 import { esc } from '../safe.js';
 import type { Design, Row } from '../types.js';
 import { renderNormalizedBlock } from './blocks/index.js';
-import { classAttr, type DarkSink } from './dark.js';
+import { backdrops, classAttr, darkDefaults, isDarkBg, rowBackdrop, type DarkSink } from './dark.js';
+import { inherits } from './inherits.js';
 import { MSO_FONT_CLASS, msoOnly } from './mso.js';
 import { paddingCss, pct } from './shared.js';
 
@@ -33,7 +34,13 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${blocks || `<tr><td style="font-size:0;line-height:0;">&nbsp;</td></tr>`}</table>`;
   };
 
-  const bgAttr = classAttr(dark.add({ backgroundColor: row.dark?.backgroundColor })) + (row.backgroundColor ? ` bgcolor="${esc(row.backgroundColor)}"` : '');
+  // Dark mode: uncolored text / links inherit the defaults of the content area (see renderHtml). A row whose painted
+  // dark background is on the other side (a light row in dark content, a dark row in light content) gets its own.
+  const content = backdrops(d.body).contentDark;
+  const rowBg = rowBackdrop(row, content, true);
+  const own = isDarkBg(rowBg) !== isDarkBg(content) ? darkDefaults(d.body, rowBg) : null;
+  const need = own ? inherits([row]) : null;
+  const bgAttr = classAttr(dark.add({ backgroundColor: row.dark?.backgroundColor, color: need?.text ? own!.text : '', link: need?.link ? own!.link : '' })) + (row.backgroundColor ? ` bgcolor="${esc(row.backgroundColor)}"` : '');
   const bgCss = row.backgroundColor ? `background-color:${esc(row.backgroundColor)};` : '';
 
   if (!row.stackOnMobile) {

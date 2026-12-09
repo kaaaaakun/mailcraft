@@ -15,6 +15,7 @@ export const dividerBlock = defineBlock<DividerBlock>({
   render: (b, x) =>
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td${classAttr(x?.dark.add({ borderColor: b.dark?.color }))} style="border-top:${b.thickness}px solid ${esc(b.color)};font-size:0;line-height:0;">&nbsp;</td></tr></table>`,
   plainText: (_b, env) => ['-'.repeat(env.width > 0 ? Math.min(env.width, 40) : 40)],
+  inheritsColor: () => ({}), // a border, no text
 });
 
 /** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */

@@ -18,6 +18,8 @@ export interface PanelContext {
   announce?: (message: string) => void;
   /** Titles of accordion sections the user collapsed (kept across re-renders). */
   collapsed: Set<string>;
+  /** Opens the Media Library for an image block (only when the host passed `media`). */
+  openMedia?: (blockId: string) => void;
 }
 
 export const LAYOUTS: { ratios: number[] }[] = [
@@ -283,5 +285,6 @@ function uploadField(ctx: PanelContext, id: string, key: string, set: (id: strin
     set(id, key, res.src);
     ctx.store.select(ctx.store.selection); // refresh panel
   });
-  return field(t('fUpload'), h('div', { class: 'mc-upload' }, input, status, holder));
+  const lib = ctx.openMedia ? h('button', { type: 'button', class: 'mc-btn-secondary mc-media-open', 'data-media-open': id, 'on:click': () => ctx.openMedia!(id) }, icon('image', 14), h('span', {}, t('mediaChoose'))) : null;
+  return field(t('fUpload'), h('div', { class: 'mc-upload' }, lib, input, status, holder));
 }

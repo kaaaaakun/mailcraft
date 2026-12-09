@@ -29,7 +29,7 @@ and be unique in the design.
 | `preheader` | string | plain text (escaped); the inbox preview line |
 | `lang` | string (optional) | BCP 47 tag of the content (`en`, `ja`, `pt-BR`); exported as `<html lang>`, default `en` |
 | `dir` | `"ltr" \| "rtl" \| "auto"` (optional) | text direction, default `ltr` |
-| `dark` | object (optional) | `{ backgroundColor?, contentBackgroundColor? }` colors used in dark mode |
+| `dark` | object (optional) | `{ backgroundColor?, contentBackgroundColor?, color? }` colors used in dark mode (`color`: text without its own color, on areas whose painted dark-mode background is dark, default `#ffffff`) |
 
 ### Row
 
