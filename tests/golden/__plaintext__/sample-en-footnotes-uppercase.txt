@@ -7,15 +7,16 @@ THE AUTUMN COLLECTION IS HERE
 Warm textures, earthy tones and everyday pieces made to last. Discover what is
 new this season.
 
-[Shop the collection] https://example.com
+[Shop the collection] {{shop_url}}/autumn
 
-Hi there, thanks for being part of our community. This month we are sharing
-three things we love, a small thank-you from us, and a few stories from the
-studio.
+Hi {{first_name}}, thanks for being part of our community. This season we
+focused on fewer, better pieces: soft wool knits, waxed-cotton outerwear and
+leather goods that age beautifully. Browse the lookbook [1] to see them
+styled.
 
 CRAFTED LOCALLY
 
-Every piece is made in small batches by partner studios nearby.
+Every piece is made in small batches by partner studios near us.
 
 BUILT TO LAST
 
@@ -29,9 +30,18 @@ Changed your mind? Send it back within 30 days, no questions asked.
 
 Use the code AUTUMN20 at checkout. Valid until Sunday on all full-price items.
 
-[Claim the offer] https://example.com
+[Claim the offer] {{shop_url}}/offer
 
 ----------------------------------------
 
 You are receiving this email because you subscribed to our newsletter.
-Maple & Co., 1 Example Street · Unsubscribe
+
+Email preferences [2] · Unsubscribe [3]
+
+{{company_name}} · {{company_address}}
+
+----------------------------------------
+
+[1] {{shop_url}}/lookbook
+[2] {{preferences_url}}
+[3] {{unsubscribe_url}}

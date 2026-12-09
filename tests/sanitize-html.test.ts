@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createBlock, createDesign, createRow, createSampleDesign } from '../src/core/defaults';
+import { createBlock, createDesign, createRow } from '../src/core/defaults';
+import { createSampleDesign } from '../src/templates/sample';
 import { renderBlockContent, renderHtml } from '../src/core/render';
 import { sanitizeRichText } from '../src/core/sanitize';
 import { sanitizeHtml } from '../src/core/sanitize-html';
@@ -219,7 +220,7 @@ describe('trustedHtml option', () => {
   it('sample design exports contain no sanitizer losses', () => {
     const html = renderHtml(createSampleDesign());
     expect(html).toContain('<b>AUTUMN20</b>');
-    expect(html).toContain('<a href="#" style="color:#6b7280">');
+    expect(html).toContain('<a href="{{unsubscribe_url}}" style="color:inherit;text-decoration:underline">');
   });
 });
 
