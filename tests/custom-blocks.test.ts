@@ -129,3 +129,21 @@ describe('custom blocks: inheritsColor (dark-mode defaults, issue #59 / PR #60)'
     expect(reg.get('acme/c')!.inheritsColor(blk('acme/c'))).toEqual({ text: true, link: true });
   });
 });
+
+describe('custom blocks: dark-mode defaults follow inheritsColor (issue #59)', () => {
+  const mk = (inh?: () => { text?: boolean; link?: boolean }) => defineBlocks([{
+    type: 'acme/note', title: 'Note', attributes: { t: { type: 'string', default: 'hi' } },
+    render: (a: { t: string }, c: { html: (s: TemplateStringsArray, ...v: unknown[]) => never }) => c.html`<p>${a.t}</p>`,
+    ...(inh ? { inheritsColor: inh } : {}),
+  }] as never);
+  const d = (): Design => ({
+    ...createDesign(),
+    body: { ...createDesign().body, backgroundColor: '#ffffff', contentBackgroundColor: '#ffffff', dark: { backgroundColor: '#111111', contentBackgroundColor: '#111111' } },
+    rows: [{ ...createRow([1]), columns: [{ id: 'c1', blocks: [{ id: 'n1', type: 'acme/note', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: {} } as never] }] }],
+  } as Design);
+  it('default (text + link) emits the dark text default; {} emits none', () => {
+    const color = (html: string) => /\.mc-dk\d+\{color:/.test(html);
+    expect(color(renderHtml(d(), { blocks: mk() }))).toBe(true);
+    expect(color(renderHtml(d(), { blocks: mk(() => ({})) }))).toBe(false);
+  });
+});

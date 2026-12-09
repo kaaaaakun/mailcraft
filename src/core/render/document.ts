@@ -2,6 +2,7 @@ import { esc } from '../safe.js';
 import { LANG_RE, normalizeDesign } from '../validate.js';
 import type { Design } from '../types.js';
 import { backdrops, classAttr, createDarkSink, darkDefaults, isDarkBg, LIGHT_LINK, LIGHT_TEXT } from './dark.js';
+import { inherits } from './inherits.js';
 import { msoHead } from './mso.js';
 import { renderRow } from './row.js';
 import type { RenderOptions } from './shared.js';
@@ -44,8 +45,10 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
   // actually dark, the wrapper's inherited color switches to light (`!important` beats the inline light-mode
   // `color:#000000`). Registered after the rows so that their class numbers do not change. Links: rule in the main
   // <style> below, before the rows' own `.mc-dkN a` rules (same specificity, so a row's rule wins inside the row).
+  // Only when something inherits them (Custom HTML, image alt text, links without a color; see render/inherits.ts).
+  const need = inherits(d.rows, opts.blocks);
   const wrap = darkOn && isDarkBg(backdrops(d.body).contentDark) ? darkDefaults(d.body, backdrops(d.body).contentDark) : null;
-  const wrapCls = dark.add({ color: wrap?.text });
+  const wrapCls = dark.add({ color: need.text ? wrap?.text : '' });
 
   const ind = nl ? '  ' : '';
   const css = [
@@ -63,7 +66,7 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
     // text and links without their own color (e.g. in Custom HTML) do not become white on a white background.
     ...(darkOn ? [`.mc-wrap a{color:${LIGHT_LINK};}`] : []),
     // ... and with a dark content area, light defaults in dark mode (not `!important`: links with an inline color win).
-    ...(wrap ? [`@media (prefers-color-scheme:dark){.mc-wrap a{color:${wrap.link};}}`, `[data-ogsc] .mc-wrap a{color:${wrap.link};}`] : []),
+    ...(wrap && need.link ? [`@media (prefers-color-scheme:dark){.mc-wrap a{color:${wrap.link};}}`, `[data-ogsc] .mc-wrap a{color:${wrap.link};}`] : []),
   ]
     .map((r) => ind + r)
     .join(nl);

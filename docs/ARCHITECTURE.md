@@ -223,8 +223,10 @@ Design
 
 - **対象**: テキストブロックのみ(Gutenberg も段落だけ)。見出しは 1 行のプレーンテキストで「A/B テスト」「2026/12」のように `/` を含むことが多いので、`/` は常に文字として入る(オーナー判断)。
 - **一覧の形**: `+` のポップオーバー(1-1)は 3 列 / 2 列のグリッドのまま、スラッシュの一覧は **縦 1 列**(アイコン・ラベル・1 行のヒント、約 8 件を表示して残りはスクロール)。キーボードで絞り込みながら上下に選ぶ操作と、キャレット横の狭い表示に合わせた(Gutenberg / Notion と同じ)。`←→` は常に本文のキャレット移動に使う。ヒントの文言は i18n の `slashHint*`。
-- **ARIA**: 開いている間、編集中の要素(role=textbox)に `aria-haspopup=listbox` / `aria-expanded=true` / `aria-controls`(一覧)/ `aria-activedescendant`(現在の候補。`onActive` で同期)/ `aria-autocomplete=list` を付け、フォーカスは常に本文に置く。
-- **IME**: `/` の判定は `inputType === 'insertText'` かつ `isComposing === false` のときだけ。変換で確定した `/`・全角の `／` では開かない。開いた後の日本語(`/がぞう`)は変換中の文字列でも絞り込む。
+- **ARIA**: 開いている間だけ、編集中の要素を `role=combobox` にして `aria-haspopup=listbox` / `aria-expanded=true` / `aria-controls`(一覧の **listbox** の id。結果 0 件でも空の listbox を残すので常に解決できる)/ `aria-activedescendant`(現在の候補。`onActive` で同期)/ `aria-autocomplete=list` を付ける。閉じたら `role=textbox` に戻し、ポップアップ系の属性はすべて外す(textbox に `aria-expanded` は付けられない)。インライン一覧のポップアップ自体は dialog ではない(role なし、tabpanel もなし)。フォーカスは常に本文に置く
+- **ソフトキーボード**: 一覧の配置は `window.innerHeight` ではなく `visualViewport`(`visibleViewport()`)を基準にする。iOS Safari / Android Chrome はキーボードを出しても visual viewport だけが縮むため、innerHeight 基準だと一覧がキーボードの下に隠れる。`visualViewport` の `resize` / `scroll` で置き直し、閉じるとき(destroy を含む)にリスナーを外す。一覧の下端は見えている範囲の下端を超えない。挿入シートの `bottom` も同様にキーボードの上へ
+- **行の後始末**: `/コマンド` だけの行(`<p>/img</p>`、Chrome の `<div>/img</div>`、`text<br>/img`)から挿入したときは、空になった行(空のブロック要素や前後の `<br>`)を消す(`dropEmptyLine`)。テキストブロックに空行が残らない
+- **IME**: `/` の判定は `inputType === 'insertText'` かつ `isComposing === false` のときだけ。変換で確定した `/`・全角の `／` では開かない。古い WebKit は `compositionend` のあとに確定文字を別の `insertText` で送るので、`compositionend` 直後(50ms 以内)の `/` も無視する。開いた後の日本語(`/がぞう`)は変換中の文字列でも絞り込む。
 - テスト: `tests/slash.test.ts`(`atLineStart`・挿入位置・置き換え・Esc / Backspace / blur・IME・ARIA)、実ブラウザ `tests/e2e/slash-real.mjs`(CDP の `Input.imeSetComposition` で日本語変換、390px、結果は JSON Lines)。スクリーンショット: `docs/images/slash/`。
 
 ## 設計の判断メモ
@@ -337,6 +339,7 @@ Design
              └──────────┘        └──────────┘             └──────────┘
    選択 → peek なら half へ / 選択解除 → peek / peek から下へスワイプ → 選択解除
    full に入るとフォーカスをシート内(ハンドル)へ / シート内の Esc → peek(ハンドルへ)
+   ハンドルにフォーカスがある状態で幅が広がりシートが解除される → 右パネルの最初のコントロールへ(BODY に落とさない、#42)
 ```
 - `sidebars.left/right = false` は `hidden` 属性で非表示にします(DOM は残す)。左を隠すとパレットからの追加はできなくなるため、ホスト側で別の追加手段を用意してください。
 - **jsdom / 古いブラウザ**: `ResizeObserver` が無ければ `window` の `resize` で再計測するフォールバックを使い、幅が不明(0)なときは wide とします。SSR では DOM が無いのでそもそも `createEditor` は動きません(HTML 書き出しの `renderHtml` は DOM 不要)。
@@ -483,7 +486,8 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
 - **なぜ**: `light dark` を宣言すると、クライアントは既定の文字色・リンク色を明るい色に切り替える。本文の背景が白のままだと、色指定のない文字(Custom HTML など)が白地に白になる。そのため `light dark` のときはラッパーに light 用の既定色(文字 `#000000`、リンク `#0000ee`)を固定する(golden `dark-partial-forced`)。ダーク時の既定色は **色が設定されているかではなく、実際に塗られる背景の明るさ** で決める(issue #23 / PR #54 レビュー)。`render/dark.ts` の `backdrops()` / `rowBackdrop()` が dark 色をページ・本文・行の順に合成し(`auditDesign` と同じ関数)、`isDarkBg`(相対輝度 < 0.18)なら `darkDefaults()` は文字 `#ffffff`(`body.dark.color` で指定可)・リンク `#8ab4f8`、そうでなければ `#000000` / `#0000ee` を返す。
   - 本文エリアが暗い → ラッパーに `mc-dkN`(文字色、`!important`)と `.mc-wrap a` の dark 用規則(`<style>` 本体、行の規則より前)。クラスは行の後に登録するので既存の番号は変わらない。
   - 行の明暗が本文と逆(暗い本文の中の白い行、白いカードの中の暗い行)→ その行のクラスに文字色と `.mc-dkN a{color}`(`!important` なし。同じ詳細度で後に出るので行の中では行の規則が勝つ)。
-  - このためレンダラーも CSS 色パーサ(`core/color.ts`)を使う(renderHtml だけのバンドル +4.7 KB、`tests/bundle.test.ts` に理由を記載)。
+  - 既定色は **継承する要素があるところだけ** 出す(issue #59、`render/inherits.ts`)。何が色を継承するかは **ブロック定義の `inheritsColor(b)`**(必須メンバー。新しいブロック種で書き忘れるとコンパイルエラー)で宣言する: html → 文字・リンク、image → alt があれば文字(画像ブロック時に表示される)、リンク付きならリンクも、text → サニタイズ後の HTML に色のない `<a>` があればリンク(`var()` / `currentColor` はサニタイザが落とすので色なし扱い)、heading / button / divider / spacer → なし。結果はブロックオブジェクトごとに WeakMap でキャッシュ。したがって出力が変わるのは「ダーク時にどこか(本文または行、`colorScheme: 'light dark'` 強制を含む)が暗い」**かつ**「そこに継承する要素がある」デザインだけ。
+  - このためレンダラーも CSS 色パーサ(`core/color.ts`)を使う(renderHtml だけのバンドルで gzip +1.4 KB。`tests/bundle.test.ts` は issue #59 から gzip(再 minify 後)で予算を見る)。
   - `dark-html-uncolored` は同じ計算で継承色を求め、行の背景とのコントラストが 4.5:1 未満なら警告する(暗すぎる `body.dark.color` など)。
 - **限界**: `text.dark.color` は text ブロックの `<div>` にだけ効く。リッチテキスト内でインラインの色を持つ `<a>` / `<span>`(サンプルの Unsubscribe リンクなど)は、ダーク時もライトの色のまま。
 - 色は `normalizeDesign` で `isSafeColor` を通ったものだけ(`;{}<>` を含められない)、クラス名は連番の生成物なので `<style>` を抜けられない。

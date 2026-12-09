@@ -2,11 +2,16 @@
 /**
  * Tree-shaking regression test (PR #34 review): apps that only render or only embed the editor must not ship the
  * starter-template copy. Bundles small entries from the sources with Vite (Rolldown) + minify and looks for template text.
- * Also a size ceiling for the renderHtml-only bundle (PR #39 review): the block registry must not pull editor-only
- * data (panel declarations, JSON Schema text) into server-side renderers (see RENDER_ONLY_BASELINE).
+ * Also a size budget for the renderHtml-only bundle (PR #39 review, gzip since issue #59): the block registry must not
+ * pull editor-only data (panel declarations, JSON Schema text) into server-side renderers (see RENDER_ONLY_GZIP_BASELINE).
  */
 import { describe, expect, it } from 'vitest';
-import { build } from 'vite';
+import { build, minifySync } from 'vite';
+
+async function gzipSize(s: string): Promise<number> {
+  const stream = new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'));
+  return (await new Response(stream).arrayBuffer()).byteLength;
+}
 
 const root = new URL('..', import.meta.url).pathname;
 async function bundle(entry: string): Promise<string> {
@@ -29,27 +34,33 @@ describe('bundle size: starter templates tree-shake', () => {
     for (const c of COPY) expect(code, c).not.toContain(c);
   }, 60_000);
 
-  // Size ceiling for the renderHtml-only bundle (minified). Rolldown keeps a `// <module path>` comment per module even
-  // when minifying, and those paths are relative to the cwd, so they are stripped before measuring (otherwise the size
-  // depends on where the repo is checked out).
-  // Baseline = main ef2808f, before the block registry: 37,067 B raw from the repo root = 36,657 B without the path
-  // comments. The registry (PR #39) adds about 0.9 KB (37,951 B raw / 37,616 B stripped, +2.4% / +2.6%) for the
-  // definition objects and lookups; the tolerance is +3%. Raise the baseline only on purpose (a renderer feature), never
-  // because editor-only data (panel declarations, schema text) leaked in. Re-measure the baseline when bumping the bundler.
-  // Raised on purpose:
-  //   +4,693 B  issue #23 (dark-mode defaults for uncolored text / links, body.dark.color): main a34ebea 37,616 B →
-  //             42,309 B stripped. The renderer now decides "dark" from the painted (composited) luminance of the
-  //             content / row backgrounds, like auditDesign, so it needs the CSS color parser (src/core/color.ts,
-  //             ~3.5 KB of it: hex / rgb() / hsl() / named colors) plus the shared helpers in render/dark.ts (PR #54).
-  //   +472 B    Phase 3 custom blocks (feat/custom-blocks): normalizeDesign keeps plugin blocks ("vendor/name") instead
-  //             of dropping them, and the renderer dispatches them to `opts.blocks`. The plugin machinery itself
-  //             (`defineBlocks`, ctx helpers, icon parser) is NOT in this bundle (checked below).
-  const RENDER_ONLY_BASELINE = 36_657 + 4_693 + 472;
+  // Size budget for the renderHtml-only bundle, in gzip bytes of really minified code (issue #59). Vite's lib `es` output
+  // keeps whitespace / indentation even with `minify: true`, and Rolldown adds a cwd-relative `// <module path>` comment
+  // per module, so raw bytes overstate changes (PR #54: +4,693 B raw was +1,410 B gzip). The code is therefore
+  // path-comment-stripped, minified again with Vite's own `minifySync` (Oxc; compress + mangle, like esbuild / terser)
+  // and gzipped with the platform `CompressionStream('gzip')` (default level, so ~zlib -6).
+  //
+  // Re-measure: `npx vitest run tests/bundle.test.ts` prints `render-only: … B minified, … B gzip` (stdout; also the
+  // assertion message when it fails); take the value on
+  // the commit you baseline against (from the repo root), and note the reason below. Raise it only on purpose (a
+  // renderer feature), never because editor-only data (panel declarations, schema text, templates) leaked in; the content
+  // checks below catch those too. Re-measure when bumping Vite / Rolldown / Oxc.
+  //
+  // Baseline = main 9370a5b: 35,450 B minified / 13,313 B gzip (after #54, which brought in core/color.ts for the
+  // painted-luminance dark defaults). Issue #59 (`inherits` + per-block `inheritsColor`) adds ~250 B gzip, within the
+  // tolerance (13,559 B at 2c8dd82 + #60).
+  const RENDER_ONLY_GZIP_BASELINE = 13_313;
   const TOLERANCE = 1.03;
-  it(`renderHtml only: at most main + 3% (${Math.floor(RENDER_ONLY_BASELINE * TOLERANCE)} bytes without path comments)`, async () => {
+  it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
-    expect(new TextEncoder().encode(code).length).toBeLessThanOrEqual(Math.floor(RENDER_ONLY_BASELINE * TOLERANCE));
+    // the plugin machinery (defineBlocks, ctx helpers, icon parser) stays out of render-only bundles (Phase 3 custom blocks)
     for (const c of ['secStyle', 'fFontSize', 'Rich-text HTML; sanitized on render', 'defineBlocks', 'mailcraft: SafeHtml']) expect(code, c).not.toContain(c);
+    const min = minifySync('render-only.js', code, { compress: true, mangle: true }).code;
+    const gz = await gzipSize(min);
+    const msg = `render-only: ${new TextEncoder().encode(min).length} B minified, ${gz} B gzip (budget ${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)})`;
+    // vitest swallows console output of passing tests; write to stdout directly (no @types/node: reached via globalThis).
+    (globalThis as { process?: { stdout?: { write(s: string): void } } }).process?.stdout?.write(`${msg}\n`);
+    expect(gz, msg).toBeLessThanOrEqual(Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE));
   }, 60_000);
 
   it('createEditor only: no template copy', async () => {

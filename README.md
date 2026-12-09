@@ -305,8 +305,14 @@ Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, conten
   background (dark colors composited over the page, as a client paints them): where the content area is actually dark
   (relative luminance < 0.18), uncolored text becomes `#ffffff` (or `body.dark.color`) and uncolored links `#8ab4f8`.
   A row on the other side (a light row in dark content, a dark row in a light card) gets its own defaults, so a light
-  card or row stays black-on-light. Links with their own inline color keep it. The `dark-html-uncolored` check uses the
-  same computation and reports Custom HTML whose inherited color has less than 4.5:1 (e.g. a too-dark `body.dark.color`).
+  card or row stays black-on-light. Links with their own inline color keep it. These defaults are emitted only where
+  something inherits them, as each block type declares (`inheritsColor` in its definition): text defaults for Custom
+  HTML and image alt text (what Outlook / Gmail show while images are blocked), link defaults for Custom HTML, linked
+  images with alt text and rich-text links without an inline color after sanitizing (`var()` / `currentColor` are
+  dropped, so such links count as uncolored). Text / heading / button / divider / spacer carry their own colors. So the
+  output only changes for designs that have a dark background somewhere in dark mode (body or a row, incl. a forced
+  `colorScheme: 'light dark'`) **and** such content there. The `dark-html-uncolored` check uses the same computation and reports
+  Custom HTML whose inherited color has less than 4.5:1 (e.g. a too-dark `body.dark.color`).
 - **Limits.** `text.dark.color` / `heading.dark.color` set the color of the block element only. Elements inside rich text
   that have their own inline color (`<a style="color:…">`, `<span style="color:…">`, e.g. an "Unsubscribe" link) keep
   their light-mode color in dark mode. The VML button (Outlook for Windows) has no dark colors. The editor UI does not
@@ -558,7 +564,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `?` (`Shift+/`, or however your layout types `?`, e.g. AltGr) | Open the keyboard shortcuts dialog (modal: the rest of the editor is `inert` while it is open; it stays within the viewport and scrolls) (keys shown as ⌘ / ⌥ / ⇧ on Apple devices, Ctrl / Alt / Shift elsewhere). Not while typing |
 | `Tab` | Moves into the canvas (one tab stop), then through the toolbar and panel |
 | `Tab` → `Enter` (on a selected block / row) | Reaches the `+` at the end of its floating toolbar (or the "Add block or row" button after the email) and opens the inserter. In the inserter: type to search, `Up`/`Down`/`Left`/`Right` choose (grid), `Enter` adds, `Tab` cycles search / tabs, `Esc` closes and returns focus to the `+`. The new block is selected, focused, scrolled into view and announced |
-| `/` (at the start of a line in a text block) | Opens the inserter as a list at the caret; what you type after `/` filters it. `Up`/`Down` choose, `Enter` inserts (replaces an empty block, else inserts after it), `Esc` / deleting the `/` / moving the caret away closes and keeps the text. One undo step ("Insert … with /"). The text stays the combobox (`aria-expanded`, `aria-activedescendant`) |
+| `/` (at the start of a line in a text block) | Opens the inserter as a list at the caret; what you type after `/` filters it. `Up`/`Down` choose, `Enter` inserts (replaces an empty block, else inserts after it), `Esc` / deleting the `/` / moving the caret away closes and keeps the text. One undo step ("Insert … with /"). While open, the text is a `combobox` (`aria-expanded`, `aria-controls` = the listbox, `aria-activedescendant`), then a plain `textbox` again. On phones the list stays above the soft keyboard (`visualViewport`) |
 | `Arrow keys`, `Home`, `End` (on a focused block or row) | Move the selection through rows and blocks in document order; focus follows |
 | `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
 | `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |

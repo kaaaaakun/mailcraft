@@ -1,6 +1,7 @@
 // Real-browser checks for the `/` slash command (ROADMAP 1-2): opening at the caret in an empty text block / at a line start, live
 // filtering, keyboard (↑↓ Enter Esc Backspace), mouse, "replace when empty, else insert after", the labeled undo step, the combobox
-// ARIA on the editable, never mid-word / in a URL, and IME composition (Japanese) via CDP. NOT part of `npm test`.
+// ARIA on the editable, never mid-word / in a URL, IME composition (Japanese) via CDP, the list staying above a phone's soft
+// keyboard (visualViewport shrink, emulated) and no blank line left after a /command on a line of its own. NOT part of `npm test`.
 // Usage: OUT=/dir [BASE_URL=http://localhost:4731/] [CHROME=/path] [SHOTS=docs/images/slash] node tests/e2e/slash-real.mjs
 //   (needs `npm i --no-save playwright-core@1.65.2` and `npm run build && npx vite preview --outDir dist-demo --port 4731 --strictPort`)
 // Every check is also appended to $OUT/slash-real.jsonl (one JSON object per line) for later analysis.
@@ -158,7 +159,7 @@ section = 'close';
   await p.waitForTimeout(100);
   check('Esc closes', !(await popOpen(p)));
   check('Esc keeps the typed text and the selection', (await ed(p).innerText()).trim() === '/ima' && !!(await selected(p)));
-  check('aria-expanded false, no active descendant', await ed(p).evaluate((e) => e.getAttribute('aria-expanded') === 'false' && !e.hasAttribute('aria-activedescendant')));
+  check('back to a plain textbox: role=textbox, no aria-expanded / aria-haspopup / active descendant', await ed(p).evaluate((e) => e.getAttribute('role') === 'textbox' && !e.hasAttribute('aria-expanded') && !e.hasAttribute('aria-haspopup') && !e.hasAttribute('aria-activedescendant')));
   await p.keyboard.press('Control+a'); await p.keyboard.press('Delete');
   await p.keyboard.type('/h');
   await p.keyboard.press('Backspace');
@@ -251,6 +252,70 @@ for (const mode of ['light', 'dark']) {
   await p.waitForTimeout(300);
   check(`inserts on the phone (${mode})`, !(await popOpen(p)) && /Insert image/.test(await undoTitle(p)));
   check(`no page errors (${mode})`, errors.length === 0, errors);
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- 6. soft keyboard (visualViewport), ARIA roles, no leftover line
+section = 'keyboard-vv';
+{
+  const vp = { width: 390, height: 844 };
+  const { p, ctx, errors } = await fresh({ vp, touch: true });
+  // Emulate the soft keyboard: like iOS Safari / Chrome Android, only window.visualViewport shrinks (innerHeight stays).
+  await p.evaluate(() => {
+    const real = window.visualViewport;
+    const fake = new EventTarget();
+    const live = new Set();
+    const add = fake.addEventListener.bind(fake);
+    const rem = fake.removeEventListener.bind(fake);
+    fake.addEventListener = (t, f, o) => { live.add(t + '|' + (f.name || 'fn')); add(t, f, o); };
+    fake.removeEventListener = (t, f, o) => { live.delete(t + '|' + (f.name || 'fn')); rem(t, f, o); };
+    Object.assign(fake, { offsetTop: 0, offsetLeft: 0, width: real.width, height: real.height, scale: 1, pageTop: 0, pageLeft: 0 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => fake });
+    window.__kb = (h) => { fake.height = h; fake.dispatchEvent(new Event('resize')); };
+    window.__vvListeners = () => live.size;
+  });
+  await p.locator('.mc-ins-append').scrollIntoViewIfNeeded();
+  await p.locator('.mc-ins-append').tap();
+  await p.locator('.mc-ins-opt[data-ins-item="block:text"]').tap();
+  await p.waitForTimeout(400);
+  await ed(p).tap();
+  await p.keyboard.press('Control+a'); await p.keyboard.press('Delete');
+  // put the line low on the screen, where the keyboard will be
+  await p.evaluate(() => { const e = document.querySelector('.mc-block.selected'); const sc = e.closest('.mc-canvas-wrap, .mc-main'); const r = e.getBoundingClientRect(); if (sc) sc.scrollTop -= Math.max(0, 640 - r.top); });
+  await p.waitForTimeout(150);
+  await p.keyboard.type('/');
+  await p.waitForTimeout(200);
+  check('list open', await popOpen(p));
+  const rect = () => p.evaluate(() => { const r = document.querySelector('.mc-ins-pop').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) }; });
+  const r0 = await rect();
+  const caretTop = await p.evaluate(() => Math.round(document.querySelector('.mc-block.selected [data-editable]').getBoundingClientRect().top));
+  const kbTop = 844 - 336; // a typical phone keyboard
+  await p.evaluate((h) => window.__kb(h), kbTop);
+  await p.waitForTimeout(200);
+  const r1 = await rect();
+  check('keyboard opens (visualViewport 844 -> 508): the list moves above it', r1.bottom <= kbTop && r1.top >= 0, { before: r0, after: r1, caretTop, kbTop });
+  await shot(p, '06-390-keyboard', 'mobile-390-keyboard');
+  await p.evaluate(() => window.__kb(844));
+  await p.waitForTimeout(200);
+  check('keyboard closes: the list may use the space again', (await rect()).bottom > 0, await rect());
+  const a = await ed(p).evaluate((e) => { const c = document.getElementById(e.getAttribute('aria-controls')); const pop = document.querySelector('.mc-ins-pop'); return { role: e.getAttribute('role'), expanded: e.getAttribute('aria-expanded'), controls: c?.getAttribute('role'), popRole: pop.getAttribute('role'), dialogInside: !!pop.querySelector('[role=dialog], [role=tabpanel]') }; });
+  check('ARIA: the editable is role=combobox, aria-controls -> the listbox, the inline popup is not a dialog', a.role === 'combobox' && a.expanded === 'true' && a.controls === 'listbox' && a.popRole === null && !a.dialogInside, a);
+  await p.keyboard.press('Escape');
+  await p.waitForTimeout(100);
+  check('visualViewport listeners removed on close', await p.evaluate(() => window.__vvListeners()) === 0);
+  // "Hello", Enter, "/divid", Enter: the text keeps no empty line / trailing <br>
+  await p.keyboard.press('Control+a'); await p.keyboard.press('Delete');
+  await p.keyboard.type('Hello');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('/divid');
+  await p.waitForTimeout(150);
+  await p.keyboard.press('Enter');
+  await p.waitForTimeout(300);
+  const sel = await selected(p);
+  const textHtml = await p.evaluate((id) => { const all = Array.from(document.querySelectorAll('.mc-canvas .mc-block')); const i = all.findIndex((x) => x.dataset.id === id); const t = all[i - 1]; const ed = t?.querySelector('[data-editable]'); return (ed ?? t)?.innerHTML ?? ''; }, sel?.id);
+  const clean = textHtml.replace(/<[^>]+class="mc-(chrome|ins)[\s\S]*$/, '');
+  check('"Hello" Enter "/divid" Enter: no empty line or trailing <br> left in the text', /Hello/.test(clean) && !/<br\s*\/?>\s*(<\/(p|div)>)?\s*$/.test(clean.trim()) && !/<(p|div)>(\s|<br\s*\/?>)*<\/(p|div)>/.test(clean), clean.slice(0, 200));
+  check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }
 

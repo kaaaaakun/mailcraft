@@ -13,11 +13,6 @@ import { pad } from './ids.js';
 /** `vendor/name` (lowercase letters, digits, dashes). Same rule as `defineBlocks`. */
 export const CUSTOM_TYPE_RE = /^[a-z][a-z0-9-]{0,31}\/[a-z][a-z0-9-]{0,47}$/;
 
-/** Plain JSON copy of a custom block's attrs (functions / cycles / oversized values dropped). */
-function jsonAttrs(v: unknown): CustomBlock['attrs'] {
-  try { return isObj(v) ? JSON.parse(JSON.stringify(v)) : {}; } catch { return {}; }
-}
-
 export interface ValidationError { path: string; message: string }
 export interface ValidationResult { ok: boolean; errors: ValidationError[]; design?: Design }
 
@@ -42,7 +37,9 @@ export function normalizeBlock(raw: unknown, c: Ctx = newCtx(), path = 'block'):
     // a plugin block: kept as it is (attrs are JSON-cleaned; the plugin's definition validates them when it renders),
     // so a design never loses blocks of a plugin that is not loaded here
     const v = raw.v;
-    return { id: fId(c, raw, path, 'blk'), type: type as CustomBlock['type'], padding: fPadding(c, raw.padding, `${path}.padding`, pad(10, 20, 10, 20)), ...(Number.isInteger(v) && (v as number) > 0 ? { v: v as number } : {}), attrs: jsonAttrs(raw.attrs) };
+    let attrs: CustomBlock['attrs'] = {};
+    try { if (isObj(raw.attrs)) attrs = JSON.parse(JSON.stringify(raw.attrs)); } catch { /* cycles / BigInt: dropped */ } // plain JSON copy
+    return { id: fId(c, raw, path, 'blk'), type: type as CustomBlock['type'], padding: fPadding(c, raw.padding, `${path}.padding`, pad(10, 20, 10, 20)), ...(Number.isInteger(v) && (v as number) > 0 ? { v: v as number } : {}), attrs };
   }
   if (!def) {
     err(c, `${path}.type`, `unknown block type ${JSON.stringify(typeof type === 'string' ? type.slice(0, 40) : type)}; skipped`);
