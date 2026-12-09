@@ -25,8 +25,8 @@ export function createFocus(ctx: EditorCtx, deps: { getEditable(id: string): HTM
     if (!a || a === root || !root.contains(a)) return null;
     let key: string | null = null;
     let caret: number | null = null;
-    const ed = a.closest<HTMLElement>('[data-editable]');
-    if (ed && canvas.contains(ed) && isEditing(a)) { key = `ed|${ed.dataset.editable}`; caret = caretOffset(ed); }
+    const ed = a.closest<HTMLElement>('[data-editable], [data-heading-editable]'); // text or heading editor (text-edit.ts)
+    if (ed && canvas.contains(ed) && isEditing(a)) { key = `ed|${ed.dataset.editable ?? ed.dataset.headingEditable}`; caret = caretOffset(ed); }
     else if (canvas.contains(a)) {
       const item = a.closest<HTMLElement>('.mc-block, .mc-row');
       const act = a.closest<HTMLElement>('[data-act]')?.dataset.act;
