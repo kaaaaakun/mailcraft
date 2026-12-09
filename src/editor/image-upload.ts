@@ -39,7 +39,7 @@ export function createImageUpload(ctx: EditorCtx, deps: { rerenderCanvas(): void
       if (res.ok) store.change((d) => {
         const loc = findBlock(d, blocks[i].id);
         if (loc && loc.block.type === 'image') { loc.block.src = res.src; loc.block.alt = f.name.replace(/\.[^.]+$/, ''); }
-      });
+      }, { label: { key: 'histUploadImage' } });
       else errors.push(res.message);
     })).then(() => { if (errors.length) { deps.rerenderCanvas(); deps.showNotice(errors); } });
   }

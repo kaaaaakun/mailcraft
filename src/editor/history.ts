@@ -1,5 +1,5 @@
 import type { HistoryLabel, Selection } from '../core/store.js';
-import type { Block, Design, Row } from '../core/types.js';
+import type { Block, BlockType, Design, Row } from '../core/types.js';
 import type { MessageKey } from '../i18n/index.js';
 import { h } from './dom.js';
 import { BLOCK_LABEL } from './panel.js';
@@ -104,6 +104,15 @@ export function inferLabel(before: Design, after: Design, selection: Selection =
   return L('histEdit');
 }
 
+/**
+ * An explicit undo label for an operation on a row or block, e.g. `itemLabel('histPaste', 'block', 'button')` -> "Paste button".
+ * Callers pass it as `store.change(fn, { label })` where the difference alone would be misread (paste looks like an add,
+ * cut like a delete, a swap names either block, an upload looks like an image change, a repeated default block like a duplicate).
+ */
+export function itemLabel(key: MessageKey, kind: 'row' | 'block', type?: BlockType): HistoryLabel {
+  return { key, name: kind === 'row' || !type ? 'rowName' : BLOCK_LABEL[type] };
+}
+
 /** A label as display text in the current language (`null` -> the generic "Edit"). */
 export function formatLabel(t: EditorCtx['t'], label: HistoryLabel | null, locale?: string): string {
   if (label === null) return t('histEdit');
@@ -169,7 +178,11 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
         // `?` opens the shortcuts help (keyboard.ts, on the document): hand focus to the button first so the help returns there,
         // and close after this event has been dispatched. Not a microtask: browsers run those between listeners, which would
         // detach the event target before the document listener sees it (and the help would not open).
-        else if (e.key === '?') { btnEl()?.focus(); setTimeout(() => close(false), 0); }
+        else if (e.key === '?') {
+          btnEl()?.focus();
+          const mine = pop; // close only this popover: it may have been closed and reopened before the timer fires
+          setTimeout(() => { if (pop === mine) close(false); }, 0);
+        }
       },
     });
     root.append(pop);

@@ -30,6 +30,9 @@ export const ja: Messages = {
   histChangeTextStyle: '文字の書式を変更',
   histChangeSize: 'サイズを変更',
   histChangeLayout: '列レイアウトを変更',
+  histPaste: '{name}を貼り付け',
+  histCut: '{name}を切り取り',
+  histUploadImage: '画像をアップロード',
   // --- end history (1-3) ---
   desktop: 'デスクトップ',
   mobile: 'モバイル',
