@@ -4,11 +4,12 @@
  * - The Intl.Segmenter fast path (`CLUSTERING` in render/plaintext.ts) must not change any width or wrap: every assigned
  *   code point outside the set has to be its own grapheme cluster next to its neighbors, per this runtime's Segmenter.
  * - `HIDDEN_STYLE` (opacity) still hides the same values, without the backtracking-prone `0*\.?0*`.
+ * - Issue #63: the hidden-style check runs per declaration (`isHiddenStyle`), so whitespace runs cannot backtrack.
  * The before/after timings are in the PR (micro-benchmark, JSON Lines); here only behavior is checked.
  */
 import { describe, expect, it } from 'vitest';
 import { createBlock, createDesign, createRow } from '../src/core/defaults';
-import { displayWidth, renderPlainText } from '../src/core/render/plaintext';
+import { displayWidth, isHiddenStyle, renderPlainText } from '../src/core/render/plaintext';
 import type { Block, Design } from '../src/core/types';
 
 import src from '../src/core/render/plaintext.ts?raw';
@@ -16,6 +17,9 @@ const CLUSTERING = new RegExp(/const CLUSTERING = \/(.*)\/u;/.exec(src)![1], 'u'
 const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<unknown> } }).Segmenter;
 
 describe('grapheme fast path (issue #33)', () => {
+  // Depends on the Unicode version of this runtime's ICU (issue #63): \p{Cn} and the Segmenter both follow it. If this
+  // starts failing after a Node / ICU upgrade, the new Unicode version assigned code points that join clusters; add the
+  // reported code points (ranges) to CLUSTERING in render/plaintext.ts.
   it.skipIf(!Seg)('every assigned code point outside CLUSTERING is its own cluster (vs Intl.Segmenter)', () => {
     const seg = new Seg!(undefined, { granularity: 'grapheme' });
     const count = (s: string) => { let n = 0; for (const _ of seg.segment(s)) n++; return n; };
@@ -59,11 +63,43 @@ describe('HIDDEN_STYLE opacity (issue #33)', () => {
   for (const v of ['0.5', '1', '.01', '0.001', '10%']) {
     it(`opacity:${v} is visible`, () => expect(html(`opacity:${v}`)).toContain('X-HIDDEN'));
   }
-  it('no backtracking blow-up on a long run of zeros (regex alone, above the sanitizer cap)', () => {
-    const re = new RegExp(/const HIDDEN_STYLE = \/(.*)\/i;/.exec(src)![1], 'i');
+  it('no backtracking blow-up on a long run of zeros (check alone, above the sanitizer cap)', () => {
     const s = `opacity:${'0'.repeat(100_000)}1`;
     const t = performance.now();
-    expect(re.test(s)).toBe(false);
+    expect(isHiddenStyle(s)).toBe(false);
     expect(performance.now() - t).toBeLessThan(200); // was ~72 s (quadratic)
   });
+});
+
+describe('HIDDEN_STYLE per declaration (issue #63)', () => {
+  const sp = ' '.repeat(30_000);
+  // The first was ~3.5–7.7 s with the unanchored `(?:^|;)\s*…` regex (it restarted at every position of the run).
+  const slow: [string, string, boolean][] = [
+    ['opacity: + 30k spaces (empty value: hidden, as before)', `opacity:${sp}`, true],
+    ['opacity: + 30k spaces + x (quadratic even for an anchored :\\s*…\\s*!important regex)', `opacity:${sp}x`, false],
+    ['opacity: + 30k spaces + !important + x', `opacity:${sp}!important${sp}x`, false],
+    ['30k spaces only', sp, false],
+    ['30k spaces + x', `${sp}x`, false],
+    ['opacity:0 + 30k spaces + !importan', `opacity:0${sp}!importan`, false],
+    ['display + 30k spaces + :none', `display${sp}:none`, true],
+    ['30k ";" + spaces', `;${sp};`.repeat(10), false],
+    ['max-height:0 + spaces + px1', `max-height:0${sp}px1`, false],
+  ];
+  for (const [name, s, hidden] of slow) {
+    it(`${name}: ${hidden ? 'hidden' : 'visible'} in < 50 ms`, () => {
+      isHiddenStyle('opacity:0'); // warm up the regex
+      const t = performance.now();
+      expect(isHiddenStyle(s)).toBe(hidden);
+      const ms = performance.now() - t;
+      expect(ms, `${name}: ${ms.toFixed(2)} ms`).toBeLessThan(50);
+    });
+  }
+  const cases: [string, boolean][] = [
+    ['display:none', true], ['DISPLAY : NONE', true], ['color:red; display:none !important;', true], [' display:none ', true],
+    ['display:none!important', true], ['max-height:0', true], ['max-width: 0px', true], ['max-height:0.0em', true],
+    ['mso-hide:all;max-height:0;overflow:hidden', true], ['opacity:0;', true], [';;opacity:0%', true],
+    ['display:nonex', false], ['xdisplay:none', false], ['display:none important', false], ['max-height:10px', false],
+    ['max-height:0 1px', false], ['opacity:0.5', false], ['', false], ['color:red', false], ['display:block', false],
+  ];
+  for (const [s, h] of cases) it(`${JSON.stringify(s)} → ${h}`, () => expect(isHiddenStyle(s)).toBe(h));
 });

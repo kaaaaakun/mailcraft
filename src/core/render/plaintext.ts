@@ -201,8 +201,29 @@ const VOID_TAGS = new Set(['br', 'img', 'hr', 'wbr']);
  * Inline styles that hide content in the HTML version: `display:none`, `opacity:0`, `max-height:0` / `max-width:0`
  * (the usual preheader / "mobile only" tricks). `hidden`, `aria-hidden` and `mso-hide` never get here: the sanitizer
  * removes them before conversion.
+ *
+ * Evaluated per declaration (issue #63) without a regex that has two adjacent whitespace runs: the style is split on
+ * `;`, each declaration on its first `:`, name and value are trimmed, a trailing `!important` is cut with `endsWith`,
+ * and only then small regexes anchored at both ends (and free of `\s`) check the value. So no input can backtrack:
+ * an unanchored `(?:^|;)\s*…` restarted at every position of a long whitespace run, and even an anchored
+ * `:\s*0*…(?:\s*!important)?$` is quadratic on `opacity:` + spaces + `x`.
  */
-const HIDDEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|opacity\s*:\s*0*(?:\.0*)?(?:%)?|max-(?:height|width)\s*:\s*0+(?:\.0*)?(?:px|em|rem|%)?)\s*(?:!important\s*)?(?:;|$)/i;
+const ZERO_OPACITY = /^0*(?:\.0*)?%?$/;
+const ZERO_LENGTH = /^0+(?:\.0*)?(?:px|em|rem|%)?$/i;
+/** Whether an inline style hides its element: `display:none`, `opacity:0`, `max-height:0` / `max-width:0`. */
+export function isHiddenStyle(style: string): boolean {
+  for (const decl of style.split(';')) {
+    const c = decl.indexOf(':');
+    if (c < 0) continue;
+    const name = decl.slice(0, c).trim().toLowerCase();
+    let v = decl.slice(c + 1).trim();
+    if (v.toLowerCase().endsWith('!important')) v = v.slice(0, -10).trimEnd();
+    if (name === 'display' ? v.toLowerCase() === 'none'
+      : name === 'opacity' ? ZERO_OPACITY.test(v)
+      : (name === 'max-height' || name === 'max-width') && ZERO_LENGTH.test(v)) return true;
+  }
+  return false;
+}
 /** Invisible filler (ZWNJ, ZWSP, word joiner, BOM, CGJ, soft hyphen), e.g. `&zwnj;&nbsp;` preheader padding. ZWJ is kept (emoji). */
 const FILLER = /[​‌⁠﻿͏­]/g;
 
@@ -289,7 +310,7 @@ function htmlToParas(html: string, links: LinkSink): Para[] {
       }
       continue;
     }
-    if (!close && HIDDEN_STYLE.test(attr(attrs, 'style') ?? '')) {
+    if (!close && isHiddenStyle(attr(attrs, 'style') ?? '')) {
       // hidden in the HTML version (preheader filler, desktop/mobile duplicates): skip the whole element
       if (!VOID_TAGS.has(tag)) hidden = { tag, depth: 0 };
       continue;
