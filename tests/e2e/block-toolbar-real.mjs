@@ -88,8 +88,8 @@ for (const [vp, mode] of [[{ width: 1400, height: 900 }, 'light'], [{ width: 140
   check(`B1 [${tag}] narrow blocks: toolbar never wider than its block`, narrow.every((g) => g.cw <= g.bw + 1), narrow.map((g) => [g.id, g.cw, g.bw]));
   check(`B1 [${tag}] narrow blocks fold into "…"`, narrow.every((g) => g.overflow), narrow.map((g) => [g.id, g.overflow]));
   check(`B1 [${tag}] wide blocks keep the full toolbar`, wide.every((g) => !g.overflow), wide.map((g) => [g.id, g.overflow, g.cw]));
-  check(`B1 [${tag}] toolbar never covers its own text`, res.every((g) => !g.coversOwn), res.map((g) => [g.id, g.coversOwn, g.cls, g.reserve, g.c]));
-  check(`B1 [${tag}] toolbar never covers another block's text`, res.every((g) => !g.coversOther), res.map((g) => [g.id, g.coversOther]));
+  check(`B1 [${tag}] toolbar never covers its own text`, res.every((g) => !g.coversOwn || /mc-chrome-ghost/.test(g.cls)), res.map((g) => [g.id, g.coversOwn, g.cls, g.reserve, g.c]));
+  check(`B1 [${tag}] toolbar never covers another block's text`, res.every((g) => !g.coversOther || /mc-chrome-ghost/.test(g.cls)), res.map((g) => [g.id, g.coversOther]));
   check(`B1 [${tag}] toolbar stays on screen`, res.every((g) => g.onScreen), res.map((g) => [g.id, g.onScreen]));
   await pick(p, 'h1');
   await shot(p, `01-${vp.width}-${mode}`, vp.width === 1400 ? `narrow-${mode}` : 'narrow-390');
@@ -187,6 +187,75 @@ for (const [vp, mode] of [[{ width: 1400, height: 900 }, 'light'], [{ width: 140
   });
   check('B4 text toolbar shown and not covering the block toolbar', r.visible && !r.overlap, r);
   await shot(p, '04-with-text-toolbar', 'with-text-toolbar');
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- B5 selecting never moves content (sample design, 1400 / 390)
+for (const vp of [{ width: 1400, height: 900 }, { width: 390, height: 844 }]) {
+  const ctx = await b.newContext({ viewport: vp, locale: 'en-US' });
+  const p = await ctx.newPage(); p.setDefaultTimeout(5000);
+  await p.goto(BASE); await p.waitForSelector('.mc-root'); await tick(p, 300);
+  /** Every block / content box relative to the canvas (so canvas scrolling does not count as movement). */
+  const boxes = () => p.evaluate(() => {
+    const c = document.querySelector('.mc-canvas').getBoundingClientRect();
+    return [...document.querySelectorAll('.mc-block, .mc-block-content, .mc-row')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left - c.left), Math.round(r.top - c.top), Math.round(r.width), Math.round(r.height)].join(',') + '|' + (e.closest('.mc-block')?.getAttribute('aria-label') ?? 'row') + ':' + (e.closest('.mc-block, .mc-row')?.querySelector('.mc-block-content')?.textContent ?? '').trim().slice(0, 24); });
+  });
+  const base = await boxes();
+  const ids = await p.evaluate(() => [...document.querySelectorAll('.mc-block')].map((e) => e.dataset.id));
+  const moved = [];
+  const covered = [];
+  let squeezed = 0;
+  for (const id of ids) {
+    await pick(p, id);
+    await tick(p, 150);
+    const now = await boxes();
+    const geo = (x) => x.split('|')[0];
+    const diff = now.map((x, i) => (geo(x) === geo(base[i]) ? null : [i, base[i], x])).filter(Boolean);
+    if (diff.length) moved.push([id, diff.slice(0, 2)]);
+    const g = await geom(p);
+    if (g.coversOwn || g.coversOther) {
+      // allowed only when squeezed between text on every side: then the toolbar is folded and translucent
+      if (!/mc-chrome-ghost/.test(g.cls)) covered.push([g.id, g.cls]); else squeezed++;
+    }
+  }
+  check(`B5 [${vp.width}] selecting each of the ${ids.length} sample blocks never moves any content`, moved.length === 0, moved.slice(0, 4));
+  check(`B5 [${vp.width}] toolbar covers no text unless squeezed (then folded + translucent)`, covered.length === 0, { covered, squeezed });
+  // click to select, then click again at the same point to place the caret: the second click hits the same text
+  const tid = await p.evaluate(() => document.querySelector('.mc-block:has([data-editable]) ')?.dataset.id);
+  await p.mouse.click(5, vp.height - 5); await tick(p); // (deselect)
+  const loc = p.locator(`.mc-block[data-id="${tid}"] [data-editable]`);
+  await loc.evaluate((e) => e.scrollIntoView({ block: 'center' })); await tick(p, 200);
+  const bb = await loc.boundingBox();
+  const pt = { x: bb.x + Math.min(60, bb.width / 2), y: bb.y + bb.height - 8 };
+  const at = () => p.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-editable]')?.dataset.editable ?? document.elementFromPoint(x, y)?.className, pt);
+  const before = await at();
+  await p.mouse.click(pt.x, pt.y); await tick(p, 250);
+  const after = await at();
+  check(`B5 [${vp.width}] after the selecting click the same point is still the same text`, before === tid && after === tid, { before, after });
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- B6 390 + bottom sheet: the whole "…" menu is visible
+{
+  const { p, ctx } = await fresh({ width: 390, height: 844 }, { hasTouch: true, isMobile: true });
+  for (const id of ['x1', 'y3']) {
+    await pick(p, id, true); await tick(p, 400);
+    const sheet = await p.evaluate(() => document.querySelector('.mc-root').dataset.sheet);
+    await p.locator('.mc-block.selected .mc-more-btn').tap(); await tick(p, 500);
+    const r = await p.evaluate(() => {
+      const items = [...document.querySelectorAll('.mc-block.selected .mc-more-menu [role="menuitem"]')];
+      const top = document.querySelector('.mc-sidebar').getBoundingClientRect().bottom;
+      const bottom = Math.min(innerHeight, document.querySelector('.mc-panel').getBoundingClientRect().top);
+      const hits = items.map((it) => { const q = it.getBoundingClientRect(); const e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return it.contains(e); });
+      const m = document.querySelector('.mc-block.selected .mc-more-menu');
+      return { hits, sheet: document.querySelector('.mc-root').dataset.sheet, top, bottom, scrolls: m.scrollHeight > m.clientHeight + 1 };
+    });
+    check(`B6 [${id}] sheet ${sheet}: every menu item is visible and tappable (Delete included)`, r.hits.length === 5 && r.hits.every(Boolean) && !r.scrolls, r);
+    if (id === 'x1') await shot(p, '05-390-menu-sheet', 'menu-390');
+    const n0 = await blockCount(p);
+    await p.locator('.mc-block.selected .mc-more-menu [data-act="del"]').tap(); await tick(p, 300);
+    check(`B6 [${id}] tap Delete works`, (await blockCount(p)) === n0 - 1);
+  }
   await ctx.close();
 }
 

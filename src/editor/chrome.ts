@@ -13,7 +13,13 @@ let menuSeq = 0;
  * toolbar is wider than its block (narrow columns, phones), an overflow "…" menu (WAI-ARIA menu button) for the secondary
  * actions. The drag handle, "…" and the inserter `+` stay visible.
  */
-export function createChrome(ctx: EditorCtx, deps: { actions: Pick<Actions, 'selectParentRow' | 'moveItem' | 'duplicateItem' | 'deleteItem'> }) {
+export interface ChromeDeps {
+  actions: Pick<Actions, 'selectParentRow' | 'moveItem' | 'duplicateItem' | 'deleteItem'>;
+  /** Make vertical room for an open "…" menu (phones: lower a raised bottom sheet to peek). True when something changed. */
+  makeRoom?: () => boolean;
+}
+
+export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
   const { state, t } = ctx;
   const { canvas, canvasWrap } = ctx.dom;
   const { selectParentRow, moveItem, duplicateItem, deleteItem } = deps.actions;
@@ -52,24 +58,58 @@ export function createChrome(ctx: EditorCtx, deps: { actions: Pick<Actions, 'sel
     menu.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
     wrap.classList.add('mc-more-open');
-    // Room below / above inside the visible canvas area, which on phones is also bounded by the sticky tool strip and the
-    // bottom sheet (#35). Open on the side with more room; if even that is too short, the menu scrolls.
-    wrap.classList.remove('mc-more-up');
+    // The whole menu must be visible (on phones the visible band is bounded by the sticky tool strip and the bottom sheet,
+    // #35): open on the side with room; else lower the sheet, else scroll the canvas; scrolling the menu itself is the last resort.
+    if (!orientMenu(wrap, false)) {
+      if (deps.makeRoom?.()) {
+        const again = () => { if (openMenu?.menu === menu && !orientMenu(wrap, false)) { scrollForMenu(btn, menu); orientMenu(wrap, true); } };
+        requestAnimationFrame(again);
+        setTimeout(again, 320); // (after the sheet's transition)
+      } else {
+        scrollForMenu(btn, menu);
+        orientMenu(wrap, true);
+      }
+    }
+    const items = menuItems(menu);
+    if (focus) items[focus === 'first' ? 0 : items.length - 1]?.focus({ preventScroll: true });
+  }
+
+  /** Open the menu below or above "…", whichever fits in the visible band. False when neither does (`force`: cap its height). */
+  function orientMenu(wrap: HTMLElement, force: boolean): boolean {
+    const btn = wrap.querySelector<HTMLElement>(':scope > .mc-more-btn')!;
+    const menu = wrap.querySelector<HTMLElement>(':scope > [role="menu"]')!;
+    wrap.classList.remove('mc-more-up', 'mc-more-left');
     menu.style.maxHeight = '';
     const vis = visibleArea();
     const br = btn.getBoundingClientRect();
     const need = menu.getBoundingClientRect().height;
     const below = vis.bottom - br.bottom - 6;
     const above = br.top - vis.top - 6;
-    if (need > below && above > below) wrap.classList.add('mc-more-up');
-    const room = Math.max(below, above, 0);
-    if (need > room && room > 60) menu.style.maxHeight = `${Math.floor(room)}px`;
     const w = canvasWrap.getBoundingClientRect();
-    wrap.classList.remove('mc-more-left');
     const mm = menu.getBoundingClientRect();
     if (mm.width && mm.left < Math.max(w.left, 0) + 2) wrap.classList.add('mc-more-left'); // narrow column at the left edge
-    const items = menuItems(menu);
-    if (focus) items[focus === 'first' ? 0 : items.length - 1]?.focus({ preventScroll: true });
+    if (!need) return true; // not laid out (jsdom)
+    if (need <= below) return true;
+    if (need <= above) { wrap.classList.add('mc-more-up'); return true; }
+    if (!force) return false;
+    if (above > below) wrap.classList.add('mc-more-up');
+    const room = Math.max(below, above, 0);
+    if (room > 60) menu.style.maxHeight = `${Math.floor(room)}px`;
+    return false;
+  }
+
+  /** Scroll the canvas so "…" moves up and the menu fits below it (as far as the scroll range allows). */
+  function scrollForMenu(btn: HTMLElement, menu: HTMLElement) {
+    const vis = visibleArea();
+    const br = btn.getBoundingClientRect();
+    const need = menu.getBoundingClientRect().height;
+    const delta = Math.min(br.top - vis.top - 6, need - (vis.bottom - br.bottom - 6));
+    if (delta <= 0) return;
+    for (let p: HTMLElement | null = btn.parentElement; p; p = p.parentElement) {
+      const oy = getComputedStyle(p).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) { p.scrollTop += delta; return; }
+    }
+    document.scrollingElement?.scrollBy(0, delta);
   }
 
   /** The part of the canvas area that is actually visible (not under the sticky strip / bottom sheet on phones). */
@@ -173,18 +213,26 @@ export function createChrome(ctx: EditorCtx, deps: { actions: Pick<Actions, 'sel
   };
   const hit = (a: DOMRect, q: DOMRect) => a.left < q.right - 1 && a.right > q.left + 1 && a.top < q.bottom - 1 && a.bottom > q.top + 1;
 
+  /** Placements tried in order (classes on the toolbar). `in*` sit inside the block's own corners. */
+  const PLACES: string[][] = [[], ['mc-chrome-below'], ['mc-chrome-start'], ['mc-chrome-below', 'mc-chrome-start'], ['mc-chrome-in'], ['mc-chrome-in', 'mc-chrome-start'], ['mc-chrome-inb'], ['mc-chrome-inb', 'mc-chrome-start'],
+    // beside the block, in the page margin (wide blocks between text on a wide screen)
+    ['mc-chrome-out'], ['mc-chrome-out', 'mc-chrome-start']];
+  const PLACE_CLASSES = ['mc-chrome-in', 'mc-chrome-inb', 'mc-chrome-below', 'mc-chrome-start', 'mc-chrome-out', 'mc-chrome-ghost'];
+  const area = (a: DOMRect, q: DOMRect) => Math.max(0, Math.min(a.right, q.right) - Math.max(a.left, q.left)) * Math.max(0, Math.min(a.bottom, q.bottom) - Math.max(a.top, q.top));
+
   /**
-   * The floating toolbar sits above its block. When that would cover neighbouring content or be clipped by the scroll area,
-   * try below the block, then inside its top corner. A toolbar wider than its block first folds its secondary actions into
-   * "…". If only the inside corner is left because neighbours are in the way above and below (narrow columns), the block's
-   * content is pushed down by the toolbar's height (editor-only spacing) so the toolbar never covers its own text.
+   * Where the floating toolbar goes, without ever changing the layout (no content moves when something is selected):
+   * 1. a spot that touches no other block and no text (above, below, then the left end, inside the block's own corners, then
+   *    beside the block in the page margin);
+   * 2. else a spot that covers no text (a neighbour's padding is fine);
+   * 3. else the same, folded to [handle][…][+];
+   * 4. else (squeezed between text on every side) folded where it covers the least text, translucent until hovered / focused. A toolbar wider than its block always folds its secondary actions into "…".
    */
   function placeChrome() {
-    canvas.querySelectorAll<HTMLElement>('.mc-chrome-reserve').forEach((b) => { b.classList.remove('mc-chrome-reserve'); b.style.removeProperty('--mc-chrome-reserve'); });
     const el = canvas.querySelector<HTMLElement>('.mc-block.selected, .mc-row.selected');
     const chrome = el?.querySelector<HTMLElement>(':scope > .mc-chrome');
     if (!el || !chrome || state.preview) return;
-    chrome.classList.remove('mc-chrome-in', 'mc-chrome-below', 'mc-chrome-compact');
+    chrome.classList.remove('mc-chrome-compact', ...PLACE_CLASSES);
     const r = el.getBoundingClientRect();
     if (!r.width && !r.height) return; // not laid out (hidden / jsdom)
     chrome.classList.toggle('mc-chrome-compact', r.width < 260); // narrow column: drop the label so the toolbar fits the block's width
@@ -197,25 +245,35 @@ export function createChrome(ctx: EditorCtx, deps: { actions: Pick<Actions, 'sel
       full = chrome.getBoundingClientRect().width;
       chrome.dataset[key] = String(full);
     }
-    setOverflow(chrome, full > r.width + 1);
+    setOverflow(chrome, full > r.width + 1 || chrome.dataset.squeezed === '1'); // (once squeezed, stays folded: no DOM churn on scroll)
+    const isRow = el.classList.contains('mc-row');
     const others = Array.from(canvas.querySelectorAll<HTMLElement>('.mc-block')).filter((o) => o !== el && !el.contains(o)).map((o) => o.getBoundingClientRect()).filter((q) => q.width);
-    const wrapRect = () => canvasWrap.getBoundingClientRect();
-    const blocked = () => { const c = chrome.getBoundingClientRect(); return others.some((q) => hit(c, q)); };
-    const clipped = () => { const c = chrome.getBoundingClientRect(); const w = wrapRect(); return c.top < w.top + 1 || c.bottom > w.bottom - 1; };
-    if (!blocked() && !clipped()) return;
-    const aboveBlocked = blocked();
-    chrome.classList.add('mc-chrome-below');
-    if (!blocked() && !clipped()) return;
-    const belowBlocked = blocked();
-    chrome.classList.remove('mc-chrome-below');
-    chrome.classList.add('mc-chrome-in'); // cover the block's own corner rather than a neighbour
-    if (!(aboveBlocked && belowBlocked) || el.classList.contains('mc-row')) return;
-    const c = chrome.getBoundingClientRect();
-    const content = el.querySelector<HTMLElement>(':scope > .mc-block-content');
-    if (!content || !lineRects(content).some((q) => hit(c, q))) return;
-    // Squeezed between neighbours: make room inside the block (the export is unaffected).
-    const shift = Math.ceil(c.bottom - content.getBoundingClientRect().top + 2);
-    if (shift > 0) { el.style.setProperty('--mc-chrome-reserve', `${shift}px`); el.classList.add('mc-chrome-reserve'); }
+    const text = Array.from(canvas.querySelectorAll<HTMLElement>('.mc-block-content')).flatMap((c) => lineRects(c));
+    const w = canvasWrap.getBoundingClientRect();
+    const places = isRow ? PLACES.filter((p) => !p.includes('mc-chrome-start')) : PLACES; // (a row's toolbar is at its left end already)
+    const measure = (p: string[]) => {
+      chrome.classList.remove(...PLACE_CLASSES);
+      chrome.classList.add(...p);
+      const c = chrome.getBoundingClientRect();
+      return {
+        p,
+        clipped: c.top < w.top + 1 || c.bottom > w.bottom - 1 || c.left < w.left + 1 || c.right > w.right - 1,
+        boxes: others.some((q) => hit(c, q)),
+        covered: text.reduce((sum, q) => sum + area(c, q), 0),
+      };
+    };
+    const tries = places.map(measure);
+    const pick = tries.find((m) => !m.clipped && !m.boxes && !m.covered) ?? tries.find((m) => !m.clipped && !m.covered);
+    if (pick) { chrome.classList.remove(...PLACE_CLASSES); chrome.classList.add(...pick.p); return; }
+    // no room at full width: fold to [handle][…][+] and try again; still nothing -> the spot that hides the least text, translucent
+    chrome.dataset.squeezed = '1';
+    setOverflow(chrome, true);
+    const folded = places.map(measure);
+    const ok = folded.find((m) => !m.clipped && !m.boxes && !m.covered) ?? folded.find((m) => !m.clipped && !m.covered);
+    const best = ok ?? folded.filter((m) => !m.clipped).sort((a, b) => a.covered - b.covered)[0] ?? { p: ['mc-chrome-in'] };
+    chrome.classList.remove(...PLACE_CLASSES);
+    chrome.classList.add(...best.p);
+    if (!ok) chrome.classList.add('mc-chrome-ghost');
   }
   let placeRaf = 0;
   const schedulePlace = () => { if (!placeRaf) placeRaf = requestAnimationFrame(() => { placeRaf = 0; placeChrome(); }); };
