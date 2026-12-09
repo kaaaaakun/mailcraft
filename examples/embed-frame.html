@@ -1,0 +1,22 @@
+<!doctype html>
+<!--
+  Editor page for isolation: 'iframe' (loaded by the host via `frameUrl`). Deploy this on the editor's origin.
+  allowedOrigins MUST list the host pages allowed to drive the editor. Never derive it from the URL / query string.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mailcraft editor frame</title>
+  <link rel="stylesheet" href="../dist/mailcraft.css">
+</head>
+<body>
+  <script src="../dist/mailcraft.umd.cjs"></script>
+  <script>
+    mailcraft.startFrame({
+      // demo: the example host page (same origin, or the cross-origin demo host on localhost:4180)
+      allowedOrigins: [location.origin, 'http://localhost:4180'],
+    });
+  </script>
+</body>
+</html>

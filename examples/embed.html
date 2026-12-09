@@ -1,0 +1,107 @@
+<!doctype html>
+<!--
+  Embed SDK demo (script tag / UMD). Build first: `npm run build:lib`, then serve the repo root, e.g. `npx vite`
+  and open http://localhost:5173/examples/embed.html
+    ?mode=iframe                    editor inside an iframe (examples/embed-frame.html, same origin)
+    ?mode=iframe&frame=<url>        ... or a frame page on another origin
+    ?mode=srcdoc                    editor inside a same-origin srcdoc iframe built from scriptUrl + styleUrl
+  See docs/EMBEDDING.md.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mailcraft embed demo</title>
+  <link rel="stylesheet" href="../dist/mailcraft.css">
+  <style>
+    html,body{margin:0;height:100%;font:13px system-ui,-apple-system,'Segoe UI',sans-serif;color:#1d2330;background:#f6f7f9}
+    #app{display:grid;grid-template-rows:auto 1fr auto;height:100%}
+    header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 14px;background:#fff;border-bottom:1px solid #e2e5ea}
+    header strong{margin-right:auto;font-size:15px}
+    .mode{padding:2px 8px;border-radius:99px;background:#e8efff;color:#2f6fed;font-weight:600}
+    button,select{height:30px;padding:0 10px;border:1px solid #d6dae1;border-radius:7px;background:#fff;font:inherit;cursor:pointer}
+    button.primary{background:#2f6fed;border-color:#2f6fed;color:#fff}
+    #editor-container{min-height:0}
+    #log{height:120px;margin:0;padding:8px 14px;overflow:auto;background:#10131a;color:#b8f2c8;font:11.5px ui-monospace,monospace;white-space:pre-wrap}
+  </style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <strong>Host app</strong>
+    <span class="mode" id="mode"></span>
+    <button id="btn-save">Save design</button>
+    <button id="btn-load">Load saved</button>
+    <button id="btn-sample">Load sample</button>
+    <button id="btn-preview">Preview</button>
+    <select id="sel-theme" aria-label="Appearance"><option value="modern_light">modern_light</option><option value="modern_dark">modern_dark</option></select>
+    <select id="sel-locale" aria-label="Locale"><option value="en">en</option><option value="ja">ja</option></select>
+    <button id="btn-export" class="primary">Export HTML</button>
+  </header>
+  <div id="editor-container"></div>
+  <pre id="log" aria-live="polite"></pre>
+</div>
+<script src="../dist/mailcraft.umd.cjs"></script>
+<script>
+  const q = new URLSearchParams(location.search);
+  const mode = q.get('mode') || 'none';
+  const isolation = mode === 'iframe' || mode === 'srcdoc' ? 'iframe' : 'none';
+  document.getElementById('mode').textContent = 'isolation: ' + isolation + (mode === 'srcdoc' ? ' (srcdoc)' : '');
+  const logEl = document.getElementById('log');
+  // JSON Lines, newest last (also kept on window.__log for the e2e script)
+  window.__log = [];
+  const log = (event, data) => {
+    const line = { ts: new Date().toISOString(), event, ...data };
+    window.__log.push(line);
+    logEl.textContent += JSON.stringify(line) + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+  };
+
+  // Unlayer-style: mailcraft.init({ id, displayMode, appearance, locale, ... })
+  const editor = mailcraft.init({
+    id: 'editor-container',
+    displayMode: 'email',
+    locale: 'en',
+    appearance: { theme: 'modern_light' },
+    isolation,
+    frameUrl: mode === 'iframe' ? (q.get('frame') || new URL('embed-frame.html', location.href).href) : undefined,
+    scriptUrl: mode === 'srcdoc' ? '../dist/mailcraft.umd.cjs' : undefined,
+    styleUrl: mode === 'srcdoc' ? '../dist/mailcraft.css' : undefined,
+    readyTimeoutMs: Number(q.get('readyTimeout')) || undefined,
+  });
+  window.editor = editor;
+  editor.ready.catch((e) => log('ready:failed', { message: e.message }));
+
+  editor.addEventListener('editor:ready', () => { log('editor:ready', {}); editor.loadDesign(Mailcraft.createSampleDesign()); });
+  editor.addEventListener('design:loaded', (d) => log('design:loaded', { rows: d.design.rows.length, warnings: d.warnings.length }));
+  editor.addEventListener('design:updated', (d) => log('design:updated', { rows: d.design.rows.length }));
+  editor.addEventListener('html:exported', (d) => log('html:exported', { bytes: d.html.length, warnings: d.warnings.map((w) => w.code) }));
+  editor.addEventListener('error', (e) => log('error', e));
+  // Unlayer-style image upload hook. A real app uploads `data.attachments[0]` and calls done({ progress: 100, url }).
+  editor.registerCallback('image', (data, done) => {
+    const r = new FileReader();
+    r.onload = () => done({ progress: 100, url: String(r.result) });
+    r.readAsDataURL(data.attachments[0]);
+  });
+
+  document.getElementById('btn-save').onclick = () => editor.saveDesign((design) => {
+    localStorage.setItem('mailcraft-embed-demo', JSON.stringify(design));
+    log('saveDesign', { rows: design.rows.length });
+  });
+  document.getElementById('btn-load').onclick = async () => {
+    const raw = localStorage.getItem('mailcraft-embed-demo');
+    if (!raw) return log('loadDesign', { skipped: 'nothing saved' });
+    const { warnings } = await editor.loadDesign(JSON.parse(raw));
+    log('loadDesign', { warnings: warnings.length });
+  };
+  document.getElementById('btn-sample').onclick = () => editor.loadDesign(Mailcraft.createSampleDesign());
+  document.getElementById('btn-preview').onclick = () => editor.showPreview('desktop');
+  document.getElementById('btn-export').onclick = async () => {
+    const { html, warnings } = await editor.exportHtml({ title: 'Newsletter' });
+    log('exportHtml', { bytes: html.length, head: html.slice(0, 60), warnings: warnings.length });
+  };
+  document.getElementById('sel-theme').onchange = (e) => editor.setAppearance({ theme: e.target.value });
+  document.getElementById('sel-locale').onchange = (e) => editor.setLocale(e.target.value);
+</script>
+</body>
+</html>

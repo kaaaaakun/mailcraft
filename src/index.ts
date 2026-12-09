@@ -20,3 +20,5 @@ export { deriveTheme, mergeThemeInput } from './editor/theme.js';
 export type { BrandColors, BrandPalette, BrandTones, ResolvedTheme, ThemeWarning } from './editor/theme.js';
 export { checkContrast, parseColor, normalizeColor } from './editor/color.js';
 export type { ContrastResult } from './editor/color.js';
+export { mailcraft, createMailcraft, init, startFrame } from './embed/index.js';
+export type * from './embed/index.js';

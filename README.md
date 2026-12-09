@@ -227,6 +227,21 @@ Copy `node_modules/mailcraft/dist/mailcraft.umd.cjs` and `mailcraft.css` to your
 </script>
 ```
 
+### Unlayer-style embed SDK (`mailcraft.init`)
+
+An adapter over `createEditor` with an API that feels familiar to Unlayer users: `mailcraft.init({ id, displayMode, appearance, locale })`, `loadDesign`, `saveDesign(cb)`, `exportHtml(cb)` (also promise-based), `addEventListener('editor:ready' | 'design:loaded' | 'design:updated')` (debounced), `registerCallback('image', (file, done) => ...)`, `setAppearance`, `setLocale`, `showPreview`, `undo` / `redo`. Optional `isolation: 'iframe'` runs the editor in an iframe (same or another origin) over a versioned, origin-checked postMessage protocol. In the UMD build the global is available as both `Mailcraft` and `mailcraft`.
+
+```html
+<script src="mailcraft.umd.js"></script>
+<script>
+  const editor = mailcraft.init({ id: 'editor-container', displayMode: 'email', locale: 'ja' });
+  editor.addEventListener('design:updated', ({ design }) => save(design));
+  editor.exportHtml((data) => send(data.html));
+</script>
+```
+
+Guide (Japanese, with diagrams, the protocol and an Unlayer migration table): [docs/EMBEDDING.md](docs/EMBEDDING.md). Demo: `examples/embed.html`.
+
 ## Security notes
 
 Design JSON is treated as **untrusted input** by the renderer. What happens to each part (all of it runs without a DOM, so it works the same in the browser, Node and workers):
