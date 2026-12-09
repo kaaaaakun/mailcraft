@@ -36,6 +36,12 @@ import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
 import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
+import { createEditorBlocks } from './blocks.js';
+import { defineBlocks, type CustomBlockDefinition } from '../core/blocks/custom.js';
+import type { BlockRegistry } from '../core/blocks/custom-types.js';
+
+/** `blocks` option: a registry as it is, definitions compiled (invalid ones throw, like `defineBlocks`). */
+const toRegistry = (b: EditorOptions['blocks']): BlockRegistry | undefined => (!b ? undefined : Array.isArray(b) ? defineBlocks(b) : (b as BlockRegistry).__mcRegistry ? (b as BlockRegistry) : undefined);
 import './styles/index.css';
 
 export interface EditorOptions {
@@ -72,6 +78,12 @@ export interface EditorOptions {
   onAudit?: (issues: AuditIssue[]) => void;
   /** Called when the undo history changes (new step, undo, redo, jump, `loadDesign`); not for keystrokes merged into one step. */
   onHistoryChange?: (history: EditorHistory) => void;
+  /**
+   * Custom blocks (plugins): `defineBlocks([...])` or the definitions themselves. They appear in the palette, `+`, `/`,
+   * list view and properties panel, and render on the canvas; pass the same registry to `renderHtml` / `renderPlainText` /
+   * `auditDesign` on the server. Plugin blocks of a design without their definition here are kept (shown as "missing plugin").
+   */
+  blocks?: BlockRegistry | readonly CustomBlockDefinition<any>[];
 }
 
 export interface EditorInstance {
@@ -111,6 +123,7 @@ export interface EditorInstance {
  * `createX(ctx, deps)` over the shared `EditorCtx`; this function only wires them together and exposes the public API.
  */
 export function createEditor(container: HTMLElement, options: EditorOptions = {}): EditorInstance {
+  const blockRegistry = toRegistry(options.blocks);
   const store = new EditorStore(options.design ? normalizeDesign(options.design) : createDesign());
   let userTheme: Partial<MailcraftTheme> = mergeThemeInput({}, options.theme);
   const collapsed = new Set<string>(); // panel sections the user collapsed (kept across panel re-renders)
@@ -133,6 +146,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     state: { device: 'desktop', preview: false, focusTextId: null, focusOverride: null },
     i18n: createI18n(options.locale, options.messages),
     t: (k, p) => ctx.i18n.t(k, p),
+    blocks: createEditorBlocks(blockRegistry, () => ctx.i18n),
   };
   const t = ctx.t;
   container.replaceChildren(root);

@@ -1,11 +1,12 @@
 import type { EditorStore } from '../core/store.js';
-import type { BlockType } from '../core/types.js';
+import type { BlockType, CustomBlockType } from '../core/types.js';
+import type { EditorBlocks } from './blocks.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
 import type { EditorOptions } from './editor.js';
 
 /** What is being dragged (palette tile, block / row handle, or OS files -> `new-block` image). */
 export type Payload =
-  | { kind: 'new-block'; type: BlockType }
+  | { kind: 'new-block'; type: BlockType | CustomBlockType }
   | { kind: 'move-block'; id: string }
   | { kind: 'new-row'; ratios: number[] }
   | { kind: 'move-row'; id: string };
@@ -50,6 +51,8 @@ export interface EditorCtx {
   readonly dom: EditorDom;
   readonly state: EditorState;
   /** Current UI dictionary (replaced by `setLocale`). */
+  /** Block types of this editor: built-ins + `options.blocks` (names, icons, creation). */
+  readonly blocks: EditorBlocks;
   i18n: I18n;
   /** Translate with the current dictionary. */
   t(k: MessageKey, p?: Record<string, string | number>): string;
