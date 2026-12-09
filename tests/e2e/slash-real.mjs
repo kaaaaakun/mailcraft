@@ -44,7 +44,7 @@ const popOpen = (p) => p.locator('.mc-ins-pop.mc-ins-inline').count().then((n) =
 const ids = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.mc-block')).map((el) => el.dataset.id));
 const selected = (p) => p.evaluate(() => { const s = document.querySelector('.mc-block.selected'); return s ? { id: s.dataset.id, text: !!s.querySelector('[data-editable]'), heading: !!s.querySelector('[data-heading-editable]'), button: !!s.querySelector('.mc-btn, a[role], table') } : null; });
 const ed = (p) => p.locator('.mc-block.selected [data-editable]');
-const aria = (p) => ed(p).evaluate((e) => ({ expanded: e.getAttribute('aria-expanded'), ad: e.getAttribute('aria-activedescendant'), controls: e.getAttribute('aria-controls'), on: document.querySelector('.mc-ins-opt.on')?.id ?? null, ctlOk: !!(e.getAttribute('aria-controls') && document.getElementById(e.getAttribute('aria-controls'))) }));
+const aria = (p) => ed(p).evaluate((e) => ({ role: e.getAttribute('role'), multi: e.getAttribute('aria-multiline'), auto: e.getAttribute('aria-autocomplete'), expanded: e.getAttribute('aria-expanded'), ad: e.getAttribute('aria-activedescendant'), controls: e.getAttribute('aria-controls'), on: document.querySelector('.mc-ins-opt.on')?.id ?? null, ctlOk: !!(e.getAttribute('aria-controls') && document.getElementById(e.getAttribute('aria-controls'))) }));
 const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('title');
 
 /** A new, empty text block at the end of the email, in edit mode with the caret in it. */
@@ -78,7 +78,7 @@ section = 'keyboard';
   });
   check('the list sits next to the caret (just below or above it)', (g.gapBelow >= 0 && g.gapBelow <= 16) || (g.gapAbove >= 0 && g.gapAbove <= 16), g);
   let a = await aria(p);
-  check('the editable is the combobox: aria-expanded, aria-controls, aria-activedescendant = the active option', a.expanded === 'true' && a.ctlOk && a.ad && a.ad === a.on, a);
+  check('the editable stays a multiline textbox with aria-autocomplete=list, aria-expanded, aria-controls, aria-activedescendant = the active option', a.role === 'textbox' && a.multi === 'true' && a.auto === 'list' && a.expanded === 'true' && a.ctlOk && a.ad && a.ad === a.on, a);
   check('focus stays in the text', await ed(p).evaluate((e) => document.activeElement === e));
   const L = await p.evaluate(() => {
     const os = Array.from(document.querySelectorAll('.mc-ins-opt')).map((o) => o.getBoundingClientRect());
@@ -159,7 +159,7 @@ section = 'close';
   await p.waitForTimeout(100);
   check('Esc closes', !(await popOpen(p)));
   check('Esc keeps the typed text and the selection', (await ed(p).innerText()).trim() === '/ima' && !!(await selected(p)));
-  check('back to a plain textbox: role=textbox, no aria-expanded / aria-haspopup / active descendant', await ed(p).evaluate((e) => e.getAttribute('role') === 'textbox' && !e.hasAttribute('aria-expanded') && !e.hasAttribute('aria-haspopup') && !e.hasAttribute('aria-activedescendant')));
+  check('closed: still role=textbox, autocomplete attributes removed (aria-expanded / -autocomplete / -controls / -activedescendant)', await ed(p).evaluate((e) => e.getAttribute('role') === 'textbox' && !e.hasAttribute('aria-expanded') && !e.hasAttribute('aria-autocomplete') && !e.hasAttribute('aria-controls') && !e.hasAttribute('aria-activedescendant')));
   await p.keyboard.press('Control+a'); await p.keyboard.press('Delete');
   await p.keyboard.type('/h');
   await p.keyboard.press('Backspace');
@@ -299,7 +299,7 @@ section = 'keyboard-vv';
   await p.waitForTimeout(200);
   check('keyboard closes: the list may use the space again', (await rect()).bottom > 0, await rect());
   const a = await ed(p).evaluate((e) => { const c = document.getElementById(e.getAttribute('aria-controls')); const pop = document.querySelector('.mc-ins-pop'); return { role: e.getAttribute('role'), expanded: e.getAttribute('aria-expanded'), controls: c?.getAttribute('role'), popRole: pop.getAttribute('role'), dialogInside: !!pop.querySelector('[role=dialog], [role=tabpanel]') }; });
-  check('ARIA: the editable is role=combobox, aria-controls -> the listbox, the inline popup is not a dialog', a.role === 'combobox' && a.expanded === 'true' && a.controls === 'listbox' && a.popRole === null && !a.dialogInside, a);
+  check('ARIA: the editable stays role=textbox, aria-controls -> the listbox, the inline popup is not a dialog', a.role === 'textbox' && a.expanded === 'true' && a.controls === 'listbox' && a.popRole === null && !a.dialogInside, a);
   await p.keyboard.press('Escape');
   await p.waitForTimeout(100);
   check('visualViewport listeners removed on close', await p.evaluate(() => window.__vvListeners()) === 0);
