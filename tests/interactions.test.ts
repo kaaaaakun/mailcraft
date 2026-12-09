@@ -390,6 +390,42 @@ describe('B6 / Escape / keyboard navigation', () => {
     expect(insideRoot()).toBe(true);
   });
 
+  it('Alt+ArrowUp/Down is left to the browser while editing text (no block move, caret stays in the text)', () => {
+    mount();
+    const blk = qa('.mc-block').find((b, i) => i > 0 && b.querySelector('[data-editable]'))!;
+    const id = blk.dataset.id!;
+    blk.click();
+    const editable = q('.mc-block.selected [contenteditable="true"]');
+    editable.focus();
+    const idx = () => qa('.mc-block').findIndex((b) => b.dataset.id === id);
+    const i0 = idx();
+    const before = JSON.stringify(ed.getDesign());
+    for (const k of ['ArrowUp', 'ArrowDown']) {
+      const ev = key(editable, k, { altKey: true });
+      expect(ev.defaultPrevented).toBe(false);
+    }
+    expect(idx()).toBe(i0);
+    expect(JSON.stringify(ed.getDesign())).toBe(before);
+    expect(document.activeElement).toBe(editable);
+  });
+
+  it('Delete / Backspace on a focused panel or top-bar button does not delete the selected block', () => {
+    mount();
+    q('.mc-block').click();
+    const n = blocks().length;
+    const panelBtn = qa('.mc-panel button')[0];
+    expect(panelBtn).toBeTruthy();
+    panelBtn.focus();
+    for (const k of ['Backspace', 'Delete']) expect(key(panelBtn, k).defaultPrevented).toBe(false);
+    const topBtn = qa('.mc-root button').find((b) => !b.closest('.mc-panel') && !b.closest('.mc-canvas'))!;
+    topBtn.focus();
+    key(topBtn, 'Backspace');
+    expect(blocks().length).toBe(n);
+    q('.mc-block.selected').focus();
+    key(document.activeElement!, 'Backspace'); // still works from the canvas
+    expect(blocks().length).toBe(n - 1);
+  });
+
   it('aria-live announces additions (en + ja)', () => {
     mount({ design: undefined });
     qa('[data-block-type="button"]')[0].click();

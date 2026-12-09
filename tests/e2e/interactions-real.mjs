@@ -89,6 +89,30 @@ const tickle = (p) => p.waitForTimeout(120);
   await p.keyboard.press('Control+y'); await tickle(p);
   check('B1C Ctrl+Y after undo works again', await hasZ());
   await ctx.close();
+
+  // D: Alt+Up/Down while editing text stays native (no block move, editing continues); Backspace on a panel button is not a delete
+  ({ p, ctx } = await fresh());
+  const order = () => p.evaluate(() => Array.from(document.querySelectorAll('.mc-block')).map((b) => b.dataset.id).join());
+  const txt = p.locator('.mc-block:has([data-editable])').nth(1);
+  await txt.click(); await p.locator('.mc-block.selected [contenteditable=true]').click();
+  const o0 = await order();
+  const prev = p.evaluate(() => new Promise((res) => {
+    const out = [];
+    const h = (e) => { if (e.altKey && e.key.startsWith('Arrow')) setTimeout(() => out.push(e.defaultPrevented)); };
+    document.addEventListener('keydown', h);
+    setTimeout(() => { document.removeEventListener('keydown', h); res(out); }, 600);
+  }));
+  await p.waitForTimeout(50);
+  await p.keyboard.press('Alt+ArrowUp'); await p.keyboard.press('Alt+ArrowDown');
+  const flags = await prev;
+  check('B1D Alt+Up/Down while editing: not prevented', flags.length === 2 && flags.every((f) => !f), flags);
+  check('B1D Alt+Up/Down while editing: block order unchanged', await order() === o0);
+  check('B1D Alt+Up/Down while editing: still editing text', await p.evaluate(() => !!document.activeElement?.isContentEditable), await active(p));
+  const nB = (await counts(p)).blocks;
+  await p.locator('.mc-panel button').first().focus();
+  await p.keyboard.press('Backspace'); await p.keyboard.press('Delete'); await tickle(p);
+  check('B1D Backspace/Delete on a focused panel button keeps the selected block', (await counts(p)).blocks === nB, await counts(p));
+  await ctx.close();
 }
 
 // ---------------------------------------------------------------- B2 number fields

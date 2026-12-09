@@ -41,6 +41,8 @@ Design
 | `src/core/sanitize.ts` | リッチテキストのサニタイズ(ブラウザ用) |
 | `src/editor/editor.ts` | キャンバス描画、D&D、キーボード操作、左サイドバー(コンテンツ / 行のタブ)と右コンテキストパネル(全体設定 / プロパティ) |
 | `src/editor/panel.ts` | プロパティパネル(アコーディオン式セクション) |
+| `src/editor/upload.ts` | 画像アップロードの検証(`IMAGE_TYPES`、`maxImageBytes` の解決、型/サイズチェック)。パネルと OS ドロップで共用 |
+| `src/editor/richtext.ts` | contenteditable が出す HTML の整形(`cleanRichHtml`)、貼り付けの正規化(`normalizePasted`)、キャレット位置の保存・復元。安全性は `sanitize.ts` 側 |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
 | `src/editor/styles.css` | 全スタイル。色はすべて `--mc-*` 変数経由 |

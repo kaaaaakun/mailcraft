@@ -791,10 +791,13 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       e.preventDefault();
       deselect();
     } else if (!mod && !e.altKey && !isField && !editing && (key === 'Delete' || key === 'Backspace')) {
-      if (!cur) return;
+      // Only from the canvas (a block / row or its floating toolbar), the editor root (focus fallback after a re-render)
+      // or with nothing focused: a focused panel / sidebar / top-bar button must not delete the selection behind it.
+      if (!cur || !(stray || el === root || (el && canvas.contains(el)))) return;
       e.preventDefault();
       deleteItem(cur.kind, cur.id);
-    } else if (e.altKey && !mod && !e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown') && !isField && cur) {
+    } else if (e.altKey && !mod && !e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown') && !isField && !editing && cur) {
+      // (not while editing text: Option+Up/Down is the macOS paragraph caret move)
       e.preventDefault();
       if (!isSelected(cur.id)) selectItem(cur.kind, cur.id);
       focusOverride = itemKey(cur.id);
