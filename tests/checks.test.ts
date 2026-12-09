@@ -137,10 +137,40 @@ describe('editor checks', () => {
     expect(seen).toHaveLength(2);
     vi.advanceTimersByTime(AUDIT_DEBOUNCE_MS * 3);
     expect(seen).toHaveLength(2); // selection changes alone (same design) do not re-run
-    ed.audit(); // without overrides: an explicit run of the editor's checks -> onAudit
-    expect(seen).toHaveLength(3);
-    ed.audit({ subject: 'x' }); // with overrides: a one-off result, no onAudit
-    expect(seen).toHaveLength(3);
+    ed.audit(); // without overrides and nothing changed: cached result, no notification
+    expect(seen).toHaveLength(2);
+    ed.audit({ subject: 'x' }); // with overrides: a one-off result, never notifies
+    ed.audit({ locale: 'ja', subject: '' });
+    expect(seen).toHaveLength(2);
+    const d2 = ed.getDesign();
+    d2.body.preheader = 'Fresh arrivals';
+    ed.loadDesign(d2);
+    expect(ed.audit().some((i) => i.code === 'preheader-missing')).toBe(false); // query runs the pending change now
+    expect(seen).toHaveLength(3); // ... and notifies once because the result changed
+    vi.advanceTimersByTime(AUDIT_DEBOUNCE_MS * 2);
+    expect(seen).toHaveLength(3); // the debounced run finds nothing new
+  });
+
+  it("README pattern: onAudit may call editor.audit() (no recursion, one call per change)", async () => {
+    vi.useFakeTimers();
+    const sendBtn = document.createElement('button');
+    let calls = 0;
+    ed = createEditor(el, {
+      design: flawed(), locale: 'en',
+      onAudit: () => { calls++; if (calls > 50) throw new Error('recursion'); sendBtn.disabled = ed.audit().some((i) => i.severity === 'error'); },
+    });
+    await Promise.resolve();
+    expect(calls).toBe(1);
+    expect(sendBtn.disabled).toBe(true);
+    const d = ed.getDesign();
+    const btn = d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((b) => b.type === 'button');
+    if (btn?.type === 'button') btn.href = 'https://shop.test/';
+    ed.loadDesign(d);
+    vi.advanceTimersByTime(AUDIT_DEBOUNCE_MS + 10);
+    expect(calls).toBe(2);
+    expect(sendBtn.disabled).toBe(false);
+    ed.audit();
+    expect(calls).toBe(2);
   });
 
   it('a function subject is polled: badge + onAudit follow the host field without a design edit', async () => {

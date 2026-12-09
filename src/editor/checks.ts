@@ -82,21 +82,32 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
   }
 
   let destroyed = false;
-  const notify = () => { if (!destroyed) options.onAudit?.(issues.map((i) => ({ ...i, params: { ...i.params } }))); };
+  let notifying = false; // re-entrancy guard: onAudit is never invoked synchronously from inside itself
+  let notified: string | null = null; // the issues last sent to onAudit (serialized), to notify only on real changes
+  const notify = () => {
+    if (destroyed || notifying || !options.onAudit) return;
+    const sig = JSON.stringify(issues);
+    if (sig === notified) return;
+    notified = sig;
+    notifying = true;
+    try { options.onAudit(issues.map((i) => ({ ...i, params: { ...i.params } }))); } finally { notifying = false; }
+  };
   const keyOf = () => `${ctx.i18n.locale}|${subjectOf(cfg) ?? '\u0000'}|${JSON.stringify(store.design)}`;
 
   /**
-   * Re-run now: refreshes the badge and calls `onAudit` (skips the work when neither the design nor the locale / subject
-   * changed, unless `force`). `silent` skips `onAudit` (used for the first run, whose notification is deferred).
+   * Bring the editor's checks up to date: re-audits only when the design / locale / subject changed since the last run
+   * (otherwise returns the cached issues), refreshes the badge, and calls `onAudit` only when the result differs from
+   * what it last received. Safe to call from inside `onAudit` (no recursion). `silent` skips `onAudit` (first run).
    */
-  function run(force = false, silent = false): AuditIssue[] {
+  function run(silent = false): AuditIssue[] {
     clearTimeout(timer);
     timer = undefined;
     const key = keyOf();
-    if (!force && key === lastKey) return issues;
-    lastKey = key;
-    issues = audit();
-    if (enabled) renderBadge();
+    if (key !== lastKey) {
+      lastKey = key;
+      issues = audit();
+      if (enabled) renderBadge();
+    }
     if (!silent) notify();
     return issues;
   }
@@ -171,7 +182,7 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
 
   const active = enabled || !!options.onAudit;
   if (active) {
-    run(false, true);
+    run(true);
     // The first onAudit call is deferred until createEditor has returned, so the callback can use the editor instance.
     queueMicrotask(notify);
   }
@@ -192,7 +203,7 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
     /** Latest counts (for the preview tab label). */
     counts: () => countAuditIssues(issues),
     /** Re-label after `setLocale` (messages are localized by auditDesign). */
-    relocalize: () => run(true),
+    relocalize: () => { lastKey = ''; run(); }, // re-render badge text in the new language
     destroy: () => { destroyed = true; clearTimeout(timer); clearInterval(poll); badge.remove(); },
   };
 }

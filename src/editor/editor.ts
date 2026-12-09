@@ -62,7 +62,7 @@ export interface EditorOptions {
   audit?: false | EditorAuditOptions;
   /**
    * Called with the latest issues after each run of the checks (debounced after edits; also when a function `audit.subject`
-   * changes, polled every second, and on `audit()` without overrides), e.g. to gate your own "Send" button. The first call
+   * changes, polled every second, and on `audit()` without overrides when that finds a pending change; only when the result changed; never re-entrantly, so calling `editor.audit()` inside it is safe), e.g. to gate your own "Send" button. The first call
    * happens right after `createEditor` returns (microtask), so the callback can already use the editor instance.
    */
   onAudit?: (issues: AuditIssue[]) => void;
@@ -220,7 +220,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
     // without overrides: the editor's own check run (refreshes the badge and calls onAudit); with overrides: a one-off result
-    audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run(true)),
+    audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run()),
     destroy: () => { unsubscribe(); checks.destroy(); preview.destroy(); textToolbar.destroy(); listView.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }
