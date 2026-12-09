@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "body": { "backgroundColor": "#fafafa", "contentBackgroundColor": "#ffffff", "contentWidth": 560, "fontFamily": "'Hiragino Kaku Gothic ProN', Meiryo, 'Yu Gothic', sans-serif", "preheader": "Preheader with <tags> & \"quotes\" — 日本語も" },
+  "rows": [
+    { "id": "r_all", "ratios": [1], "backgroundColor": "", "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 }, "stackOnMobile": true,
+      "columns": [ { "id": "c_all", "blocks": [
+        { "id": "b_h1", "type": "heading", "text": "Heading 1 <b>escaped</b>", "level": 1, "fontSize": 30, "color": "#111111", "align": "left", "padding": { "top": 20, "right": 20, "bottom": 6, "left": 20 } },
+        { "id": "b_h2", "type": "heading", "text": "Heading 2", "level": 2, "fontSize": 24, "color": "#1f2937", "align": "center", "padding": { "top": 6, "right": 20, "bottom": 6, "left": 20 } },
+        { "id": "b_h3", "type": "heading", "text": "Heading 3", "level": 3, "fontSize": 18, "color": "#374151", "align": "right", "padding": { "top": 6, "right": 20, "bottom": 6, "left": 20 } },
+        { "id": "b_t", "type": "text", "html": "<p style=\"margin:0 0 8px\">Paragraph with <u>underline</u>, <s>strike</s>, <a href=\"{{unsubscribe_url}}\" style=\"color:#2f6fed\">merge tag link</a> and <span style=\"color:#dc2626;font-weight:700\">inline style</span>.</p><ol><li>first</li><li>second</li></ol><p style=\"margin:0\" onclick=\"x()\">sanitized<script>alert(1)</script></p>", "color": "#333333", "fontSize": 15, "lineHeight": 1.6, "align": "left", "padding": { "top": 10, "right": 20, "bottom": 10, "left": 20 } },
+        { "id": "b_div", "type": "divider", "color": "#d1d5db", "thickness": 2, "padding": { "top": 10, "right": 20, "bottom": 10, "left": 20 } },
+        { "id": "b_sp", "type": "spacer", "height": 32, "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 } },
+        { "id": "b_html", "type": "html", "html": "<table width=\"100%\" style=\"border:1px solid #e5e7eb\"><tr><td style=\"padding:8px\" class=\"x\">Custom <b>HTML</b> cell</td></tr></table><!--[if mso]><p>mso</p><![endif]--><style>p{}</style>", "padding": { "top": 0, "right": 20, "bottom": 20, "left": 20 } }
+      ] } ] }
+  ]
+}

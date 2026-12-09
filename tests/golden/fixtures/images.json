@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "body": { "backgroundColor": "#eef0f3", "contentBackgroundColor": "#ffffff", "contentWidth": 600, "fontFamily": "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif", "preheader": "" },
+  "rows": [
+    { "id": "r_hero", "ratios": [1], "backgroundColor": "", "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 }, "stackOnMobile": true,
+      "columns": [ { "id": "c_hero", "blocks": [
+        { "id": "b_hero", "type": "image", "src": "https://img.example.com/hero-1200x500.png", "alt": "Hero \"banner\"", "href": "https://example.com/?utm_source=a&utm_medium=b", "widthPercent": 100, "align": "center", "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 } },
+        { "id": "b_half", "type": "image", "src": "https://img.example.com/logo-400x200.png", "alt": "Logo", "href": "", "widthPercent": 50, "align": "center", "padding": { "top": 20, "right": 20, "bottom": 20, "left": 20 } },
+        { "id": "b_right", "type": "image", "src": "{{avatar_url}}", "alt": "Avatar", "href": "", "widthPercent": 30, "align": "right", "padding": { "top": 0, "right": 20, "bottom": 20, "left": 20 } },
+        { "id": "b_bad", "type": "image", "src": "javascript:alert(1)", "alt": "dropped", "href": "", "widthPercent": 100, "align": "center", "padding": { "top": 0, "right": 0, "bottom": 0, "left": 0 } }
+      ] } ] },
+    { "id": "r_grid", "ratios": [1, 1], "backgroundColor": "", "padding": { "top": 10, "right": 10, "bottom": 10, "left": 10 }, "stackOnMobile": true,
+      "columns": [
+        { "id": "c_g1", "blocks": [
+          { "id": "b_g1", "type": "image", "src": "https://img.example.com/a-600x400.png", "alt": "Product A", "href": "https://example.com/a", "widthPercent": 100, "align": "center", "padding": { "top": 10, "right": 10, "bottom": 10, "left": 10 } },
+          { "id": "b_g1t", "type": "text", "html": "<p style=\"margin:0\">Product A</p>", "color": "#333333", "fontSize": 14, "lineHeight": 1.4, "align": "center", "padding": { "top": 0, "right": 10, "bottom": 10, "left": 10 } }
+        ] },
+        { "id": "c_g2", "blocks": [
+          { "id": "b_g2", "type": "image", "src": "https://img.example.com/b-600x400.png", "alt": "Product B", "href": "https://example.com/b", "widthPercent": 80, "align": "left", "padding": { "top": 10, "right": 10, "bottom": 10, "left": 10 } },
+          { "id": "b_g2t", "type": "text", "html": "<p style=\"margin:0\">Product B</p>", "color": "#333333", "fontSize": 14, "lineHeight": 1.4, "align": "center", "padding": { "top": 0, "right": 10, "bottom": 10, "left": 10 } }
+        ] }
+      ] }
+  ]
+}

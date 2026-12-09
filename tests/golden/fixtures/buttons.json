@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "body": { "backgroundColor": "#ffffff", "contentBackgroundColor": "#ffffff", "contentWidth": 600, "fontFamily": "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif", "preheader": "" },
+  "rows": [
+    { "id": "r_btn", "ratios": [1], "backgroundColor": "", "padding": { "top": 10, "right": 0, "bottom": 10, "left": 0 }, "stackOnMobile": true,
+      "columns": [ { "id": "c_btn", "blocks": [
+        { "id": "b_left", "type": "button", "text": "Left & square", "href": "https://example.com/?a=1&b=\"2\"", "backgroundColor": "#111827", "color": "#ffffff", "borderRadius": 0, "fontSize": 14, "innerPaddingY": 10, "innerPaddingX": 18, "align": "left", "padding": { "top": 10, "right": 20, "bottom": 10, "left": 20 } },
+        { "id": "b_center", "type": "button", "text": "Centered pill", "href": "{{cta_url}}", "backgroundColor": "#2f6fed", "color": "#ffffff", "borderRadius": 24, "fontSize": 16, "innerPaddingY": 14, "innerPaddingX": 32, "align": "center", "padding": { "top": 10, "right": 20, "bottom": 10, "left": 20 } },
+        { "id": "b_right", "type": "button", "text": "Right <rounded>", "href": "mailto:hello@example.com", "backgroundColor": "rgb(220, 38, 38)", "color": "#fff", "borderRadius": 8, "fontSize": 18, "innerPaddingY": 12, "innerPaddingX": 24, "align": "right", "padding": { "top": 10, "right": 20, "bottom": 10, "left": 20 } },
+        { "id": "b_nohref", "type": "button", "text": "No link", "href": "javascript:alert(1)", "backgroundColor": "#e5e7eb", "color": "#111111", "borderRadius": 6, "fontSize": 16, "innerPaddingY": 12, "innerPaddingX": 28, "align": "center", "padding": { "top": 10, "right": 20, "bottom": 10, "left": 20 } }
+      ] } ] },
+    { "id": "r_btn2", "ratios": [1, 1], "backgroundColor": "#f3f4f6", "padding": { "top": 10, "right": 10, "bottom": 10, "left": 10 }, "stackOnMobile": true,
+      "columns": [
+        { "id": "c_btn2a", "blocks": [ { "id": "b_2a", "type": "button", "text": "Primary", "href": "https://example.com/1", "backgroundColor": "#7c3aed", "color": "#ffffff", "borderRadius": 6, "fontSize": 16, "innerPaddingY": 12, "innerPaddingX": 28, "align": "center", "padding": { "top": 10, "right": 10, "bottom": 10, "left": 10 } } ] },
+        { "id": "c_btn2b", "blocks": [ { "id": "b_2b", "type": "button", "text": "Secondary", "href": "https://example.com/2", "backgroundColor": "#ffffff", "color": "#7c3aed", "borderRadius": 6, "fontSize": 16, "innerPaddingY": 12, "innerPaddingX": 28, "align": "center", "padding": { "top": 10, "right": 10, "bottom": 10, "left": 10 } } ] }
+      ] }
+  ]
+}
