@@ -14,6 +14,7 @@
 | 🚧 着手中(別エージェント) | **埋め込み SDK** `feat/embed-sdk`(Unlayer 互換の初期化・iframe 埋め込み・postMessage ブリッジ)。§5 Phase 7 の 7-0 |
 | 🔄 PR 作成済み | **0-3 split-editor + 0-5 split-styles**(`refactor/split-editor`。1 本にまとめた。分割後のファイル一覧は ARCHITECTURE.md「エディタのモジュール構成」) |
 | 🔄 PR 作成済み | **1-6 list-view**(`feat/list-view`。左サイドバーの「リスト表示」タブ + キャンバス下のパンくず) |
+| 🔄 PR 作成済み | **1-7 clipboard-shortcuts**(`feat/clipboard-shortcuts`。ブロック / 行のコピー・切り取り・貼り付け、`Ctrl/Cmd+D`、Esc の段階的な解除、`?` のショートカット一覧) |
 | ⏳ 未着手 | 上記以外 |
 
 > 着手中の項目が所有するファイル(`src/core/render*`、埋め込み SDK の新規ファイル)を他の PR で触らないこと。
@@ -82,8 +83,8 @@
 | 書式バー(文字の近く) | ✅ テキスト編集時のツールバー(※ドキュメント上の出典は未確認) | ✅ ブロックツールバー | 🟨 書式は右パネルのみ、リンクは `prompt` | **大** | 1-4 |
 | undo / redo | ✅ `undo()` / `redo()` / `canUndo()` [U14] | ✅ | ✅ スナップショット 100 段 | 小 | — |
 | 履歴の一覧・リビジョン | ❌(バージョン履歴の記載なし)[U14] | ✅ Revisions + Autosave [W12] | ❌(`onChange` のみ) | 中 | 1-3, 1-9 |
-| キーボードショートカット | ❌(記載なし) | ✅ 一覧あり(Shift+Alt+H)[W4] | ✅ #10 で大幅改善(一覧画面は無い) | 小 | 1-7 |
-| コピー&ペースト(ブロック) | ✅ 複製 | ✅ | 🟨 複製のみ | 中 | 1-7 |
+| キーボードショートカット | ❌(記載なし) | ✅ 一覧あり(Shift+Alt+H)[W4] | ✅ #10 で大幅改善。1-7 で `?` の一覧ダイアログ(OS 別表記) | 小 | 1-7 |
+| コピー&ペースト(ブロック) | ✅ 複製 | ✅ | ✅ 1-7 でブロック / 行のコピー・切り取り・貼り付け(別タブ・別エディタ間も可)、`Ctrl/Cmd+D` | 中 | 1-7 |
 | ブロックのロック / 権限 | ✅ Selectable / Draggable / Deletable / Locked など [U18] 💰 | ✅ `templateLock` / `lock` [W11] | ❌ | 中 | 4-6 |
 | 共同編集・コメント | ✅ 行・ブロック単位のコメント [U19] 💰 | ✅ Notes(WP 7.x)[W1] | ❌ | 中(将来) | 7-5 |
 | 狭い画面・タッチ | 🟨 | 🟨 | 🟨 stacked レイアウトはあるが操作が遠い | 中 | 1-8 |
@@ -320,7 +321,7 @@ flowchart LR
 | 1-4 | `feat/text-toolbar` | テキスト選択時の **浮動書式バー**(B / I / U / リンク / 文字色 / 揃え / マージタグ挿入の差し込み口)。リンクは `window.prompt` をやめ **ポップオーバー**(URL 検証メッセージ、新しいタブ、解除)。空のテキストは **プレースホルダ表示**(本文に初期文言を入れない) | `src/editor/text-toolbar.ts`(新), `src/editor/richtext.ts`, `src/editor/text-edit.ts`(テキストブロックの編集・貼り付け), `src/editor/panel.ts` の書式セクション(削除 or 縮小), 初期文言(実体は `src/i18n/{en,ja}.ts` の `defaultText`。`createBlock` が受け取る), `styles/text-toolbar.css` | 0-3, 0-5 | ツールバーはブロック外にはみ出さず、スクロールで追従。キーボード(`Ctrl+B/I/U/K`)対応。プレースホルダ文字は書き出し HTML に出ない(U3, U4) | G1-B |
 | 1-5 | `feat/preview-iframe` | プレビューを **書き出し HTML を iframe(`sandbox`)で表示** する方式に変更。幅プリセット(デスクトップ 600+ / タブレット / モバイル 375)、**ダーク表示シミュレーション**、プレーンテキスト表示タブ(2-3 の後)、HTML サイズ表示(102KB 警告) | `src/editor/preview.ts`(新), `src/editor/toolbar.ts`, `styles/preview.css`(新) | 0-3, 0-5 | モバイル幅で `stackOnMobile` の行が縦積みになることを iframe 内で確認できる(U6)。iframe は `sandbox` で script 不可 | G1-C |
 | 1-6 | `feat/list-view` | **リストビュー**(行 → 列 → ブロックのツリー)とステータスバーの **パンくず**。ツリーで選択・ドラッグ並べ替え・名前表示 | `src/editor/list-view.ts`(新), `src/editor/statusbar.ts`(新), `styles/list-view.css`(新), `editor.ts`(組み立てに数行) | 0-3, 0-5 | キーボードで WAI-ARIA tree として操作できる。キャンバスとの選択同期(U8) | G1-C |
-| 1-7 | `feat/clipboard-shortcuts` | ブロック / 行の **コピー&ペースト**(`Ctrl+C/V`、Design JSON 断片をクリップボードへ。別エディタ間でも可)、`Ctrl+D` 複製、`?` で **ショートカット一覧** | `src/editor/keyboard.ts`, `src/editor/shortcuts-help.ts`(新) | 0-3 | 貼り付けたブロックは ID を振り直し、`normalizeDesign` を通る(不正 JSON を拒否)。テキスト編集中は通常のコピペ | G1-A と並列可(keyboard.ts のみ) |
+| 1-7 | `feat/clipboard-shortcuts` 🔄 | ブロック / 行の **コピー&ペースト**(`Ctrl+C/V`、Design JSON 断片をクリップボードへ。別エディタ間でも可)、`Ctrl+D` 複製、`?` で **ショートカット一覧** | `src/editor/keyboard.ts`, `src/editor/shortcuts-help.ts`(新) | 0-3 | 貼り付けたブロックは ID を振り直し、`normalizeDesign` を通る(不正 JSON を拒否)。テキスト編集中は通常のコピペ | G1-A と並列可(keyboard.ts のみ) |
 | 1-8 | `feat/layout-touch` | 狭い画面: プロパティの **ボトムシート**、compact の **フライアウト**、**Pointer Events の DnD**(REQUIREMENTS-design O1〜O4 / P9) | `src/editor/layout.ts`, `src/editor/layout-controller.ts`, `src/editor/dnd.ts`(+ `palette.ts` の dragstart), `styles/layout.css` | 0-3, 0-5 | 390px で「追加 → 選択 → プロパティ変更」が縦スクロールなしで完結(U9)。タッチで並べ替えできる | G1-D |
 | 1-9 | `feat/autosave-revisions-hook` | ホストに保存を任せる **リビジョン API**: `onAutosave(design, meta)`(debounce)、`revisions: { list, load }` アダプタ、未保存時の離脱警告オプション | `src/editor/revisions.ts`(新), `src/index.ts`(export 1 行) | 1-3 | アダプタ未指定なら何もしない(後方互換)。デモでは localStorage 実装 | G1-B(1-3 の後) |
 

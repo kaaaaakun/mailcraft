@@ -23,6 +23,8 @@ import { createListView } from './list-view.js';
 import { createStatusbar } from './statusbar.js';
 import { createCanvas } from './canvas.js';
 import { createKeyboard } from './keyboard.js';
+import { createClipboard } from './clipboard.js';
+import { createShortcutsHelp } from './shortcuts-help.js';
 import { createLayoutController } from './layout-controller.js';
 import './styles/index.css';
 
@@ -151,7 +153,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     options.onChange?.(structuredClone(store.design));
   });
 
-  const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable });
+  const clipboard = createClipboard(ctx, { announce: notice.announce, showNotice: notice.showNotice, itemName: actions.itemName, deleteItem: actions.deleteItem });
+  const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable, clipboard, help: createShortcutsHelp(ctx) });
 
   renderAll();
 
