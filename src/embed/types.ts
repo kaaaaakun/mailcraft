@@ -25,6 +25,8 @@ export interface MailcraftSerializableOptions {
   theme?: Partial<MailcraftTheme>;
   appearance?: MailcraftAppearance;
   layout?: MailcraftLayoutInput;
+  /** `false` hides the status bar (selection breadcrumb) under the canvas. Default `true`. */
+  statusBar?: boolean;
   /** Largest image the editor accepts (bytes, default 5 MB, PNG/JPEG/GIF/WebP). In iframe mode the host re-checks it. */
   maxImageBytes?: number;
   /** Debounce for `design:updated`, in ms. Default 300. `0` emits on every change (still async). */
