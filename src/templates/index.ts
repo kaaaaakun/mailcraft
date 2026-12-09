@@ -38,7 +38,8 @@ export type StarterTemplateId =
 
 export type StarterTemplateCategory = 'onboarding' | 'newsletter' | 'promotion' | 'event' | 'transactional' | 'retention';
 
-export interface LocalizedText { en: string; ja: string }
+// (a type alias, not an interface, so it fits `Record<string, string>`: the editor's template gallery takes `StarterTemplate`s as they are)
+export type LocalizedText = { en: string; ja: string };
 
 export interface StarterTemplateOptions {
   /** Copy language: "en" (default) or "ja" (other values fall back to English). */
