@@ -1,0 +1,11 @@
+[Left & square] https://example.com/?a=1&b="2"
+
+[Centered pill] {{cta_url}}
+
+[Right <rounded>] hello@example.com
+
+[No link]
+
+[Primary] https://example.com/1
+
+[Secondary] https://example.com/2

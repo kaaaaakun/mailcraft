@@ -1,0 +1,13 @@
+[Hero "banner"] (https://example.com/?utm_source=a&utm_medium=b)
+
+[Logo]
+
+[Avatar]
+
+[Product A] (https://example.com/a)
+
+Product A
+
+[Product B] (https://example.com/b)
+
+Product B
