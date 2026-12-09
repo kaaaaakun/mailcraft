@@ -76,6 +76,7 @@ interface EditorOptions {
   onLayoutChange?: (mode: 'wide' | 'compact' | 'stacked') => void;
   statusBar?: boolean;                           // false hides the selection breadcrumb under the canvas (default true)
   onHistoryChange?: (history: EditorHistory) => void; // new step / undo / redo / jump / load (not per keystroke)
+  templates?: EditorTemplate[] | (() => EditorTemplate[] | Promise<EditorTemplate[]>); // template gallery, see below
 }
 
 interface EditorInstance {
@@ -93,6 +94,7 @@ interface EditorInstance {
   setLayout(layout: MailcraftLayoutInput): void;  // merge a partial layout, applied live
   getLayout(): MailcraftLayout;
   getResolvedLayout(): 'wide' | 'compact' | 'stacked';
+  openTemplateGallery(): void;                    // needs the `templates` option
   destroy(): void;
 }
 ```
@@ -489,6 +491,45 @@ Merge tags. Naming: `*_url` are absolute URLs without a trailing slash; `site_ur
 
 Screenshots: `docs/images/templates/` (regenerate with `npx tsx tests/e2e/template-shots.mts`).
 
+### Template gallery
+
+Pass templates to the editor and users can start from one: an empty canvas shows **Start from a template**, and
+`editor.openTemplateGallery()` opens the gallery from your own button. The gallery has search (any language, kana /
+width folded), category chips, cards with live thumbnails and a large preview (desktop / mobile width). **Use this
+template** replaces the email as **one undo step** ("Apply template: Welcome / onboarding"); if the email is not empty it
+asks first. In editors narrower than `layout.breakpoints.sheet` (600px) it is a bottom sheet: list, then the preview.
+
+```js
+const editor = createEditor(el, {
+  // a loader runs the first time the gallery opens: the template copy is its own chunk, not in your editor bundle
+  templates: () => import('mailcraft/templates').then((m) => m.starterTemplates),
+});
+myTemplatesButton.onclick = () => editor.openTemplateGallery();
+```
+
+Your own templates ("themes") work the same way, alone or mixed with the starter set. Each needs an `id`, a `name`
+(a string or `{ en, ja, ... }`) and either a `design` or `create({ locale })`; `description`, `category` (the six built-in
+ones are translated, others are shown as given) and `tags` (searched) are optional:
+
+```js
+templates: [
+  { id: 'acme-news', name: { en: 'Acme newsletter', ja: 'Acme ニュースレター' }, category: 'newsletter', tags: ['brand'], design: acmeDesign },
+  ...starterTemplates,
+],
+```
+
+- Thumbnails and the preview are the exported HTML in `sandbox=""` iframes with an images-only CSP (the same as the
+  preview dialog); thumbnails are built when their card scrolls into view and cached per language. Names and
+  descriptions are shown as text, never as HTML.
+- A template's design is validated / normalized and copied with fresh ids on use. Without `templates` neither the
+  gallery nor its entry points appear.
+- Keyboard: the dialog traps Tab, Esc steps back (question -> preview -> close), ↓ from the search box enters the cards,
+  arrows / Home / End move between cards, Enter goes to **Use this template**.
+
+| Desktop | 390px bottom sheet | Confirm |
+| --- | --- | --- |
+| ![gallery](docs/images/gallery/02-dialog-desktop.png) | ![sheet](docs/images/gallery/06-sheet-390.png) | ![confirm](docs/images/gallery/08-sheet-confirm.png) |
+
 ## Media Library
 
 Pass a `media` adapter and the editor gets a WordPress-style **Media Library**: a dialog with a thumbnail grid (lazy loading, paging with a cursor, search), upload by button or drag & drop with progress and cancel, alt text editing and delete. It opens from the image block's properties ("Choose from library") and from empty image placeholders; choosing an image sets `src`, `alt` and a width that never upscales, as one undo step. It is keyboard and screen-reader friendly (modal dialog, listbox grid with arrow keys, Enter to use, Esc to close, focus returned) and becomes a bottom sheet on narrow screens. Without `media` the plain upload field stays as before.
@@ -540,6 +581,7 @@ const html = renderHtml(design!);                                   // default: 
 What this does **not** do: it does not check that merge tags resolve, that remote images exist or are not tracking pixels, or that the email is accepted by your ESP; and `trustedHtml: true` removes the HTML-block guarantee entirely. The sanitizer is an allow-list tokenizer, not a full HTML parser; it re-serializes only what it understands, so output is balanced by construction.
 
 `designJsonSchema` (JSON Schema draft 2020-12) and [docs/for-ai.md](docs/for-ai.md) describe the format for tools and LLMs.
+- **Template gallery**: thumbnails and the preview show the template's exported HTML in `sandbox=""` iframes with an images-only CSP. Opening the gallery therefore loads the **external images** referenced by the templates you pass (like the preview dialog does for the email).
 
 ## Keyboard shortcuts
 
