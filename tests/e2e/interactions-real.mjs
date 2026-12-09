@@ -400,8 +400,9 @@ for (const mode of ['light', 'dark']) {
   check('B9 pasted paragraphs get margin:0', st.unstyledP === 0, st);
   // lists
   await p.locator('[contenteditable=true]').click();
-  await p.keyboard.press('Control+a');
-  await p.locator('.mc-tool-btn[title="Bulleted list"]').click(); await p.waitForTimeout(300);
+  await p.keyboard.press('Control+a'); await p.waitForTimeout(250);
+  // (1-4: the list buttons moved from the right panel into the floating text toolbar)
+  await p.locator('.mc-tt [data-tt="ul"]').click(); await p.waitForTimeout(300);
   const html = (await stored(p)).rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).filter((x) => x.type === 'text').map((x) => x.html).join('\n');
   check('B9 list: no stray empty <p> wrappers', !/<p[^>]*><\/p>/.test(html), html.slice(0, 300));
   check('B9 list: no empty style="" attributes', !/style=""/.test(html), html.slice(0, 300));

@@ -14,7 +14,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
   actions: Pick<Actions, 'selectBlock'>;
   chrome: Pick<Chrome, 'actionBtns' | 'placeChrome'>;
   dnd: Pick<Dnd, 'handle'>;
-  text: Pick<TextEditing, 'syncText' | 'onPaste'>;
+  text: Pick<TextEditing, 'attachEditable'>;
   /** Image block ids with an upload in flight. */
   uploading: ReadonlySet<string>;
   renderToolbar(): void;
@@ -24,7 +24,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
   const { selectBlock } = deps.actions;
   const { actionBtns, placeChrome } = deps.chrome;
   const { handle } = deps.dnd;
-  const { syncText, onPaste } = deps.text;
+  const { attachEditable } = deps.text;
   const { uploading } = deps;
 
   function renderBlock(b: Block): HTMLElement {
@@ -37,16 +37,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
     // Links never navigate and never take part in keyboard navigation inside the canvas.
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
 
-    if (b.type === 'text') {
-      const editable = content.firstElementChild as HTMLElement;
-      editable.dataset.editable = b.id;
-      if (selected && !state.preview) {
-        editable.setAttribute('contenteditable', 'true');
-        editable.addEventListener('input', () => syncText(b.id));
-        editable.addEventListener('paste', (e) => onPaste(e, editable));
-        if (state.focusTextId === b.id) { state.focusTextId = null; queueMicrotask(() => editable.focus()); }
-      }
-    }
+    attachEditable(b, content.firstElementChild as HTMLElement | null, selected && !state.preview); // text / heading (text-edit.ts)
     const el: HTMLElement = h('div', {
       class: 'mc-block' + (selected ? ' selected' : ''), 'data-id': b.id, style: `padding:${paddingCss(b.padding)}`,
       tabindex: '-1', role: 'group', 'aria-label': t(BLOCK_LABEL[b.type]), ...(selected ? { 'aria-current': 'true' } : {}),

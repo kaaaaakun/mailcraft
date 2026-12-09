@@ -287,8 +287,24 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `Alt+Up` / `Alt+Down` | Move the selected block (within its column) or row up / down. Same focus rule as `Delete`; not while editing text or in form fields (there `Option+Up/Down` keeps its native caret movement) |
 | Sidebar tabs: `Left`/`Right` (or `Up`/`Down`), `Home`, `End` | Switch between Content and Rows |
 | Number fields: `Up`/`Down`, `Shift+Up`/`Down` | Step by 1 step / 10 steps; the value is clamped on blur or `Enter` |
+| `Ctrl/Cmd+B` / `I` / `U` (editing text) | Bold / italic / underline the selection |
+| `Ctrl/Cmd+K` (editing text) | Open the link popover (URL, "Open in new tab", remove link). `Enter` applies, `Esc` goes back to the text |
+| `Alt+F10` (editing text or a heading) | Move focus into the floating text toolbar; `Left`/`Right`, `Home`/`End` move between its buttons, `Esc` returns to the text |
+| `Esc` (editing text, toolbar or popover open) | Closes the toolbar / popover first; a second `Esc` deselects as usual |
 
 Moves, additions and deletions are announced through an `aria-live` region (localized). Image uploads accept PNG, JPEG, GIF and WebP up to `maxImageBytes` (default 5 MB, checked before `imageUploader` runs); rejections and uploader errors (including a returned URL that is not a safe image source, e.g. `javascript:` or an SVG data URL) are shown inline in the properties panel for panel uploads, and as an editor notice (`role="alert"`, closes after 8 s or via its × button) for files dropped from the OS.
+
+## Text editing
+
+Select a text or heading block, then select some of its text: a **floating toolbar** appears next to the selection (above it, or below when there is no room; it stays inside the visible canvas, follows scrolling and never covers the selected text).
+
+- **Text blocks**: bold, italic, underline, strikethrough, link, text color, alignment, bulleted / numbered list, clear formatting.
+- **Headings** are edited in place as plain text (one line; the design stores `heading.text` as a string): the toolbar offers alignment and the heading color.
+- **Links** use a popover instead of `window.prompt`: `example.com` becomes `https://example.com`, `name@example.com` becomes `mailto:`, and anything the exporter would drop (`javascript:`, `data:`, `//host`, `cid:` ...) is refused with a message. The same `safeUrl` rules as the export apply (http(s), `mailto:`, `tel:`, `#`, `/path`, `{{merge_tag}}`).
+- **Text color** swatches are the theme's brand colors (`brand.primary` / `secondary` / `normal`, or the resolved palette), two neutrals, a custom color and "Default color" (removes the inline color).
+- **New text blocks start empty** and show a placeholder ("Type your text…" / 「テキストを入力…」). The placeholder is drawn by CSS from a `data-placeholder` attribute, so it never ends up in the design JSON or the exported HTML. Hosts that want the old initial text can set `messages: { en: { defaultText: '…' } }`.
+- IME (Japanese etc.) composition is respected: the toolbar does not move or flicker while composing, and `Enter` confirms the candidate rather than submitting the link popover.
+- Everything the toolbar produces goes through `sanitizeRichText` before it is stored, like typing and pasting.
 
 ## Email client compatibility
 

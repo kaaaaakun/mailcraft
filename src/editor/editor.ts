@@ -12,6 +12,8 @@ import type { EditorCtx } from './context.js';
 import { createNotices } from './notices.js';
 import { createFocus } from './focus.js';
 import { createTextEditing } from './text-edit.js';
+import { createTextToolbar } from './text-toolbar.js';
+import { isSafeColor } from '../core/safe.js';
 import { createActions } from './actions.js';
 import { createImageUpload } from './image-upload.js';
 import { createToolbar } from './toolbar.js';
@@ -110,11 +112,20 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const chrome = createChrome(ctx, { actions });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }) });
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, uploading: upload.uploading, renderToolbar: tb.render });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, uploading: upload.uploading, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl) });
+
+  /** Text color swatches: the host's brand colors as given (not the dark-mode-adapted chrome tones), else the resolved palette. */
+  function brandColors() {
+    const p = resolveTheme(userTheme).palette;
+    const b = userTheme.brand ?? {};
+    const pick = (v: unknown, fallback: string) => (isSafeColor(v) ? v.trim() : fallback);
+    return { primary: pick(b.primary ?? userTheme.accent, p.primary), secondary: pick(b.secondary, p.secondary), normal: pick(b.normal, p.normal) };
+  }
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, syncText: text.syncText, getEditable: text.getEditable, collapsed, upload: upload.uploadFile, announce: notice.announce };
+    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -166,6 +177,6 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     setLayout: (patch) => layout.setLayout(patch),
     getLayout: () => layout.getLayout(),
     getResolvedLayout: () => layout.getResolvedLayout(),
-    destroy: () => { unsubscribe(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribe(); textToolbar.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }
