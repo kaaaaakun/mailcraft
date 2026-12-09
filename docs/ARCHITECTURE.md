@@ -50,22 +50,56 @@ Design
 | `src/core/sanitize.ts` | `sanitizeRichText`(エディタ canvas 用の公開名)。中身は `sanitizeHtml` への委譲で DOM 非依存。canvas と export は同じ実装を通る |
 | `src/core/validate.ts` | `validateDesign` / `normalizeDesign`。部分的・不正な JSON を既定値補完・clamp・allow-list で正規化する(throw しない)。`renderHtml` / `createEditor({design})` / `loadDesign` が通す |
 | `src/core/schema.ts` | `designJsonSchema`(JSON Schema draft 2020-12。範囲は `validate.ts` の `LIMITS` と共通) |
-| `src/editor/editor.ts` | キャンバス描画、D&D、キーボード操作、左サイドバー(コンテンツ / 行のタブ)と右コンテキストパネル(全体設定 / プロパティ) |
+| `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
+| `src/editor/context.ts` | モジュール共有の型: `EditorCtx`(store / options / DOM / 共有状態 / `t`)、`Payload`、`DropTarget` |
+| `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |
+| `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置) |
+| `src/editor/dnd.ts` | HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、ドロップ位置の計算とインジケーター |
+| `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter) |
+| `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
+| `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボードで共用 |
+| `src/editor/toolbar.ts` | 上部バー(undo/redo、デバイス切替、プレビュー) |
+| `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs)/ 追加タイル(ブロック・行レイアウト) |
+| `src/editor/text-edit.ts` | テキストブロックの contenteditable → design への同期、安全な貼り付け |
+| `src/editor/image-upload.ts` | 画像アップロードの流れ(`imageUploader` / data URL、アップロード中の表示)。検証の純関数は `upload.ts` |
+| `src/editor/notices.ts` | スクリーンリーダー向けの読み上げ(`.mc-live`)とエラー通知 |
+| `src/editor/layout-controller.ts` | コンテナ幅によるペイン配置の適用(ResizeObserver)。判定の純関数は `layout.ts` |
 | `src/editor/panel.ts` | プロパティパネル(アコーディオン式セクション) |
 | `src/editor/upload.ts` | 画像アップロードの検証(`IMAGE_TYPES`、`maxImageBytes` の解決、型/サイズチェック)。パネルと OS ドロップで共用 |
 | `src/editor/richtext.ts` | contenteditable が出す HTML の整形(`cleanRichHtml`)、貼り付けの正規化(`normalizePasted`)、キャレット位置の保存・復元。安全性は `sanitize.ts` 側 |
 | `src/editor/color.ts` | 色のパース・WCAG コントラスト・OKLCH 計算(ブランドカラー導出用の純関数) |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles.css` | 全スタイル。色はすべて `--mc-*` 変数経由 |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
+
+## エディタのモジュール構成
+
+`createEditor`(`editor.ts`)は DOM の骨組みと共有コンテキスト `EditorCtx`(`context.ts`)を作り、各モジュールを **`createX(ctx, deps)` のファクトリ** として組み立てます。
+モジュール同士の呼び出しは `deps` に明示的に渡し(`ctx` 経由の暗黙の呼び出しはしない)、イベントリスナーを張るモジュールは `destroy()` を返します。
+
+```
+                         editor.ts  (createEditor: 骨組み + 組み立て + 公開 API + 右パネルの差し替え)
+                             │ ctx = { store, options, dom, state, i18n, t }   ← context.ts
+   ┌──────────────┬──────────┼───────────┬──────────────┬───────────────┬──────────────────┐
+ toolbar.ts    sidebar.ts  canvas.ts    keyboard.ts   layout-controller  notices.ts
+ (上部バー)     └ palette.ts  ├ chrome.ts (浮動ツールバー)  (document keydown)  (ResizeObserver)   (読み上げ / 通知)
+                  (追加タイル)  ├ dnd.ts   (D&D, ハンドル)
+                              └ text-edit.ts (contenteditable 同期・貼り付け)
+        共通: actions.ts (追加 / 削除 / 複製 / 移動 / 選択)  focus.ts (再描画をまたぐフォーカス)  image-upload.ts
+        純関数・部品: panel.ts  richtext.ts  upload.ts  layout.ts  theme.ts  color.ts  icons.ts  dom.ts
+```
+
+- 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
+- 共有の可変状態は `ctx.state`(`device` / `preview` / `focusTextId` / `focusOverride`)だけ。ドラッグ状態は `dnd.ts`、サイドバーのタブは `sidebar.ts`、アップロード中の ID は `image-upload.ts` が持つ。
+- 新しい UI 部品は新しいファイル(`createX(ctx, deps)`)として作り、`editor.ts` には組み立ての数行だけを足す。CSS は `styles/<部品>.css` を作り `styles/index.css` に `@import` を 1 行足す(`layout.css` に上書きされる必要がある場合は `layout.css` より前、それ以外は末尾)。
 
 ## 設計の判断メモ
 
 1. **キャンバスもメール HTML と同じ `renderBlockContent` を使う** → 編集画面と出力結果のズレを最小化。
 2. **undo はスナップショット方式**(JSON 文字列を積む)。実装が単純で壊れにくい。連続入力は `coalesceKey` で 1 ステップにまとめる(800ms)。
 3. **再描画スコープ** (`all` / `canvas` / `none`): パネルの input 操作中にパネルを作り直すとフォーカスが飛ぶため、プロパティ編集は canvas のみ再描画、テキスト入力は再描画なし。
-4. **D&D は HTML5 Drag and Drop**。`dragover` 中は `dataTransfer` が読めないため、ドラッグ中の中身はクロージャ変数 `drag` に保持。ドロップ位置は「ポインタ Y 座標とブロック中央の比較」でインデックスを決める。
+4. **D&D は HTML5 Drag and Drop**。`dragover` 中は `dataTransfer` が読めないため、ドラッグ中の中身は `dnd.ts` 内の変数 `drag` に保持。ドロップ位置は「ポインタ Y 座標とブロック中央の比較」でインデックスを決める。
 5. **メール HTML は table + inline style**。Outlook 等は `<div>` レイアウトや外部 CSS に弱いため。詳細は下の「書き出し HTML の構造」。
 
 ## UI の構成
@@ -210,7 +244,7 @@ Design
 
 - 条件コメント・VML は **レンダラが生成したものだけ**。ユーザー入力(text / html ブロック)のコメントは従来どおり `sanitizeHtml` が除去する(`trustedHtml: true` を除く)。
 - VML に入る値はすべて `esc()` 済み(ラベル・URL・色・フォント)か数値。URL は `safeUrl` を通す(不正なら `#`)。`<head>` の MSO 用 `<style>` に入るフォント名は検証済み + 文字種フィルタ(`msoFontStack`)。
-- MSO 用 `<style>` のフォント指定(`!important`)は、レンダラが付けた `.mc-font` クラス(ブロックの `<td>` と VML の `<center>`)だけが対象。作成者が text / html ブロックの中で指定したフォント(`<span style="font-family:…">`、`<font face>`)は Outlook でもそのまま効く。
+- MSO 用 `<style>` のフォント指定(`!important`)は、レンダラが付けた `.mc-font` クラス(ブロックの `<td>`、text ブロックの `<div>`、見出し `<h1-3>`、VML の `<center>`)だけが対象。Outlook は見出しなどへフォントを確実には継承しないため、レンダラが出す要素には直接付ける。作成者が text / html ブロックの中で指定したフォント(`<span style="font-family:…">`、`<font face>`)は Outlook でもそのまま効く。
 - 透明なボタン背景(`transparent`、alpha 0)は VML で `filled="f"`(塗らない)にする。VML の幅は列幅を超えない。
 
 ### ダークモード

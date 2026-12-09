@@ -5,6 +5,7 @@
  */
 import { BACKEND_METHODS, createBackend, type Backend, type BackendMethod } from './backend.js';
 import { isChannelId, Peer } from './protocol.js';
+import { MailcraftError } from './errors.js';
 import type { MailcraftSerializableOptions } from './types.js';
 
 export const FRAME_NAME_PREFIX = 'mailcraft:';
@@ -40,7 +41,11 @@ const normOrigin = (o: string): string => { try { return new URL(o).origin; } ca
 export function startFrame(opts: StartFrameOptions): FrameHandle {
   if (typeof window === 'undefined' || window.parent === window) throw new Error('mailcraft.startFrame must run inside an iframe');
   const origins = opts.allowedOrigins === '*' ? '*' : (Array.isArray(opts.allowedOrigins) ? opts.allowedOrigins.map(normOrigin) : []);
-  if (origins !== '*' && origins.length === 0) throw new Error('mailcraft.startFrame: allowedOrigins is required');
+  if (origins !== '*' && origins.length === 0) throw new MailcraftError('invalid-options', 'mailcraft.startFrame: allowedOrigins is required');
+  if (origins !== '*' && origins.includes('null')) throw new MailcraftError('opaque-origin', "mailcraft.startFrame: 'null' (opaque origin) cannot be allowed; list real host origins");
+  if (window.origin === 'null') {
+    throw new MailcraftError('opaque-origin', 'mailcraft.startFrame: this frame has an opaque origin (sandbox without allow-same-origin?); add "allow-scripts allow-same-origin" to the iframe sandbox');
+  }
   const channel = opts.channel ?? (window.name.startsWith(FRAME_NAME_PREFIX) ? window.name.slice(FRAME_NAME_PREFIX.length) : '');
   if (!isChannelId(channel)) throw new Error('mailcraft.startFrame: missing or invalid channel id');
 

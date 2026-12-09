@@ -10,7 +10,8 @@ import { validateDesign, type ValidationError } from '../core/validate.js';
 import type { Design } from '../core/types.js';
 import type { MailcraftLayoutInput } from '../editor/layout.js';
 import { debounce } from './emitter.js';
-import type { ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
+import { assertDesignInput } from './errors.js';
+import type { DesignUpdateType, ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
 
 export const DEFAULT_UPDATE_DEBOUNCE_MS = 300;
 
@@ -60,11 +61,40 @@ export function collectExportWarnings(design: Design, opts: ExportHtmlOptions = 
   return out;
 }
 
+const blockIds = (d: Design) => d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.map((b) => b.id)));
+const blockMap = (d: Design) => new Map(d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.map((b) => [b.id, JSON.stringify(b)] as const))));
+
+/**
+ * Unlayer-style `type` for a (possibly coalesced) change from `prev` to `next`. Several changes inside one debounce
+ * window are reported as the most significant one: content:added > content:removed > row:added > row:removed >
+ * content:modified > row:modified > body:modified. `design:updated` when nothing structural differs (e.g. undo to the same state).
+ */
+export function classifyChange(prev: Design, next: Design): DesignUpdateType {
+  const pb = new Set(blockIds(prev)), nb = new Set(blockIds(next));
+  if ([...nb].some((id) => !pb.has(id))) return 'content:added';
+  if ([...pb].some((id) => !nb.has(id))) return 'content:removed';
+  const pr = new Set(prev.rows.map((r) => r.id)), nr = new Set(next.rows.map((r) => r.id));
+  if ([...nr].some((id) => !pr.has(id))) return 'row:added';
+  if ([...pr].some((id) => !nr.has(id))) return 'row:removed';
+  const pm = blockMap(prev), nm = blockMap(next);
+  for (const [id, json] of nm) if (pm.get(id) !== json) return 'content:modified';
+  if (JSON.stringify(prev.rows) !== JSON.stringify(next.rows)) return 'row:modified';
+  if (JSON.stringify(prev.body) !== JSON.stringify(next.body)) return 'body:modified';
+  return 'design:updated';
+}
+
 export function createBackend(container: HTMLElement, options: MailcraftSerializableOptions, hooks: BackendHooks): Backend {
   let loading = false;
+  if (options.design !== undefined) assertDesignInput(options.design);
   const initial = options.design !== undefined ? validateDesign(options.design) : undefined;
   const ms = typeof options.updateDebounceMs === 'number' && options.updateDebounceMs >= 0 ? options.updateDebounceMs : DEFAULT_UPDATE_DEBOUNCE_MS;
-  const updated = debounce((design: Design) => hooks.emit('design:updated', { design }), ms);
+  /** The design as of the last `design:loaded` / `design:updated`, used to classify the next update. */
+  let base: Design;
+  const updated = debounce((design: Design) => {
+    const type = classifyChange(base, design);
+    base = design;
+    hooks.emit('design:updated', { type, design });
+  }, ms);
 
   const editor = createEditor(container, {
     design: initial?.design,
@@ -72,16 +102,20 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     messages: options.messages,
     theme: { ...(appearanceToTheme(options.appearance) ?? {}), ...(options.theme ?? {}) },
     layout: options.layout,
+    ...(typeof options.maxImageBytes === 'number' ? { maxImageBytes: options.maxImageBytes } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
     onChange: (design) => { if (!loading) updated.call(design); },
     onLayoutChange: (layout) => hooks.emit('layout:changed', { layout }),
   });
+  base = editor.getDesign();
 
   const loadDesign = (design: unknown): LoadDesignResult => {
+    assertDesignInput(design); // reject instead of silently replacing the user's work with an empty design
     const res = validateDesign(design);
     loading = true;
     try { editor.loadDesign(res.design!); } finally { loading = false; }
     updated.cancel(); // a pending update refers to the replaced design
+    base = editor.getDesign();
     hooks.emit('design:loaded', { design: editor.getDesign(), warnings: res.errors });
     return { warnings: res.errors };
   };

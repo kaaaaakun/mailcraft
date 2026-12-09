@@ -25,6 +25,8 @@ export interface MailcraftSerializableOptions {
   theme?: Partial<MailcraftTheme>;
   appearance?: MailcraftAppearance;
   layout?: MailcraftLayoutInput;
+  /** Largest image the editor accepts (bytes, default 5 MB, PNG/JPEG/GIF/WebP). In iframe mode the host re-checks it. */
+  maxImageBytes?: number;
   /** Debounce for `design:updated`, in ms. Default 300. `0` emits on every change (still async). */
   updateDebounceMs?: number;
 }
@@ -69,9 +71,12 @@ export interface MailcraftIframeOptions extends MailcraftInitOptionsBase {
 
 export type MailcraftInitOptions = (MailcraftInlineOptions | MailcraftIframeOptions) & ({ container: HTMLElement; id?: string } | { id: string; container?: HTMLElement });
 
+/** Unlayer-compatible `design:updated` types (`design:updated` = no structural difference, e.g. undo back to the same state). */
+export type DesignUpdateType = 'content:added' | 'content:removed' | 'content:modified' | 'row:added' | 'row:removed' | 'row:modified' | 'body:modified' | 'design:updated';
+
 export interface ExportWarning {
   /** Stable machine-readable code. */
-  code: 'invalid-design' | 'data-image' | 'html-sanitized' | 'empty-design';
+  code: 'data-image' | 'html-sanitized' | 'empty-design';
   path?: string;
   message: string;
 }
@@ -100,8 +105,11 @@ export interface MailcraftEventMap {
   'editor:ready': Record<string, never>;
   /** `loadDesign` (or the initial `design` option) was applied. */
   'design:loaded': { design: Design; warnings: ValidationError[] };
-  /** The user changed the design. Debounced (`updateDebounceMs`). Not fired for `loadDesign`. */
-  'design:updated': { design: Design };
+  /**
+   * The user changed the design. Debounced (`updateDebounceMs`). Not fired for `loadDesign`.
+   * `type` follows Unlayer's names; when several changes fall into one debounce window the most significant one is reported.
+   */
+  'design:updated': { type: DesignUpdateType; design: Design };
   /** `exportHtml` resolved. */
   'html:exported': ExportHtmlResult;
   /** The resolved pane arrangement changed (container resize / `setLayout`). */

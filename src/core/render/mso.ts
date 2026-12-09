@@ -16,7 +16,11 @@ export const msoOnly = (html: string) => `<!--[if mso]>${html}<![endif]-->`;
  */
 export const notMso = (html: string) => `<!--[if !mso]><!-->${html}<!--<![endif]-->`;
 
-/** Class the renderer puts on the cells it owns (block `<td>`s, VML button labels) to give Outlook a resolvable font. */
+/**
+ * Class the renderer puts on the elements it owns (block `<td>`s, text-block `<div>`s, headings, VML button labels) to
+ * give Outlook a resolvable font. Outlook does not reliably inherit fonts into headings / nested elements, so the
+ * renderer-emitted elements carry it themselves (on the canvas the class is inert).
+ */
 export const MSO_FONT_CLASS = 'mc-font';
 
 /**

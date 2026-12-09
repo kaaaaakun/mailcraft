@@ -40,7 +40,7 @@ Unlayer の `unlayer.init()` / `editor.exportHtml(cb)` に慣れた人がその�
 | --- | --- | --- |
 | 導入の手軽さ | ◎ script タグ 1 本 | ○ エディタ用ページ(`frameUrl`)を用意 or `scriptUrl` で srcdoc |
 | CSS の干渉 | ホストの CSS と同じ DOM(`.mc-` 接頭辞で回避) | 完全に分離 |
-| JS の分離 | 同じ realm | 別 realm(別オリジンにすれば、エディタ側の不具合がホストの Cookie/DOM に届かない) |
+| JS の分離 | 同じ realm | 別 realm。**セキュリティ境界になるのは別オリジンの `frameUrl` だけ**(エディタ側の不具合がホストの Cookie/DOM に届かない)。srcdoc や同一オリジンの `frameUrl` は CSS / グローバル変数の分離のみ |
 | 速度 | 最速 | メッセージ往復ぶん(数 ms) |
 
 ---
@@ -110,6 +110,16 @@ mailcraft.init({ id: 'editor-container', isolation: 'iframe', scriptUrl: '/asset
 ```
 
 > (b) は srcdoc 内でインライン `<script>` を 1 つ実行します。ホストの CSP が `script-src 'unsafe-inline'` を許さない場合は (a) を使ってください。
+>
+> ⚠️ **srcdoc 方式はセキュリティ境界ではありません。** srcdoc の iframe はホストと同じオリジンなので、iframe 内のコードは `window.parent.document` や Cookie にそのままアクセスできます。得られるのは CSS とグローバル変数の分離だけです。エディタを信頼できないコードから隔離したい場合は、(a) で**別オリジン**の `frameUrl` を使ってください。
+
+**エディタ側ページの推奨設定(多層防御)**: (a) のフレームページは、HTTP レスポンスヘッダーで埋め込みを許すホストを限定してください。
+
+```
+Content-Security-Policy: frame-ancestors https://app.example.com
+```
+
+`allowedOrigins` のチェックで、許可されていないホストに埋め込まれてもエディタは起動しません。`frame-ancestors` を付けると、そもそもページが表示されなくなります(クリックジャッキング対策にもなります)。
 
 ---
 
@@ -126,22 +136,23 @@ mailcraft.init({ id: 'editor-container', isolation: 'iframe', scriptUrl: '/asset
 | `theme` | `Partial<MailcraftTheme>` | エディタ外観(`appearance` より優先してマージ) |
 | `layout` | `MailcraftLayoutInput` | ペイン配置(README「Layout」) |
 | `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300。0 でも非同期に 1 回へまとめる) |
+| `maxImageBytes` | `number` | 受け付ける画像の最大サイズ(既定 5 MB。形式は PNG / JPEG / GIF / WebP)。iframe モードでは、ホスト側でも同じ条件で再チェックする |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
 | `displayMode` | `'email'` | Unlayer 互換。`'email'` 以外はエラー |
 | `projectId` | | Unlayer 互換。受け取って無視(アカウント不要) |
 | `isolation` | `'none' \| 'iframe'` | 既定 `'none'` |
 | `frameUrl` | `string` | iframe モード: `startFrame` を実行するページ(http(s) のみ) |
 | `scriptUrl` / `styleUrl` | `string` | iframe モード: srcdoc 方式 |
-| `frameOrigin` | `string` | 受け付ける iframe のオリジン。既定は `frameUrl` のオリジン(srcdoc ならこのページのオリジン)。`'*'` はチェック無効(非推奨・明示オプトイン) |
+| `frameOrigin` | `string` | 受け付ける iframe のオリジン。既定は `frameUrl` のオリジン(srcdoc ならこのページのオリジン)。`'*'` はチェック無効(非推奨・明示オプトイン)。`'null'`(不透明オリジン)を指定すると `opaque-origin` エラーになる |
 | `timeoutMs` / `readyTimeoutMs` | `number` | 1 リクエストの待ち時間(既定 10 秒) / 起動待ち(既定 30 秒) |
-| `iframeAttributes` | `Record<string,string>` | `title` / `allow` / `sandbox` 等。`src` `srcdoc` `name` と `on*` は無視 |
+| `iframeAttributes` | `Record<string,string>` | `title` / `allow` / `sandbox` 等。`src` `srcdoc` `name` と `on*` は無視する。**`sandbox` を付ける場合は `allow-scripts allow-same-origin` が必須**。どちらかが欠けると `opaque-origin` エラーを即座に投げる(不透明オリジンのフレームは postMessage の宛先を安全に指定できないため非対応) |
 
 ### 3.2 インスタンス
 
 | メソッド | 戻り値 | 備考 |
 | --- | --- | --- |
-| `ready` | `Promise<void>` | `editor:ready` で解決。iframe 起動失敗(タイムアウト)で reject |
-| `loadDesign(json)` | `Promise<{ warnings }>` | 不正な JSON でも例外にせず正規化。`design:updated` は発火しない |
+| `ready` | `Promise<void>` | `editor:ready` で解決。起動失敗(`timeout` / `opaque-origin`)や、ready 前の `destroy()`(`destroyed`。React StrictMode の mount → unmount など)で reject。起動に失敗した時点でメッセージの受信も止まる |
+| `loadDesign(json)` | `Promise<{ warnings }>` | 細かな不正(範囲外の値、未知のブロックなど)は正規化して `warnings` で報告する。**オブジェクトでない値や `rows` が配列でない値は `invalid-design` で reject し、現在のデザインを保つ**(編集中の内容が黙って消えるのを防ぐ)。`design:updated` は発火しない。初期オプションの `design` も同じ基準で、`init` が同期的に例外を投げる |
 | `saveDesign(cb?)` | `Promise<Design>` | Unlayer 互換のコールバックも可 |
 | `exportHtml(cb?, opts?)` / `exportHtml(opts?)` | `Promise<{ html, design, warnings }>` | `opts`: `title`, `trustedHtml` |
 | `undo()` / `redo()` | `Promise<void>` | |
@@ -149,7 +160,18 @@ mailcraft.init({ id: 'editor-container', isolation: 'iframe', scriptUrl: '/asset
 | `showPreview('desktop' \| 'mobile' \| { device })` / `hidePreview()` | | 書き出し HTML を `sandbox=""` の iframe でオーバーレイ表示(スクリプト不可)。Esc で閉じる |
 | `on(ev, fn)` → `off()` / `off(ev, fn)` | | `addEventListener` / `removeEventListener` は別名 |
 | `registerCallback('image', fn)` / `unregisterCallback('image')` | | 下記 |
-| `destroy()` | | DOM / iframe / リスナーを破棄。以降の呼び出しは reject |
+| `destroy()` | | DOM / iframe / リスナーを破棄する。以降の呼び出しは `destroyed` で reject。iframe モードでは、応答待ちの要求も reject |
+
+**エラー**: SDK が投げる / reject するエラーは `MailcraftError` で、`code` を持ちます。iframe 越しでも `code` は保たれます。
+
+| `code` | 意味 |
+| --- | --- |
+| `invalid-design` | `loadDesign` / `design` にデザインでない値が渡された |
+| `destroyed` | 破棄済み(ready 前の破棄を含む) |
+| `timeout` | 要求、または起動ハンドシェイクのタイムアウト(`TimeoutError`) |
+| `opaque-origin` | 不透明オリジン(`sandbox` に `allow-same-origin` がない、`'null'` を指定した) |
+| `invalid-file` | 画像コールバックに渡されたファイルの形式またはサイズが不正 |
+| `invalid-options` | `frameUrl` / `scriptUrl` / `styleUrl` が http(s) でない、など |
 
 ### 3.3 イベント
 
@@ -157,10 +179,23 @@ mailcraft.init({ id: 'editor-container', isolation: 'iframe', scriptUrl: '/asset
 | --- | --- | --- |
 | `editor:ready` | `{}` | 1 回だけ。後から登録したリスナーにも即座に通知 |
 | `design:loaded` | `{ design, warnings }` | 初期 `design` / `loadDesign` の適用後 |
-| `design:updated` | `{ design }` | ユーザー操作の変更後(デバウンス)。`loadDesign` では発火しない |
+| `design:updated` | `{ type, design }` | ユーザー操作の変更後(デバウンス)。`loadDesign` では発火しない。`type` は下表 |
 | `html:exported` | `{ html, design, warnings }` | `exportHtml` の完了時 |
 | `layout:changed` | `{ layout }` | ペイン配置(wide / compact / stacked)の切替時 |
 | `error` | `{ message }` | 起動失敗・不正メッセージの破棄など、呼び出し元に返せないエラー |
+
+`design:updated` の `type`(Unlayer と同じ名前)。デバウンス中に複数の変更があった場合は、上の行ほど優先して 1 つを報告します。
+
+| `type` | 条件 |
+| --- | --- |
+| `content:added` / `content:removed` | ブロックが増えた / 減った |
+| `row:added` / `row:removed` | 行が増えた / 減った(ブロックの増減を伴わない) |
+| `content:modified` | ブロックの中身が変わった |
+| `row:modified` | 行の設定・並び順、ブロックの移動 |
+| `body:modified` | メール全体の設定 |
+| `design:updated` | 構造上の差がない(undo で元に戻った場合など) |
+
+Unlayer の `item` / `changes` は未提供です。
 
 ### 3.4 画像コールバック
 
@@ -174,6 +209,8 @@ editor.registerCallback('image', async ({ file }) => (await upload(file)).url);
 ```
 
 iframe モードでは、エディタ(iframe)側のアップロード要求が `callback:image` リクエストとしてホストに届き、**ホスト側で**このコールバックが実行されます(File は構造化複製で渡る)。認証付きのアップロード API をホストのまま使えます。
+
+フレーム側のオリジンが侵害された場合に備え、**ホスト側でもファイルを再チェック**します(PNG / JPEG / GIF / WebP であること、`maxImageBytes` 以下であること)。条件を満たさない要求は、コールバックを呼ばずに `invalid-file` を返します。
 
 ---
 
@@ -221,7 +258,7 @@ ASCII 版:
 ```ts
 { mailcraft: 'mailcraft-embed', v: 1, channel: string, type: 'hello' }
 { ..., type: 'req', id: string, method: string, params: object }
-{ ..., type: 'res', id: string, ok: true, result } | { ..., ok: false, error: string }
+{ ..., type: 'res', id: string, ok: true, result } | { ..., ok: false, error: string, code?: MailcraftErrorCode }
 { ..., type: 'evt', event: string, data }
 ```
 
@@ -237,8 +274,11 @@ ASCII 版:
 2. **オリジンの確認とロック**: 最初に受け付けたメッセージのオリジンに固定し、以後は受信も送信もそのオリジンのみ。送信の `targetOrigin` は常に具体的なオリジンで、`'*'` を使うのは `frameOrigin: '*'` / `allowedOrigins: '*'` を**明示した場合の hello だけ**。
 3. **形の検証**: `parseMessage` が型・id(`[A-Za-z0-9_-]{1,64}`)・名前・`params` がプレーンオブジェクトかを検査。バージョン違い・別チャネルは破棄。メソッド/イベントは許可リストで照合し、未知のメソッドにはエラー応答。
 4. **評価しない**: メッセージ内の文字列を `eval` / `Function` / `innerHTML` に渡すことはない。デザイン JSON はフレーム側で `validateDesign` を通り、HTML は既存のサニタイザで処理される。
-5. **タイムアウト**: 全リクエストに id とタイムアウト(既定 10 秒、画像は 120 秒)。遅れて届いた応答は無視。`destroy()` で保留中の要求は reject。
+5. **タイムアウト**: 全リクエストに id とタイムアウト(既定 10 秒、画像は 120 秒)。遅れて届いた応答は無視。`destroy()` で保留中の要求と `ready` を reject。起動に失敗(タイムアウト)したら message リスナーを外す。
 6. `startFrame` の `allowedOrigins` を **URL のクエリなどから組み立てないこと**(誰でも埋め込めてしまう)。
+7. **不透明オリジン(`'null'`)は扱わない**。`allowedOrigins` / `frameOrigin` に `'null'` を指定するとエラーになる。`allow-same-origin` のない sandbox もエラーになる。`'null'` から届いたメッセージは受け付けず、起動待ちなら即座に `opaque-origin` で失敗させる(30 秒のタイムアウトを待たない)。
+8. **ホストは、フレームから届く `design` / `html` / イベントのデータを再検証しない**(`frameOrigin` のオリジンを信頼する前提)。例外は画像アップロードで、ファイル形式とサイズをホスト側でも確認する。フレームページは信頼できるオリジンに置き、`frame-ancestors` を設定すること。
+9. メッセージは `Object.prototype` か `null` をプロトタイプに持つプレーンオブジェクトだけを受け付ける(構造化複製は常に受信側 realm の `Object.prototype` を使う)。
 
 ---
 
@@ -255,7 +295,7 @@ ASCII 版:
 | `editor.loadDesign(json)` | 同じ(Promise で `warnings`) | **デザイン JSON の形式は互換ではない**(要変換) |
 | `editor.saveDesign(cb)` | 同じ / `await saveDesign()` | |
 | `editor.exportHtml(cb, opts)` | 同じ / `await exportHtml(opts)` | `data.html` `data.design` は同名。`chunks` は未提供、代わりに `warnings` |
-| `editor.addEventListener('design:updated', fn)` | 同じ | データは `{ design }`(Unlayer は `{ type, item, changes }`)。デバウンス済み |
+| `editor.addEventListener('design:updated', fn)` | 同じ | データは `{ type, design }`。`type` は Unlayer と同じ名前(`content:added` など)。`item` / `changes` はない。デバウンス済み |
 | `editor.addEventListener('editor:ready', fn)` | 同じ | |
 | `editor.addEventListener('design:loaded', fn)` | 同じ | `{ design, warnings }` |
 | `editor.registerCallback('image', (file, done) => …)` | 同じ | `file.attachments[0]` も同じ。Promise 返しも可 |

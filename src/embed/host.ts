@@ -6,6 +6,8 @@ import type { Design } from '../core/types.js';
 import type { ValidationError } from '../core/validate.js';
 import { FRAME_EVENTS, FRAME_NAME_PREFIX, HOST_METHODS } from './frame.js';
 import { Peer, randomId, TimeoutError } from './protocol.js';
+import { MailcraftError } from './errors.js';
+import { formatBytes, imageTypeOf, IMAGE_TYPES, resolveMaxBytes } from '../editor/upload.js';
 import type { MailcraftEventMap, MailcraftIframeOptions, MailcraftSerializableOptions } from './types.js';
 
 export interface Transport {
@@ -28,17 +30,49 @@ const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').rep
 /** JSON that is safe inside an inline <script>. */
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
-/** srcdoc page for the `scriptUrl` variant. Same origin as the host; needs inline scripts to be allowed by the host's CSP. */
+/** Resolve against the page and allow only http(s) (also for `scriptUrl` / `styleUrl`). */
+export function httpUrl(u: string, name: string): URL {
+  let url: URL;
+  try { url = new URL(u, location.href); } catch { throw new MailcraftError('invalid-options', `${name} is not a valid URL`); }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new MailcraftError('invalid-options', `${name} must be http(s)`);
+  return url;
+}
+
+/**
+ * srcdoc page for the `scriptUrl` variant. Same origin as the host; needs inline scripts to be allowed by the host's CSP.
+ * NOTE: this isolates CSS / globals only. It is NOT a security boundary (the frame can reach `parent.document`).
+ */
 export function buildSrcdoc(scriptUrl: string, styleUrl: string | undefined, hostOrigin: string): string {
-  const abs = (u: string) => new URL(u, location.href).href;
+  const abs = (u: string) => httpUrl(u, 'scriptUrl/styleUrl').href;
   return '<!doctype html><html><head><meta charset="utf-8">'
     + (styleUrl ? `<link rel="stylesheet" href="${attr(abs(styleUrl))}">` : '')
     + `</head><body><script src="${attr(abs(scriptUrl))}"></script>`
     + `<script>(window.mailcraft||window.Mailcraft).startFrame({allowedOrigins:[${scriptJson(hostOrigin)}]});</script></body></html>`;
 }
 
+/** Host-side re-check of files the frame asks us to upload (defense in depth: the frame's origin could be compromised). */
+export function checkUploadFile(file: unknown, maxBytes: number): File {
+  if (typeof Blob === 'undefined' || !(file instanceof Blob)) throw new MailcraftError('invalid-file', 'expected a File');
+  const f = file as File;
+  const type = typeof f.name === 'string' ? imageTypeOf(f) : (f.type || '').toLowerCase();
+  if (!(IMAGE_TYPES as readonly string[]).includes(type)) throw new MailcraftError('invalid-file', `unsupported image type "${type || 'unknown'}" (PNG, JPEG, GIF or WebP)`);
+  if (f.size > maxBytes) throw new MailcraftError('invalid-file', `image is larger than ${formatBytes(maxBytes)}`);
+  return f;
+}
+
+const OPAQUE_HINT = 'the editor frame has an opaque ("null") origin, e.g. `sandbox` without `allow-same-origin`. Opaque origins are not supported: postMessage cannot be addressed to them safely';
+
 export function createIframeTransport(container: HTMLElement, opts: MailcraftIframeOptions, init: MailcraftSerializableOptions, hooks: IframeHooks): IframeTransport {
-  if (!opts.frameUrl && !opts.scriptUrl) throw new Error("mailcraft: isolation 'iframe' needs `frameUrl` or `scriptUrl`");
+  if (!opts.frameUrl && !opts.scriptUrl) throw new MailcraftError('invalid-options', "isolation 'iframe' needs `frameUrl` or `scriptUrl`");
+  if (opts.frameOrigin === 'null') throw new MailcraftError('opaque-origin', `frameOrigin 'null': ${OPAQUE_HINT}`);
+  const sandbox = Object.entries(opts.iframeAttributes ?? {}).find(([k]) => k.toLowerCase() === 'sandbox')?.[1];
+  if (typeof sandbox === 'string') {
+    const tokens = sandbox.toLowerCase().split(/\s+/);
+    if (!tokens.includes('allow-scripts') || !tokens.includes('allow-same-origin')) {
+      throw new MailcraftError('opaque-origin', `iframeAttributes.sandbox needs "allow-scripts allow-same-origin": without them ${OPAQUE_HINT}`);
+    }
+  }
+  const maxImageBytes = resolveMaxBytes(init.maxImageBytes);
   const channel = randomId().slice(0, 32);
   const iframe = document.createElement('iframe');
   for (const [k, v] of Object.entries(opts.iframeAttributes ?? {})) {
@@ -51,8 +85,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
 
   let expectedOrigin: string;
   if (opts.frameUrl) {
-    const url = new URL(opts.frameUrl, location.href);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('mailcraft: frameUrl must be http(s)');
+    const url = httpUrl(opts.frameUrl, 'frameUrl');
     expectedOrigin = opts.frameOrigin ?? url.origin;
     iframe.src = url.href;
   } else {
@@ -64,6 +97,9 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
   const readyTimeoutMs = opts.readyTimeoutMs ?? 30_000;
   let onHello!: () => void;
   const hello = new Promise<void>((r) => { onHello = r; });
+  /** Rejects the startup race: destroy before ready, ready timeout, opaque frame origin. */
+  let abort!: (e: Error) => void;
+  const aborted = new Promise<never>((_, rej) => { abort = rej; });
 
   const peer = new Peer({
     channel,
@@ -79,21 +115,24 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
     },
     onRequest: async (method, params) => {
       if (method === 'callback:image') {
-        const file = params.file;
-        if (typeof Blob === 'undefined' || !(file instanceof Blob)) throw new Error('expected a File');
-        return { url: await hooks.uploadImage(file as File) };
+        return { url: await hooks.uploadImage(checkUploadFile(params.file, maxImageBytes)) };
       }
       throw new Error(`unknown method ${method}`);
     },
-    onInvalid: (reason) => hooks.onEvent('error', { message: `mailcraft: ignored message (${reason})` }),
+    onInvalid: (reason) => {
+      if (reason === 'opaque origin') abort(new MailcraftError('opaque-origin', OPAQUE_HINT));
+      hooks.onEvent('error', { message: `mailcraft: ignored message (${reason})` });
+    },
   });
 
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
+  readyTimer = setTimeout(() => abort(new TimeoutError('ready', readyTimeoutMs)), readyTimeoutMs);
   const ready = Promise.race([
     hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init }, timeoutMs)),
-    new Promise<never>((_, rej) => { readyTimer = setTimeout(() => rej(new TimeoutError('ready', readyTimeoutMs)), readyTimeoutMs); }),
+    aborted,
   ]).finally(() => clearTimeout(readyTimer));
-  ready.catch(() => { /* surfaced through instance.ready */ });
+  // A failed start leaves nothing listening: stop handling messages (the iframe stays until destroy()).
+  ready.catch(() => peer.close());
 
   container.replaceChildren(iframe);
 
@@ -103,6 +142,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
     request: (method, params = {}) => ready.then(() => peer.request(method, params, timeoutMs)),
     destroy: () => {
       clearTimeout(readyTimer);
+      abort(new MailcraftError('destroyed', 'mailcraft: destroyed before the editor was ready'));
       peer.close();
       iframe.remove();
     },

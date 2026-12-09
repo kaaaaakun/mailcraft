@@ -1,0 +1,13 @@
+/*
+ * Mailcraft editor styles, imported once by editor.ts. Vite inlines these @imports, so the library build still emits a single
+ * dist/mailcraft.css (`mailcraft/style.css`). ORDER IS CASCADE ORDER: later files override earlier ones at equal specificity
+ * (e.g. layout.css overrides sidebar / canvas widths). Add new area files at the end unless they must be overridden by layout.css.
+ */
+@import './base.css';
+@import './toolbar.css';
+@import './shell.css';
+@import './canvas.css';
+@import './sidebar.css';
+@import './panel.css';
+@import './layout.css';
+@import './notices.css';

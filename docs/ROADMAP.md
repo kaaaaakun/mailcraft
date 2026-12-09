@@ -12,6 +12,7 @@
 | 🔄 レビュー中 | #10 エディタ操作の修正・a11y |
 | 🚧 着手中(別エージェント) | **Phase 2 グループ A**: 0-6 split-render → 2-1 golden → 2-2 export-outlook → 2-5 export-dark-mode → 2-6 export-options(`src/core/render*` を所有) |
 | 🚧 着手中(別エージェント) | **埋め込み SDK** `feat/embed-sdk`(Unlayer 互換の初期化・iframe 埋め込み・postMessage ブリッジ)。§5 Phase 7 の 7-0 |
+| 🔄 PR 作成済み | **0-3 split-editor + 0-5 split-styles**(`refactor/split-editor`。1 本にまとめた。分割後のファイル一覧は ARCHITECTURE.md「エディタのモジュール構成」) |
 | ⏳ 未着手 | 上記以外 |
 
 > 着手中の項目が所有するファイル(`src/core/render*`、埋め込み SDK の新規ファイル)を他の PR で触らないこと。
@@ -261,7 +262,8 @@ flowchart LR
  ├─ blocks/               ★新  組み込みブロック 1 つ = 1 ファイル (text, heading, image, button, social …)
  ├─ editor/
  │   ├─ editor.ts              組み立てだけ (createEditor)
- │   ├─ canvas.ts / dnd.ts / keyboard.ts / selection.ts   ★分割
+ │   ├─ context.ts / canvas.ts / chrome.ts / dnd.ts / keyboard.ts / focus.ts / actions.ts   ★分割 (0-3)
+ │   ├─ toolbar.ts / sidebar.ts / palette.ts / text-edit.ts / image-upload.ts / notices.ts / layout-controller.ts ★分割 (0-3)
  │   ├─ inserter.ts       ★新  '+' と '/' の共通ポップオーバー
  │   ├─ text-toolbar.ts   ★新  浮動書式バー + リンクポップオーバー
  │   ├─ preview.ts        ★新  iframe プレビュー (desktop / mobile / dark)
@@ -289,9 +291,9 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- | --- |
 | 0-1 | `chore/eslint` | ESLint(flat config + typescript-eslint の type-aware ルール)を devDependency で導入。`npm run lint` を追加 | `package.json`, `package-lock.json`, `eslint.config.js`(新), 既存の違反修正は **自動修正できる範囲のみ** | #8 #10 マージ | `npm run lint` が 0 error。ランタイム依存は 0 のまま(`dependencies` 無し)。CI への追加は 0-4 で行う | G0-A |
 | 0-2 | `chore/ts-stricter` | `noUncheckedIndexedAccess` / `exactOptionalPropertyTypes` / `noImplicitOverride` / `noFallthroughCasesInSwitch` を有効化し、出た型エラーを直す | `tsconfig.json`, `src/core/*`(型修正のみ) | 0-1 | typecheck 通過。`src/core` の公開型(`dist/index.d.ts`)に互換性のない変更が無い | G0-A(0-1 の後) |
-| 0-3 | `refactor/split-editor` | `editor.ts`(約 860 行)を `canvas.ts` / `dnd.ts` / `keyboard.ts` / `selection.ts` / `sidebar.ts` / `toolbar.ts` / `focus.ts` に分割。ロジックは移動のみ | `src/editor/editor.ts` → 新ファイル群 | 0-1 | 既存の jsdom テスト・`tests/e2e/*-real.mjs` が全て無変更で通る。`editor.ts` は 250 行以下 | G0-B(単独で先に) |
+| 0-3 | `refactor/split-editor` 🔄 | `editor.ts`(約 860 行)を分割。ロジックは移動のみ。**実際の分割**: `context.ts`(共有の型・状態)/ `canvas.ts` / `chrome.ts`(選択中ブロックの浮動ツールバー)/ `dnd.ts` / `keyboard.ts` / `focus.ts` / `actions.ts`(当初案の `selection.ts`。追加・削除・移動・選択のコマンド)/ `sidebar.ts` / `palette.ts` / `toolbar.ts` / `text-edit.ts` / `image-upload.ts` / `notices.ts` / `layout-controller.ts`。0-5 と同じ PR | `src/editor/editor.ts` → 新ファイル群 | 0-1 | 既存の jsdom テスト・`tests/e2e/*-real.mjs` が全て無変更で通る。`editor.ts` は 250 行以下 | G0-B(単独で先に) |
 | 0-4 | `chore/ci-lint-e2e` | CI に `npm run lint` を追加。E2E 用の共通ヘルパー(`tests/e2e/lib.mjs`: ブラウザパス解決・JSON Lines ログ・スクショ)と `npm run e2e` | `.github/workflows/ci.yml`, `tests/e2e/lib.mjs`(新), `package.json` scripts | 0-1 | CI 緑。e2e スクリプトが `CHROME` / `BASE_URL` を共通で受け取る。ワークフロー変更の確認範囲は WORKFLOW.md §6 に従う。`permissions:` の拡大・シークレットの追加はしない | G0-C |
-| 0-5 | `refactor/split-styles` | `styles.css` を役割別に分割(REQUIREMENTS-design.md の P4 と同一) | `src/editor/styles.css` → `src/editor/styles/*.css` | — | 見た目のピクセル差分なし(e2e のスクショ比較) | G0-C |
+| 0-5 | `refactor/split-styles` 🔄 | `styles.css` を役割別に分割(REQUIREMENTS-design.md の P4 と同一)。**0-3 と同じ PR**(`refactor/split-editor`)で実施: `styles/index.css`(`@import` の順 = カスケード順)+ `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` | `src/editor/styles.css` → `src/editor/styles/*.css` | — | 見た目のピクセル差分なし(e2e のスクショ比較) | G0-C |
 | 0-6 | `refactor/split-render` | `render.ts` を `render/document.ts` / `render/row.ts` / `render/blocks/*.ts` に分割(出力文字列は 1 バイトも変えない) | `src/core/render.ts` → `src/core/render/*` | 0-2 | サンプル + fixture の `renderHtml` 出力がスナップショットと完全一致 | G0-B と並列可(core のみ) |
 | 0-7 | `refactor/block-registry-internal` | ブロックごとの分岐(`BLOCK_ICON` / `BLOCK_LABEL` / panel の switch / render の switch / defaults / validate)を **内部の登録表** に集約。公開はまだしない | `src/core/registry.ts`(新), `src/core/defaults.ts`, `src/core/validate.ts`, `src/editor/panel.ts` の分岐部分, `src/editor/icons.ts` | 0-3, 0-6 | 新しいブロック種を追加するのに触るファイルが「1 ファイル + 登録 1 行」になる。全テスト通過 | 単独 |
 
@@ -311,14 +313,14 @@ flowchart LR
 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1-1 | `feat/block-inserter` | ブロック間・空の列・行間にホバーで出る **`+` ボタン** と、検索付きの **挿入ポップオーバー**(ブロック / 行レイアウト / 将来のパターン タブ)。クリック追加は「選択中ブロックの直後」に入れ、追加後は **スクロールして選択** | `src/editor/inserter.ts`(新), `src/editor/canvas.ts`(`+` の差し込み), `styles/inserter.css`(新), i18n キー追加 | 0-3, 0-5, 0-7 | マウスだけ・キーボードだけ(`Tab`→`Enter`、矢印で候補選択、`Esc` で閉じる)の両方で 7 種のブロックと 1〜4 列の行を挿入できる。390px でも挿入位置が画面内に表示される(U1, U2)。e2e 追加 | G1-A |
+| 1-1 | `feat/block-inserter` | ブロック間・空の列・行間にホバーで出る **`+` ボタン** と、検索付きの **挿入ポップオーバー**(ブロック / 行レイアウト / 将来のパターン タブ)。クリック追加は「選択中ブロックの直後」に入れ、追加後は **スクロールして選択** | `src/editor/inserter.ts`(新), `src/editor/canvas.ts`(`+` の差し込み), `styles/inserter.css`(新。`styles/index.css` に `@import` 1 行), i18n キー追加 | 0-3, 0-5, 0-7 | マウスだけ・キーボードだけ(`Tab`→`Enter`、矢印で候補選択、`Esc` で閉じる)の両方で 7 種のブロックと 1〜4 列の行を挿入できる。390px でも挿入位置が画面内に表示される(U1, U2)。e2e 追加 | G1-A |
 | 1-2 | `feat/slash-command` | テキスト / 見出しの **空行で `/`** を打つと 1-1 のポップオーバーを開き、`/ima` のように絞り込み → Enter で **その位置でブロックを分割して挿入** | `src/editor/richtext.ts`, `src/editor/inserter.ts`(API 追加のみ) | 1-1 | IME 変換中は発火しない。`/` の後に Esc で文字がそのまま残る。日本語(`/がぞう` → 画像)でも検索できる | G1-A(1-1 の後) |
 | 1-3 | `feat/history-labels` | undo の各ステップに **ラベル**(「ボタンを追加」「行を削除」)を付け、ツールバーの undo/redo の tooltip と **履歴ポップオーバー**(一覧からその時点へ戻る)に出す。`onChange` に加え `onHistoryChange` を追加 | `src/core/store.ts`, `src/editor/toolbar.ts`(0-3 で分離した部分), i18n | 0-3 | 100 ステップの上限・800ms の coalesce を維持。ラベルは en / ja 両方。既存 API 互換 | G1-B |
-| 1-4 | `feat/text-toolbar` | テキスト選択時の **浮動書式バー**(B / I / U / リンク / 文字色 / 揃え / マージタグ挿入の差し込み口)。リンクは `window.prompt` をやめ **ポップオーバー**(URL 検証メッセージ、新しいタブ、解除)。空のテキストは **プレースホルダ表示**(本文に初期文言を入れない) | `src/editor/text-toolbar.ts`(新), `src/editor/richtext.ts`, `src/editor/panel.ts` の書式セクション(削除 or 縮小), 初期文言(実体は `src/i18n/{en,ja}.ts` の `defaultText`。`createBlock` が受け取る), `styles/text-toolbar.css` | 0-3, 0-5 | ツールバーはブロック外にはみ出さず、スクロールで追従。キーボード(`Ctrl+B/I/U/K`)対応。プレースホルダ文字は書き出し HTML に出ない(U3, U4) | G1-B |
-| 1-5 | `feat/preview-iframe` | プレビューを **書き出し HTML を iframe(`sandbox`)で表示** する方式に変更。幅プリセット(デスクトップ 600+ / タブレット / モバイル 375)、**ダーク表示シミュレーション**、プレーンテキスト表示タブ(2-3 の後)、HTML サイズ表示(102KB 警告) | `src/editor/preview.ts`(新), `src/editor/toolbar.ts`, `styles/preview.css` | 0-3, 0-5 | モバイル幅で `stackOnMobile` の行が縦積みになることを iframe 内で確認できる(U6)。iframe は `sandbox` で script 不可 | G1-C |
-| 1-6 | `feat/list-view` | **リストビュー**(行 → 列 → ブロックのツリー)とステータスバーの **パンくず**。ツリーで選択・ドラッグ並べ替え・名前表示 | `src/editor/list-view.ts`(新), `src/editor/statusbar.ts`(新), `styles/list-view.css` | 0-3, 0-5 | キーボードで WAI-ARIA tree として操作できる。キャンバスとの選択同期(U8) | G1-C |
+| 1-4 | `feat/text-toolbar` | テキスト選択時の **浮動書式バー**(B / I / U / リンク / 文字色 / 揃え / マージタグ挿入の差し込み口)。リンクは `window.prompt` をやめ **ポップオーバー**(URL 検証メッセージ、新しいタブ、解除)。空のテキストは **プレースホルダ表示**(本文に初期文言を入れない) | `src/editor/text-toolbar.ts`(新), `src/editor/richtext.ts`, `src/editor/text-edit.ts`(テキストブロックの編集・貼り付け), `src/editor/panel.ts` の書式セクション(削除 or 縮小), 初期文言(実体は `src/i18n/{en,ja}.ts` の `defaultText`。`createBlock` が受け取る), `styles/text-toolbar.css` | 0-3, 0-5 | ツールバーはブロック外にはみ出さず、スクロールで追従。キーボード(`Ctrl+B/I/U/K`)対応。プレースホルダ文字は書き出し HTML に出ない(U3, U4) | G1-B |
+| 1-5 | `feat/preview-iframe` | プレビューを **書き出し HTML を iframe(`sandbox`)で表示** する方式に変更。幅プリセット(デスクトップ 600+ / タブレット / モバイル 375)、**ダーク表示シミュレーション**、プレーンテキスト表示タブ(2-3 の後)、HTML サイズ表示(102KB 警告) | `src/editor/preview.ts`(新), `src/editor/toolbar.ts`, `styles/preview.css`(新) | 0-3, 0-5 | モバイル幅で `stackOnMobile` の行が縦積みになることを iframe 内で確認できる(U6)。iframe は `sandbox` で script 不可 | G1-C |
+| 1-6 | `feat/list-view` | **リストビュー**(行 → 列 → ブロックのツリー)とステータスバーの **パンくず**。ツリーで選択・ドラッグ並べ替え・名前表示 | `src/editor/list-view.ts`(新), `src/editor/statusbar.ts`(新), `styles/list-view.css`(新), `editor.ts`(組み立てに数行) | 0-3, 0-5 | キーボードで WAI-ARIA tree として操作できる。キャンバスとの選択同期(U8) | G1-C |
 | 1-7 | `feat/clipboard-shortcuts` | ブロック / 行の **コピー&ペースト**(`Ctrl+C/V`、Design JSON 断片をクリップボードへ。別エディタ間でも可)、`Ctrl+D` 複製、`?` で **ショートカット一覧** | `src/editor/keyboard.ts`, `src/editor/shortcuts-help.ts`(新) | 0-3 | 貼り付けたブロックは ID を振り直し、`normalizeDesign` を通る(不正 JSON を拒否)。テキスト編集中は通常のコピペ | G1-A と並列可(keyboard.ts のみ) |
-| 1-8 | `feat/layout-touch` | 狭い画面: プロパティの **ボトムシート**、compact の **フライアウト**、**Pointer Events の DnD**(REQUIREMENTS-design O1〜O4 / P9) | `src/editor/layout.ts`, `src/editor/dnd.ts`, `styles/layout.css` | 0-3, 0-5 | 390px で「追加 → 選択 → プロパティ変更」が縦スクロールなしで完結(U9)。タッチで並べ替えできる | G1-D |
+| 1-8 | `feat/layout-touch` | 狭い画面: プロパティの **ボトムシート**、compact の **フライアウト**、**Pointer Events の DnD**(REQUIREMENTS-design O1〜O4 / P9) | `src/editor/layout.ts`, `src/editor/layout-controller.ts`, `src/editor/dnd.ts`(+ `palette.ts` の dragstart), `styles/layout.css` | 0-3, 0-5 | 390px で「追加 → 選択 → プロパティ変更」が縦スクロールなしで完結(U9)。タッチで並べ替えできる | G1-D |
 | 1-9 | `feat/autosave-revisions-hook` | ホストに保存を任せる **リビジョン API**: `onAutosave(design, meta)`(debounce)、`revisions: { list, load }` アダプタ、未保存時の離脱警告オプション | `src/editor/revisions.ts`(新), `src/index.ts`(export 1 行) | 1-3 | アダプタ未指定なら何もしない(後方互換)。デモでは localStorage 実装 | G1-B(1-3 の後) |
 
 ```
@@ -545,3 +547,4 @@ flowchart LR
 | --- | --- |
 | 2026-12-10 | 初版(機能ギャップ表、UX 監査、Phase 0〜7 の作業項目) |
 | 2026-12-10 | #13 レビュー対応: 進捗状況(Phase 2 グループ A・埋め込み SDK が着手中)を追加、波とファイル所有の矛盾(1-2/1-4 の `richtext.ts`、Phase 4〜6 の `types.ts`)を解消、§6.1 の表を修正、0-3 に `toolbar.ts`、1-4 の初期文言の場所、3-1 の依存、2-6 の波、ワークフロー変更の確認範囲の参照先(WORKFLOW.md §6)、監査スクリプトのブラウザパス・ログのキー名、画像 06 を追加 |
+| 2026-12-10 | 0-3 / 0-5 を `refactor/split-editor` 1 本で実施。分割後の実ファイル名(`selection.ts` → `actions.ts`、`chrome.ts` / `palette.ts` / `text-edit.ts` などを追加)に §4.1・0-3・0-5・1-1・1-4・1-5・1-6・1-8 の所有範囲を合わせた |

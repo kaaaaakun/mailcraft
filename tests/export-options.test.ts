@@ -41,7 +41,7 @@ describe('dark mode (2-5)', () => {
     expect(html).toContain('[data-ogsc] .mc-dk3{color:#eeeeee !important;}');
     expect(html).toContain('<body class="mc-dk0"');
     expect(html).toContain('class="mc-container mc-dk1"');
-    expect(html).toContain('<div class="mc-dk3" style="font-size:16px;');
+    expect(html).toContain('<div class="mc-font mc-dk3" style="font-size:16px;');
     expect(htmlProblems(html)).toEqual([]);
   });
 
