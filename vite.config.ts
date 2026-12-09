@@ -9,10 +9,10 @@ export default defineConfig(({ mode }) => ({
     mode === 'lib'
       ? {
           // ES: one build with both entries, so the code they share (core/defaults, the sample template and its kit) is a
-          // single chunk (`dist/shared.js`) instead of a copy inside each entry file.
+          // single chunk (`dist/shared-<name>.js`, named after its first module; not a fixed name so that a second shared chunk cannot collide) instead of a copy inside each entry file.
           lib: { entry: { mailcraft: 'src/index.ts', templates: 'src/templates/index.ts' }, formats: ['es'], fileName: (_format: string, name: string) => `${name}.js`, cssFileName: 'mailcraft' },
           emptyOutDir: true,
-          rollupOptions: { output: { chunkFileNames: 'shared.js' } },
+          rollupOptions: { output: { chunkFileNames: 'shared-[name].js' } },
         }
       : mode === 'lib-umd'
       ? {
