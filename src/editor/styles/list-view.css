@@ -51,7 +51,7 @@ button.mc-crumb[aria-current]{color:var(--mc-text);font-weight:600}
 
 /* ---------- compact: the list view opens as an overlay beside the icon rail (the canvas keeps its width) ---------- */
 .mc-root[data-layout=compact] .mc-sidebar[data-active-tab=list]{position:relative}
-.mc-root[data-layout=compact] .mc-sidebar[data-active-tab=list] .mc-panel-scroll{position:absolute;top:0;bottom:0;left:100%;width:min(300px,calc(100vw - 120px));z-index:20;background:var(--mc-panel);border-right:1px solid var(--mc-border);box-shadow:6px 0 24px rgba(16,24,40,.14)}
+.mc-root[data-layout=compact] .mc-sidebar[data-active-tab=list] .mc-panel-scroll{position:absolute;top:0;bottom:0;left:100%;width:var(--mc-lv-w);z-index:20;background:var(--mc-panel);border-right:1px solid var(--mc-border);box-shadow:6px 0 24px rgba(16,24,40,.14)}
 .mc-root[data-layout=compact] .mc-sidebar[data-active-tab=list] .mc-lv-head{display:flex}
 .mc-root[data-layout=compact] .mc-sidebar[data-active-tab=list] .mc-lv-hint{display:block}
 
@@ -59,3 +59,12 @@ button.mc-crumb[aria-current]{color:var(--mc-text);font-weight:600}
 .mc-root[data-layout=stacked] .mc-center{flex:none}
 .mc-root[data-layout=stacked] .mc-sidebar[data-active-tab=list] .mc-panel-scroll{flex:1;overflow-x:hidden;overflow-y:auto;max-height:260px}
 .mc-root[data-layout=stacked] .mc-sidebar[data-active-tab=list] .mc-lv-hint{display:none}
+
+/* visually hidden, still read by screen readers (statusbar.ts column crumb description) */
+.mc-vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* compact + list view open: shift the email out from under the overlay (the area scrolls sideways if it no longer fits), so the
+   block selected from the tree is never hidden behind it. Same width expression as the overlay above. */
+.mc-root{--mc-lv-w:min(300px,calc(100vw - 120px))}
+.mc-root.mc-lv-open[data-layout=compact] .mc-canvas-wrap{padding-left:calc(var(--mc-lv-w) + 16px);justify-content:flex-start}
+.mc-root.mc-lv-open[data-layout=compact] .mc-page{max-width:none}

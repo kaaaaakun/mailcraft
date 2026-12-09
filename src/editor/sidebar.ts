@@ -2,6 +2,7 @@ import { h } from './dom.js';
 import { icon, type IconName } from './icons.js';
 import type { Palette } from './palette.js';
 import type { ListView } from './list-view.js';
+import type { RenderScope } from '../core/store.js';
 import type { EditorCtx } from './context.js';
 
 type Tab = 'content' | 'rows' | 'list';
@@ -11,9 +12,9 @@ type Tab = 'content' | 'rows' | 'list';
  * list view (outline of the email, list-view.ts). In the compact layout the list view opens as an overlay next to the icon rail
  * (styles/list-view.css) so the canvas keeps its width; it has a close button and closes on Escape.
  */
-export function createSidebar(ctx: EditorCtx, deps: { palette: Palette; listView: Pick<ListView, 'el' | 'render'> }) {
+export function createSidebar(ctx: EditorCtx, deps: { palette: Palette; listView: Pick<ListView, 'el' | 'render' | 'requestRender'> }) {
   const { t } = ctx;
-  const { sidebar } = ctx.dom;
+  const { sidebar, root, canvasWrap } = ctx.dom;
   const { renderContentTab, renderRowsTab } = deps.palette;
   let tab: Tab = 'content';
 
@@ -23,12 +24,22 @@ export function createSidebar(ctx: EditorCtx, deps: { palette: Palette; listView
     const close = h('button', { type: 'button', class: 'mc-lv-close', title: t('lvClose'), 'aria-label': t('lvClose'), 'on:click': () => selectTab('content') }, '×');
     const title = h('strong', { class: 'mc-lv-head-title' });
     title.textContent = t('tabListView');
-    return h('div', { class: 'mc-panel-inner mc-lv-panel' }, h('div', { class: 'mc-lv-head' }, title, close), deps.listView.el);
+    return h('div', {
+      class: 'mc-panel-inner mc-lv-panel',
+      // compact overlay: Escape closes it from anywhere inside (tree, × button, hint); elsewhere the tree handles Escape itself
+      'on:keydown': (e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || !isOverlay()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeList();
+      },
+    }, h('div', { class: 'mc-lv-head' }, title, close), deps.listView.el);
   }
 
   function render() {
     sidebar.setAttribute('aria-label', t(tab === 'list' ? 'tabListView' : 'sidebarLabel'));
     sidebar.dataset.activeTab = tab;
+    root.classList.toggle('mc-lv-open', tab === 'list'); // styles/list-view.css shifts the compact canvas out from under the overlay
     const tabs: [Tab, IconName, string][] = [['content', 'sparkle', t('tabContent')], ['rows', 'rows', t('tabRows')], ['list', 'ul', t('tabListView')]];
     sidebar.replaceChildren(
       h('div', { class: 'mc-tabs', role: 'tablist', 'aria-orientation': 'horizontal' }, ...tabs.map(([k, ic, label], i) =>
@@ -56,8 +67,19 @@ export function createSidebar(ctx: EditorCtx, deps: { palette: Palette; listView
     sidebar.querySelector<HTMLElement>('[data-tab="list"]')?.focus();
   }
 
-  /** Re-render the list view if its tab is open (called after every design / selection change). */
-  const renderList = () => { if (tab === 'list') deps.listView.render(); };
+  const isOverlay = () => tab === 'list' && root.dataset.layout === 'compact';
+
+  /**
+   * Re-render the list view if its tab is open (called after every design / selection change). Text typing (`none`) is coalesced
+   * to one rebuild per frame; structural / selection changes rebuild at once (and drop a pending coalesced rebuild).
+   */
+  const renderList = (scope: RenderScope = 'all') => {
+    if (tab !== 'list') return;
+    if (scope === 'none') deps.listView.requestRender(); else deps.listView.render();
+  };
+
+  // compact overlay: a pointer press on the canvas area closes it (focus is left to the canvas click)
+  canvasWrap.addEventListener('pointerdown', () => { if (isOverlay()) { tab = 'content'; render(); } });
 
   return { render, renderList, closeList };
 }

@@ -39,6 +39,7 @@ Design
 | `src/core/render.ts` | 書き出しの公開窓口(re-export のみ)。実装は `src/core/render/*` |
 | `src/core/render/document.ts` | `renderHtml`: JSON → メール HTML(DOM 不要、Node でも動く)。doctype・`<head>`・外枠テーブル。入力は `normalizeDesign` を通し、text ブロックは常に、Custom HTML ブロックは既定でサニタイズする(`renderHtml(d, { trustedHtml: true })` のときだけ html ブロックを素通し) |
 | `src/core/render/row.ts` | 1 行の HTML。`stackOnMobile` の行は hybrid 列(inline-block の div + Outlook 用ゴーストテーブル)、そうでない行は % 幅の table |
+| `src/core/render/plaintext.ts` | `renderPlainText`: JSON → マルチパート用の text/plain(行・列を直列化、見出しの下線、リンクは `text (url)` か脚注、ボタンは `[ラベル] url`、CJK 対応の折り返し) |
 | `src/core/render/dark.ts` | ダークモード: `dark` 色を持つ要素に生成クラス `mc-dkN` を付け、`<head>` に `@media (prefers-color-scheme:dark)` と `[data-ogsc]`/`[data-ogsb]` の上書きを出す |
 | `src/core/render/report.ts` | `renderHtmlWithReport`: HTML + バイト数 + 警告(Gmail の 102KB クリップ) |
 | `src/core/render/mso.ts` | Outlook(Word エンジン)用の部品: `msoOnly` / `notMso` 条件コメント、`<head>` の `OfficeDocumentSettings`、VML 用の色変換、ボタン幅の見積もり |
@@ -48,6 +49,8 @@ Design
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
 | `src/core/sanitize-html.ts` | DOM 非依存の allow-list HTML サニタイザ `sanitizeHtml(html, 'rich' \| 'html')`。トークナイズして allow-list のタグ・属性・CSS だけを再シリアライズする。属性値の文字参照は HTML 仕様どおりに decode してから検証する(`&num=20` のような `;` なしの参照は decode しない)。`rich` は text ブロック用、`html` は Custom HTML ブロック用(table 等も保持)。html ブロックで除去されるもの(MSO 条件コメント、`<style>`、`class`/`id`、`cid:` や相対 URL、`*\|UNSUB\|*` 形式のマージタグ等)は README の Security notes を参照 |
 | `src/core/sanitize.ts` | `sanitizeRichText`(エディタ canvas 用の公開名)。中身は `sanitizeHtml` への委譲で DOM 非依存。canvas と export は同じ実装を通る |
+| `src/core/audit.ts` / `audit-messages.ts` | `auditDesign`: 送信前チェック(alt 不足・空リンク・プリヘッダー・102KB・配信停止リンク・WCAG コントラスト・ダークモードの色など)。メッセージは en / ja(プレーンテキスト。UI は `textContent` で表示する)。初期文言の一覧は core 内に固定で持ち、i18n には依存しない |
+| `src/core/color.ts` | 色のパース(アルファ付き)と WCAG 2.x のコントラスト比。**唯一の実装**で、`auditDesign` とエディタの `editor/color.ts`(再 export)が共有する |
 | `src/core/validate.ts` | `validateDesign` / `normalizeDesign`。部分的・不正な JSON を既定値補完・clamp・allow-list で正規化する(throw しない)。`renderHtml` / `createEditor({design})` / `loadDesign` が通す |
 | `src/core/schema.ts` | `designJsonSchema`(JSON Schema draft 2020-12。範囲は `validate.ts` の `LIMITS` と共通) |
 | `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
@@ -55,7 +58,9 @@ Design
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |
 | `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置) |
 | `src/editor/dnd.ts` | HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、ドロップ位置の計算とインジケーター |
-| `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter) |
+| `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter、Ctrl/Cmd+C/X/V/D、`?`)。キー入力・`copy`/`cut`/`paste` イベントの「どのエディタの・どこからの操作か」の判定(`scopeOf`)もここ |
+| `src/editor/clipboard.ts` | ブロック / 行のコピー・切り取り・貼り付け。`text/plain` の JSON 封筒 `{"mailcraft":1,"kind","data"}` の生成と、信頼しない入力としての解析(`parseClip`: サイズ上限 → JSON → `validateDesign` → 再サニタイズ → ID 振り直し)、選択位置への挿入(`insertClip`)、Clipboard API が拒否されたときのメモリ内クリップボード |
+| `src/editor/shortcuts-help.ts` | `?` で開くショートカット一覧ダイアログ(`role="dialog"`・`aria-modal`・フォーカストラップ・Esc / 背景クリックで閉じてフォーカスを戻す)。一覧の定義 `SHORTCUT_GROUPS` と OS 別のキー表記(⌘ / Ctrl) |
 | `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
 | `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボード / インサーターで共用。挿入は `insertBlockAt(type, at)` / `insertRowAt(ratios, at)`(`InsertAt` = 列内の位置 or 行間)に集約し、選択・必要時だけスクロール(`reveal`)・位置付きの読み上げまで行う。パレットのクリック追加は「選択中ブロックの直後 → 選択中の行の後 → 末尾」 |
 | `src/editor/toolbar.ts` | 上部バー(undo/redo、デバイス切替、プレビュー) |
@@ -70,10 +75,10 @@ Design
 | `src/editor/panel.ts` | プロパティパネル(アコーディオン式セクション) |
 | `src/editor/upload.ts` | 画像アップロードの検証(`IMAGE_TYPES`、`maxImageBytes` の解決、型/サイズチェック)。パネルと OS ドロップで共用 |
 | `src/editor/richtext.ts` | contenteditable が出す HTML の整形(`cleanRichHtml`)、貼り付けの正規化(`normalizePasted`)、キャレット位置の保存・復元。安全性は `sanitize.ts` 側 |
-| `src/editor/color.ts` | 色のパース・WCAG コントラスト・OKLCH 計算(ブランドカラー導出用の純関数) |
+| `src/editor/color.ts` | OKLCH 計算(ブランドカラー導出用の純関数)。色のパースと WCAG コントラストは `core/color.ts` を再 export |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `inserter` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `inserter` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由 |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
 ## エディタのモジュール構成
@@ -91,11 +96,13 @@ Design
                └ list-view.ts (アウトライン tree)
                               ├ text-edit.ts (contenteditable 同期・貼り付け)
                               └ inserter.ts (`+` から開く挿入ポップオーバー → actions.insertBlockAt / insertRowAt)
+        keyboard.ts (keydown に加え copy / cut / paste も受ける) ├ clipboard.ts (封筒の生成・検証・挿入)
+                                                          └ shortcuts-help.ts (`?` のダイアログ)
         共通: actions.ts (追加 / 削除 / 複製 / 移動 / 選択)  focus.ts (再描画をまたぐフォーカス)  image-upload.ts
         純関数・部品: panel.ts  richtext.ts  upload.ts  layout.ts  theme.ts  color.ts  icons.ts  dom.ts
 ```
 
-- 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。リスト表示(タブが開いているときだけ)とステータスバーは **すべての** 変更通知(`none` を含む。テキスト入力で名前が変わるため)の後に、`withFocus` の外で再描画する。どちらも自分の要素内のフォーカスを ID / 階層キーで自前で戻す(位置番号で戻す `withFocus` だと並べ替え後に別ノードへ飛ぶため)。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
+- 再描画の入口は 3 つ: `renderAll`(全部)、store の変更通知(`all` = キャンバス + 右パネル、`canvas` = キャンバスのみ)、`withFocus`(`focus.ts`)で包んでフォーカスを保つ。リスト表示(タブが開いているときだけ。`none` = テキスト入力は 1 フレーム 1 回にまとめる)とステータスバー(`statusBar: false` なら無し)は **すべての** 変更通知の後に、`withFocus` の外で再描画する。どちらも自分の要素内のフォーカスを ID / 階層キーで自前で戻す(位置番号で戻す `withFocus` だと並べ替え後に別ノードへ飛ぶため)。キャンバスの再描画は上部バーも描き直す(undo/redo の有効状態のため)。
 - 共有の可変状態は `ctx.state`(`device` / `preview` / `focusTextId` / `focusOverride`)だけ。ドラッグ状態は `dnd.ts`、サイドバーのタブは `sidebar.ts`、アップロード中の ID は `image-upload.ts` が持つ。
 - 新しい UI 部品は新しいファイル(`createX(ctx, deps)`)として作り、`editor.ts` には組み立ての数行だけを足す。CSS は `styles/<部品>.css` を作り `styles/index.css` に `@import` を 1 行足す(`layout.css` に上書きされる必要がある場合は `layout.css` より前、それ以外は末尾)。
 
@@ -144,7 +151,7 @@ Design
 └──────────────────┴────────────────────────────┴───────────────────────┘
 ```
 
-- **左サイドバー** (`renderSidebarEl`): 「追加」系のみ。選択状態に依存しないため、選択変更では再描画しません(ドロップ完了時にドラッグ元タイルが差し替わるのを避けるため)。タブ状態は `tab`(`content` | `rows` | `list`)。例外は **リスト表示** タブで、選択と構成を映すため変更通知ごとに `sidebar.renderList()` でツリーだけを描き直す(タイルは描き直さない)。サイドバー要素の `data-active-tab` でレイアウト別の見せ方を切り替える: wide はサイドバー幅、compact はアイコンレールの横に重ねるオーバーレイ(キャンバス幅を変えない。× / Esc / 他タブで閉じる)、stacked は上部ストリップ内で高さ 260px 上限のスクロール。
+- **左サイドバー** (`renderSidebarEl`): 「追加」系のみ。選択状態に依存しないため、選択変更では再描画しません(ドロップ完了時にドラッグ元タイルが差し替わるのを避けるため)。タブ状態は `tab`(`content` | `rows` | `list`)。例外は **リスト表示** タブで、選択と構成を映すため変更通知ごとに `sidebar.renderList()` でツリーだけを描き直す(タイルは描き直さない)。サイドバー要素の `data-active-tab` でレイアウト別の見せ方を切り替える: wide はサイドバー幅、compact はアイコンレールの横に重ねるオーバーレイ(キャンバス幅を変えない。開いている間はルートの `mc-lv-open` でメール本体をオーバーレイの右へずらし、キャンバス領域を横スクロール可能にする。ツリーで選んだブロックはオーバーレイに隠れない位置へスクロール。× / パネル内どこでも Esc / 他タブ / キャンバスの pointerdown で閉じる)、stacked は上部ストリップ内で高さ 260px 上限のスクロール。
 - **ステータスバー**(`statusbar.ts`): キャンバスと縦に並ぶ `.mc-center` の下端。パンくずの各段(Body / 行 / ブロック)で選択できる。列は選択単位が無い(設定は行に属する)ので表示のみ。プレビュー中は非表示。
 - **右パネル** (`renderPanelEl`): 選択状態から表示を決めます。何も選択していなければ全体設定、行/ブロックを選択すればそのプロパティ(テキストブロックは文字装飾セクション付き)。キャンバスの空白クリックで選択解除すると全体設定に戻ります。`data-view="body|props"` で状態を確認できます。
 - アコーディオンの開閉状態は `collapsed` セットに保持し、再描画しても維持します。
@@ -196,6 +203,23 @@ Design
 - **`accent` の後方互換**: `brand` 未使用時の `accent` は従来どおり `--mc-accent` にそのまま書きます(ダークでも明るくしない)。`steelblue` / `oklch()` / `var(--x)` / `#rrggbbaa`(アルファ付きのまま)も従来どおり効きます。`parseColor` で読める形式なら派生トークン(hover / active / focus-ring / AA の accentContrast)も作り、読めない形式なら派生だけ省いて CSS の `color-mix()` フォールバックに任せ、`warnings` に `accentNotDerived` を出します。
 - **入力の検証**: `brand.*` は `parseColor` で検証し、不正値は無視して前の値を保持します(例外は投げません)。素通しする `accent` は `isSafeCssColor`(`;` `{` `}` `<` `>` バックスラッシュ・制御文字を拒否し、ブラウザでは `CSS.supports('color', v)` も要求)を通ったものだけで、書き込みは常に `style.setProperty` 経由です。拒否した値は `deriveTheme` が `invalidColor` として報告し、`mergeThemeInput` は前の値を保持します。`setTheme` / `createEditor` は `mergeThemeInput` を通ります。`{ mode: undefined }` は mode を消して light プリセットに戻します。
 - 既知の未対応: hover/active/disabled のトークンは用意しましたが、コンポーネントの CSS はまだ多くが参照していません(CSS は別作業の担当範囲のため)。
+
+## 送信前チェック (`auditDesign`) ✅
+
+```
+design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリヘッダー / サイズ(renderHtmlWithReport)/ 配信停止リンク / 画像だけ / ダーク色が使われない
+                           └─ ブロックごと(行 → 列 → ブロックの順)
+                                 text・html : sanitizeHtml した結果の <a> を見る(空・#・http・「こちら」)、初期文言、WCAG コントラスト、ダーク時のコントラスト
+                                 heading    : 空・初期文言・コントラスト(太字 19px 以上は大きい文字扱いで 3:1)
+                                 button     : リンク無し・http・文言・ラベルとボタン背景のコントラスト(ダーク時も)
+                                 image      : src 不正・alt・data URL・サイズ・http
+─▶ AuditIssue[] { severity, code, message(en/ja), path, rowId, columnId, blockId, params }
+```
+
+- 背景色の決め方: 行の背景 → 本文の背景 → ページの背景 の順に重ね(半透明は合成)、その上の文字色と比べる。ダーク時は `body.dark` / `row.dark` / ブロックの `dark` を使い、書き出しと同じ条件(`colorScheme` が `auto` なら `body.dark` に背景色があるときだけ)で有効になる。
+- `path` は `normalizeDesign` 後のデザインでの位置。エディタが作ったデザインならそのまま一致するので、UI は `blockId` で該当ブロックを選択できる。
+- エディタ UI(件数バッジ・クリックで選択)は別 PR(プレビュー担当)で載せる。コアは DOM 非依存。
+- 限界: リッチテキスト内の `<span style="color">` の色、リモート画像の実サイズ、リンク先の存在は確認しない(ヒューリスティック)。
 
 ## 多言語 (i18n)
 
@@ -308,6 +332,25 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
 2. Litmus / Email on Acid などのプレビューサービス、または Outlook 2016/2019/365 (Windows) に HTML を送る(例: ESP のテスト送信)。
 3. 確認項目: 列が横並びのまま崩れない / 画像が列からはみ出さない / ボタンが角丸の塗りで、全体がクリックできる / 120 DPI 環境で画像や列幅が拡大されない / 行間が詰まりすぎない。
 4. 新しい Outlook (Windows, Chromium 系) と Outlook.com は条件コメントを使わず通常の HTML ボタン・div 列で表示される。
+
+## プレーンテキスト版 (`renderPlainText`) 📝
+
+```
+Design ─▶ normalizeDesign ─▶ 行 → 列 → ブロックの順に直列化(左の列が先)
+   heading  ─▶ 本文 + 下線 (h1 "===", h2/h3 "---")
+   text/html ─▶ sanitizeHtml(書き出しと同じ allow-list)─▶ 簡易トークナイザで段落に分解
+                 p/div → 段落、<br> → 改行、ul/ol → "- " / "1. "、blockquote → "> "、tr → "A | B"、<a> → "text (url)" か "text [1]"
+   button   ─▶ "[ラベル] url"     image ─▶ "[alt]"(リンクがあれば URL も)     divider ─▶ "-----"
+   ─▶ 折り返し(既定 78 桁、CJK は 2 桁と数える。URL・{{merge_tag}} は分割しない。和文は文字間で折り、
+      「、。」」や小書きの仮名(っ ゃ …)を行頭に置かない)
+```
+
+- HTML 版で見えない要素(`display:none` / `opacity:0` / `max-height:0`)は中身ごと飛ばし、プリヘッダー用の不可視文字(`&zwnj;` `&#847;` ソフトハイフン)も消す。`hidden` 属性・`aria-hidden`・`mso-hide` はサニタイザが先に消すので、ここでは見えない。
+- `<li><p>…</p><p>…</p></li>` でも先頭の段落に記号(`- ` / `5. `)を付け、続く段落は記号の幅だけ字下げする。`<ol start / type>` に対応。表のセル内の段落は空白でつなぐ。
+- 幅の計算は書記素クラスタ単位(`Intl.Segmenter`、無い環境ではコードポイント単位にフォールバック)。結合文字・異体字セレクタ・ゼロ幅文字は 0 桁、絵文字と CJK は 2 桁。
+- 処理は入力サイズに対して線形になるようにしている(リンクごとの段落の再走査をしない、行の幅を逐次更新する、脚注の重複判定は Map)。サイズの上限は設けていない。
+- text/plain は HTML として描画されないので、見出しやボタンのラベルに `<` などが含まれていてもそのまま出す(エスケープしない)。text / html ブロックは書き出しと同じサニタイザを通すので、`<script>` / `<style>` の中身は出ない。
+- golden: `tests/golden/__plaintext__/*.txt`(`tests/plaintext.test.ts`)。fixture は明示リストで指定している(HTML 用 fixture を追加しても .txt が無くて落ちることはない)。
 
 ## 検証方法 🧪
 

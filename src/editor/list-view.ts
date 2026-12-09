@@ -31,12 +31,16 @@ export const canvasItem = (canvas: HTMLElement, id: string) =>
  * Scroll `scroller` (only) so that `target` is visible, like `scrollIntoView({ block: 'nearest' })` but without scrolling any
  * outer container: in the stacked layout the whole editor scrolls, and revealing a node must not yank the page around.
  */
-export function revealWithin(scroller: HTMLElement | null, target: HTMLElement | null) {
+export function revealWithin(scroller: HTMLElement | null, target: HTMLElement | null, insetLeft = 0) {
   if (!scroller || !target) return;
   const s = scroller.getBoundingClientRect();
   const r = target.getBoundingClientRect();
   if (r.top < s.top) scroller.scrollTop -= s.top - r.top;
   else if (r.bottom > s.bottom) scroller.scrollTop += Math.min(r.bottom - s.bottom, r.top - s.top);
+  // horizontally (only when the scroller overflows sideways): `insetLeft` px on the left are covered, e.g. by the compact overlay
+  const left = s.left + insetLeft;
+  if (r.left < left) scroller.scrollLeft -= left - r.left;
+  else if (r.right > s.right) scroller.scrollLeft += Math.min(r.right - s.right, r.left - left);
 }
 
 export const truncate = (s: string, max = SNIPPET_MAX) => (s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s);
@@ -93,8 +97,6 @@ export function createListView(ctx: EditorCtx, deps: {
   actions: Pick<Actions, 'moveItem' | 'itemName' | 'positionOf'>;
   dnd: Pick<Dnd, 'begin' | 'clearDrag'>;
   announce(msg: string): void;
-  /** Called on Escape when the list view is shown as an overlay (compact layout), to close it. */
-  onRequestClose?(): void;
 }) {
   const { store, t } = ctx;
   const { canvas, root } = ctx.dom;
@@ -245,7 +247,11 @@ export function createListView(ctx: EditorCtx, deps: {
       announce(t('annSelected', { name: actions.itemName(kind, id) }));
     }
     if (!wasFocused) focusNode(id);
-    revealWithin(ctx.dom.canvasWrap, canvasItem(canvas, id));
+    // compact: the list view is an overlay over the canvas' left edge; keep the selected item clear of it
+    const overlay = root.dataset.layout === 'compact' ? el.closest<HTMLElement>('.mc-panel-scroll') : null;
+    const wrap = ctx.dom.canvasWrap;
+    const inset = overlay ? Math.max(0, overlay.getBoundingClientRect().right - wrap.getBoundingClientRect().left) : 0;
+    revealWithin(wrap, canvasItem(canvas, id), inset);
   }
 
   /** Alt+Shift+Up/Down: move the focused row / block one step (no-op, and no undo step, at the edge). */
@@ -304,8 +310,8 @@ export function createListView(ctx: EditorCtx, deps: {
         activate(id, kind);
         break;
       case 'Escape':
-        if (deps.onRequestClose && root.dataset.layout === 'compact') { handled(); deps.onRequestClose(); }
-        else if (store.selection.kind !== 'body') { handled(); store.select({ kind: 'body' }); } // keyboard.ts would move focus to the canvas
+        if (root.dataset.layout === 'compact') break; // the compact overlay closes (sidebar.ts handles Escape on the whole panel)
+        if (store.selection.kind !== 'body') { handled(); store.select({ kind: 'body' }); } // keyboard.ts would move focus to the canvas
         break;
     }
   }
@@ -344,14 +350,52 @@ export function createListView(ctx: EditorCtx, deps: {
     const over = (e.target as HTMLElement).closest?.<HTMLElement>('[role=treeitem]');
     if (!over || !el.contains(over)) return null;
     const half = (box: HTMLElement): DropPos => { const r = box.getBoundingClientRect(); return e.clientY < r.top + r.height / 2 ? 'before' : 'after'; };
+    let target: { el: HTMLElement; pos: DropPos };
     if (drag.kind === 'row') {
       const rowEl = over.closest<HTMLElement>('[data-kind=row]');
       if (!rowEl || rowEl.dataset.id === drag.id) return null;
-      return { el: rowEl, pos: half(rowEl) };
+      target = { el: rowEl, pos: half(rowEl) };
+    } else {
+      for (let a: HTMLElement | null = over; a; a = a.parentElement?.closest<HTMLElement>('[role=treeitem]') ?? null) if (a.dataset.id === drag.id) return null;
+      target = kindOfEl(over) === 'block'
+        ? { el: over, pos: half(over.querySelector<HTMLElement>(':scope > .mc-lv-line') ?? over) }
+        : { el: over, pos: 'inside' }; // a column (append) or a row (append to its first column)
     }
-    for (let a: HTMLElement | null = over; a; a = a.parentElement?.closest<HTMLElement>('[role=treeitem]') ?? null) if (a.dataset.id === drag.id) return null;
-    if (kindOfEl(over) === 'block') return { el: over, pos: half(over.querySelector<HTMLElement>(':scope > .mc-lv-line') ?? over) };
-    return { el: over, pos: 'inside' }; // a column (append) or a row (append to its first column)
+    // A drop that would leave everything where it is is not a drop target at all: no indicator, and no empty undo step.
+    return planMove(drag, target) ? target : null;
+  }
+
+  /** The move a drop at `target` performs, or null when it would change nothing (or the target is gone). */
+  function planMove(d: TreeDrag, target: { el: HTMLElement; pos: DropPos }): { kind: 'row'; to: number } | { kind: 'block'; colId: string; index: number } | null {
+    const design = store.design;
+    const targetId = target.el.dataset.id!;
+    const tkind = kindOfEl(target.el);
+    if (d.kind === 'row') {
+      const from = design.rows.findIndex((r) => r.id === d.id);
+      const at = design.rows.findIndex((r) => r.id === targetId);
+      if (from < 0 || at < 0) return null;
+      const to = at + (target.pos === 'after' ? 1 : 0); // insertion index before the row is removed (moveRow adjusts)
+      return to === from || to === from + 1 ? null : { kind: 'row', to };
+    }
+    const src = findBlock(design, d.id);
+    if (!src) return null;
+    let colId: string;
+    let index: number;
+    if (tkind === 'block') {
+      const loc = findBlock(design, targetId);
+      if (!loc) return null;
+      colId = loc.column.id;
+      index = loc.index + (target.pos === 'after' ? 1 : 0);
+    } else {
+      const col = tkind === 'column'
+        ? design.rows.flatMap((r) => r.columns).find((c) => c.id === targetId)
+        : design.rows.find((r) => r.id === targetId)?.columns[0];
+      if (!col) return null;
+      colId = col.id;
+      index = col.blocks.length;
+    }
+    if (colId === src.column.id && (index === src.index || index === src.index + 1)) return null;
+    return { kind: 'block', colId, index };
   }
 
   function onDragOver(e: DragEvent) {
@@ -373,40 +417,35 @@ export function createListView(ctx: EditorCtx, deps: {
     e.preventDefault();
     endDrag();
     dnd.clearDrag();
-    if (!target || !d) return;
-    const targetId = target.el.dataset.id!;
-    const tkind = kindOfEl(target.el);
+    const plan = target && d ? planMove(d, target) : null;
+    if (!plan || !d) return;
     const name = actions.itemName(d.kind, d.id);
     activeId = d.id;
-    if (d.kind === 'row') {
-      const to = store.design.rows.findIndex((r) => r.id === targetId) + (target.pos === 'after' ? 1 : 0);
-      store.change((x) => moveRow(x, d.id, to));
+    if (plan.kind === 'row') {
+      store.change((x) => moveRow(x, d.id, plan.to));
       store.select({ kind: 'row', id: d.id });
       announce(t('annMoved', { name, n: store.design.rows.findIndex((r) => r.id === d.id) + 1, total: store.design.rows.length }));
     } else {
-      let colId: string;
-      let index: number;
-      if (tkind === 'block') {
-        const loc = findBlock(store.design, targetId);
-        if (!loc) return;
-        colId = loc.column.id;
-        index = loc.index + (target.pos === 'after' ? 1 : 0);
-      } else if (tkind === 'column') {
-        colId = targetId;
-        index = Number.MAX_SAFE_INTEGER;
-      } else {
-        const row = store.design.rows.find((r) => r.id === targetId);
-        if (!row) return;
-        colId = row.columns[0].id;
-        index = Number.MAX_SAFE_INTEGER;
-      }
-      store.change((x) => { moveBlock(x, d.id, colId, index); });
+      store.change((x) => { moveBlock(x, d.id, plan.colId, plan.index); });
       store.select({ kind: 'block', id: d.id });
       announce(t('annMoved', { name, ...actions.positionOf(d.id) }));
     }
     nodeEl(d.id)?.focus({ preventScroll: true });
   }
 
-  return { el, render };
+  /** Coalesce rebuilds (text typing emits a change per keystroke): one rebuild per animation frame. `render()` cancels it. */
+  let pending = 0;
+  function requestRender() {
+    if (pending) return;
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16) as unknown as number;
+    pending = raf(() => { pending = 0; render(); });
+  }
+  function cancelPending() {
+    if (!pending) return;
+    (typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout)(pending);
+    pending = 0;
+  }
+
+  return { el, render: () => { cancelPending(); render(); }, requestRender, destroy: cancelPending };
 }
 export type ListView = ReturnType<typeof createListView>;

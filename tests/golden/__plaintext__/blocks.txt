@@ -1,0 +1,20 @@
+Heading 1 <b>escaped</b>
+========================
+
+Heading 2
+---------
+
+Heading 3
+---------
+
+Paragraph with underline, strike, merge tag link ({{unsubscribe_url}}) and
+inline style.
+
+1. first
+2. second
+
+sanitized
+
+----------------------------------------
+
+Custom HTML cell

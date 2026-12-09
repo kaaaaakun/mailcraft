@@ -1,0 +1,13 @@
+Hello
+
+World [1]
+
+inline [2] after
+
+[Logo] [3]
+
+----------------------------------------
+
+[1] https://example.com/card
+[2] https://example.com/x
+[3] https://example.com/img

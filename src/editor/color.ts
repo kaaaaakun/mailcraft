@@ -3,74 +3,16 @@
  * Everything here is pure and never throws: invalid input yields `null` / `NaN`.
  * Perceptual math (lightness shifts, mixing) is done in OKLab / OKLCH.
  */
-export interface RGB { r: number; g: number; b: number }
+import { contrastRatio, parseColor, relativeLuminance, srgbToLinear as toLin, toHex, type RGB } from '../core/color.js';
+
+// Parsing and WCAG math live in core (shared with `auditDesign`); re-exported here for existing imports.
+export { contrastRatio, parseColor, relativeLuminance, toHex };
+export type { RGB };
 export interface OKLCH { l: number; c: number; h: number }
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const byte = (n: number) => Math.round(clamp(n, 0, 255));
 
-const NAMED: Record<string, string> = {
-  black: '#000000', silver: '#c0c0c0', gray: '#808080', grey: '#808080', white: '#ffffff', maroon: '#800000',
-  red: '#ff0000', purple: '#800080', fuchsia: '#ff00ff', magenta: '#ff00ff', green: '#008000', lime: '#00ff00',
-  olive: '#808000', yellow: '#ffff00', navy: '#000080', blue: '#0000ff', teal: '#008080', aqua: '#00ffff',
-  cyan: '#00ffff', orange: '#ffa500', pink: '#ffc0cb', brown: '#a52a2a', indigo: '#4b0082', violet: '#ee82ee',
-  gold: '#ffd700', coral: '#ff7f50', crimson: '#dc143c', tomato: '#ff6347', salmon: '#fa8072',
-};
-
-function hslToRgb(h: number, s: number, l: number): RGB {
-  const hh = ((h % 360) + 360) % 360;
-  const a = s * Math.min(l, 1 - l);
-  const f = (n: number) => {
-    const k = (n + hh / 30) % 12;
-    return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-  };
-  return { r: byte(f(0) * 255), g: byte(f(8) * 255), b: byte(f(4) * 255) };
-}
-
-const NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(%|deg)?$/;
-const FN_RE = /^(rgba?|hsla?)\(\s*([^()]*?)\s*\)$/;
-
-function parseParts(body: string): string[] | null {
-  const [main, alpha, ...rest] = body.split('/');
-  if (rest.length) return null;
-  const parts = main.trim().split(/\s*,\s*|\s+/).filter(Boolean);
-  if (alpha !== undefined) parts.push(alpha.trim());
-  return parts.length === 3 || parts.length === 4 ? parts : null;
-}
-
-/**
- * @experimental Exported for hosts while the theme API is discussed in issue #4; may change.
- * Parse `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()/rgba()`, `hsl()/hsla()` (comma or space syntax) and a few
- * basic named colors. Alpha is accepted and ignored. Returns `null` for anything else (never throws).
- */
-export function parseColor(input: unknown): RGB | null {
-  if (typeof input !== 'string') return null;
-  let s = input.trim().toLowerCase();
-  if (!s) return null;
-  if (NAMED[s]) s = NAMED[s];
-  if (s[0] === '#') {
-    const hex = s.slice(1);
-    if (!/^[0-9a-f]+$/.test(hex)) return null;
-    if (hex.length === 3 || hex.length === 4) return { r: parseInt(hex[0] + hex[0], 16), g: parseInt(hex[1] + hex[1], 16), b: parseInt(hex[2] + hex[2], 16) };
-    if (hex.length === 6 || hex.length === 8) return { r: parseInt(hex.slice(0, 2), 16), g: parseInt(hex.slice(2, 4), 16), b: parseInt(hex.slice(4, 6), 16) };
-    return null;
-  }
-  const m = FN_RE.exec(s);
-  if (!m) return null;
-  const parts = parseParts(m[2]);
-  if (!parts || !parts.every((p) => NUM_RE.test(p))) return null;
-  const n = (p: string) => parseFloat(p);
-  if (m[1].startsWith('rgb')) {
-    if (parts.slice(0, 3).some((p) => p.endsWith('deg'))) return null;
-    const ch = (p: string) => (p.endsWith('%') ? (n(p) / 100) * 255 : n(p));
-    return { r: byte(ch(parts[0])), g: byte(ch(parts[1])), b: byte(ch(parts[2])) };
-  }
-  if (!parts[1].endsWith('%') || !parts[2].endsWith('%') || parts[0].endsWith('%')) return null;
-  return hslToRgb(n(parts[0]), clamp(n(parts[1]), 0, 100) / 100, clamp(n(parts[2]), 0, 100) / 100);
-}
-
-const hex2 = (n: number) => byte(n).toString(16).padStart(2, '0');
-export function toHex(c: RGB): string { return `#${hex2(c.r)}${hex2(c.g)}${hex2(c.b)}`; }
 /** @experimental (issue #4) Normalize any accepted color to `#rrggbb`, or `null` if invalid. */
 export function normalizeColor(input: unknown): string | null {
   const c = parseColor(input);
@@ -78,23 +20,7 @@ export function normalizeColor(input: unknown): string | null {
 }
 export function rgba(c: RGB, alpha: number): string { return `rgba(${byte(c.r)},${byte(c.g)},${byte(c.b)},${+clamp(alpha, 0, 1).toFixed(3)})`; }
 
-const toLin = (v: number) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
 const fromLin = (v: number) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
-
-/** WCAG 2.x relative luminance. */
-export function relativeLuminance(c: RGB): number {
-  return 0.2126 * toLin(c.r) + 0.7152 * toLin(c.g) + 0.0722 * toLin(c.b);
-}
-
-function toRgb(x: string | RGB): RGB | null { return typeof x === 'string' ? parseColor(x) : x; }
-
-/** WCAG contrast ratio (1..21) between two colors; `NaN` when either is invalid. */
-export function contrastRatio(a: string | RGB, b: string | RGB): number {
-  const ca = toRgb(a), cb = toRgb(b);
-  if (!ca || !cb) return NaN;
-  const la = relativeLuminance(ca), lb = relativeLuminance(cb);
-  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-}
 
 /** @experimental (issue #4) */
 export interface ContrastResult { ratio: number; aa: boolean; aaLarge: boolean; aaa: boolean }
