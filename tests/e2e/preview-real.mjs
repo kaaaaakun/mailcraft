@@ -5,6 +5,7 @@
 //   (needs `npm i --no-save playwright-core@1.65.2` and `npm run build && npx vite preview --outDir dist-demo --port 4291`)
 import { chromium } from 'playwright-core';
 import { mkdirSync } from 'node:fs';
+import { createDesign, createRow, createBlock } from '../../dist/mailcraft.js';
 const BASE = process.env.BASE_URL ?? 'http://localhost:4291/';
 const OUT = process.env.OUT ?? '/tmp/mailcraft-preview';
 mkdirSync(OUT, { recursive: true });
@@ -110,16 +111,39 @@ const open = async (p) => { await p.click('[data-action="preview"]'); await p.wa
   const { p, ctx } = await fresh();
   await open(p);
   await p.click('.mc-pv [data-device="mobile"]'); await tick(p);
-  const bodyBg = async () => (await pvFrame(p)).evaluate(() => ({ filter: getComputedStyle(document.documentElement).filter }));
+  // what the email looks like: the root filter (inversion mode) and the painted colors of the body / first table cell
+  const bodyBg = async () => (await pvFrame(p)).evaluate(() => {
+    const td = document.querySelector('.mc-container td, td');
+    return { filter: getComputedStyle(document.documentElement).filter, body: getComputedStyle(document.body).backgroundColor, cell: td ? getComputedStyle(td).backgroundColor + '/' + getComputedStyle(td).color : '' };
+  });
   const before = await bodyBg();
   await p.click('[data-action="dark"]'); await tick(p);
   const after = await bodyBg();
   const note = await p.textContent('.mc-pv-note');
   const pressed = await p.getAttribute('[data-action="dark"]', 'aria-pressed');
   const scheme = await p.$eval('.mc-pv iframe', (f) => getComputedStyle(f).colorScheme);
-  check('3 dark toggle applies the simulation inside the iframe', before.filter === 'none' && after.filter.includes('invert'), { before, after });
+  // two modes: emails with their own prefers-color-scheme: dark CSS get it switched on; others are color-inverted
+  const darkMode = await p.getAttribute('.mc-pv-note', 'data-dark-mode');
+  check(`3 dark toggle applies the simulation inside the iframe (${darkMode})`, before.filter === 'none' && (darkMode === 'invert'
+    ? after.filter.includes('invert')
+    : after.filter === 'none' && (after.body !== before.body || after.cell !== before.cell)), { darkMode, before, after });
   check('3 UI is honest: pressed + "simulated" note shown', pressed === 'true' && /Simulated dark mode/.test(note) && (await p.textContent('[data-action="dark"]')).includes('simulated'), note);
   check('3 iframe gets color-scheme: dark (prefers-color-scheme inside follows it)', scheme === 'dark', scheme);
+  await ctx.close();
+}
+{
+  // an email WITHOUT its own dark CSS takes the other path: the whole document is color-inverted
+  const d = createDesign(); const row = createRow([1]); row.columns[0].blocks.push(createBlock('text')); d.rows.push(row);
+  const { p, ctx } = await fresh();
+  await p.evaluate((json) => { localStorage.setItem('mailcraft-demo-design', json); }, JSON.stringify(d));
+  await p.reload(); await p.waitForSelector('.mc-root');
+  await open(p);
+  const filt = async () => (await pvFrame(p)).evaluate(() => getComputedStyle(document.documentElement).filter);
+  const before = await filt();
+  if ((await p.getAttribute('[data-action="dark"]', 'aria-pressed')) !== 'true') { await p.click('[data-action="dark"]'); await tick(p); }
+  const mode = await p.getAttribute('.mc-pv-note', 'data-dark-mode');
+  const after = await filt();
+  check('3b email without dark CSS: inversion path (root filter invert)', mode === 'invert' && after.includes('invert'), { mode, before, after });
   // a pixel inside the email should now be dark: sample the iframe's center
   await shot(p, '05-mobile-dark');
   const exported = await p.evaluate(() => document.querySelector('.mc-pv iframe').srcdoc.length > 0);

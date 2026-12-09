@@ -164,6 +164,8 @@ These guarantees concern output safety, not correctness: a design can be valid a
 placeholder text left in, missing preheader / unsubscribe link, low WCAG contrast, tiny fonts, oversized HTML (Gmail clips
 over 102KB), base64 images, `http://` URLs, unused or unreadable dark-mode colors. Run it on generated designs and fix every
 `error` and `warning` (each issue has a stable `code` and a `path` such as `rows[1].columns[0].blocks[2]`).
+In a running editor use `editor.audit()` (same result, editor locale and `audit` options) or, through the embed SDK,
+`await mailcraft.audit({ subject })` which returns `{ issues, counts }`.
 
 ## Starting from a template
 
