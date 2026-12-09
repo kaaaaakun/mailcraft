@@ -77,7 +77,10 @@ Design
 | `src/editor/slash.ts` | `/` スラッシュコマンド(1-2): テキストブロックの行頭(または空のブロック)の `/` でインサーターを **インライン一覧**(キャレット位置、検索欄・タブなし、シートにしない)で開き、`/` 以降の入力で絞り込む。挿入は空のブロックなら置き換え、それ以外は直後へ(履歴ラベル付きの undo 1 段)。行頭判定の純関数 `atLineStart`。`text-edit.ts` の `onLiveEditable` フックから接続 |
 | `src/editor/text-edit.ts` | テキスト / 見出しブロックの編集化(`attachEditable`。キャンバスから 1 行で呼ぶ)、contenteditable → design への同期、空ブロックのプレースホルダ(`data-empty` / `data-placeholder`)、安全な貼り付け(見出しはプレーンテキスト) |
 | `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。将来のマージタグ用)。IME 変換中は状態を凍結 |
-| `src/editor/image-upload.ts` | 画像アップロードの流れ(`imageUploader` / data URL、アップロード中の表示)。検証の純関数は `upload.ts` |
+| `src/editor/image-upload.ts` | 画像アップロードの流れ(`media` アダプタ → `imageUploader` → data URL の順、アップロード中の表示、`AbortSignal` / `destroy` での中断、`MediaError` コード → 翻訳済みメッセージ)。検証の純関数は `upload.ts` |
+| `src/editor/media.ts` | メディアライブラリの型(`MediaAdapter` / `MediaAsset` / `MediaError`)、アダプタの戻り値の検査(`sanitizeAsset` / `sanitizeList`: URL は `safeImgSrc`、名前の制御 / bidi 文字除去、長さ・件数の上限)、参考実装 `createMemoryMediaAdapter` |
+| `src/editor/media-library.ts` | メディアライブラリのダイアログ(5-1): グリッド(listbox + ロービング tabindex、遅延読み込み、カーソルで追加読み込み)、検索、アップロード(ボタン / ドロップ、進捗・キャンセル)、詳細(alt 編集・削除の確認)、狭い幅ではボトムシート。選択でブロックの src / alt / 幅(拡大しない)を undo 1 段で設定。入口はパネルの「ライブラリから選ぶ」と空の画像プレースホルダ |
+| `src/embed/media-proxy.ts` | iframe モードのメディア中継: ホスト側 `createMediaHost`(入力の上限・ファイル再確認・opId ごとの中断・進捗イベント)とフレーム側 `createMediaProxy`(`MediaAdapter` の形でホストへ `media:*` を送る) |
 | `src/editor/notices.ts` | スクリーンリーダー向けの読み上げ(`.mc-live`)とエラー通知 |
 | `src/editor/layout-controller.ts` | コンテナ幅によるペイン配置の適用(ResizeObserver)、ボトムシートの有効化、compact のパレット・フライアウト。判定の純関数は `layout.ts` |
 | `src/editor/bottom-sheet.ts` | 狭い stacked での右パネルのボトムシート(peek / half / full のスナップ、ハンドルのドラッグ・フリック・キーボード、選択への追従、full での inert) |
@@ -87,7 +90,7 @@ Design
 | `src/editor/color.ts` | OKLCH 計算(ブランドカラー導出用の純関数)。色のパースと WCAG コントラストは `core/color.ts` を再 export |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` / `inserter` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` / `inserter` / … / `media-library` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
 | `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
@@ -109,6 +112,7 @@ Design
                               └ slash.ts (テキスト内の `/` → inserter をインライン一覧で開く。text-edit.ts のフック経由)
         keyboard.ts (keydown に加え copy / cut / paste も受ける) ├ clipboard.ts (封筒の生成・検証・挿入)
                                                           └ shortcuts-help.ts (`?` のダイアログ)
+        media-library.ts (メディアライブラリのダイアログ。panel / canvas の data-media-open から開く → image-upload.ts / options.media)
         共通: actions.ts (追加 / 削除 / 複製 / 移動 / 選択)  focus.ts (再描画をまたぐフォーカス)  image-upload.ts
         純関数・部品: panel.ts  richtext.ts  upload.ts  layout.ts  theme.ts  color.ts  icons.ts  dom.ts
 ```
@@ -469,7 +473,8 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
 - **なぜ**: `light dark` を宣言すると、クライアントは既定の文字色・リンク色を明るい色に切り替える。本文の背景が白のままだと、色指定のない文字(Custom HTML など)が白地に白になる。そのため `light dark` のときはラッパーに light 用の既定色(文字 `#000000`、リンク `#0000ee`)を固定する(golden `dark-partial-forced`)。ダーク時の既定色は **色が設定されているかではなく、実際に塗られる背景の明るさ** で決める(issue #23 / PR #54 レビュー)。`render/dark.ts` の `backdrops()` / `rowBackdrop()` が dark 色をページ・本文・行の順に合成し(`auditDesign` と同じ関数)、`isDarkBg`(相対輝度 < 0.18)なら `darkDefaults()` は文字 `#ffffff`(`body.dark.color` で指定可)・リンク `#8ab4f8`、そうでなければ `#000000` / `#0000ee` を返す。
   - 本文エリアが暗い → ラッパーに `mc-dkN`(文字色、`!important`)と `.mc-wrap a` の dark 用規則(`<style>` 本体、行の規則より前)。クラスは行の後に登録するので既存の番号は変わらない。
   - 行の明暗が本文と逆(暗い本文の中の白い行、白いカードの中の暗い行)→ その行のクラスに文字色と `.mc-dkN a{color}`(`!important` なし。同じ詳細度で後に出るので行の中では行の規則が勝つ)。
-  - このためレンダラーも CSS 色パーサ(`core/color.ts`)を使う(renderHtml だけのバンドル +4.7 KB、`tests/bundle.test.ts` に理由を記載)。
+  - 既定色は **継承する要素があるところだけ** 出す(issue #59、`render/inherits.ts`)。何が色を継承するかは **ブロック定義の `inheritsColor(b)`**(必須メンバー。新しいブロック種で書き忘れるとコンパイルエラー)で宣言する: html → 文字・リンク、image → alt があれば文字(画像ブロック時に表示される)、リンク付きならリンクも、text → サニタイズ後の HTML に色のない `<a>` があればリンク(`var()` / `currentColor` はサニタイザが落とすので色なし扱い)、heading / button / divider / spacer → なし。結果はブロックオブジェクトごとに WeakMap でキャッシュ。したがって出力が変わるのは「ダーク時にどこか(本文または行、`colorScheme: 'light dark'` 強制を含む)が暗い」**かつ**「そこに継承する要素がある」デザインだけ。
+  - このためレンダラーも CSS 色パーサ(`core/color.ts`)を使う(renderHtml だけのバンドルで gzip +1.4 KB。`tests/bundle.test.ts` は issue #59 から gzip(再 minify 後)で予算を見る)。
   - `dark-html-uncolored` は同じ計算で継承色を求め、行の背景とのコントラストが 4.5:1 未満なら警告する(暗すぎる `body.dark.color` など)。
 - **限界**: `text.dark.color` は text ブロックの `<div>` にだけ効く。リッチテキスト内でインラインの色を持つ `<a>` / `<span>`(サンプルの Unsubscribe リンクなど)は、ダーク時もライトの色のまま。
 - 色は `normalizeDesign` で `isSafeColor` を通ったものだけ(`;{}<>` を含められない)、クラス名は連番の生成物なので `<style>` を抜けられない。

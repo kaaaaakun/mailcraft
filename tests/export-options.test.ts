@@ -85,8 +85,14 @@ describe('dark mode (2-5)', () => {
     const cls = /<div role="article"[^>]* class="mc-wrap (mc-dk\d+)" style="color:#000000;">/.exec(html)?.[1];
     return cls ? /\.(mc-dk\d+)\{color:([^ ;]+) !important;\}/g.exec(html.slice(html.indexOf(`.${cls}{`)))?.[2] ?? null : null;
   };
+  const withHtml = (d: Design) => {
+    const r = createRow();
+    r.columns[0].blocks.push({ ...(createBlock('html') as Extract<Block, { type: 'html' }>), html: '<p>x <a href="https://e.com">y</a></p>' });
+    d.rows = [r];
+    return d;
+  };
   it('dark content area: the wrapper text / link defaults switch to light colors in dark mode (issue #23)', () => {
-    const d = createDesign();
+    const d = withHtml(createDesign());
     d.body.dark = { contentBackgroundColor: '#111111' };
     let html = renderHtml(d);
     expect(wrapDark(html)).toBe('#ffffff');
@@ -97,7 +103,7 @@ describe('dark mode (2-5)', () => {
     d.body.dark.color = '#e5e5e5';
     expect(wrapDark(renderHtml(d))).toBe('#e5e5e5');
     // dark page showing through a transparent content background
-    const t = createDesign();
+    const t = withHtml(createDesign());
     t.body.contentBackgroundColor = 'transparent';
     t.body.dark = { backgroundColor: '#000000' };
     expect(wrapDark(renderHtml(t))).toBe('#ffffff');

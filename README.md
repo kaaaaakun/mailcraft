@@ -305,8 +305,14 @@ Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, conten
   background (dark colors composited over the page, as a client paints them): where the content area is actually dark
   (relative luminance < 0.18), uncolored text becomes `#ffffff` (or `body.dark.color`) and uncolored links `#8ab4f8`.
   A row on the other side (a light row in dark content, a dark row in a light card) gets its own defaults, so a light
-  card or row stays black-on-light. Links with their own inline color keep it. The `dark-html-uncolored` check uses the
-  same computation and reports Custom HTML whose inherited color has less than 4.5:1 (e.g. a too-dark `body.dark.color`).
+  card or row stays black-on-light. Links with their own inline color keep it. These defaults are emitted only where
+  something inherits them, as each block type declares (`inheritsColor` in its definition): text defaults for Custom
+  HTML and image alt text (what Outlook / Gmail show while images are blocked), link defaults for Custom HTML, linked
+  images with alt text and rich-text links without an inline color after sanitizing (`var()` / `currentColor` are
+  dropped, so such links count as uncolored). Text / heading / button / divider / spacer carry their own colors. So the
+  output only changes for designs that have a dark background somewhere in dark mode (body or a row, incl. a forced
+  `colorScheme: 'light dark'`) **and** such content there. The `dark-html-uncolored` check uses the same computation and reports
+  Custom HTML whose inherited color has less than 4.5:1 (e.g. a too-dark `body.dark.color`).
 - **Limits.** `text.dark.color` / `heading.dark.color` set the color of the block element only. Elements inside rich text
   that have their own inline color (`<a style="color:…">`, `<span style="color:…">`, e.g. an "Unsubscribe" link) keep
   their light-mode color in dark mode. The VML button (Outlook for Windows) has no dark colors. The editor UI does not
@@ -508,6 +514,29 @@ Merge tags. Naming: `*_url` are absolute URLs without a trailing slash; `site_ur
 | `{{request_location}}` | Approximate location of the request | Lisbon, Portugal | password-reset |
 
 Screenshots: `docs/images/templates/` (regenerate with `npx tsx tests/e2e/template-shots.mts`).
+
+## Media Library
+
+Pass a `media` adapter and the editor gets a WordPress-style **Media Library**: a dialog with a thumbnail grid (lazy loading, paging with a cursor, search), upload by button or drag & drop with progress and cancel, alt text editing and delete. It opens from the image block's properties ("Choose from library") and from empty image placeholders; choosing an image sets `src`, `alt` and a width that never upscales, as one undo step. It is keyboard and screen-reader friendly (modal dialog, listbox grid with arrow keys, Enter to use, Esc to close, focus returned) and becomes a bottom sheet on narrow screens. Without `media` the plain upload field stays as before.
+
+```ts
+import { createEditor, createMemoryMediaAdapter, MediaError, type MediaAdapter } from 'mailcraft';
+
+const media: MediaAdapter = {
+  list: ({ cursor, query, limit, signal }) => api.list({ cursor, query, limit }, signal), // -> { items: MediaAsset[], nextCursor? }
+  upload: (file, { onProgress, signal }) => api.upload(file, onProgress, signal),          // -> MediaAsset { id, url, name, width?, height?, ... }
+  delete: (id) => api.remove(id),                       // optional
+  update: (id, { alt }) => api.patch(id, { alt }),      // optional (alt text kept with the asset)
+};
+createEditor(el, { media });   // or createMemoryMediaAdapter() for a quick test
+```
+
+- Throw `new MediaError(code)` (`unsupported_type`, `too_large`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) to get a translated message; server messages are never shown.
+- Everything an adapter returns is treated as untrusted: URLs must pass the same check as `image.src` (https/http or PNG/JPEG/GIF/WebP data URLs; anything else drops the item), names are rendered with `textContent` and stripped of control / bidi characters, and lengths and counts are capped. Files are checked (type, `maxImageBytes`) before `upload` runs.
+- The demo uses an IndexedDB adapter (`demo/media-idb.ts`, `?media=0` turns it off). An S3 / R2 presigned-URL adapter (docs only, no credentials): [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js).
+- With the embed SDK the adapter always lives in the host page; with `isolation: 'iframe'` the editor frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.5).
+
+![Media Library](docs/images/media/01-desktop-selected.png)
 
 ## Security notes
 

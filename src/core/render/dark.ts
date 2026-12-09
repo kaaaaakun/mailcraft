@@ -45,6 +45,10 @@ export const rowBackdrop = (row: Row, base: RGBA, dark: boolean): RGBA => {
  */
 export const darkDefaults = (b: BodySettings, bg: RGB) => (isDarkBg(bg) ? { text: b.dark?.color || DARK_TEXT, link: DARK_LINK } : { text: LIGHT_TEXT, link: LIGHT_LINK });
 
+/** Whether exported (sanitized) markup has an `<a>` without its own inline `color` (it takes the inherited link color). */
+export const hasUncoloredLink = (html: string) =>
+  [...html.matchAll(/<a\b([^>]*)>/gi)].some((m) => !/style\s*=\s*["'](?:[^"']*[;\s])?color\s*:/i.test(m[1]));
+
 export interface DarkDecl {
   color?: string;
   backgroundColor?: string;

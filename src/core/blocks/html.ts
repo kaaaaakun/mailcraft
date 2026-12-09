@@ -12,6 +12,8 @@ export const htmlBlock = defineBlock<HtmlBlock>({
   normalize: (f, base, d) => ({ ...base, html: f.str('html', d.html) }),
   render: (b, _x, trustedHtml) => (trustedHtml ? b.html : sanitizeHtml(b.html, 'html')),
   plainText: (b, env) => env.paras(b.html, 'html'),
+  // Arbitrary markup: assume text and links without colors.
+  inheritsColor: () => ({ text: true, link: true }),
 });
 
 /** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */
