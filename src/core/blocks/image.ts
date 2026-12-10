@@ -50,6 +50,6 @@ export const imageBlock = defineBlock<ImageBlock>({
 
 /** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */
 export const imageSchema: BlockSchema = (s) => ({
-    properties: { src: { type: 'string' }, alt: { type: 'string' }, href: { type: 'string' }, widthPercent: s.range(LIMITS.widthPercent), align: s.align, assetId: { type: 'string', minLength: 1, maxLength: ASSET_ID_MAX, description: 'Media library asset id of src (optional, not rendered).' } },
+    properties: { src: { type: 'string' }, alt: { type: 'string' }, href: { type: 'string' }, widthPercent: s.range(LIMITS.widthPercent), align: s.align, assetId: { type: 'string', minLength: 1, maxLength: ASSET_ID_MAX, pattern: '^[^\\u0000-\\u001f\\u007f\\u202a-\\u202e\\u2066-\\u2069]+$', description: 'Media library asset id of src (optional, not rendered).' } },
     description: 'Image; src must be http(s), root-relative, a {{merge_tag}} or a base64 png/jpeg/gif/webp data URL.',
   });

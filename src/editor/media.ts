@@ -77,7 +77,7 @@ export const MEDIA_ERROR_CODES = ['unsupported_type', 'too_large', 'unauthorized
 export type MediaErrorCode = (typeof MEDIA_ERROR_CODES)[number];
 
 export class MediaError extends Error {
-  constructor(public code: MediaErrorCode, message = code) { super(message); this.name = 'MediaError'; }
+  constructor(public code: MediaErrorCode, message: string = code) { super(message); this.name = 'MediaError'; }
 }
 /** Any thrown value -> a known code (`AbortError` -> `aborted`, unknown -> `failed`). */
 export function mediaErrorCode(e: unknown): MediaErrorCode {
@@ -96,6 +96,16 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 
 /** Control / bidi-override characters are dropped from names (they could disguise a file name). */
 // eslint-disable-next-line no-control-regex
 const cleanName = (s: string) => s.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').trim();
+/**
+ * An adapter / picker id as stored in `ImageBlock.assetId`: control and bidi-override characters removed; `undefined`
+ * when nothing is left or it is longer than `MEDIA_LIMITS.id` (a cut id would point at another asset). Matches what
+ * the design normalizer and the JSON schema accept, so the in-memory design, the saved JSON and the schema agree.
+ */
+export const cleanAssetId = (id: unknown): string | undefined => {
+  // eslint-disable-next-line no-control-regex
+  const s = typeof id === 'string' && id.length <= 4 * MEDIA_LIMITS.id ? id.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '') : '';
+  return s && s.length <= MEDIA_LIMITS.id ? s : undefined;
+};
 
 /**
  * Merge-tag syntaxes of the common sending systems: `{{tag}}` (Handlebars / Liquid output, most ESPs), `{% … %}`

@@ -11,13 +11,12 @@
  * With `isolation: 'iframe'` the host's function runs in the host page; the frame calls it over postMessage
  * (select-proxy.ts) and only the sanitized selection crosses back.
  */
-import { ASSET_ID_MAX } from '../core/blocks/image.js';
 import { findBlock } from '../core/ops.js';
 import { safeImgSrc } from '../core/safe.js';
 import type { Design } from '../core/types.js';
 import type { EditorCtx } from './context.js';
 import { columnWidthOf, fitWidthPercent } from './media-library.js';
-import { MEDIA_LIMITS } from './media.js';
+import { cleanAssetId, MEDIA_LIMITS } from './media.js';
 
 /** What the editor tells the host picker about the image block being edited. */
 export interface SelectImageContext {
@@ -40,15 +39,12 @@ export interface ImageSelection {
   alt?: string;
   /** Natural width in px: an image narrower than the column is shown at its natural size (like the Media Library). */
   width?: number;
-  /** Your asset id, kept in the design as `ImageBlock.assetId` (max 200 characters). */
+  /** Your asset id, kept in the design as `ImageBlock.assetId` (control and bidi-override characters removed, max 200 characters). */
   assetId?: string;
 }
 
 /** Host picker. Resolve `null` / `undefined` when the user cancelled. */
 export type SelectImageHook = (ctx: SelectImageContext) => ImageSelection | null | undefined | Promise<ImageSelection | null | undefined>;
-
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f]/;
 
 /**
  * Validate a picker answer (the host's code, or a frame message: nothing is trusted). `null` = cancelled; throws
@@ -64,7 +60,8 @@ export function sanitizeSelection(v: unknown): ImageSelection | null {
   const out: ImageSelection = { src };
   if (typeof o.alt === 'string') out.alt = o.alt.slice(0, MEDIA_LIMITS.alt);
   if (typeof o.width === 'number' && Number.isFinite(o.width) && o.width >= 1) out.width = Math.min(100_000, Math.round(o.width));
-  if (typeof o.assetId === 'string' && o.assetId && o.assetId.length <= ASSET_ID_MAX && !CONTROL.test(o.assetId)) out.assetId = o.assetId;
+  const assetId = cleanAssetId(o.assetId);
+  if (assetId) out.assetId = assetId;
   return out;
 }
 
@@ -99,12 +96,30 @@ export function createImagePicker(ctx: EditorCtx, deps: ImagePickerDeps, hook: (
   const { store } = ctx;
   let current: AbortController | null = null;
 
+  /**
+   * After the host's picker closes (pick, cancel or failure), give the keyboard user their place back when the picker
+   * left focus nowhere (body) or outside the editor: the trigger, or the same "choose" button after a re-render, else
+   * the image block. Focus the host page's picker deliberately moved inside the editor is left alone.
+   */
+  function returnFocus(id: string, opener: Element | null) {
+    const root = ctx.dom.root;
+    if (!root.isConnected) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && root.contains(active)) return;
+    const esc = (s: string) => s.replace(/["\\]/g, '\\$&');
+    const back = (opener instanceof HTMLElement && opener.isConnected && root.contains(opener) ? opener : null)
+      ?? root.querySelector<HTMLElement>(`[data-media-open="${esc(id)}"]:not([tabindex="-1"])`)
+      ?? Array.from(ctx.dom.canvas.querySelectorAll<HTMLElement>('.mc-block')).find((b) => b.dataset.id === id);
+    back?.focus({ preventScroll: true });
+  }
+
   async function viaHook(fn: SelectImageHook, id: string) {
     const loc = findBlock(store.design, id);
     if (!loc || loc.block.type !== 'image') return;
     current?.abort();
     const ac = new AbortController();
     current = ac;
+    const opener = document.activeElement;
     const b = loc.block;
     let sel: ImageSelection | null;
     try {
@@ -113,12 +128,14 @@ export function createImagePicker(ctx: EditorCtx, deps: ImagePickerDeps, hook: (
       if (ac.signal.aborted) return;
       console.error(e); // the host's bug or a rejected picker: say so in the console, keep the user's message generic
       deps.showNotice([ctx.t('mediaSelectFailed')]);
+      returnFocus(id, opener);
       return;
     } finally {
       if (current === ac) current = null;
     }
-    if (ac.signal.aborted || !sel) return;
-    if (applyImage(store, id, sel)) deps.announce(ctx.t('mediaImageSet'));
+    if (ac.signal.aborted) return; // superseded by another pick or the editor went away: that one owns the focus
+    if (sel && applyImage(store, id, sel)) deps.announce(ctx.t('mediaImageSet'));
+    returnFocus(id, opener);
   }
 
   return {

@@ -26,6 +26,7 @@ export async function startMockMediaServer() {
   const m = {
     origin: '', baseUrl: '', requests: [], assets: [], token: null, uploadMethod: 'POST', maxBytes: 1_000_000,
     failNext(path, status, body, contentType = 'application/json') { fails.set(path, { status, body, contentType }); },
+    redirectNext(path, location, status = 307) { fails.set(path, { status, body: '', contentType: 'text/plain', location }); },
     close: () => new Promise((r) => server.close(() => r())),
   };
   const json = (res, status, body) => {
@@ -50,7 +51,7 @@ export async function startMockMediaServer() {
     const f = fails.get(path);
     if (f) {
       fails.delete(path);
-      res.writeHead(f.status, { 'Content-Type': f.contentType });
+      res.writeHead(f.status, { 'Content-Type': f.contentType, ...(f.location ? { Location: f.location } : {}) });
       res.end(typeof f.body === 'string' ? f.body : JSON.stringify(f.body));
       return;
     }

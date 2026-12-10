@@ -154,6 +154,56 @@ describe('createHttpMediaAdapter: errors', () => {
     expect(m.requests.filter((r) => r.path.startsWith('/storage/'))).toEqual([]);
   });
 
+  it('API redirects are refused: custom auth headers never reach another origin, a redirected answer is not trusted (review m1)', async () => {
+    const evil = await startMockMediaServer();
+    try {
+      const a = createHttpMediaAdapter({ baseUrl: m.baseUrl, headers: { 'X-Api-Key': 'K' } });
+      for (const status of [301, 302, 307, 308]) {
+        m.redirectNext('/api/media/presign', `${evil.baseUrl}/presign`, status);
+        expect(await codeOf(a.upload(imageFile('a.png'), {}))).toBe('network');
+        m.redirectNext('/api/media/', `${evil.baseUrl}/`, status);
+        expect(await codeOf(a.list({}))).toBe('network');
+      }
+      expect(evil.requests).toEqual([]);
+      expect(m.requests.filter((r) => r.path.startsWith('/storage/'))).toEqual([]);
+      // a custom fetch that follows redirects anyway: the answer is refused
+      const followed = createHttpMediaAdapter({ baseUrl: m.baseUrl, fetch: async (u, i) => {
+        expect(i?.redirect).toBe('error');
+        const r = await fetch(String(u).replace(m.baseUrl, evil.baseUrl), { ...i, redirect: 'follow' });
+        Object.defineProperty(r, 'redirected', { value: true });
+        return r;
+      } });
+      expect(await codeOf(followed.list({}))).toBe('failed');
+    } finally { await evil.close(); }
+  });
+
+  it('an http: upload URL on an https: page fails early with a clear message, unless loopback or allowInsecure (review n2)', async () => {
+    vi.stubGlobal('location', { href: 'https://app.example.com/editor' });
+    try {
+      const presign = (host: string) => ({ protocol: 1, id: 'i', token: 't', upload: { method: 'POST', url: `http://${host}/storage/x`, fields: {} } });
+      const a = createHttpMediaAdapter({ baseUrl: m.baseUrl });
+      m.failNext('/api/media/presign', 200, presign('storage.example.com'));
+      let err: unknown;
+      try { await a.upload(imageFile('a.png'), {}); } catch (e) { err = e; }
+      expect((err as MediaError).code).toBe('failed');
+      expect((err as MediaError).message).toMatch(/mixed content.*allowInsecure/);
+      expect(m.requests.filter((r) => r.path.startsWith('/storage/'))).toEqual([]);
+      // loopback (local MinIO) is fine on an https page; anything else needs allowInsecure
+      const sent: string[] = [];
+      const fakeStorage = (o: { allowInsecure?: boolean }) => createHttpMediaAdapter({ baseUrl: m.baseUrl, ...o, fetch: async (u, i) => {
+        if (String(u).startsWith(m.origin)) return fetch(u, i);
+        sent.push(String(u));
+        return new Response(null, { status: 204 });
+      } });
+      for (const [host, o] of [['localhost:9100', {}], ['127.0.0.1:9100', {}], ['[::1]:9100', {}], ['storage.example.com', { allowInsecure: true }]] as const) {
+        m.failNext('/api/media/presign', 200, presign(host));
+        m.failNext('/api/media/complete', 200, { id: 'i', url: 'https://img.example.com/i.png', name: 'a.png' });
+        expect((await fakeStorage(o).upload(imageFile('a.png'), {})).id).toBe('i');
+      }
+      expect(sent).toEqual(['http://localhost:9100/storage/x', 'http://127.0.0.1:9100/storage/x', 'http://[::1]:9100/storage/x', 'http://storage.example.com/storage/x']);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('network failure → network; aborted before / during → aborted', async () => {
     const port = Number(new URL(m.origin).port);
     await m.close();
