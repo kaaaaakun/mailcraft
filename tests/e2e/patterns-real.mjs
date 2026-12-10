@@ -94,7 +94,8 @@ section = 'desktop';
   const n0 = (await rows(p)).length;
   await p.keyboard.press('Enter');
   await p.waitForTimeout(300);
-  check('slash Enter inserts it (one undo step)', (await rows(p)).length >= n0 && /Insert pattern: Call-to-action band/.test(await p.getAttribute('[data-action=undo]', 'aria-label')));
+  const undoLabel = await p.getAttribute("[data-action=undo]", "aria-label");
+  check("slash Enter inserts it (one undo step)", (await rows(p)).length >= n0 && /Insert pattern: Call-to-action band/.test(undoLabel), { undoLabel, n0, n1: (await rows(p)).length });
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }

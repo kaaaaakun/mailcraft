@@ -126,7 +126,7 @@ describe('starter patterns: every pattern and language', () => {
 
 function checkContrast(r: Row, b: Block, mode: 'light' | 'dark') {
   const dark = mode === 'dark';
-  const bg = ((dark && r.dark?.backgroundColor) || r.backgroundColor)!;
+  const bg = ((dark && r.dark?.backgroundColor) || r.backgroundColor);
   let fg: string | undefined;
   let back = bg;
   let large = false;
@@ -262,6 +262,33 @@ describe('patterns in the editor', () => {
     edt.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     expect(ed.getHistory().entries.at(-1)!.label).toBe('Insert pattern: Testimonial');
     expect(JSON.stringify(ed.getDesign())).toContain('Jamie Rivera');
+  });
+
+  it('slash: the highlighted option is the one Enter inserts, also when a pattern outranks a block (results in display order)', async () => {
+    const { defineBlocks } = await import('../src');
+    const { productCard } = await import('../examples/plugins/acme-product-card');
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: starterPatterns, blocks: defineBlocks([productCard]) });
+    const blk = qa('.mc-block').find((b) => b.querySelector('[data-editable]') && b.dataset.type !== 'heading')!;
+    blk.click();
+    await Promise.resolve();
+    const edt = q('.mc-block.selected [data-editable]');
+    edt.innerHTML = '';
+    edt.focus();
+    const r = document.createRange(); r.setStart(edt, 0); r.collapse(true);
+    getSelection()!.removeAllRanges(); getSelection()!.addRange(r);
+    for (const ch of '/cta') {
+      const s = getSelection()!; let rg = s.getRangeAt(0); let node = rg.startContainer; let off = rg.startOffset;
+      if (node.nodeType !== Node.TEXT_NODE) { const tn = document.createTextNode(''); node.insertBefore(tn, node.childNodes[off] ?? null); node = tn; off = 0; }
+      (node as Text).insertData(off, ch);
+      rg = document.createRange(); rg.setStart(node, off + 1); rg.collapse(true); s.removeAllRanges(); s.addRange(rg);
+      edt.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: ch }));
+    }
+    // the first highlighted option is the first one shown
+    expect(q('.mc-ins-opt.on')).toBe(qa('.mc-ins-inline .mc-ins-opt')[0]);
+    for (let i = 0; i < 10 && q('.mc-ins-opt.on').dataset.insItem !== 'pattern:cta-band'; i++) edt.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    expect(q('.mc-ins-opt.on').dataset.insItem).toBe('pattern:cta-band');
+    edt.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(ed.getHistory().entries.at(-1)!.label).toBe('Insert pattern: Call-to-action band');
   });
 
   it('embed SDK: patterns become plain data for the chosen locale and are sanitized on the editor side', () => {

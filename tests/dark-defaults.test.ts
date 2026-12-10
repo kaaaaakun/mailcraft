@@ -11,7 +11,7 @@ import { contrastRatio } from '../src/core/color';
 import { createBlock, createDesign, createRow } from '../src/core/defaults';
 import { renderHtml } from '../src/core/render';
 import { auditDesign } from '../src/core/audit';
-import type { Block, Design } from '../src/core/types';
+import type { Block, BlockType, Design } from '../src/core/types';
 
 interface View { text: string; link: string; bg: string }
 function darkView(html: string, marker: string, dark = true): View {
@@ -123,7 +123,7 @@ describe('dark-mode defaults for uncolored Custom HTML (issue #23)', () => {
 });
 
 describe('dark-mode defaults only where something inherits them (issue #59)', () => {
-  const block = <T extends Block['type']>(type: T, o: Partial<Extract<Block, { type: T }>> = {}) => ({ ...(createBlock(type) as Extract<Block, { type: T }>), ...o });
+  const block = <T extends BlockType>(type: T, o: Partial<Extract<Block, { type: T }>> = {}) => ({ ...(createBlock(type) as Extract<Block, { type: T }>), ...o });
   const rowOf = (blocks: Block[], dark?: string, bg = '') => ({ ...createRow(), backgroundColor: bg, ...(dark ? { dark: { backgroundColor: dark } } : {}), columns: [{ ...createRow().columns[0], blocks }] });
   // prefers-color-scheme rules only (the [data-ogsc] twins mirror them)
   const colorRules = (html: string) => html.match(/(?<!\] )(?:\.mc-dk\d+\{color:[^}]*\}|\.mc-dk\d+ a\{[^}]*\}|\.mc-wrap a\{color:#8ab4f8;\})/g) ?? [];
