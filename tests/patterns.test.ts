@@ -48,7 +48,7 @@ describe('starter patterns: registry', () => {
     const b = getStarterPattern('product-grid')!.create();
     expect(ids(a).some((id) => ids(b).includes(id))).toBe(false);
     expect(JSON.stringify(getStarterPattern('hero')!.create({ locale: 'fr' })).replace(/"id":"[^"]+"/g, '')).toBe(JSON.stringify(getStarterPattern('hero')!.create({ locale: 'en' })).replace(/"id":"[^"]+"/g, ''));
-    expect(JSON.stringify(getStarterPattern('hero')!.create({ locale: 'ja-JP' }))).toContain('ひとつの場所');
+    expect(JSON.stringify(getStarterPattern('hero')!.create({ locale: 'ja-JP' }))).toContain('ぜんぶ、ここに');
   });
 
   it('every documented merge tag is used by a template or a pattern', () => {
@@ -99,7 +99,23 @@ describe('starter patterns: every pattern and language', () => {
 
         // pre-send checks inside an email: nothing
         const issues = auditDesign(d, { subject: p.name[locale] });
-        expect(issues.map((i) => `${i.severity} ${i.code} ${i.path}`)).toEqual([]);
+        // (the product grid's image slots are empty on purpose: the check asks for the product photos until they are set)
+        const slots = p.id === 'product-grid' ? [[2, 0], [2, 1], [3, 0], [3, 1]].map(([r, c]) => `error image-src-missing rows[${r}].columns[${c}].blocks[0]`) : [];
+        expect(issues.map((i) => `${i.severity} ${i.code} ${i.path}`)).toEqual(slots);
+
+        // headings fit one line at 320 px when the column is full width (single-column or stacked rows): CJK text wraps
+        // between any two characters, so a longer headline breaks mid-word (「ひと/つ」) or leaves an orphan (issue #84)
+        if (locale === 'ja') {
+          for (const r of rows) {
+            if (r.ratios.length > 1 && !r.stackOnMobile) continue;
+            for (const c of r.columns) for (const b of c.blocks) {
+              if (b.type !== 'heading') continue;
+              const avail = 320 - r.padding.left - r.padding.right - b.padding.left - b.padding.right;
+              const w = Array.from(b.text).reduce((n, ch) => n + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 1 : 0.6) * b.fontSize, 0);
+              expect(w, `${p.id} heading "${b.text}" at 320 px`).toBeLessThanOrEqual(avail);
+            }
+          }
+        }
 
         // WCAG contrast on the pattern's own backgrounds, light and dark
         for (const mode of ['light', 'dark'] as const) for (const { r, b } of blocksOf(rows)) checkContrast(r, b, mode);
@@ -126,8 +142,10 @@ function checkContrast(r: Row, b: Block, mode: 'light' | 'dark') {
 
 // ---------------------------------------------------------------- in the editor
 import { afterEach, beforeEach, vi } from 'vitest';
-import { createEditor, createSampleDesign, createMemorySectionsAdapter, type EditorInstance, type EditorPattern } from '../src';
+import { createEditor, createI18n, createSampleDesign, createMemorySectionsAdapter, type EditorInstance, type EditorPattern } from '../src';
 import { cleanPatterns } from '../src/editor/patterns';
+import { foldSearch, searchItems, type InserterItem } from '../src/editor/inserter';
+import { editorCommands, scoreCommand } from '../src/editor/command-palette';
 import { patternsToData } from '../src/embed/sdk';
 import { sanitizePatterns } from '../src/embed/backend';
 
@@ -158,13 +176,83 @@ describe('patterns in the editor', () => {
     expect(ed.getDesign().rows.length).toBe(before);
   });
 
-  it('with saved sections too: both groups with headings (Patterns, My sections)', async () => {
+  it('with saved sections too: both groups with headings (My sections first, then Patterns)', async () => {
     const mem = createMemorySectionsAdapter({ initial: [{ id: 's1', name: 'My footer', rows: structuredClone(createSampleDesign('en').rows.slice(0, 1)) }] });
     ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: starterPatterns, sections: mem });
     await tick();
     openPatterns();
-    expect(qa('.mc-ins-group').map((g) => g.textContent)).toEqual(['Patterns', 'My sections']);
-    expect(qa('.mc-ins-opt').map((o) => o.dataset.insItem).at(-1)).toBe('section:s1');
+    expect(qa('.mc-ins-group').map((g) => g.textContent)).toEqual(['My sections', 'Patterns']);
+    expect(qa('.mc-ins-opt').map((o) => o.dataset.insItem)[0]).toBe('section:s1');
+  });
+
+  // issue #84: on equal scores the user's saved section comes before the built-in pattern of the same name
+  it('search tie-break: a saved section named like a pattern comes first (searchItems and the shown list)', async () => {
+    const all = [
+      { id: 'pattern:hero', group: 'patterns', label: 'Hero', keywords: ['hero'] },
+      { id: 'section:h', group: 'sections', label: 'Hero', keywords: ['hero'] },
+    ] as InserterItem[];
+    expect(searchItems(all, 'hero').map((i) => i.id)).toEqual(['section:h', 'pattern:hero']);
+    const mem = createMemorySectionsAdapter({ initial: [{ id: 'h', name: 'Hero', rows: structuredClone(createSampleDesign('en').rows.slice(0, 1)) }] });
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: starterPatterns, sections: mem });
+    await tick();
+    openPatterns();
+    const input = q<HTMLInputElement>('.mc-ins-search input, .mc-ins-pop input');
+    input.value = 'hero';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const ids = qa('.mc-ins-opt').map((o) => o.dataset.insItem);
+    expect(ids.indexOf('section:h')).toBeLessThan(ids.indexOf('pattern:hero'));
+  });
+
+  // PR #100 review M1: a section that only partly matches must not jump ahead of an exact pattern (inserter, slash, palette)
+  it('weak-match section vs exact pattern: "+" search, slash and the palette all put the exact pattern first', async () => {
+    const mem = createMemorySectionsAdapter({ initial: [{ id: 'sh', name: 'Superhero sale', rows: structuredClone(createSampleDesign('en').rows.slice(0, 1)) }] });
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: starterPatterns, sections: mem });
+    await tick();
+    // "+" search
+    openPatterns();
+    const input = q<HTMLInputElement>('.mc-ins-search input, .mc-ins-pop input');
+    input.value = 'hero';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const ids = qa('.mc-ins-opt').map((o) => o.dataset.insItem);
+    expect(ids.indexOf('pattern:hero')).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf('pattern:hero')).toBeLessThan(ids.indexOf('section:sh'));
+    expect(q('.mc-ins-opt.on').dataset.insItem).toBe(ids[0]);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    // slash: see tests/slash.test.ts (same list inline, Enter inserts the exact pattern)
+    // palette (⌘K): "Insert Hero" ranks above "Insert Superhero sale"
+    const cmds = editorCommands(createI18n('en').t, {
+      insertBlock: () => {}, insertRow: () => {}, undo: () => {}, redo: () => {}, canUndo: () => false, canRedo: () => false,
+      openHelp: () => {}, openPreview: () => {}, openPreviewDark: () => {}, copyHtml: async () => true, announce: () => {}, sheetBreakpoint: () => 0,
+      rowItems: () => [{ id: 'section:sh', label: 'Superhero sale', keywords: [], insert: () => {} }, { id: 'pattern:hero', label: 'Hero', keywords: [], insert: () => {} }],
+    });
+    const rank = (id: string) => scoreCommand(cmds.find((c) => c.id === `rows:${id}`)!, foldSearch('hero'));
+    expect(rank('pattern:hero')).toBeGreaterThan(rank('section:sh'));
+  });
+
+  // PR #100 re-review B1 / m2: the arrow keys walk the merged grid as shown (2 columns), the heading names both
+  it('"+" search with sections and patterns mixed: ArrowDown / ArrowUp move by the shown grid; one "Patterns & my sections" heading', async () => {
+    const rows = () => structuredClone(createSampleDesign('en').rows.slice(0, 1));
+    const mem = createMemorySectionsAdapter({ initial: ['Superhero one', 'Superhero two', 'Superhero three', 'Superhero four'].map((name, i) => ({ id: `s${i + 1}`, name, rows: rows() })) });
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: starterPatterns, sections: mem });
+    await tick();
+    openPatterns();
+    const input = q<HTMLInputElement>('.mc-ins-search input, .mc-ins-pop input');
+    input.value = 'hero';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const ids = qa('.mc-ins-opt').map((o) => o.dataset.insItem!);
+    expect(ids.filter((x) => x.startsWith('section:')).length).toBe(4);
+    expect(ids.some((x) => x.startsWith('pattern:'))).toBe(true);
+    expect(qa('.mc-ins-group').map((g) => g.textContent)).toEqual(['Patterns & my sections']);
+    const on = () => q('.mc-ins-opt.on').dataset.insItem!;
+    const press = (key: string) => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    expect(on()).toBe(ids[0]);
+    // down: two items further each time (the grid has two columns), every item in column 0 is reached
+    for (let i = 2; i < ids.length; i += 2) { press('ArrowDown'); expect(on()).toBe(ids[i]); }
+    for (let i = ids.length - 1 - ((ids.length - 1) % 2) - 2; i >= 0; i -= 2) { press('ArrowUp'); expect(on()).toBe(ids[i]); }
+    // column 1 too (every section is reachable)
+    press('ArrowRight');
+    expect(on()).toBe(ids[1]);
+    for (let i = 3; i < ids.length; i += 2) { press('ArrowDown'); expect(on()).toBe(ids[i]); }
   });
 
   it('Japanese UI: Japanese names and copy; search finds patterns by any language and category', () => {
@@ -260,7 +348,7 @@ describe('patterns in the editor', () => {
     const data = patternsToData(starterPatterns, 'ja');
     expect(data).toHaveLength(8);
     expect(data.every((p) => Array.isArray(p.rows) && !('create' in p && p.create))).toBe(true);
-    expect(JSON.stringify(data)).toContain('ひとつの場所');
+    expect(JSON.stringify(data)).toContain('ぜんぶ、ここに');
     expect(() => structuredClone(data)).not.toThrow();
     const clean = sanitizePatterns([...data, { id: 'x', name: { en: 'X', 'bad key!': 'y' }, rows: [] }, 'junk']);
     expect(clean.map((p) => p.id)).toEqual(starterPatterns.map((p) => p.id));
