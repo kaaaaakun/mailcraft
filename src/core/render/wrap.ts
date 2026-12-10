@@ -24,7 +24,7 @@ export const LONG_RUN = 30;
 // million characters (#96); the length is checked in the callback instead
 const WORD_RE = /[^\s\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+/g;
 // bounded: a merge tag is short, and a bounded loop needs no per-character stack whatever the input
-const TAG_RE = /\{\{\{[^{}]{0,500}\}\}\}|\{\{[^{}]{0,500}\}\}|\{%[^{}]{0,500}%\}|\*\|[^|]{0,500}\|\*|%%[^%\s]{0,500}%%/g;
+const TAG_RE = /\{\{\{\{[^{}]{0,500}\}\}\}\}|\{\{\{[^{}]{0,500}\}\}\}|\{\{[^{}]{0,500}\}\}|\{%[^{}]{0,500}%\}|\*\|[^|]{0,500}\|\*|%%[^%\s]{0,500}%%/g;
 const SPAN = (s: string) => (s ? `<span style="word-break:break-all;">${s}</span>` : '');
 const NBSP_RE = /(&nbsp;|&#160;|&#x0*a0;)/i;
 

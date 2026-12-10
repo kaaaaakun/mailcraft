@@ -92,6 +92,7 @@ describe('merge tags are never split', () => {
     `{{ ${long} | default: "there" }}`, `{% if ${long} %}`, `*|IF:${long.toUpperCase()}|*`,
     '{{x"><img src=x onerror=window.__pwned=2>}}',
     `{{{ ${long} }}}`, `{{{${long}}}}`, // Handlebars triple-stash (PR #95 review)
+    `{{{{raw ${long}}}}}`, `{{{{/raw ${long}}}}}`, // Handlebars raw blocks
   ];
   const design = (tag: string) => {
     const e = tag.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

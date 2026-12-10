@@ -11,6 +11,7 @@ import { Emitter } from './emitter.js';
 import { assertDesignInput, MailcraftError } from './errors.js';
 import { createIframeTransport, type Transport } from './host.js';
 import { createPreviewOverlay } from './preview.js';
+import { sanitizeStoredDesign, type SaveState, type SaveStatus } from '../editor/revisions.js';
 import type {
   ExportHtmlOptions, ExportHtmlResult, LoadDesignResult, MailcraftCallbackMap, MailcraftEventMap, MailcraftIframeOptions,
   AuditResult, MailcraftInitOptions, MailcraftInstance, MailcraftSerializableOptions, PreviewDevice,
@@ -79,6 +80,8 @@ export function runImageCallback(fn: MailcraftCallbackMap['image'], file: File):
   });
 }
 
+const SAVE_STATUSES: readonly SaveStatus[] = ['idle', 'pending', 'saving', 'saved', 'error'];
+
 export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   if (!opts || typeof opts !== 'object') throw new TypeError('mailcraft.init: options object required');
   if (opts.displayMode !== undefined && opts.displayMode !== 'email') throw new Error(`mailcraft: displayMode "${String(opts.displayMode)}" is not supported (only "email")`);
@@ -97,13 +100,55 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     if (opts.imageUploader) return opts.imageUploader(file);
     return readAsDataUrl(file);
   };
-  const emit = <K extends keyof MailcraftEventMap>(e: K, d: MailcraftEventMap[K]) => { if (!destroyed) events.emit(e, d); };
+  let saveStatus: SaveStatus = 'idle';
+  let draftPending = false;
+  /** The latest design the frame reported (`design:updated` / `design:loaded`), for the host-side unload save. */
+  let lastDesign: unknown = null;
+  const emit = <K extends keyof MailcraftEventMap>(e: K, d: MailcraftEventMap[K]) => {
+    if (destroyed) return;
+    if (e === 'save:status') {
+      // (from the frame: untrusted shape) only a known status and a finite time are passed on
+      const raw = d as Partial<SaveState>;
+      const status = SAVE_STATUSES.find((x) => x === raw.status);
+      if (!status) return;
+      const s: SaveState = { status, savedAt: typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : null, ...(raw.draftPending === true ? { draftPending: true } : {}) };
+      saveStatus = s.status;
+      draftPending = s.draftPending === true;
+      try { opts.autosave?.onStatus?.(s); } catch { /* host callback */ }
+      events.emit('save:status', s);
+      return;
+    }
+    if (e === 'design:updated' || e === 'design:loaded') lastDesign = (d as { design?: unknown }).design;
+    events.emit(e, d);
+  };
+  // iframe mode: the frame cannot hold the host page's unload, so `warnUnsaved` is handled here, from `save:status`.
+  const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+    if (saveStatus !== 'pending' && saveStatus !== 'saving' && saveStatus !== 'error') return;
+    ev.preventDefault();
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- still required by Safari < 17 and older Chromium to show the prompt
+    ev.returnValue = '';
+  };
+  const warnHere = opts.isolation === 'iframe' && opts.autosave?.warnUnsaved === true && typeof window !== 'undefined';
+  if (warnHere) window.addEventListener('beforeunload', onBeforeUnload);
+  // iframe mode: the frame's own unload save goes over postMessage and may not arrive. The host page saves the latest
+  // design the frame reported (at most `updateDebounceMs` old) itself, synchronously in its own `pagehide`.
+  const onHostPageHide = () => {
+    if (saveStatus !== 'pending' && saveStatus !== 'saving' && saveStatus !== 'error') return;
+    const design = sanitizeStoredDesign(lastDesign);
+    if (!design || !opts.autosave) return;
+    const time = Date.now();
+    try {
+      void Promise.resolve(opts.autosave.save(design, { reason: 'hidden', time, id: `host-${time.toString(36)}`, ...(draftPending ? { draftPending: true } : {}) })).catch(() => { /* page is going away */ });
+    } catch { /* page is going away */ }
+  };
+  const flushHere = opts.isolation === 'iframe' && !!opts.autosave && typeof window !== 'undefined';
+  if (flushHere) window.addEventListener('pagehide', onHostPageHide);
 
   let transport: Transport;
   let iframe: HTMLIFrameElement | null = null;
   let ready: Promise<void>;
   if (opts.isolation === 'iframe') {
-    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections });
+    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections, autosave: opts.autosave, revisions: opts.revisions });
     transport = t;
     iframe = t.iframe;
     ready = t.ready.then((r) => {
@@ -113,7 +158,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if (initial) emit('design:loaded', initial);
     });
   } else {
-    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections, blocks: (opts as { blocks?: BlockRegistry }).blocks });
+    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections, blocks: (opts as { blocks?: BlockRegistry }).blocks, autosave: opts.autosave, revisions: opts.revisions });
     transport = {
       request: async (method, params = {}) => {
         if (destroyed) throw new MailcraftError('destroyed', 'mailcraft: instance destroyed');
@@ -175,6 +220,8 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     getLayout: () => call('getLayout'),
     setMergeTags: (mergeTags, syntax) => call<void>('setMergeTags', { mergeTags, ...(syntax !== undefined ? { syntax } : {}) }),
     openTemplateGallery: () => call<void>('openTemplateGallery'),
+    openRevisions: async () => { await call('openRevisions'); },
+    saveNow: async () => { await call('saveNow'); },
     audit: (o) => call<AuditResult>('audit', { opts: o ? { subject: o.subject, locale: o.locale, disable: o.disable, placeholders: o.placeholders } : {} }),
 
     showPreview: async (arg) => {
@@ -203,6 +250,8 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     destroy: () => {
       if (destroyed) return;
       destroyed = true;
+      if (warnHere) window.removeEventListener('beforeunload', onBeforeUnload);
+      if (flushHere) window.removeEventListener('pagehide', onHostPageHide);
       preview.destroy();
       transport.destroy();
       events.clear();

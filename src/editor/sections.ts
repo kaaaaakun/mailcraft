@@ -73,7 +73,8 @@ const cleanText = (s: string) => s.replace(/[\t\n\r\f\v]/g, ' ').replace(/[\u000
 /** A user-facing name / category: no control or bidi-override characters, collapsed whitespace, capped. */
 export const cleanSectionText = (v: unknown, max: number) => cleanText(str(v, max * 4)).slice(0, max);
 
-function harden(b: Block): void {
+/** Sanitize the HTML of a text / HTML block in place (stored designs from outside are cleaned once, on the way in). */
+export function hardenBlock(b: Block): void {
   if (b.type === 'text') b.html = sanitizeRichText(b.html, 'rich');
   else if (b.type === 'html') b.html = sanitizeRichText(b.html, 'html');
 }
@@ -90,7 +91,7 @@ export function sanitizeSectionRows(rows: unknown): Row[] | null {
   try {
     const out = validateDesign({ version: 1, rows: JSON.parse(json) as unknown[] }).design?.rows;
     if (!out?.length) return null;
-    out.forEach((r) => r.columns.forEach((c) => c.blocks.forEach(harden)));
+    out.forEach((r) => r.columns.forEach((c) => c.blocks.forEach(hardenBlock)));
     return out;
   } catch { return null; }
 }
