@@ -5,6 +5,9 @@ import { EditorStore } from '../src/core/store';
 import { formatLabel, inferLabel } from '../src/editor/history';
 import { createI18n } from '../src/i18n';
 import type { Design } from '../src/core/types';
+import { destroyLiveEditors } from './setup/editor-registry';
+
+afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
 
 const key = (el: Element, k: string, opts: KeyboardEventInit = {}) => {
   const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...opts });
