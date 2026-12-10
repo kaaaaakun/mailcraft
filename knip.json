@@ -37,11 +37,11 @@
     "src/editor/text-edit.ts": [
       "exports"
     ],
-    "src/editor/{bottom-sheet,canvas,checks,focus,gallery,media-library,notices,patterns,preview,sidebar,slash,statusbar,text-toolbar,toolbar}.ts": [
-      "types"
-    ],
     "src/embed/sdk.ts": [
       "duplicates"
+    ],
+    "src/editor/{bottom-sheet,canvas,checks,focus,gallery,media-library,merge-tags,notices,patterns,preview,sidebar,slash,statusbar,text-toolbar,toolbar}.ts": [
+      "types"
     ]
   }
 }

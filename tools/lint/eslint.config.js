@@ -50,6 +50,7 @@ export default tseslint.config(
     files: [
       'src/editor/canvas.ts', // block content = renderBlockContent(): the export renderer (coerces fields, sanitizeRichText)
       'src/editor/text-edit.ts', // sanitizeRichText() output / escaped text into a <template> before insertion
+      'src/editor/merge-tags.ts', // pasteHtml(): HTML already sanitized / escaped by the paste path, into a <template> to add chips
       'src/editor/icons.ts', // static SVG strings from the icon table (no user data) into a <template>
       'src/editor/checks.ts', // static SVG icon markup (size is a number)
       'src/editor/preview.ts', // static SVG icon markup (size is a number)

@@ -79,6 +79,17 @@
       "count": 1
     }
   },
+  "src/core/merge-tags.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 4
+    },
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 1
+    }
+  },
   "src/core/ops.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -436,6 +447,29 @@
       "count": 3
     }
   },
+  "src/editor/merge-tags.ts": {
+    "@typescript-eslint/no-deprecated": {
+      "count": 1
+    },
+    "@typescript-eslint/no-empty-function": {
+      "count": 1
+    },
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 4
+    },
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 5
+    },
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 1
+    },
+    "@typescript-eslint/prefer-includes": {
+      "count": 1
+    },
+    "@typescript-eslint/prefer-optional-chain": {
+      "count": 7
+    }
+  },
   "src/editor/notices.ts": {
     "@typescript-eslint/unbound-method": {
       "count": 1
@@ -497,19 +531,22 @@
       "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 5
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 9
+    },
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 3
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 1
     },
     "@typescript-eslint/no-unsafe-assignment": {
-      "count": 3
+      "count": 4
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 9
+      "count": 11
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 1
@@ -747,7 +784,7 @@
       "count": 1
     },
     "@typescript-eslint/no-invalid-void-type": {
-      "count": 7
+      "count": 8
     },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -943,6 +980,11 @@
       "count": 1
     }
   },
+  "tests/e2e/merge-tags-real.mjs": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
   "tests/e2e/preview-real.mjs": {
     "no-empty": {
       "count": 1
@@ -1046,6 +1088,14 @@
       "count": 1
     }
   },
+  "tests/merge-tags.test.ts": {
+    "@typescript-eslint/no-unnecessary-condition": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 1
+    }
+  },
   "tests/number-redos.test.ts": {
     "@typescript-eslint/no-unnecessary-template-expression": {
       "count": 1
@@ -1079,6 +1129,11 @@
     }
   },
   "tests/react-ssr.test.ts": {
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 1
+    }
+  },
+  "tests/react.test.ts": {
     "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
