@@ -14,7 +14,7 @@
  * recipients only).
  */
 import {
-  checkSendTestRequest, cleanDomains, cleanSubject, maxRecipientsOf, parseRecipients, sendTestErrorCode, SEND_TEST_ERROR_CODES,
+  checkSendTestRequest, cleanDomains, cleanSubject, maxRecipientsOf, parseRecipients, sendTestErrorCode, SEND_TEST_COOLDOWN_MS, SEND_TEST_ERROR_CODES,
   SendTestError, type SendTestErrorCode, type SendTestOptions,
 } from '../editor/send-test.js';
 import type { Peer } from './protocol.js';
@@ -29,6 +29,11 @@ export const sendTestCaps = (o: SendTestOptions | undefined): SendTestCaps | nul
 export function createSendTestHost(o: SendTestOptions) {
   const allowed = cleanDomains(o.allowedRecipients);
   const max = maxRecipientsOf(o);
+  /** Sends in flight by idempotency key: a repeated request (a retry racing the first) joins it instead of sending twice. */
+  const inFlight = new Map<string, Promise<void>>();
+  /** Keys already sent (bounded): a late duplicate is answered "ok" without sending again. */
+  const done: string[] = [];
+  let cooldownUntil = 0;
   async function handle(method: string, p: Record<string, unknown>): Promise<unknown> {
     if (method === 'sendTest:defaults') {
       let to: string[] = [];
@@ -44,8 +49,22 @@ export function createSendTestHost(o: SendTestOptions) {
       try {
         // defense in depth: the frame's origin could be compromised, so recipients, domains and sizes are checked here again
         const req = checkSendTestRequest(p, { allowed, max });
-        await o.send(req);
-        try { o.rememberRecipients?.(req.to); } catch { /* host callback */ }
+        const key = req.idempotencyKey;
+        if (done.includes(key)) return { ok: true };
+        let run = inFlight.get(key);
+        if (!run) {
+          // the same cooldown as the dialog's, here too: a compromised frame cannot loop sends
+          if (Date.now() < cooldownUntil) throw new SendTestError('rate_limited');
+          run = (async () => { await o.send(req); })();
+          inFlight.set(key, run);
+          try {
+            await run;
+            cooldownUntil = Date.now() + SEND_TEST_COOLDOWN_MS;
+            done.push(key);
+            if (done.length > 50) done.shift();
+            try { o.rememberRecipients?.(req.to); } catch { /* host callback */ }
+          } finally { inFlight.delete(key); }
+        } else await run;
         return { ok: true };
       } catch (e) { return { error: sendTestErrorCode(e) }; }
     }

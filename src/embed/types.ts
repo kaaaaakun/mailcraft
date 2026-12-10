@@ -40,6 +40,8 @@ export interface MailcraftSerializableOptions {
   statusBar?: boolean;
   /** Largest image the editor accepts (bytes, default 5 MB, PNG/JPEG/GIF/WebP). In iframe mode the host re-checks it. */
   maxImageBytes?: number;
+  /** Image editing lite (crop / rotate / focal point / width). Default on; `false` hides it; `{ webp: true }` adds WebP output. */
+  imageEditor?: boolean | { webp?: boolean };
   /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */
@@ -213,6 +215,11 @@ export interface MailcraftEventMap {
   'history:changed': { history: EditorHistory };
   /** The autosave state changed (`autosave` option): idle / pending / saving / saved / error, and when it last saved. */
   'save:status': SaveState;
+  /**
+   * A test email went out (`sendTest.send` resolved): recipients, subject, whether merge tags were replaced by samples, and
+   * the idempotency key. Fired in the host page, once per sent email (a duplicate request dropped by the host does not fire).
+   */
+  'test:sent': { to: string[]; subject: string; sampleData: boolean; idempotencyKey: string };
   /** A transport / callback error that could not be returned to a caller (iframe mode). */
   error: { message: string };
 }

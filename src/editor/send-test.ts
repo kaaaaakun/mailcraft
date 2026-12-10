@@ -51,7 +51,7 @@ export function sendTestErrorCode(e: unknown): SendTestErrorCode {
   return (SEND_TEST_ERROR_CODES as readonly string[]).includes(c as string) ? c as SendTestErrorCode : 'failed';
 }
 
-export const SEND_TEST_LIMITS = { recipients: 20, defaultRecipients: 5, address: 254, subject: 250, html: 5_000_000, domains: 50 } as const;
+export const SEND_TEST_LIMITS = { recipients: 20, rawRecipients: 200, defaultRecipients: 5, address: 254, subject: 250, html: 5_000_000, domains: 50 } as const;
 /** After a send, the button waits this long before another send (a double click never sends twice). */
 export const SEND_TEST_COOLDOWN_MS = 10_000;
 
@@ -61,7 +61,9 @@ const ADDR_RE = /^[^\s@"<>(),;:\\[\]\p{Cc}]{1,64}@([a-z0-9](?:[a-z0-9-]{0,61}[a-
 /** One address, normalized (trimmed, domain lower-cased), or null. */
 export function normalizeAddress(v: unknown): string | null {
   if (typeof v !== 'string') return null;
-  const s = v.trim();
+  // invisible / bidi format characters (zero-width space, RLO, …) never belong in an address: dropped, so a pasted
+  // address that looks right is checked as what it looks like
+  const s = v.replace(/\p{Cf}+/gu, '').trim();
   if (!s || s.length > SEND_TEST_LIMITS.address) return null;
   const at = s.lastIndexOf('@');
   if (at <= 0) return null;
@@ -124,8 +126,10 @@ export const newIdempotencyKey = (): string => {
 export function checkSendTestRequest(v: unknown, opts: { allowed: string[]; max: number }): SendTestRequest {
   const r = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
   const rawTo = Array.isArray(r.to) ? r.to : [];
+  // deduplicate first, then count: too many recipients is an error, never a silent cut
+  if (rawTo.length > SEND_TEST_LIMITS.rawRecipients) throw new SendTestError('invalid_recipient');
   const to: string[] = [];
-  for (const x of rawTo.slice(0, SEND_TEST_LIMITS.recipients + 1)) {
+  for (const x of rawTo) {
     const a = normalizeAddress(x);
     if (!a) throw new SendTestError('invalid_recipient');
     if (!to.some((y) => y.toLowerCase() === a.toLowerCase())) to.push(a);

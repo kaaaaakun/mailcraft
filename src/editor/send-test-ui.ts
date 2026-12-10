@@ -1,5 +1,3 @@
-import { renderHtml } from '../core/render.js';
-import { renderPlainText } from '../core/render/plaintext.js';
 import { countAuditIssues, type AuditIssue } from '../core/audit.js';
 import type { EditorCtx } from './context.js';
 import { h } from './dom.js';
@@ -30,14 +28,21 @@ export function createSendTestUi(ctx: EditorCtx, deps: {
   sheetBreakpoint(): number;
   samples(): { html(s: string): string; text(s: string): string } | null;
   audit(): AuditIssue[] | null;
+  /** The email as exported (the editor's own `exportHtml` options: blocks, merge tag syntax, …) and its plain text. */
+  render(): { html: string; text: string };
 }) {
-  const { store, t } = ctx;
+  const { t } = ctx;
   const opts = (): SendTestOptions | undefined => ctx.options.sendTest;
   const root = ctx.dom.root;
   /** The last recipients / subject of this session (memory only: addresses are personal data). */
   let lastTo: string[] | null = null;
   let lastSubject: string | null = null;
   let useSamples = true;
+  /**
+   * The unfinished attempt (same recipients, subject and content): a retry, also after closing and reopening the dialog,
+   * keeps its idempotency key so the host can drop a duplicate. Cleared once sent: a later send is a new email.
+   */
+  let attempt: { key: string; sig: string } | null = null;
   let cooldownUntil = 0;
   let dlg: HTMLElement | null = null;
   let opener: HTMLElement | null = null;
@@ -140,9 +145,6 @@ export function createSendTestUi(ctx: EditorCtx, deps: {
     h('div', { class: 'mc-sec-dfoot' },
       h('button', { type: 'button', class: 'mc-sec-btn', 'data-st': 'cancel', 'on:click': () => { if (!sending) close(); } }, t('stCancel')), sendBtn));
 
-    /** Kept across retries of the same attempt (same recipients, subject and content) so the host can drop duplicates. */
-    let attempt: { key: string; sig: string } | null = null;
-
     async function submit() {
       if (sending || Date.now() < cooldownUntil) return;
       const o2 = opts();
@@ -165,8 +167,7 @@ export function createSendTestUi(ctx: EditorCtx, deps: {
 
       const sampleData = !!samples && !!samplesBox?.checked;
       useSamples = samplesBox ? samplesBox.checked : useSamples;
-      let html = renderHtml(store.design);
-      let text = renderPlainText(store.design);
+      let { html, text } = deps.render();
       if (sampleData) { html = samples.html(html); text = samples.text(text); }
       const sig = JSON.stringify([parsed.valid, subj, sampleData, html, text]);
       if (attempt?.sig !== sig) attempt = { key: newIdempotencyKey(), sig };

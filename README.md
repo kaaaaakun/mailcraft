@@ -682,6 +682,41 @@ The answer is validated like any input (`src` must be http(s), root-relative, a 
 
 ![Media Library](docs/images/media/01-desktop-selected.png)
 
+### Image editing lite
+
+**Edit image** (in the image properties, and on the selected asset in the Media Library) opens a dialog that works in
+the browser, with no server and no extra dependency:
+
+- **Crop:** free, or the presets 1:1, 16:9, 4:3 and 3:2. You can drag the box or its corners with the mouse or by touch.
+  The handles are 44 px targets. From the keyboard, arrow keys move the box or the focused corner (Shift moves 10 %).
+- **Rotate** 90° left or right. The EXIF orientation of the photo is applied first.
+- **Focal point** (optional): the presets keep this point in the picture.
+- **Display width** and **2× pixels** for sharp images on high-resolution screens. The output is never upscaled.
+- **Format:** JPEG or PNG. PNG stays PNG, which keeps transparency. WebP is offered only with `imageEditor: { webp: true }`,
+  because Outlook desktop does not show WebP.
+
+**Apply** encodes the result with a canvas and uploads it as a **new** image, through `media` (a new asset), then
+`imageUploader`, else as a data URL. The original is never changed. If the file is over `maxImageBytes`, the editor
+first lowers the JPEG / WebP quality, then makes the image smaller. If it still does not fit, it says so and changes
+nothing. Changing `src`, `assetId` and the width is **one** undo step ("Edit image"). Only images the browser may read
+can be edited: your storage must send `Access-Control-Allow-Origin` for `GET`. Otherwise the dialog explains this and
+suggests uploading the file again. Images whose URL contains a merge tag cannot be edited. Pass `imageEditor: false` to
+hide the feature.
+
+While it saves, **Cancel**, **Escape**, **×** and the backdrop still work: they stop the save (`media.upload` gets an
+aborted `signal`; a slow `imageUploader` is no longer waited for) and nothing changes. If the host replaces the design
+(`loadDesign`) during the upload, the result is not applied and a notice says so. Sources larger than 40 MB or 40 million
+pixels are refused: the size is checked from `Content-Length` and while downloading, the pixel size from the file header
+(PNG / GIF / JPEG / WebP) before anything is decoded.
+
+```ts
+createEditor(el, { media, imageEditor: { webp: true } }); // default: on, JPEG / PNG only
+```
+
+| Crop (keyboard / mouse) | 390 px, touch, Japanese | Rotated, in `isolation: 'iframe'` |
+| --- | --- | --- |
+| ![Edit image: 1:1 crop](docs/images/media/10-image-edit-crop.png) | ![Edit image at 390 px](docs/images/media/12-image-edit-390-ja.png) | ![Edit image, rotated](docs/images/media/13-image-edit-iframe-rotated.png) |
+
 ## Saved sections
 
 Pass a `sections` adapter and users can keep their own building blocks, WordPress "patterns" style: select a row, choose **Save as section…** in its properties, give it a name (and optionally a category) and tick any other rows to include. Saved sections show up under **My sections** in the inserter's Patterns tab (and in its search), in the Rows palette (click to insert after the selection, rename, delete with a confirmation) and in the slash menu (`/footer`). Inserting makes fresh copies with new ids, as **one** undo step ("Insert section: Footer"); later edits never change the saved section. Thumbnails are the section's exported HTML in `sandbox=""` iframes (inert, built near the viewport, at most 24 live). Without `sections` the feature is hidden.
@@ -791,9 +826,11 @@ createEditor(el, {
   - The editor keeps the last list **in memory only** for the session, because addresses are personal data. Hosts that want to remember them use `defaultRecipients` / `rememberRecipients` with their own per-user storage.
 - **Sample data:** **Use sample data** is on by default. Merge tags are replaced by their sample values (`mergeTags`), so the test reads like a real email. Turn it off to see the raw tags.
 - **Checks:** the pre-send checklist runs first. Warnings are shown but don't stop the send. When there are errors, **Send** asks once for confirmation.
-- **No double sends:** after a send, the button waits 10 s. `idempotencyKey` is the same for a retry of the same attempt, so your server can drop duplicates.
+- **No double sends:** after a send, the button waits 10 s. `idempotencyKey` is the same for a retry of the same attempt (also after closing and reopening the dialog, until it is sent), so your server can drop duplicates.
+- **The email is the export:** the HTML and the plain text come from the same options as `exportHtml()` (custom blocks, merge tag syntax), with merge tags replaced by samples when that is on.
+- **Too many recipients** (after removing duplicates) is an error, never a silent cut. Invisible / bidi format characters are removed from addresses.
 - **Errors:** throw `new SendTestError('rate_limited')` (`invalid_recipient`, `not_allowed`, `too_large`, `unauthorized`, `forbidden`, `rate_limited`, `network`, `failed`) for a translated message. Server messages are never shown.
-- **Other APIs:** `editor.openSendTest()` opens the dialog (also on the React ref and the embed SDK). The React `sendTest` prop always calls the latest functions.
+- **Other APIs:** `editor.openSendTest()` opens the dialog (also on the React ref and the embed SDK). The React `sendTest` prop always calls the latest functions. The embed SDK fires `test:sent` (`{ to, subject, sampleData, idempotencyKey }`) once per email sent.
 - **Iframe mode:** with `isolation: 'iframe'`, `send` stays in the host page, and recipients and sizes are checked again there ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.8).
 
 ![Send test dialog](docs/images/send-test/01-dialog.png)

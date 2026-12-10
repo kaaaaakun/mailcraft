@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEditor, createSampleDesign, SendTestError, type EditorInstance, type SendTestOptions, type SendTestRequest } from '../src';
+import { createEditor, createSampleDesign, defineBlocks, renderPlainText, SendTestError, type EditorInstance, type SendTestOptions, type SendTestRequest } from '../src';
 import {
   checkSendTestRequest, cleanDomains, cleanSubject, disallowedRecipients, maxRecipientsOf, normalizeAddress, parseRecipients, SEND_TEST_COOLDOWN_MS,
 } from '../src/editor/send-test';
 import { createSendTestHost, createSendTestProxy, sendTestCaps, SEND_TEST_HOST_METHODS } from '../src/embed/send-test-proxy';
 import { HOST_METHODS } from '../src/embed/frame';
 import { destroyLiveEditors } from './setup/editor-registry';
+import { productCard } from '../examples/plugins/acme-product-card';
 
 afterEach(destroyLiveEditors);
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -34,6 +35,16 @@ describe('send test: addresses, domains, request check', () => {
     expect(cleanSubject(' Hi\n‮there\u0000 ')).toBe('Hi there');
     expect(cleanSubject('x'.repeat(999))).toHaveLength(250);
     expect([maxRecipientsOf(undefined), maxRecipientsOf({ maxRecipients: 0 }), maxRecipientsOf({ maxRecipients: 99 }), maxRecipientsOf({ maxRecipients: 3.7 })]).toEqual([5, 1, 20, 3]);
+  });
+
+  it('recipients: duplicates are dropped before counting, too many is an error (never cut), invisible characters removed (m2, nit)', () => {
+    const base = { subject: 'S', html: '<p>x</p>', text: 'x', idempotencyKey: 'abcdefgh1' };
+    expect(checkSendTestRequest({ ...base, to: Array(25).fill('a@example.com') }, { allowed: [], max: 20 }).to).toEqual(['a@example.com']);
+    const many = Array.from({ length: 21 }, (_, i) => `u${i}@example.com`);
+    expect(() => checkSendTestRequest({ ...base, to: many }, { allowed: [], max: 20 })).toThrow();
+    expect(() => checkSendTestRequest({ ...base, to: Array(201).fill('a@example.com') }, { allowed: [], max: 20 })).toThrow();
+    expect(normalizeAddress('a\u200b@example.com')).toBe('a@example.com');
+    expect(normalizeAddress('\u202eab@example.com')).toBe('ab@example.com');
   });
 
   it('checkSendTestRequest: recipients, domains, cap, sizes; a bad idempotency key is replaced', () => {
@@ -190,6 +201,77 @@ describe('send test dialog', () => {
 
 // ---------------------------------------------------------------- embed proxy
 describe('send test over postMessage', () => {
+  it('the test email is the export: custom (plugin) blocks included, same options as exportHtml (review M1)', async () => {
+    const blocks = defineBlocks([productCard]);
+    const { sent } = mount({}, { blocks });
+    const design = { ...createSampleDesign('en'), rows: [{ id: 'r', columns: [{ id: 'c', blocks: [{ id: 'b', type: 'acme/product-card', attrs: { name: 'Wool hat', price: '$20' } }] }] }] };
+    ed.loadDesign(design as never);
+    await openDialog();
+    fill('a@example.com', 'S');
+    const box = el.querySelector<HTMLInputElement>('[data-st="samples"]');
+    if (box) box.checked = false;
+    await submit();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].html).toBe(ed.exportHtml());
+    expect(sent[0].html).toContain('Wool hat');
+    expect(sent[0].text).toBe(renderPlainText(ed.getDesign(), { blocks }));
+    expect(sent[0].text).toContain('Wool hat');
+  });
+
+  it('a failed attempt keeps its key across closing and reopening the dialog; a new send after success gets a new one (m3)', async () => {
+    let fail = true;
+    const keys: string[] = [];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mount({ send: async (r) => { keys.push(r.idempotencyKey); if (fail) throw new SendTestError('network'); } });
+      await openDialog();
+      fill('a@example.com', 'S');
+      await submit();
+      q('[data-st="cancel"]').click();
+      await openDialog();
+      fill('a@example.com', 'S');
+      fail = false;
+      await submit();
+      expect(keys[1]).toBe(keys[0]);
+      vi.advanceTimersByTime(SEND_TEST_COOLDOWN_MS + 10);
+      await submit();
+      expect(keys).toHaveLength(3);
+      expect(keys[2]).not.toBe(keys[0]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('host: a duplicate in flight joins the first send; a sent key answers ok without sending; cooldown between emails (m1)', async () => {
+    let release!: () => void;
+    const send = vi.fn(() => new Promise<void>((res) => { release = res; }));
+    const host = createSendTestHost({ send });
+    const req = { to: ['a@example.com'], subject: 'S', html: '<p>x</p>', text: 'x', sampleData: false, idempotencyKey: 'abcdefgh1' };
+    const a = host.handle('sendTest:send', structuredClone(req));
+    const b = host.handle('sendTest:send', structuredClone(req));
+    await tick();
+    release();
+    expect(await a).toEqual({ ok: true });
+    expect(await b).toEqual({ ok: true });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await host.handle('sendTest:send', structuredClone(req))).toEqual({ ok: true }); // late duplicate
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await host.handle('sendTest:send', { ...req, idempotencyKey: 'abcdefgh2' })).toEqual({ error: 'rate_limited' });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('inline SDK fires test:sent once per sent email', async () => {
+    const { createMailcraft } = await import('../src');
+    const mc = createMailcraft({ container: el, design: createSampleDesign('en'), locale: 'en', sendTest: { send: () => {} } });
+    await mc.ready;
+    const seen: unknown[] = [];
+    mc.on('test:sent', (d) => seen.push(d));
+    await mc.openSendTest();
+    await flush();
+    fill('a@example.com', 'Hello');
+    await submit();
+    expect(seen).toEqual([expect.objectContaining({ to: ['a@example.com'], subject: 'Hello' })]);
+    mc.destroy();
+  });
+
   it('allow-listed; defaults from the host; the host re-checks recipients / domains and remembers', async () => {
     for (const m of SEND_TEST_HOST_METHODS) expect(HOST_METHODS as readonly string[]).toContain(m);
     const sent: SendTestRequest[] = [];

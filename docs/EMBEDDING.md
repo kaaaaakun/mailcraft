@@ -180,6 +180,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `templates` | `EditorTemplate[]` | テンプレートギャラリーに出すテンプレート(`mailcraft/templates` の `starterTemplates` や独自のもの。README「Template gallery」)。指定すると空のキャンバスに「テンプレートから始める」が出る。**SDK 側で純粋なデータに変換してから渡す**(`create()` はここで `locale` を渡して 1 回だけ呼ぶ。関数は postMessage を越えられないため)。エディタ側は `id` / `name` / `description` / `category` / `tags`(文字列、長さ上限あり)と、`validateDesign` を通したデザインだけを受け取る(最大 200 件)。**データ化は初期化時の 1 回だけ**なので、あとで `setLocale` してもテンプレートの文面(`create({ locale })` で作った本文)は切り替わらない(名前・説明が `{ en, ja }` なら表示は切り替わる) |
 | `patterns` | `EditorPattern[]` | インサーターの「パターン」タブとスラッシュに出すパターン(`mailcraft/templates` の `starterPatterns` や独自のもの。README「Patterns」)。`templates` と同じく **SDK 側で純粋なデータに変換**(`create({ locale })` を 1 回だけ呼んで行にする)。エディタ側は `id` / `name` / `description` / `category` / `tags` と、検証・無害化した行だけを受け取る(最大 200 件)。React では `patterns` プロパティ(id が変わると作り直し) |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
+| `imageEditor` | `boolean \| { webp?: boolean }` | 画像の簡易編集(切り抜き・回転・注目点・表示幅と 2 倍画素。README「Image editing lite」)。既定はオン、`false` で隠す。`{ webp: true }` で出力形式に WebP を加える(既定は JPEG / PNG のみ)。編集はエディタ側(iframe モードではフレーム内)の canvas で行い、結果は通常のアップロード経路(`media` → `imageUploader` → data URL)で新しい画像として保存する。元画像のサーバーが CORS で読み取りを許可していないと編集できない |
 | `media` | `MediaAdapter` | メディアライブラリ(§3.5)。指定するとアップロードもこれを通る(`imageUploader` / `registerCallback('image')` より優先)。iframe モードでもアダプタは **ホスト側** で動く |
 | `displayMode` | `'email'` | Unlayer 互換。`'email'` 以外はエラー |
 | `projectId` | | Unlayer 互換。受け取って無視(アカウント不要) |
@@ -235,6 +236,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `layout:changed` | `{ layout }` | ペイン配置(wide / compact / stacked)の切替時 |
 | `history:changed` | `{ history }` | undo 履歴の変化時(新しい手順・undo・redo・移動・読み込み)。`history` は `getHistory()` と同じ形。連続入力でまとめられた変更では発火しない |
 | `save:status` | `{ status, savedAt }` | 自動保存の状態の変化(`autosave` 指定時)。`status` は `idle` / `pending` / `saving` / `saved` / `error` |
+| `test:sent` | `{ to, subject, sampleData, idempotencyKey }` | テストメールを 1 通送ったとき(`sendTest.send` の完了後)。ホストが捨てた重複要求では発火しない |
 | `error` | `{ message }` | 起動失敗・不正メッセージの破棄など、呼び出し元に返せないエラー |
 
 `design:updated` の `type`(Unlayer と同じ名前)。デバウンス中に複数の変更があった場合は、上の行ほど優先して 1 つを報告します。
@@ -452,7 +454,7 @@ send(req)                       ── sendTest:send ──▶ checkSendTestRequ
 | 許可リスト | Frame → Host: `sendTest:defaults` `sendTest:send`。`sendTest` が無ければエラー応答 |
 | 能力 | `init` で `{ allowedRecipients, maxRecipients }` だけを通知(ヒント表示と早めのチェック用) |
 | ホストでの再チェック | 宛先の形式・許可ドメイン・件数(既定 5、最大 20)・件名 250 文字・HTML 5 MB。フレームが乗っ取られても、許可された宛先にしか送れない |
-| 重複 | `idempotencyKey` は同じ試行の再送で同じ値。サーバー側で重複を捨てられる |
+| 重複 | `idempotencyKey` は同じ試行の再送で同じ値(ダイアログを閉じて開き直しても、送れるまで同じ)。ホスト側でも、送信中の同じキーは 1 回にまとめ、送信済みのキーは送らずに成功を返す。別のメールは 10 秒あけないと送れない(`rate_limited`) |
 
 ## 4. postMessage プロトコル(iframe モード)
 

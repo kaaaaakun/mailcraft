@@ -193,6 +193,8 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     layout: options.layout,
     ...(statusBarOff(options.statusBar) ? { statusBar: false } : {}),
     ...(typeof options.maxImageBytes === 'number' ? { maxImageBytes: options.maxImageBytes } : {}),
+    // over postMessage: only the documented shapes
+    ...(options.imageEditor === false ? { imageEditor: false } : typeof options.imageEditor === 'object' ? { imageEditor: { webp: options.imageEditor.webp === true } } : {}),
     ...(options.mergeTags !== undefined ? { mergeTags: options.mergeTags } : {}),
     ...(options.mergeTagSyntax !== undefined ? { mergeTagSyntax: options.mergeTagSyntax } : {}),
     ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
