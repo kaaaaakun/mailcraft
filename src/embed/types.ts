@@ -85,7 +85,7 @@ export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
   sections?: SectionsAdapter;
   /**
    * Autosave + draft recovery (see `AutosaveOptions`): `save` is called after a quiet time, when the page is hidden and on
-   * `saveNow()`; `recover` offers a newer stored draft on start. The functions run in the host page; with
+   * `saveNow()`; `recover` offers the stored draft on start when it differs from the canvas. The functions run in the host page; with
    * `isolation: 'iframe'` the frame reaches them over allow-listed `autosave:*` requests and every design is validated and
    * sanitized again on the host. `onStatus` also follows the `save:status` event. `warnUnsaved` asks before leaving the
    * host page while a change is not saved.

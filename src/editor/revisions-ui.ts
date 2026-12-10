@@ -77,8 +77,9 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
   }
   function status(): HTMLElement | null {
     if (!deps.autosave.enabled) return null;
-    // role=status: "Saving… / Saved" is announced politely; the element is kept across status bar re-renders
-    statusEl ??= h('div', { class: 'mc-save', role: 'status' });
+    // No live role: "Saving… / Saved" after every pause would be chatty for screen readers. Failures and the recovery
+    // from one are announced (setState). The element is kept across status bar re-renders.
+    statusEl ??= h('div', { class: 'mc-save' });
     renderStatus();
     return statusEl;
   }
@@ -87,23 +88,43 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
     saveState = s;
     renderStatus();
     if (s.status === 'error' && was !== 'error') deps.announce(t('rvSaveFailed'));
+    else if (s.status === 'saved' && was === 'error' && s.savedAt) deps.announce(t('rvSavedAt', { time: fmt(s.savedAt, false) }));
   }
 
   // ---------------------------------------------------------------- draft recovery (banner)
   let banner: HTMLElement | null = null;
   let recoverGen = 0;
-  async function recover() {
-    const opts = ctx.options.autosave;
+  /** The recovered draft while the user has not decided (Restore / Discard). Idle autosaves are held meanwhile. */
+  let pending: { design: Design; savedAt: number | null } | null = null;
+  /**
+   * Ask the host for its stored draft (once, at start). Idle autosaves wait until it answered and, if there is a draft
+   * that differs from the canvas, until the user chose Restore or Discard: the next autosave would overwrite it. Page
+   * hide, `saveNow()` and destroy still save (marked `draftPending`), so no edit is lost meanwhile.
+   */
+  async function recover(opts = ctx.options.autosave) {
     if (!opts?.recover) return;
     const my = ++recoverGen;
-    const startJson = JSON.stringify(store.design);
-    let got: ReturnType<typeof sanitizeDraftResult>;
-    try { got = sanitizeDraftResult(await opts.recover()); } catch { return; }
-    if (my !== recoverGen || !got) return;
-    // nothing to offer when the draft is what is on the canvas, or the user already changed the design
-    // (compared after the same cleaning, so sanitizer normalization alone never looks like a difference)
-    if (JSON.stringify(got.design) === JSON.stringify(sanitizeStoredDesign(store.design)) || JSON.stringify(store.design) !== startJson) return;
-    showBanner(got.design, got.savedAt);
+    deps.autosave.hold(true);
+    let got: ReturnType<typeof sanitizeDraftResult> = null;
+    try { got = sanitizeDraftResult(await opts.recover()); } catch { /* no draft */ }
+    if (my !== recoverGen) return;
+    pending = got;
+    evaluate();
+  }
+  /**
+   * Offer the pending draft if it differs from the canvas (after the same cleaning, so sanitizer normalization alone never
+   * looks like a difference); a draft equal to the canvas needs no decision. Also after `loadDesign` (hosts that load
+   * their copy once the editor is ready), and whether or not the user already edited (Restore is one undo step).
+   */
+  function evaluate() {
+    if (!pending) { deps.autosave.hold(false); return; }
+    if (JSON.stringify(pending.design) === JSON.stringify(sanitizeStoredDesign(store.design))) {
+      pending = null;
+      removeBanner();
+      deps.autosave.hold(false);
+      return;
+    }
+    if (!banner) showBanner(pending.design, pending.savedAt);
   }
   function showBanner(design: Design, savedAt: number | null) {
     removeBanner();
@@ -126,13 +147,18 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
   function restoreDraft(design: Design) {
     replaceDesign(design, t('histRestoreDraft'));
     deps.autosave.markSaved(); // it is the stored draft
+    pending = null;
+    deps.autosave.hold(false);
     removeBanner();
     deps.announce(t('rvDraftRestored', { undo: isMacLike() ? '⌘Z' : 'Ctrl+Z' }));
   }
   async function discard() {
+    pending = null;
     removeBanner();
     deps.announce(t('rvDraftDiscarded'));
+    // first let the host drop its draft, then release the held autosave (it may write the draft slot again)
     try { await ctx.options.autosave?.discard?.(); } catch { /* host problem: nothing to undo */ }
+    deps.autosave.hold(false);
   }
 
   // ---------------------------------------------------------------- versions dialog
@@ -153,6 +179,18 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
   let loadAbort: AbortController | null = null;
   let gen = 0;
   const designs = new Map<string, Design | 'loading' | { error: string }>();
+  /** Keep at most this many loaded versions (whole designs, up to 5 MB each); the least recently shown go first. */
+  const MAX_CACHED = 10;
+  function cacheDesign(id: string, d: Design) {
+    designs.delete(id);
+    designs.set(id, d); // (Map order = recency)
+    let n = 0;
+    for (const v of designs.values()) if (typeof v === 'object' && !('error' in v)) n++;
+    for (const [k, v] of designs) {
+      if (n <= MAX_CACHED) break;
+      if (k !== selected && typeof v === 'object' && !('error' in v)) { designs.delete(k); n--; }
+    }
+  }
   let listEl!: HTMLElement, paneEl!: HTMLElement, toolsEl!: HTMLElement;
   let ro: ResizeObserver | null = null;
 
@@ -188,7 +226,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
 
   async function designFor(id: string): Promise<Design | null> {
     const have = designs.get(id);
-    if (have && have !== 'loading' && !('error' in have)) return have;
+    if (have && have !== 'loading' && !('error' in have)) { cacheDesign(id, have); return have; }
     const a = adapter();
     if (!a) return null;
     loadAbort?.abort();
@@ -199,7 +237,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
       const r = await a.load(id, { signal: ac.signal });
       const d = sanitizeStoredDesign((r as { design?: unknown } | null)?.design);
       if (!d) throw new RevisionError('invalid');
-      designs.set(id, d);
+      cacheDesign(id, d);
       return d;
     } catch (e) {
       if (ac.signal.aborted) { designs.delete(id); return null; }
@@ -261,7 +299,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
       if (!m) throw new RevisionError('failed');
       gen++; listAbort?.abort(); // a list answer started before this save is outdated
       items = [m, ...items.filter((x) => x.id !== m.id)];
-      designs.set(m.id, structuredClone(store.design));
+      cacheDesign(m.id, structuredClone(store.design));
       selected = m.id;
       listStatus = 'ready';
       naming = false;
@@ -501,6 +539,8 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
     status,
     setState,
     recover,
+    /** `loadDesign` replaced the design: a pending draft is compared again (and offered if it differs). */
+    onLoaded: () => { if (pending) evaluate(); },
     /** Locale change: re-render the status, banner text stays (it names a time), rebuild an open dialog. */
     refresh() {
       renderStatus();

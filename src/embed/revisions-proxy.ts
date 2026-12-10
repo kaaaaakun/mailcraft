@@ -4,7 +4,7 @@
  * allow-listed requests.
  *
  *   frame (editor)                                   host page
- *   autosave.save(design, meta) ── req autosave:save {design, reason, time} ─▶ sanitizeStoredDesign ─▶ autosave.save
+ *   autosave.save(design, meta) ── req autosave:save {design, reason, time, id, draftPending} ─▶ sanitizeStoredDesign ─▶ autosave.save
  *   autosave.recover()          ── req autosave:recover ────────────────────▶ autosave.recover ─▶ sanitizeDraftResult
  *   autosave.discard()          ── req autosave:discard ────────────────────▶ autosave.discard
  *   revisions.list / load       ── req revisions:list {opId} / revisions:load {opId, id} ─▶ adapter (with an AbortSignal)
@@ -31,6 +31,8 @@ export interface AutosaveCaps { recover: boolean; discard: boolean; debounceMs?:
 export interface RevisionsCaps { save: boolean; delete: boolean }
 
 const OP_RE = /^[A-Za-z0-9_-]{1,64}$/;
+/** `autosave:save` waits this long for the host (10 min) instead of the usual request timeout. */
+export const AUTOSAVE_TIMEOUT_MS = 600_000;
 const REASONS: readonly AutosaveReason[] = ['idle', 'hidden', 'manual'];
 const fail = (e: unknown) => ({ error: revisionErrorCode(e) });
 const idOf = (v: unknown) => (typeof v === 'string' && v.length <= REVISION_LIMITS.id && v.trim() ? v : undefined);
@@ -58,7 +60,8 @@ export function createRevisionsHost(autosave: AutosaveOptions | undefined, adapt
         if (!design) return { error: 'invalid' };
         const reason = REASONS.find((r) => r === p.reason) ?? 'idle';
         const time = typeof p.time === 'number' && Number.isFinite(p.time) ? p.time : Date.now();
-        try { await autosave.save(design, { reason, time }); return { ok: true }; } catch (e) { return fail(e); }
+        const id = typeof p.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(p.id) ? p.id : `h-${time.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        try { await autosave.save(design, { reason, time, id, ...(p.draftPending === true ? { draftPending: true } : {}) }); return { ok: true }; } catch (e) { return fail(e); }
       }
       if (method === 'autosave:recover') {
         if (!autosave.recover) return { draft: null };
@@ -101,13 +104,13 @@ export function createRevisionsHost(autosave: AutosaveOptions | undefined, adapt
 const codeOf = (v: unknown): RevisionErrorCode => ((REVISION_ERROR_CODES as readonly string[]).includes(v as string) ? (v as RevisionErrorCode) : 'failed');
 
 function caller(peer: Pick<Peer, 'request'>) {
-  return async function call(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  return async function call(method: string, params: Record<string, unknown>, signal?: AbortSignal, timeoutMs?: number): Promise<Record<string, unknown>> {
     if (signal?.aborted) throw new RevisionError('aborted');
     const opId = randomId().slice(0, 32);
     const onAbort = () => { peer.request('revisions:abort', { opId }).catch(() => { /* host gone */ }); };
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      const r = await peer.request<Record<string, unknown> | null>(method, { ...params, opId });
+      const r = await peer.request<Record<string, unknown> | null>(method, { ...params, opId }, timeoutMs);
       if (signal?.aborted) throw new RevisionError('aborted');
       if (!r || typeof r !== 'object') throw new RevisionError('failed');
       if ('error' in r) throw new RevisionError(codeOf(r.error));
@@ -124,7 +127,9 @@ function caller(peer: Pick<Peer, 'request'>) {
 export function createAutosaveProxy(peer: Pick<Peer, 'request'>, caps: AutosaveCaps, onStatus?: AutosaveOptions['onStatus']): AutosaveOptions {
   const call = caller(peer);
   return {
-    save: async (design: Design, meta) => { await call('autosave:save', { design, reason: meta.reason, time: meta.time }); },
+    // A host save may be slow (a big design, a slow API): not bound by the usual request timeout. A retry after a failure
+    // carries the same `id` (AutosaveMeta.id), so the host can drop a duplicate.
+    save: async (design: Design, meta) => { await call('autosave:save', { design, reason: meta.reason, time: meta.time, id: meta.id, draftPending: meta.draftPending === true }, undefined, AUTOSAVE_TIMEOUT_MS); },
     ...(caps.recover ? {
       recover: async () => {
         const d = sanitizeDraftResult((await call('autosave:recover', {})).draft);

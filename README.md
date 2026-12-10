@@ -637,7 +637,12 @@ Saves follow a few rules:
 - The status bar shows *Unsaved changes* / *Saving…* / *Saved 10:42*, or *Not saved* with **Retry**. `onStatus` and `getSaveState()` report the same states, e.g. when `statusBar: false`.
 - `warnUnsaved: true` makes the browser ask before the page is left while a change is not saved.
 
-**Draft recovery.** With `recover()`, the editor asks for a stored draft on start. If it differs from the opened design (and the user has not started editing), a banner above the canvas offers **Restore** (one undo step, "Restore draft") or **Discard** (calls `discard()`).
+**Draft recovery.** With `recover()`, the editor asks for the stored draft on start. If it differs from the canvas, a banner above the canvas offers **Restore** (one undo step, "Restore draft") or **Discard** (calls `discard()`).
+- The comparison is by content, not by clock.
+- It runs again after a later `loadDesign`, so hosts that load their copy once the editor is ready still get the offer.
+- Until the user decides, idle saves wait so the draft is not overwritten. Page hide, `saveNow()` and `destroy()` still save, with `meta.draftPending: true`: store that design without touching the draft.
+- `destroy()` saves a pending change once more (fire-and-forget), so an unmount or route change loses nothing.
+- `meta.id` is the same for a retry of the same content, so your server can drop duplicates.
 
 **`revisions`**: named, restorable versions. The History popover gets a **Versions…** entry, and `openRevisions()` opens the same dialog. The dialog:
 - lists versions, newest first;
@@ -670,7 +675,7 @@ createEditor(el, { autosave, revisions }); // createMemoryRevisionsAdapter({ ini
   - Labels and authors are plain text, with control / bidi characters removed, rendered with `textContent`.
   - `REVISION_LIMITS` caps a list at 200 versions, a label at 120 characters, an author at 80 and an id at 200.
 - Throw `new RevisionError(code)` (`too_large`, `invalid`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) to get a translated message; server messages are never shown.
-- React: `autosave` / `revisions` props (always the latest functions; adding / removing optional methods, `debounceMs` or `warnUnsaved` recreates the editor with the design kept), plus `saveNow()` / `openRevisions()` on the ref.
+- React: `autosave` / `revisions` props (always the latest functions; adding / removing optional methods, `debounceMs` or `warnUnsaved` recreates the editor with the design kept — the old editor saves a pending change, and only the first editor calls `recover()`), plus `saveNow()` / `openRevisions()` on the ref.
 - Embed SDK: the same options, `saveNow()` / `openRevisions()` and the `save:status` event. With `isolation: 'iframe'` the hooks stay in the host page and the frame reaches them over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.7).
 - The demo keeps the draft, the saved design and up to 20 versions in `localStorage` (`demo/revisions-local.ts`, `?autosave=0` turns it off).
 

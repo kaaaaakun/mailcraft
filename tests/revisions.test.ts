@@ -61,9 +61,9 @@ describe('autosave controller', () => {
 
   function setup(o: Partial<AutosaveOptions> = {}) {
     const store = new EditorStore(sample());
-    const saved: { design: Design; reason: string }[] = [];
+    const saved: { design: Design; reason: string; id: string; draftPending?: boolean }[] = [];
     const states: SaveState[] = [];
-    const opts: AutosaveOptions = { save: (d, m) => { saved.push({ design: d, reason: m.reason }); }, ...o };
+    const opts: AutosaveOptions = { save: (d, m) => { saved.push({ design: d, reason: m.reason, id: m.id, draftPending: m.draftPending }); }, ...o };
     const a = createAutosave(store, opts, (s) => states.push(s));
     const edit = (s: string) => store.change((d) => { d.body.preheader = s; });
     return { store, saved, states, a, edit };
@@ -118,16 +118,70 @@ describe('autosave controller', () => {
     expect(reasons).toEqual(['idle', 'manual', 'manual']);
   });
 
-  it('markSaved (loadDesign) does not save the loaded design; destroy stops everything', async () => {
+  it('markSaved (loadDesign) does not save the loaded design; destroy saves a pending change once (review of #92: M1)', async () => {
     const { store, saved, a, edit } = setup({ debounceMs: 200 });
     store.replace(withText(sample(), 'loaded'));
     a.markSaved();
     vi.advanceTimersByTime(1000);
     expect(saved).toHaveLength(0);
     edit('z');
-    a.destroy();
+    a.destroy(); // an unmount / route change before the quiet time
+    expect(saved.map((x) => [x.reason, x.design.body.preheader])).toEqual([['hidden', 'z']]);
     vi.advanceTimersByTime(1000); await flush();
+    expect(saved).toHaveLength(1); // nothing after destroy
+    a.destroy();
+    expect(saved).toHaveLength(1);
+  });
+
+  it('page hide while a save is running sends the last design at once, not queued behind it (m1)', async () => {
+    const calls: string[] = [];
+    const { edit } = setup({ debounceMs: 200, save: (d) => { calls.push(d.body.preheader); return new Promise<void>(() => { /* never settles */ }); } });
+    edit('one');
+    vi.advanceTimersByTime(200); await flush();
+    edit('two');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(calls).toEqual(['one', 'two']);
+  });
+
+  it('loadDesign during a running save does not autosave the loaded design again (m2)', async () => {
+    let release!: () => void;
+    const calls: string[] = [];
+    const { store, a, edit } = setup({ debounceMs: 200, save: (d) => { calls.push(d.body.preheader); return new Promise<void>((r) => { release = r; }); } });
+    edit('one');
+    vi.advanceTimersByTime(200); await flush();
+    store.replace(withText(sample(), 'LOADED'));
+    a.markSaved();
+    release(); await flush(8);
+    vi.advanceTimersByTime(5000); await flush(8);
+    expect(calls).toEqual(['one']);
+    expect(a.state().status).toBe('saved');
+  });
+
+  it('a retry of the same content keeps the save id; new content gets a new one (m6)', async () => {
+    let fail = true;
+    const { saved, a, edit } = setup({ debounceMs: 200, save: (d, m) => { saved.push({ design: d, reason: m.reason, id: m.id }); if (fail) throw new Error('x'); } });
+    edit('x'); vi.advanceTimersByTime(200); await flush();
+    fail = false;
+    await a.retry();
+    edit('y'); await a.saveNow();
+    expect(saved[1].id).toBe(saved[0].id);
+    expect(saved[2].id).not.toBe(saved[0].id);
+  });
+
+  it('hold (a recovered draft is undecided): idle saves wait; page hide still saves, marked draftPending; release schedules', async () => {
+    const { saved, a, edit } = setup({ debounceMs: 200 });
+    a.hold(true);
+    expect(a.state().draftPending).toBe(true);
+    edit('x');
+    vi.advanceTimersByTime(5000); await flush();
     expect(saved).toHaveLength(0);
+    expect(a.state().status).toBe('pending');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(saved.map((x) => [x.reason, x.draftPending])).toEqual([['hidden', true]]);
+    edit('y');
+    a.hold(false);
+    vi.advanceTimersByTime(200); await flush();
+    expect(saved.map((x) => [x.reason, x.draftPending])).toEqual([['hidden', true], ['idle', undefined]]);
   });
 
   it('page hidden saves at once; warnUnsaved asks before leaving with unsaved changes only', async () => {
@@ -198,7 +252,7 @@ describe('autosave in the editor', () => {
     expect(JSON.stringify(ed.getDesign())).not.toContain('From the draft');
   });
 
-  it('no banner when the draft equals the design, is unusable, recover throws, or the user already edited', async () => {
+  it('no banner when the draft equals the design, is unusable, or recover throws', async () => {
     const same = sample();
     const cases: AutosaveOptions['recover'][] = [
       () => ({ design: structuredClone(same) }),
@@ -212,12 +266,55 @@ describe('autosave in the editor', () => {
       expect(el.querySelector('.mc-draft')).toBeNull();
       ed.destroy();
     }
-    let resolve!: (v: { design: Design }) => void;
-    ed = createEditor(el, { locale: 'en', design: sample(), autosave: { save: () => {}, recover: () => new Promise((r) => { resolve = r; }) } });
-    ed.loadDesign(withText(sample(), 'typed meanwhile'));
-    resolve({ design: withText(sample(), 'old draft') });
+  });
+
+  it('Unlayer-style flow: empty editor, then loadDesign(server copy) → the differing draft is offered; equal → nothing (M2)', async () => {
+    const save = vi.fn();
+    ed = createEditor(el, { locale: 'en', autosave: { save, recover: () => ({ design: withText(sample(), 'UNSAVED DRAFT') }), debounceMs: 200 } });
     await tick();
-    expect(el.querySelector('.mc-draft')).toBeNull();
+    ed.loadDesign(withText(sample(), 'server copy'));
+    await tick();
+    expect(el.querySelector('.mc-draft')).toBeTruthy();
+    ed.destroy();
+    const same = withText(sample(), 'same');
+    ed = createEditor(el, { locale: 'en', autosave: { save, recover: () => ({ design: structuredClone(same) }) } });
+    await tick();
+    expect(el.querySelector('.mc-draft')).toBeTruthy(); // the empty start differs
+    ed.loadDesign(structuredClone(same));
+    expect(el.querySelector('.mc-draft')).toBeNull(); // nothing to decide any more
+  });
+
+  it('slow recover + the user edits meanwhile: the draft is still offered and never overwritten until decided (M2)', async () => {
+    vi.useFakeTimers();
+    try {
+      let resolve!: (v: { design: Design }) => void;
+      const saves: { text: string; reason: string; draftPending?: boolean }[] = [];
+      const discard = vi.fn();
+      ed = createEditor(el, { locale: 'en', design: sample(), autosave: {
+        save: (d, m) => { saves.push({ text: d.body.preheader, reason: m.reason, draftPending: m.draftPending }); },
+        recover: () => new Promise((r) => { resolve = r; }), discard, debounceMs: 200,
+      } });
+      ed.loadDesign(withText(sample(), 'typed meanwhile')); // (as if the user changed it)
+      resolve({ design: withText(sample(), 'old draft') });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(el.querySelector('.mc-draft')).toBeTruthy();
+      // an edit while undecided: no idle save (it would overwrite the draft) …
+      ed.loadDesign({ ...withText(sample(), 'edited'), body: { ...sample().body, preheader: 'edited' } }); // (a changed design)
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(saves.filter((x) => x.reason === 'idle')).toHaveLength(0);
+      // … but saveNow still saves, marked draftPending
+      await ed.saveNow();
+      expect(saves.at(-1)).toMatchObject({ reason: 'manual', draftPending: true });
+      q('[data-action="draft-discard"]').click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(discard).toHaveBeenCalled();
+      expect(ed.getSaveState().draftPending).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('the status text has no live role (announced only on failure / recovery) (m3)', () => {
+    ed = createEditor(el, { locale: 'en', design: sample(), autosave: { save: () => {} } });
+    expect(q('.mc-save').getAttribute('role')).toBeNull();
   });
 });
 
@@ -360,7 +457,7 @@ describe('autosave / versions over the embed SDK', () => {
     expect(ap.discard).toBeUndefined();
     const evil = sample();
     (evil.rows[1].columns[0].blocks.find((b) => b.type === 'text') as { html: string }).html = '<p>x<img src=x onerror="alert(1)"></p>';
-    await ap.save(evil, { reason: 'manual', time: 1 });
+    await ap.save(evil, { reason: 'manual', time: 1, id: 'abc' });
     expect(saved[0].reason).toBe('manual');
     expect(JSON.stringify(saved[0].design)).not.toContain('onerror');
     expect(await host.handle('autosave:save', { design: 'nope' })).toEqual({ error: 'invalid' });
@@ -422,5 +519,52 @@ describe('React props', () => {
     await tick();
     expect(document.querySelector('.mc-rv')).toBeTruthy();
     cleanup();
+  });
+});
+
+describe('review of #92: re-creation and cache', () => {
+  it('React re-creation: the pending edit is saved by the old editor, the new one offers no (older) draft (M1)', async () => {
+    const { render, cleanup, act } = await import('@testing-library/react');
+    const { createElement, createRef } = await import('react');
+    const { MailcraftEditor } = await import('../src/react');
+    const ref = createRef<import('../src/react').MailcraftEditorApi>();
+    let stored = withText(sample(), 'STORED DRAFT');
+    const save = vi.fn((d: Design) => { stored = d; });
+    const recover = vi.fn(() => ({ design: stored }));
+    const props = (debounceMs: number) => ({ ref, design: sample(), locale: 'en', autosave: { save, recover, debounceMs } });
+    const r = render(createElement(MailcraftEditor, props(5000)));
+    await ref.current!.ready();
+    act(() => { document.querySelector<HTMLElement>('[data-action="draft-discard"]')?.click(); });
+    await tick();
+    await ref.current!.loadDesign(withText(sample(), 'base'));
+    const before = ref.current!.editor;
+    // a pending (not yet saved) change, then a prop change that recreates the editor
+    act(() => { Array.from(document.querySelectorAll<HTMLElement>('[data-block-type]')).find((i) => i.dataset.blockType === 'divider')!.click(); });
+    const pendingJson = JSON.stringify(await ref.current!.getDesign());
+    expect(save).not.toHaveBeenCalled(); // still pending (debounce 5 s)
+    r.rerender(createElement(MailcraftEditor, props(300)));
+    await new Promise((res) => setTimeout(res, 50));
+    await ref.current!.ready();
+    expect(ref.current!.editor).not.toBe(before);
+    expect(JSON.stringify(stored)).toBe(pendingJson); // saved by the old editor's destroy
+    expect(recover).toHaveBeenCalledTimes(1); // only the first editor asks
+    expect(document.querySelector('.mc-draft')).toBeNull();
+    cleanup();
+  });
+
+  it('version previews: at most 10 kept (least recently shown dropped) (m4)', async () => {
+    const initial = Array.from({ length: 12 }, (_, i) => ({ id: `v${i}`, createdAt: i + 1, design: withText(sample(), `V${i}`) }));
+    const mem = createMemoryRevisionsAdapter({ initial });
+    const loads: string[] = [];
+    ed = createEditor(el, { locale: 'en', design: sample(), revisions: { list: (p) => mem.list(p), load: (id, p) => { loads.push(id); return mem.load(id, p); } } });
+    ed.openRevisions();
+    await tick(); await tick();
+    const items = () => Array.from(el.querySelectorAll<HTMLElement>('.mc-rv-item'));
+    for (const it of items()) { it.click(); await tick(); await tick(); }
+    const n = loads.length;
+    items()[0].click(); await tick(); await tick(); // the first one shown is no longer kept
+    expect(loads.length).toBe(n + 1);
+    items()[11].click(); await tick(); await tick(); // a recent one is
+    expect(loads.length).toBe(n + 1);
   });
 });

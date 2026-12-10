@@ -26,6 +26,17 @@ export interface AutosaveMeta {
   reason: AutosaveReason;
   /** When the editor started this save (ms since epoch). */
   time: number;
+  /**
+   * Unique per saved content: a retry of the same design (after an error or a timeout) carries the same id, so a server
+   * can drop the duplicate.
+   */
+  id: string;
+  /**
+   * True while a recovered draft (`recover()`) waits for the user's Restore / Discard. Keep that stored draft: store this
+   * design without overwriting or deleting it (e.g. in your "saved" slot). Idle saves are held back meanwhile; only page
+   * hide, `saveNow()` and the end of the editor save, so no edit is lost.
+   */
+  draftPending?: boolean;
 }
 export interface AutosaveDraft {
   design: Design;
@@ -37,8 +48,9 @@ export interface AutosaveOptions {
   /** Store the design (your API, localStorage, IndexedDB …). Throw / reject to show "Not saved" with a Retry button. */
   save(design: Design, meta: AutosaveMeta): void | Promise<void>;
   /**
-   * Optional: the last draft you stored, read once at start. When it differs from the design the editor was created with,
-   * a banner offers to restore it (one undo step) or discard it (`discard()`).
+   * Optional: the last draft you stored, read once at start. When it differs from the design on the canvas (also after a
+   * `loadDesign` that comes later, e.g. once the host fetched its copy), a banner offers to restore it (one undo step) or
+   * discard it (`discard()`). Until the user decides, see `AutosaveMeta.draftPending`.
    */
   recover?(): AutosaveDraft | null | undefined | Promise<AutosaveDraft | null | undefined>;
   /** Optional: called when the user discards the recovered draft. */
@@ -156,15 +168,29 @@ export function sanitizeDraftResult(v: unknown): { design: Design; savedAt: numb
 // ---------------------------------------------------------------- autosave controller (no DOM)
 
 export type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
-export interface SaveState { status: SaveStatus; savedAt: number | null }
+export interface SaveState {
+  status: SaveStatus;
+  savedAt: number | null;
+  /** A recovered draft waits for the user's Restore / Discard (idle saves are held; see `AutosaveMeta.draftPending`). */
+  draftPending?: boolean;
+}
 
 export const AUTOSAVE_DEFAULT_MS = 1500;
 const clampMs = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(60_000, Math.max(200, v)) : AUTOSAVE_DEFAULT_MS);
+
+const newSaveId = (): string => {
+  const c = (globalThis as { crypto?: Crypto }).crypto;
+  return typeof c?.randomUUID === 'function' ? c.randomUUID() : `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+};
 
 /**
  * Debounced saving of the design. Only real design changes count (selection changes do not); a change made while a save
  * is running is saved right after it; a design equal to the last saved one is not saved again. Window listeners
  * (visibilitychange / pagehide / beforeunload) only while `opts` is given.
+ *
+ * Nothing is lost at the end: page hide saves at once (even while another save is still running: the page may not live
+ * to see it finish), and `destroy()` saves a pending change (fire-and-forget). While `hold(true)` (a recovered draft is
+ * undecided) idle saves wait; the others still run, marked `draftPending`.
  */
 export function createAutosave(store: EditorStore, opts: AutosaveOptions | undefined, onState: (s: SaveState) => void) {
   let last = opts ? JSON.stringify(store.design) : '';
@@ -173,27 +199,39 @@ export function createAutosave(store: EditorStore, opts: AutosaveOptions | undef
   let again: AutosaveReason | null = null;
   let state: SaveState = { status: 'idle', savedAt: null };
   let destroyed = false;
+  let held = false;
+  /** Bumped by `markSaved`: a save that finishes afterwards must not move `last` back to its older design. */
+  let gen = 0;
+  /** The id of the content last attempted (kept until it is saved): a retry of the same design reuses it. */
+  let attempt: { json: string; id: string } | null = null;
   /** (a function: TypeScript would otherwise narrow `destroyed` across the awaits below) */
   const alive = () => !destroyed;
   const ms = clampMs(opts?.debounceMs);
 
   const set = (s: Partial<SaveState>) => { state = { ...state, ...s }; onState(state); };
   const dirty = () => JSON.stringify(store.design) !== last;
+  const metaFor = (reason: AutosaveReason, json: string): AutosaveMeta => {
+    if (attempt?.json !== json) attempt = { json, id: newSaveId() };
+    return { reason, time: Date.now(), id: attempt.id, ...(held ? { draftPending: true } : {}) };
+  };
 
   function run(reason: AutosaveReason): Promise<void> {
     clearTimeout(timer); timer = undefined;
     if (!opts || destroyed) return Promise.resolve();
+    if (held && reason === 'idle') { if (dirty()) set({ status: 'pending' }); return Promise.resolve(); }
     if (running) { again = again === 'manual' ? again : reason; return running; }
     const json = JSON.stringify(store.design);
-    if (json === last && reason !== 'manual') { if (state.status === 'pending') set({ status: last ? 'saved' : 'idle' }); return Promise.resolve(); }
+    if (json === last && reason !== 'manual') { if (state.status === 'pending') set({ status: state.savedAt ? 'saved' : 'idle' }); return Promise.resolve(); }
     set({ status: 'saving' });
-    const time = Date.now();
+    const meta = metaFor(reason, json);
+    const myGen = gen;
     running = (async () => {
       await Promise.resolve(); // never settle synchronously: `running` must be assigned before the `finally` below clears it
       try {
-        await opts.save(JSON.parse(json) as Design, { reason, time });
-        last = json;
-        if (alive()) set({ status: dirty() ? 'pending' : 'saved', savedAt: time });
+        await opts.save(JSON.parse(json) as Design, meta);
+        if (myGen === gen) last = json;
+        if (attempt?.json === json) attempt = null;
+        if (alive()) set({ status: dirty() ? 'pending' : 'saved', savedAt: meta.time });
       } catch {
         if (alive()) set({ status: 'error' });
       } finally {
@@ -207,16 +245,36 @@ export function createAutosave(store: EditorStore, opts: AutosaveOptions | undef
     return running;
   }
 
+  /**
+   * Save the current design right away, not queued behind a running save (page hide, destroy): the page or the editor
+   * may be gone before that one finishes. Fire-and-forget; the status follows when it settles.
+   */
+  function flush(reason: AutosaveReason) {
+    if (!opts || !dirty()) return;
+    clearTimeout(timer); timer = undefined;
+    const json = JSON.stringify(store.design);
+    const meta = metaFor(reason, json);
+    const myGen = gen;
+    let r: unknown;
+    try { r = opts.save(JSON.parse(json) as Design, meta); } catch { if (alive()) set({ status: 'error' }); return; }
+    void Promise.resolve(r).then(() => {
+      if (myGen === gen && JSON.stringify(store.design) === json) last = json;
+      if (attempt?.json === json) attempt = null;
+      if (alive()) set({ status: dirty() ? 'pending' : 'saved', savedAt: meta.time });
+    }, () => { if (alive()) set({ status: 'error' }); });
+  }
+
   function schedule() {
     if (!opts || destroyed) return;
     clearTimeout(timer);
     if (!dirty()) { if (state.status === 'pending') set({ status: state.savedAt ? 'saved' : 'idle' }); return; }
     if (state.status !== 'saving') set({ status: 'pending' });
+    if (held) return; // idle saves wait for the draft decision
     timer = setTimeout(() => void run('idle'), ms);
   }
 
-  const onHidden = () => { if (document.visibilityState === 'hidden' && dirty()) void run('hidden'); };
-  const onPageHide = () => { if (dirty()) void run('hidden'); };
+  const onHidden = () => { if (document.visibilityState === 'hidden') flush('hidden'); };
+  const onPageHide = () => { flush('hidden'); };
   const onBeforeUnload = (e: BeforeUnloadEvent) => {
     if (!opts?.warnUnsaved || (!dirty() && !running)) return;
     e.preventDefault();
@@ -238,8 +296,23 @@ export function createAutosave(store: EditorStore, opts: AutosaveOptions | undef
     /** Retry after an error. */
     retry: () => run('manual'),
     /** The design was replaced from outside (loadDesign / a restored draft that is already stored): treat it as saved. */
-    markSaved(d: Design = store.design) { last = JSON.stringify(d); clearTimeout(timer); timer = undefined; if (state.status === 'pending') set({ status: state.savedAt ? 'saved' : 'idle' }); },
+    markSaved(d: Design = store.design) {
+      gen++;
+      last = JSON.stringify(d);
+      clearTimeout(timer); timer = undefined;
+      if (state.status === 'pending') set({ status: state.savedAt ? 'saved' : 'idle' });
+    },
+    /** Hold idle saves (a recovered draft is undecided) / release them (a pending change is then scheduled). */
+    hold(on: boolean) {
+      if (held === on) return;
+      held = on;
+      set({ draftPending: on });
+      if (!on) schedule();
+    },
+    /** Stop. A change not saved yet is saved once more (fire-and-forget, reason `'hidden'`): an unmount loses nothing. */
     destroy() {
+      if (destroyed) return;
+      flush('hidden');
       destroyed = true;
       clearTimeout(timer);
       unsubscribe();

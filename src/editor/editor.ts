@@ -68,7 +68,7 @@ export interface EditorOptions {
   sections?: SectionsAdapter;
   /**
    * Autosave: `save(design, meta)` is called after changes (debounced), when the page is hidden and on `saveNow()`; the
-   * status bar shows Saving… / Saved / Not saved (Retry). With `recover()` a newer stored draft is offered for restoring.
+   * status bar shows Saving… / Saved / Not saved (Retry). With `recover()` the stored draft is offered for restoring when it differs from the canvas (also after a later `loadDesign`).
    * The editor stores nothing itself. See `AutosaveOptions`.
    */
   autosave?: AutosaveOptions;
@@ -328,7 +328,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   let localeCode = options.locale;
   const api: EditorInstance = {
     getDesign: () => structuredClone(store.design),
-    loadDesign: (d) => { store.replace(normalizeDesign(d)); autosave.markSaved(); },
+    loadDesign: (d) => { store.replace(normalizeDesign(d)); autosave.markSaved(); rvUi.onLoaded(); },
     exportHtml: (opts) => renderHtml(store.design, opts),
     undo: () => store.undo(),
     redo: () => store.redo(),

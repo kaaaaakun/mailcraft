@@ -10,7 +10,7 @@ import { Emitter } from './emitter.js';
 import { assertDesignInput, MailcraftError } from './errors.js';
 import { createIframeTransport, type Transport } from './host.js';
 import { createPreviewOverlay } from './preview.js';
-import type { SaveState, SaveStatus } from '../editor/revisions.js';
+import { sanitizeStoredDesign, type SaveState, type SaveStatus } from '../editor/revisions.js';
 import type {
   ExportHtmlOptions, ExportHtmlResult, LoadDesignResult, MailcraftCallbackMap, MailcraftEventMap, MailcraftIframeOptions,
   AuditResult, MailcraftInitOptions, MailcraftInstance, MailcraftSerializableOptions, PreviewDevice,
@@ -100,6 +100,9 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     return readAsDataUrl(file);
   };
   let saveStatus: SaveStatus = 'idle';
+  let draftPending = false;
+  /** The latest design the frame reported (`design:updated` / `design:loaded`), for the host-side unload save. */
+  let lastDesign: unknown = null;
   const emit = <K extends keyof MailcraftEventMap>(e: K, d: MailcraftEventMap[K]) => {
     if (destroyed) return;
     if (e === 'save:status') {
@@ -107,12 +110,14 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       const raw = d as Partial<SaveState>;
       const status = SAVE_STATUSES.find((x) => x === raw.status);
       if (!status) return;
-      const s: SaveState = { status, savedAt: typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : null };
+      const s: SaveState = { status, savedAt: typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : null, ...(raw.draftPending === true ? { draftPending: true } : {}) };
       saveStatus = s.status;
+      draftPending = s.draftPending === true;
       try { opts.autosave?.onStatus?.(s); } catch { /* host callback */ }
       events.emit('save:status', s);
       return;
     }
+    if (e === 'design:updated' || e === 'design:loaded') lastDesign = (d as { design?: unknown }).design;
     events.emit(e, d);
   };
   // iframe mode: the frame cannot hold the host page's unload, so `warnUnsaved` is handled here, from `save:status`.
@@ -124,6 +129,19 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   };
   const warnHere = opts.isolation === 'iframe' && opts.autosave?.warnUnsaved === true && typeof window !== 'undefined';
   if (warnHere) window.addEventListener('beforeunload', onBeforeUnload);
+  // iframe mode: the frame's own unload save goes over postMessage and may not arrive. The host page saves the latest
+  // design the frame reported (at most `updateDebounceMs` old) itself, synchronously in its own `pagehide`.
+  const onHostPageHide = () => {
+    if (saveStatus !== 'pending' && saveStatus !== 'saving' && saveStatus !== 'error') return;
+    const design = sanitizeStoredDesign(lastDesign);
+    if (!design || !opts.autosave) return;
+    const time = Date.now();
+    try {
+      void Promise.resolve(opts.autosave.save(design, { reason: 'hidden', time, id: `host-${time.toString(36)}`, ...(draftPending ? { draftPending: true } : {}) })).catch(() => { /* page is going away */ });
+    } catch { /* page is going away */ }
+  };
+  const flushHere = opts.isolation === 'iframe' && !!opts.autosave && typeof window !== 'undefined';
+  if (flushHere) window.addEventListener('pagehide', onHostPageHide);
 
   let transport: Transport;
   let iframe: HTMLIFrameElement | null = null;
@@ -232,6 +250,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if (destroyed) return;
       destroyed = true;
       if (warnHere) window.removeEventListener('beforeunload', onBeforeUnload);
+      if (flushHere) window.removeEventListener('pagehide', onHostPageHide);
       preview.destroy();
       transport.destroy();
       events.clear();

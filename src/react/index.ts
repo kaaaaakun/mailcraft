@@ -201,9 +201,14 @@ const MEDIA_OPTIONAL = ['delete', 'update'] as const;
 const SECTIONS_OPTIONAL = ['delete', 'rename'] as const;
 const AUTOSAVE_OPTIONAL = ['recover', 'discard'] as const;
 const REVISIONS_OPTIONAL = ['save', 'delete'] as const;
-/** `autosave` with its functions read from the latest props (like `latestAdapter`); the numbers / flags as at creation. */
-function latestAutosave(get: () => AutosaveOptions | undefined, at: AutosaveOptions): AutosaveOptions {
+/**
+ * `autosave` with its functions read from the latest props (like `latestAdapter`); the numbers / flags as at creation.
+ * `recover` only for the first editor: a re-created one starts from the previous editor's design (carried over, and
+ * saved by its `destroy()`), so offering the stored draft again would offer an older copy.
+ */
+function latestAutosave(get: () => AutosaveOptions | undefined, at: AutosaveOptions, first: boolean): AutosaveOptions {
   const fns = latestAdapter(get, ['save'], AUTOSAVE_OPTIONAL, at);
+  if (!first) delete fns.recover;
   return {
     ...fns,
     ...(at.debounceMs !== undefined ? { debounceMs: at.debounceMs } : {}),
@@ -332,7 +337,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
         media: o.media ? latestAdapter(() => opts.current.media, ['list', 'upload'], MEDIA_OPTIONAL, o.media) : undefined,
         sections: o.sections ? latestAdapter(() => opts.current.sections, ['list', 'save'], SECTIONS_OPTIONAL, o.sections) : undefined,
-        autosave: o.autosave ? latestAutosave(() => opts.current.autosave, o.autosave) : undefined,
+        autosave: o.autosave ? latestAutosave(() => opts.current.autosave, o.autosave, first) : undefined,
         revisions: o.revisions ? latestAdapter(() => opts.current.revisions, ['list', 'load'], REVISIONS_OPTIONAL, o.revisions) : undefined,
       };
       const init = (o.mode === 'iframe'

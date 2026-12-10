@@ -156,6 +156,33 @@ if (pair.length === 2) {
 await shot(p, '04-explicit-labels');
 await p.context().close();
 
+// ---------- default demo (autosave + versions on): History is enabled with "Versions…", keyboard path through it ----------
+{
+  const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, locale: 'en-US' });
+  p = await ctx.newPage();
+  p.on('pageerror', (e) => check('no page error', false, e.message));
+  await p.addInitScript(() => { try { localStorage.clear(); } catch { /* sandboxed preview frames */ } });
+  await p.goto(BASE + '?lang=en'); await p.waitForTimeout(250);
+  check('default demo: History enabled before any step (Versions… is there)', !(await p.$eval('[data-action=history]', (e) => e.disabled)));
+  await p.focus('[data-action=history]');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('.mc-history');
+  await p.keyboard.press('Tab');
+  check('Tab from the popover reaches "Versions…"', await p.evaluate(() => document.activeElement?.dataset.action === 'versions'));
+  await p.keyboard.press('Tab');
+  const after = await p.evaluate(() => ({ open: !!document.querySelector('.mc-history:not([hidden])'), inToolbar: !!document.activeElement?.closest('.mc-toolbar') }));
+  check('Tab again closes the popover and moves on in the toolbar', !after.open && after.inToolbar, after);
+  await p.focus('[data-action=history]');
+  await p.keyboard.press('Enter');
+  await p.keyboard.press('Tab');
+  await p.keyboard.press('Enter');
+  await p.waitForSelector('.mc-rv');
+  check('Enter on "Versions…" opens the Versions dialog', true);
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('.mc-rv', { state: 'detached' });
+  await ctx.close();
+}
+
 await b.close();
 writeFileSync(`${OUT}/history-real.jsonl`, log.map((l) => JSON.stringify(l)).join('\n') + '\n');
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASS');

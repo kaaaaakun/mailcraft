@@ -378,7 +378,7 @@ editor.addEventListener('save:status', ({ status, savedAt }) => {}); // idle / p
 
 - 型・エラーコード・上限は README「Autosave & versions」。どちらも無ければ状態表示・下書きバナー・「版の履歴…」は出ません。
 - 関数は **常にホストのページで動きます**。iframe モードではフレームが `autosave:*` / `revisions:*` で頼み、フレームへは「どの関数があるか」と `debounceMs` だけが渡ります。
-- `warnUnsaved` は iframe モードではホスト側の SDK が `save:status` を見て処理します(フレームの `beforeunload` はホストのページ離脱を止められないため)。ページを閉じる直前の `'hidden'` 保存は postMessage を経由するため届かないことがあります。確実に残したい場合は `design:updated` でホスト側にも控えを取ってください。
+- `warnUnsaved` は iframe モードではホスト側の SDK が `save:status` を見て処理します(フレームの `beforeunload` はホストのページ離脱を止められないため)。ページを閉じる直前の保存については、フレームからの `'hidden'` 保存は postMessage を経由するため届かないことがあります。そこでホスト側の SDK も、ホストのページの `pagehide` で、フレームが最後に知らせたデザイン(`design:updated`、最大 `updateDebounceMs` 前のもの)を同期的に `autosave.save(design, { reason: 'hidden' })` へ渡します(未保存の状態のときだけ)。`autosave:save` には通常の要求タイムアウトを使わず、10 分まで待ちます。失敗後の再試行は同じ `meta.id` で届くので、サーバー側で重複を捨てられます。
 
 ```mermaid
 sequenceDiagram

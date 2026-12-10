@@ -221,6 +221,17 @@ section = 'embed';
   await p.waitForTimeout(600);
   check('load crosses for the preview', (await logs()).includes('revisions:load'));
   check('… and the preview shows in the frame', (await fr.locator('.mc-gl-pane iframe[sandbox=""]').count()) === 1);
+  // host page leaves right after an edit (before the 1.5 s autosave): the host SDK saves the frame's latest design itself
+  await fr.locator('.mc-rv').press('Escape');
+  await p.evaluate(() => localStorage.removeItem('mailcraft-embed-draft'));
+  const blocks0 = await fr.locator('.mc-canvas .mc-block').count();
+  await fr.locator('[data-block-type="divider"]').first().click();
+  await p.waitForTimeout(600); // design:updated (300 ms) has reached the host; the frame's own idle save (1.5 s) has not run
+  await p.goto('about:blank');
+  await p.goto(`${BASE}/examples/embed.html?nothing=1`);
+  const stored = await p.evaluate(() => { try { return JSON.parse(localStorage.getItem('mailcraft-embed-draft')); } catch { return null; } });
+  const n = stored ? stored.design.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).length : -1;
+  check('iframe: leaving the host page saves the latest design (host-side pagehide save)', n === blocks0 + 1, { n, blocks0 });
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }

@@ -6,6 +6,7 @@ import { createMemoryRevisionsAdapter, type AutosaveOptions, type Design, type R
  *
  *   autosave (every change, debounced) ─▶ DRAFT_KEY { design, savedAt }
  *   page hidden / closed, saveNow()    ─▶ DESIGN_KEY (the "saved" copy the demo opens with) + DRAFT_KEY removed
+ *                                        (kept while a recovered draft waits for the user: meta.draftPending)
  *
  * So after a normal reload there is no draft; after a crash / killed tab the draft is newer than the saved copy and the
  * editor offers to restore it.
@@ -21,7 +22,11 @@ export function createLocalStorageAutosave(): AutosaveOptions {
   return {
     save(design: Design, meta) {
       if (meta.reason === 'idle') write(DRAFT_KEY, { design, savedAt: meta.time });
-      else { write(DESIGN_KEY, design); localStorage.removeItem(DRAFT_KEY); }
+      else {
+        write(DESIGN_KEY, design);
+        // a recovered draft still waiting for Restore / Discard is kept (meta.draftPending)
+        if (!meta.draftPending) localStorage.removeItem(DRAFT_KEY);
+      }
     },
     recover: () => read(DRAFT_KEY) as { design: Design; savedAt: number } | null, // validated by the editor
     discard: () => localStorage.removeItem(DRAFT_KEY),
