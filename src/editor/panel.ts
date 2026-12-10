@@ -1,5 +1,6 @@
 import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
+import { isSafeFontName, restyleDesign, STYLE_LIMITS, stylesOf, webFontUrl, type BodyWithStyles, type DesignStyles } from '../core/styles.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { EditorStore } from '../core/store.js';
 import type { Align, Block, BlockType, Design, Padding, Row } from '../core/types.js';
@@ -123,13 +124,27 @@ function numberField(label: string, value: number, min: number, max: number, onI
   return field(label, h('div', { class: 'mc-num' }, range, num));
 }
 
-function colorField(ctx: PanelContext, label: string, value: string, onInput: (v: string) => void, allowClear = false) {
+function colorField(ctx: PanelContext, label: string, value: string, onInput: (v: string) => void, allowClear = false, swatches = true) {
   const color = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff' });
   const hex = h('span', { class: 'mc-hex' }, value || ctx.i18n.t('none'));
-  color.addEventListener('input', () => { hex.textContent = color.value; onInput(color.value); });
+  // the design's palette (global styles) as one-click swatches under the picker
+  const palette = swatches ? stylesOf(ctx.store.design)?.palette ?? [] : [];
+  const sw = palette.length ? h('div', { class: 'mc-swatches', role: 'group', 'aria-label': ctx.i18n.t('fPalette') }) : null;
+  const mark = (v: string) => sw?.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color?.toLowerCase() === v.toLowerCase())));
+  const pick = (v: string) => { hex.textContent = v || ctx.i18n.t('none'); if (/^#[0-9a-f]{6}$/i.test(v)) color.value = v; mark(v); onInput(v); };
+  for (const p of palette) {
+    const name = p.name || p.color;
+    sw?.append(h('button', {
+      type: 'button', class: 'mc-swatch', 'data-color': p.color, title: `${name} (${p.color})`, 'aria-label': name, 'aria-pressed': String(p.color.toLowerCase() === value.toLowerCase()),
+      style: `background:${p.color}`, // (validated color: isSafeColor in normalizeStyles / the color input)
+      'on:click': (e: Event) => { e.preventDefault(); pick(p.color); },
+    }));
+  }
+  color.addEventListener('input', () => { hex.textContent = color.value; mark(color.value); onInput(color.value); });
   const kids: Node[] = [color, hex];
-  if (allowClear) kids.push(h('button', { type: 'button', class: 'mc-mini', 'on:click': (e: Event) => { e.preventDefault(); hex.textContent = ctx.i18n.t('none'); onInput(''); } }, ctx.i18n.t('none')));
-  return field(label, h('div', { class: 'mc-color' }, ...kids));
+  if (allowClear) kids.push(h('button', { type: 'button', class: 'mc-mini', 'on:click': (e: Event) => { e.preventDefault(); pick(''); } }, ctx.i18n.t('none')));
+  const row = h('div', { class: 'mc-color' }, ...kids);
+  return field(label, sw ? h('div', { class: 'mc-color-wrap' }, row, sw) : row); // (no palette: the markup as before)
 }
 
 function selectField<T extends string>(label: string, options: [T, string][], value: T, onChange: (v: T) => void) {
@@ -220,10 +235,103 @@ export function renderPanel(ctx: PanelContext, view: 'props' | 'body'): HTMLElem
       colorField(ctx, t('fPageBackground'), body.backgroundColor, (v) => setBody('backgroundColor', v)),
       colorField(ctx, t('fContentBackground'), body.contentBackgroundColor, (v) => setBody('contentBackgroundColor', v))),
     section(ctx, 'text', t('secText'),
-      selectField(t('fFont'), fonts, body.fontFamily, (v) => setBody('fontFamily', v)),
+      selectField(t('fFont'), fontOptions(ctx, fonts, body.fontFamily), body.fontFamily, (v) => setBody('fontFamily', v)),
       textField(t('fPreheader'), body.preheader, (v) => setBody('preheader', v), false, { 'data-field': 'body.preheader' }, ctx.mergeTagButton)),
+    stylesSection(ctx),
   );
   return root;
+}
+
+/** Font choices: the built-in stacks, plus each web font of the global styles in front of the sans-serif stack. */
+function fontOptions(ctx: PanelContext, fonts: [string, string][], current: string): [string, string][] {
+  const web = (stylesOf(ctx.store.design)?.fonts ?? []).map((f) => [`'${f.family}', ${FONT_FAMILIES['Sans-serif']}`, ctx.i18n.t('fontWeb', { name: f.family })] as [string, string]);
+  const all = [...web, ...fonts];
+  return all.some(([v]) => v === current) ? all : [[current, current], ...all]; // (a stack from the JSON stays selectable)
+}
+
+/**
+ * Global styles (ROADMAP 4-1): the palette (swatches in every color picker), defaults for new text / heading / button
+ * blocks, a web font, and "Apply to existing blocks". Stored in `body.styles`; every change is one undo step.
+ */
+function stylesSection(ctx: PanelContext): HTMLElement {
+  const { store } = ctx;
+  const { t } = ctx.i18n;
+  const st: DesignStyles = stylesOf(store.design) ?? {};
+  /** Change the styles; empty groups / lists are removed so a design without styles keeps its JSON. */
+  const change = (fn: (s: DesignStyles) => void, opts: { key?: string; all?: boolean } = {}) => store.change((d) => {
+    const b = d.body as BodyWithStyles;
+    const s: DesignStyles = b.styles ?? {};
+    fn(s);
+    const kept = Object.fromEntries(Object.entries(s).filter(([, v]) => (Array.isArray(v) ? v.length > 0 : Object.values(v as object).some((x) => x !== undefined && x !== ''))));
+    if (Object.keys(kept).length) b.styles = kept; else delete b.styles;
+  }, { render: opts.all ? 'all' : 'canvas', ...(opts.key ? { coalesceKey: `styles:${opts.key}` } : {}) });
+  const setIn = (g: 'text' | 'heading' | 'button', key: string, v: string | number) =>
+    change((s) => { s[g] = { ...s[g], [key]: v === '' ? undefined : v }; }, { key: `${g}.${key}`, all: v === '' });
+
+  // palette: color + name per entry, remove, add
+  const palette = st.palette ?? [];
+  const rows = palette.map((p, i) => {
+    const color = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#000000', 'aria-label': t('fPaletteColor', { n: i + 1 }) });
+    color.addEventListener('input', () => change((s) => { if (s.palette?.[i]) s.palette[i].color = color.value; }, { key: `palette.${i}` }));
+    // (live on input; the swatches of the other fields are rebuilt once the pick is committed: a re-render while the
+    // native picker is open would close it)
+    const refresh = () => { store.select(store.selection); };
+    color.addEventListener('change', refresh);
+    const name = h('input', { type: 'text', value: p.name, maxlength: STYLE_LIMITS.name, placeholder: t('fPaletteName'), 'aria-label': t('fPaletteNameN', { n: i + 1 }) });
+    name.addEventListener('input', () => change((s) => { if (s.palette?.[i]) s.palette[i].name = name.value; }, { key: `palette.name.${i}` }));
+    name.addEventListener('change', refresh);
+    const del = h('button', { type: 'button', class: 'mc-mini', 'aria-label': t('fPaletteRemove', { n: i + 1 }), 'on:click': () => change((s) => { s.palette?.splice(i, 1); }, { all: true }) }, icon('trash', 14));
+    return h('li', { class: 'mc-pal-row', 'data-palette-index': String(i) }, color, name, del);
+  });
+  const add = palette.length < STYLE_LIMITS.palette
+    ? h('button', { type: 'button', class: 'mc-mini mc-pal-add', 'data-palette-add': '', 'on:click': () => change((s) => { (s.palette ??= []).push({ name: '', color: '#2f6fed' }); }, { all: true }) }, icon('plus', 14), h('span', {}, t('fPaletteAdd')))
+    : null;
+
+  // one web font (the data allows up to 4): family + stylesheet URL; an unusable URL is explained, not silently kept
+  const font = st.fonts?.[0];
+  const famIn = h('input', { type: 'text', value: font?.family ?? '', maxlength: STYLE_LIMITS.name, placeholder: 'Inter', 'data-field': 'styles.font.family' });
+  const urlIn = h('input', { type: 'url', value: font?.url ?? '', placeholder: 'https://fonts.googleapis.com/css2?family=Inter', 'data-field': 'styles.font.url' });
+  const fontMsg = h('p', { class: 'mc-hint mc-font-msg', role: 'status' });
+  const checkFont = () => {
+    const fam = famIn.value.trim(), url = urlIn.value.trim();
+    const bad = (fam || url) && (!isSafeFontName(fam) || !webFontUrl(url));
+    fontMsg.textContent = bad ? t('fWebFontInvalid') : '';
+    famIn.toggleAttribute('aria-invalid', !!bad && !isSafeFontName(fam));
+    urlIn.toggleAttribute('aria-invalid', !!bad && !webFontUrl(url));
+    return !bad;
+  };
+  const saveFont = () => {
+    if (!checkFont()) return;
+    const fam = famIn.value.trim(), url = urlIn.value.trim();
+    change((s) => { if (fam && url) s.fonts = [{ family: fam, url }, ...(s.fonts ?? []).slice(1)]; else s.fonts = (s.fonts ?? []).slice(1); }, { all: true });
+  };
+  famIn.addEventListener('change', saveFont);
+  urlIn.addEventListener('change', saveFont);
+  checkFont();
+
+  const applyAll = h('button', {
+    type: 'button', class: 'mc-mini mc-styles-apply', 'data-styles-apply': '',
+    disabled: !(st.text ?? st.heading ?? st.button),
+    'on:click': () => {
+      let res = { changed: 0, kept: 0 };
+      store.change((d) => { res = restyleDesign(d); }, { label: { key: 'histApplyStyles' } });
+      ctx.announce?.(!res.changed ? t('stylesAppliedNone') : res.kept ? t('stylesAppliedKept', { n: res.changed, kept: res.kept }) : t('stylesApplied', { n: res.changed }));
+    },
+  }, t('stylesApplyAll'));
+
+  return section(ctx, 'styles', t('secStyles'),
+    h('p', { class: 'mc-hint' }, t('stylesHint')),
+    field(t('fPalette'), h('div', { class: 'mc-pal' }, h('ul', { class: 'mc-pal-list' }, ...rows), add)),
+    colorField(ctx, t('fStyleText'), st.text?.color ?? '', (v) => setIn('text', 'color', v), true),
+    numberField(t('fStyleTextSize'), st.text?.fontSize ?? 15, 10, 40, (v) => setIn('text', 'fontSize', v)),
+    colorField(ctx, t('fStyleHeading'), st.heading?.color ?? '', (v) => setIn('heading', 'color', v), true),
+    colorField(ctx, t('fStyleButtonBg'), st.button?.backgroundColor ?? '', (v) => setIn('button', 'backgroundColor', v), true),
+    colorField(ctx, t('fStyleButtonText'), st.button?.color ?? '', (v) => setIn('button', 'color', v), true),
+    numberField(t('fStyleButtonRadius'), st.button?.borderRadius ?? 6, 0, 40, (v) => setIn('button', 'borderRadius', v)),
+    field(t('fWebFont'), h('div', { class: 'mc-webfont' }, famIn, urlIn)),
+    fontMsg,
+    applyAll,
+  );
 }
 
 function fontLabel(i18n: I18n, name: string): string {

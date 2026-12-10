@@ -54,7 +54,13 @@ describe('bundle size: starter templates tree-shake', () => {
   // unbroken runs in a break-all span (a cell-wide `overflow-wrap:anywhere` would be smaller but broke amounts / merge tags
   // in narrow two-column rows, see the PR review), with a linear scanner (no regex backtracking on unclosed markup).
   // Measured on main 1fae9a9 + this PR: 37,326 B minified / 14,127 B gzip (main alone: 36,208 B / 13,597 B, so +530 B gzip).
-  const RENDER_ONLY_GZIP_BASELINE = 14_127;
+  //
+  // Re-baselined in the global-styles PR (ROADMAP 4-1): `body.styles` has to survive `normalizeDesign` on the render path
+  // (the palette / defaults / web fonts validated with the existing allow-lists: core/styles.ts `normalizeStyles`, written
+  // table-driven to stay small), plus the web-font `<link>` (https + host allow-list, `webFontUrl`), the Outlook stacks
+  // without web fonts, and the inherited text color. Measured on main 1a13180 + this PR: 39,853 B minified / 15,025 B gzip
+  // (main alone: 37,326 B / 14,127 B, so +898 B gzip). Editor-only parts (panel, `restyleDesign`, schema text) stay out.
+  const RENDER_ONLY_GZIP_BASELINE = 15_025;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

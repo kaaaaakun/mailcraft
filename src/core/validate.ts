@@ -7,6 +7,7 @@ import { ALIGNS, err, fColor, fDark, fId, fieldReader, fNum, fPadding, fStr, isO
 import { blockTypes, getBlockDef } from './blocks/registry.js';
 import { createBlock, FONT_FAMILIES } from './defaults.js';
 import { clampNum, isSafeFontFamily, toNumber } from './safe.js';
+import { normalizeStyles } from './styles.js';
 import type { Block, Column, Design, Padding, Row } from './types.js';
 
 export interface ValidationError { path: string; message: string }
@@ -121,8 +122,12 @@ function normalizeBody(raw: unknown, c: Ctx): Design['body'] {
     preheader: fStr(c, o, 'preheader', 'body', ''),
     ...fDark(c, o, 'body', ['backgroundColor', 'contentBackgroundColor', 'color']),
     ...fLang(c, o),
+    ...withStyles(normalizeStyles(o.styles, c)),
   };
 }
+
+/** `{ styles }` only when there are valid styles (a design without them keeps exactly the same JSON). */
+const withStyles = (styles: ReturnType<typeof normalizeStyles>) => (styles ? { styles } : {});
 
 function run(input: unknown): { design: Design; errors: ValidationError[] } {
   const c = newCtx();

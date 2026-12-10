@@ -57,6 +57,7 @@ Design
 | `src/core/color.ts` | 色のパース(アルファ付き)と WCAG 2.x のコントラスト比。**唯一の実装**で、`auditDesign` とエディタの `editor/color.ts`(再 export)が共有する |
 | `src/core/validate.ts` | `validateDesign` / `normalizeDesign`。部分的・不正な JSON を既定値補完・clamp・allow-list で正規化する(throw しない)。`renderHtml` / `createEditor({design})` / `loadDesign` が通す |
 | `src/core/schema.ts` | `designJsonSchema`(JSON Schema draft 2020-12。範囲は `validate.ts` の `LIMITS` と共通) |
+| `src/core/styles.ts` | グローバルスタイル(4-1、`body.styles`。型は #62 のマージ後に `types.ts` の `BodySettings` へ移す): パレット・新規ブロックの既定値・Web フォントの型と正規化(`normalizeStyles`。不正値は捨てて報告)、新規ブロックへの適用(`applyStyles`)、既存ブロックへの一括適用(`restyleDesign`。WCAG AA を下回る色は元のまま)、Web フォントの `<link>`(`webFontLinks`: https・許可ホストのみ、`<!--[if !mso]>` の中、`@import` / `url()` は使わない)と Outlook 用フォントスタックからの除外(`withoutWebFonts`)。`text.color` は継承される文字色として `render/dark.ts` の `baseTextColor` / `darkDefaults` からも使う |
 | `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
 | `src/editor/context.ts` | モジュール共有の型: `EditorCtx`(store / options / DOM / 共有状態 / `t`)、`Payload`、`DropTarget` |
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |

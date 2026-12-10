@@ -1,0 +1,186 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { auditDesign, createBlock, createDesign, createEditor, createRow, renderHtml, validateDesign, type Block, type Design, type EditorInstance } from '../src';
+import { EditorStore } from '../src/core/store';
+import { applyStyles, webFontLinks, webFontUrl, withoutWebFonts, type DesignStyles } from '../src/core/styles';
+import { renderPanel } from '../src/editor/panel';
+import { createI18n } from '../src/i18n';
+
+const withStyles = (styles: unknown, more: (d: Design) => void = () => {}): Design => {
+  const d = createDesign();
+  if (styles !== undefined) (d.body as unknown as Record<string, unknown>).styles = styles;
+  const row = createRow([1]);
+  row.columns[0].blocks.push(createBlock('text'), createBlock('heading'), createBlock('button'), { ...createBlock('html'), html: '<p>Plain custom HTML</p>' } as Block);
+  d.rows.push(row);
+  more(d);
+  return d;
+};
+const stylesOfNormalized = (raw: unknown) => (validateDesign(withStyles(raw)).design!.body as { styles?: DesignStyles }).styles;
+
+describe('global styles: normalize', () => {
+  it('keeps valid values, drops invalid ones with an error, and leaves designs without styles unchanged', () => {
+    const d = createDesign();
+    expect(validateDesign(d).design!.body).not.toHaveProperty('styles');
+    const raw = {
+      palette: [{ name: '  Navy  blue ', color: '#1e3a5f' }, { name: 'bad', color: 'red;}body{x' }, { color: 'rgb(1,2,3)' }],
+      text: { color: '#333', fontSize: '18', lineHeight: 9 },
+      heading: { color: 'expression(alert(1))' },
+      button: { backgroundColor: '#ff6b5a', color: '#fff', borderRadius: 20 },
+      fonts: [{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter&display=swap' }, { family: 'Evil;}', url: 'https://fonts.googleapis.com/x' }, { family: 'X', url: 'http://fonts.googleapis.com/x' }, { family: 'Y', url: 'javascript:alert(1)' }],
+    };
+    const r = validateDesign(withStyles(raw));
+    const s = (r.design!.body as { styles?: DesignStyles }).styles;
+    expect(s).toEqual({
+      palette: [{ name: 'Navy blue', color: '#1e3a5f' }, { name: '', color: 'rgb(1,2,3)' }],
+      text: { color: '#333', fontSize: 18, lineHeight: 4 },
+      button: { backgroundColor: '#ff6b5a', color: '#fff', borderRadius: 20 },
+      fonts: [{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter&display=swap' }],
+    });
+    expect(r.errors.map((e) => e.path)).toEqual(expect.arrayContaining(['body.styles.palette[1]', 'body.styles.text.lineHeight', 'body.styles.heading.color', 'body.styles.fonts[1]', 'body.styles.fonts[2]', 'body.styles.fonts[3]']));
+    expect(stylesOfNormalized('nope')).toBeUndefined();
+    expect(stylesOfNormalized({ palette: [], text: {} })).toBeUndefined();
+  });
+});
+
+describe('global styles: web fonts (only https <link> from allowed hosts)', () => {
+  it('webFontUrl: https + allowed host only; no credentials / port / quotes', () => {
+    expect(webFontUrl('https://fonts.googleapis.com/css2?family=Inter')).toBe('https://fonts.googleapis.com/css2?family=Inter');
+    for (const u of ['http://fonts.googleapis.com/css', 'https://evil.test/css', 'https://fonts.googleapis.com.evil.test/css', 'https://u:p@fonts.googleapis.com/css', 'https://fonts.googleapis.com:444/css', 'https://fonts.googleapis.com/x"><script>', 'javascript:alert(1)', '//fonts.googleapis.com/css', 'https://fonts.googleapis.com/a b'])
+      expect(webFontUrl(u), u).toBe('');
+    expect(webFontUrl('https://fonts.bunny.net/css?family=inter', ['fonts.bunny.net'])).toBe('https://fonts.bunny.net/css?family=inter');
+  });
+
+  it('renderHtml: the <link> is hidden from Outlook, the Outlook font stacks drop the web font; fontHosts limits it; no styles = same bytes', () => {
+    const plain = withStyles(undefined);
+    expect(renderHtml(withStyles({}))).toBe(renderHtml(plain));
+    const d = withStyles({ fonts: [{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter&display=swap' }] }, (x) => { x.body.fontFamily = "'Inter', Arial, sans-serif"; });
+    const html = renderHtml(d);
+    expect(html).toContain('<!--[if !mso]><!--><link href="https://fonts.googleapis.com/css2?family=Inter&amp;display=swap" rel="stylesheet" type="text/css"><!--<![endif]-->');
+    expect(html).not.toMatch(/@import|url\(/);
+    const mso = html.match(/<!--\[if mso\]>[\s\S]*?<!\[endif\]-->/g)!.join('');
+    expect(mso).toMatch(/\{font-family:Arial, sans-serif !important;\}/);
+    expect(mso).not.toContain('Inter');
+    expect(html).toContain("font-family:&#39;Inter&#39;, Arial, sans-serif") ;
+    expect(renderHtml(d, { fontHosts: [] })).not.toContain('<link');
+    expect(renderHtml(d, { fontHosts: ['fonts.bunny.net'] })).not.toContain('<link');
+  });
+
+  it('withoutWebFonts / webFontLinks helpers', () => {
+    const s: DesignStyles = { fonts: [{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter' }] };
+    expect(withoutWebFonts("'Inter', Helvetica, sans-serif", s)).toBe('Helvetica, sans-serif');
+    expect(withoutWebFonts('Inter', s)).toBe('Arial, sans-serif');
+    expect(webFontLinks(undefined)).toBe('');
+  });
+});
+
+describe('global styles: defaults', () => {
+  it('applyStyles sets only the keys the styles give, per block type', () => {
+    const s: DesignStyles = { text: { color: '#222222', fontSize: 17 }, heading: { color: '#1e3a5f' }, button: { backgroundColor: '#ff6b5a', borderRadius: 20 } };
+    const t = applyStyles(createBlock('text'), s) as Extract<Block, { type: 'text' }>;
+    expect([t.color, t.fontSize, t.lineHeight]).toEqual(['#222222', 17, 1.6]);
+    expect((applyStyles(createBlock('heading'), s) as Extract<Block, { type: 'heading' }>).color).toBe('#1e3a5f');
+    const b = applyStyles(createBlock('button'), s) as Extract<Block, { type: 'button' }>;
+    expect([b.backgroundColor, b.color, b.borderRadius]).toEqual(['#ff6b5a', '#ffffff', 20]);
+    const img = createBlock('image');
+    expect(applyStyles(structuredClone(img), s)).toEqual(img);
+  });
+
+  it('the text color is what uncolored content inherits, and the dark-mode audit uses it', () => {
+    const d = withStyles({ text: { color: '#bbbbbb' } }, (x) => { x.body.dark = { backgroundColor: '#111111' }; });
+    expect(renderHtml(d)).toContain('style="color:#bbbbbb;"');
+    expect(renderHtml(withStyles({ text: { color: '#333333' } }))).toContain('aria-roledescription="email" lang="en" dir="ltr" style="color:#333333;"');
+    // dark mode on, the content stays light: uncolored Custom HTML keeps the light-mode text color (#bbb on white: low)
+    expect(auditDesign(d).some((i) => i.code === 'dark-html-uncolored')).toBe(true);
+    expect(auditDesign(withStyles(undefined, (x) => { x.body.dark = { backgroundColor: '#111111' }; })).some((i) => i.code === 'dark-html-uncolored')).toBe(false);
+  });
+});
+
+describe('global styles: editor', () => {
+  let ed: EditorInstance | undefined;
+  let host: HTMLElement | undefined;
+  afterEach(() => { ed?.destroy(); host?.remove(); ed = undefined; });
+  const STYLES = { palette: [{ name: 'Navy', color: '#1e3a5f' }, { name: 'Coral', color: '#ff6b5a' }], button: { backgroundColor: '#ff6b5a', borderRadius: 20 }, heading: { color: '#1e3a5f' } };
+
+  it('new blocks get the style defaults', () => {
+    host = document.createElement('div');
+    document.body.append(host);
+    const d = createDesign();
+    (d.body as unknown as Record<string, unknown>).styles = STYLES;
+    ed = createEditor(host, { design: d, locale: 'en' });
+    host.querySelector<HTMLElement>('[data-block-type="button"]')!.click();
+    host.querySelector<HTMLElement>('[data-block-type="heading"]')!.click();
+    const blocks = ed.getDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks));
+    expect(blocks.find((b) => b.type === 'button')).toMatchObject({ backgroundColor: '#ff6b5a', borderRadius: 20 });
+    expect(blocks.find((b) => b.type === 'heading')).toMatchObject({ color: '#1e3a5f' });
+  });
+
+  it('panel: palette swatches in color fields; the Styles section edits body.styles; "Apply to existing blocks" is one undo step', () => {
+    const i18n = createI18n('en');
+    const d = withStyles(undefined);
+    const store = new EditorStore(d);
+    const ctx = { store, i18n, upload: async () => ({ ok: false, error: 'uploadFailed', message: 'x' }) as never, collapsed: new Set<string>(), announce: (m: string) => { said.push(m); } };
+    const said: string[] = [];
+    let el = renderPanel(ctx, 'body');
+    expect(el.querySelector('.mc-swatch')).toBeNull(); // no palette yet
+    el.querySelector<HTMLButtonElement>('[data-palette-add]')!.click();
+    expect((store.design.body as { styles?: DesignStyles }).styles?.palette).toEqual([{ name: '', color: '#2f6fed' }]);
+    el = renderPanel(ctx, 'body');
+    expect(el.querySelectorAll('.mc-pal-row')).toHaveLength(1);
+    expect(el.querySelectorAll('.mc-swatch').length).toBeGreaterThan(0);
+    // remove -> styles gone entirely (design JSON as before)
+    el.querySelector<HTMLButtonElement>('.mc-pal-row button')!.click();
+    expect(store.design.body).not.toHaveProperty('styles');
+    // swatch in a block's color field
+    (store.design.body as { styles?: DesignStyles }).styles = structuredClone(STYLES);
+    const btn = store.design.rows[0].columns[0].blocks.find((b) => b.type === 'button')!;
+    store.select({ kind: 'block', id: btn.id });
+    el = renderPanel(ctx, 'props');
+    const coral = el.querySelector<HTMLButtonElement>('.mc-swatch[data-color="#ff6b5a"]')!;
+    expect(coral.getAttribute('aria-label')).toBe('Coral');
+    coral.click();
+    expect(store.design.rows[0].columns[0].blocks.find((b) => b.id === btn.id)).toMatchObject({ backgroundColor: '#ff6b5a' });
+    // apply to existing blocks: heading color + button radius, one undo step
+    el = renderPanel(ctx, 'body');
+    const steps = store.getHistory().entries.length;
+    el.querySelector<HTMLButtonElement>('[data-styles-apply]')!.click();
+    const blocks = store.design.rows[0].columns[0].blocks;
+    expect(blocks.find((b) => b.type === 'heading')).toMatchObject({ color: '#1e3a5f' });
+    expect(blocks.find((b) => b.type === 'button')).toMatchObject({ borderRadius: 20 });
+    expect(store.getHistory().entries.length).toBe(steps + 1);
+    expect(said.at(-1)).toMatch(/Styles applied to \d+ blocks/);
+    store.undo();
+    expect(store.design.rows[0].columns[0].blocks.find((b) => b.type === 'heading')).toMatchObject({ color: '#111111' });
+  });
+
+  it('panel: an unusable web font is explained and not saved', () => {
+    const i18n = createI18n('en');
+    const store = new EditorStore(withStyles(undefined));
+    const el = renderPanel({ store, i18n, upload: async () => ({ ok: false }) as never, collapsed: new Set() }, 'body');
+    const fam = el.querySelector<HTMLInputElement>('[data-field="styles.font.family"]')!;
+    const url = el.querySelector<HTMLInputElement>('[data-field="styles.font.url"]')!;
+    fam.value = 'Inter';
+    url.value = 'https://evil.test/inter.css';
+    url.dispatchEvent(new Event('change'));
+    expect(store.design.body).not.toHaveProperty('styles');
+    expect(el.querySelector('.mc-font-msg')!.textContent).toContain('Not loaded');
+    url.value = 'https://fonts.googleapis.com/css2?family=Inter';
+    url.dispatchEvent(new Event('change'));
+    expect((store.design.body as { styles?: DesignStyles }).styles?.fonts).toEqual([{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter' }]);
+  });
+});
+
+describe('global styles: restyleDesign', () => {
+  it('applies defaults but keeps colors that would fail contrast (white heading on a dark row, unreadable button)', async () => {
+    const { restyleDesign } = await import('../src/core/styles');
+    const d = createDesign();
+    (d.body as unknown as Record<string, unknown>).styles = { heading: { color: '#1e3a5f' }, button: { backgroundColor: '#ffff00', color: '#ffffff' }, text: { fontSize: 17 } };
+    const dark = createRow([1]);
+    dark.backgroundColor = '#111827';
+    dark.columns[0].blocks.push({ ...createBlock('heading'), color: '#ffffff' } as Block, createBlock('button'));
+    const light = createRow([1]);
+    light.columns[0].blocks.push(createBlock('heading'), createBlock('text'));
+    d.rows.push(dark, light);
+    expect(restyleDesign(d)).toEqual({ changed: 2, kept: 2 });
+    expect(d.rows[0].columns[0].blocks).toMatchObject([{ color: '#ffffff' }, { backgroundColor: '#2f6fed', color: '#ffffff' }]);
+    expect(d.rows[1].columns[0].blocks).toMatchObject([{ color: '#1e3a5f' }, { fontSize: 17 }]);
+  });
+});
