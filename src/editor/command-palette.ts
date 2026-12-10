@@ -6,6 +6,7 @@ import { BLOCK_ICON, BLOCK_LABEL, LAYOUTS, layoutPreview } from './panel.js';
 import { isImeKeydown, isMacLike, keyLabels, getShortcut } from './shortcuts.js';
 import type { BlockType } from '../core/types.js';
 import type { EditorCtx } from './context.js';
+import type { EditorBlocks } from './blocks.js';
 
 export interface PaletteCommand {
   id: string;
@@ -21,7 +22,10 @@ export interface PaletteCommand {
 
 /** What the editor's commands need (editor.ts wires them). Missing features simply have no command. */
 export interface PaletteDeps {
-  insertBlock: (type: BlockType) => void;
+  /** Built-in or custom (plugin) block type. */
+  insertBlock: (type: string) => void;
+  /** This editor's block types (custom blocks from `EditorOptions.blocks` get insert commands too, #97). */
+  blocks?: Pick<EditorBlocks, 'types' | 'isCustom' | 'name' | 'names' | 'keywords' | 'description' | 'icon'>;
   insertRow: (ratios: number[]) => void;
   undo: () => void;
   redo: () => void;
@@ -51,6 +55,18 @@ export function editorCommands(t: EditorCtx['t'], d: PaletteDeps): PaletteComman
   for (const type of Object.keys(BLOCK_LABEL) as BlockType[]) {
     const name = t(BLOCK_LABEL[type]);
     out.push({ id: `insert:${type}`, group: 'insert', label: t('cpInsert', { name }), keywords: [type, ...allLabels(BLOCK_LABEL[type]), ...allLabels('cpInsert', { name: '' })], icon: BLOCK_ICON[type], run: () => d.insertBlock(type) });
+  }
+  // custom (plugin) blocks, after the built-ins: title in every language, keywords, type id and its own icon
+  for (const type of d.blocks?.types() ?? []) {
+    if (!d.blocks?.isCustom(type)) continue;
+    const b = d.blocks;
+    const name = b.name(type);
+    const desc = b.description(type);
+    out.push({
+      id: `insert:${type}`, group: 'insert', label: t('cpInsert', { name }),
+      keywords: [type, type.split('/')[1] ?? '', ...b.names(type), ...b.keywords(type), ...(desc ? [desc] : []), ...allLabels('cpInsert', { name: '' })],
+      icon: () => b.icon(type, 18), run: () => d.insertBlock(type),
+    });
   }
   for (const { ratios } of LAYOUTS) {
     const n = ratios.length;

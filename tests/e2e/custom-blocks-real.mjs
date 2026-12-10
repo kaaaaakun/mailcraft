@@ -195,6 +195,33 @@ const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('t
   await ctx.close();
 }
 
+// 5. command palette (⌘K / Ctrl+K) lists the plugin block too (#97): title in either language, own icon, Enter inserts
+{
+  section = '5 command palette';
+  const { p, ctx, errors } = await fresh();
+  const cards = () => p.locator('.mc-canvas .mc-block').filter({ hasText: 'Merino crew sweater' }).count();
+  const n0 = await cards();
+  for (const [i, query] of ['product card', '商品カード'].entries()) {
+    // select a block (not the caret in its text: Ctrl+K there is "link"), then open the palette
+    await p.locator('.mc-canvas .mc-block').first().click({ position: { x: 4, y: 4 } });
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(100);
+    if (await p.locator('.mc-canvas .mc-block.selected').count()) await p.locator('.mc-canvas .mc-block.selected').first().focus();
+    await p.keyboard.press('Control+k');
+    await p.locator('.mc-cp-input').fill(query);
+    await p.waitForTimeout(150);
+    const act = p.locator('.mc-cp-list [aria-selected="true"]').first();
+    const label = (await act.textContent()) ?? '';
+    check(`"${query}": the active command is "Insert Product card" with an svg icon`, label.includes('Insert Product card') && (await act.locator('svg').count()) >= 1, label);
+    if (i === 0) await shot(p, '5-command-palette', 'custom-block-command-palette');
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(300);
+    check(`"${query}": Enter inserts a product card`, (await cards()) === n0 + i + 1, await cards());
+  }
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
 await b.close();
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
