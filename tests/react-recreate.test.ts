@@ -22,7 +22,8 @@ const clickTile = (type: string) =>
 const blocks = (d: Design) => d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks));
 const types = (d: Design) => blocks(d).map((b) => b.type);
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); document.body.replaceChildren(); });
+// (a real frame's editor dies with its iframe; these loopback frames run in this window, so destroy what is left)
+afterEach(() => { cleanup(); vi.restoreAllMocks(); for (const l of loops.splice(0)) l.backend?.destroy(); document.body.replaceChildren(); });
 
 function mount(props: MailcraftEditorProps) {
   const ref = createRef<MailcraftEditorApi>();
@@ -57,7 +58,7 @@ function connect(api: MailcraftEditorApi): Loop {
             uploadImage: () => Promise.reject(new Error('n/a')),
           });
           result = { initial: loop.backend.initial };
-        } else if (m.method === 'destroy') { loop.backend?.destroy(); result = { ok: true }; }
+        } else if (m.method === 'destroy') { loop.backend?.destroy(); loop.backend = null; result = { ok: true }; }
         else result = loop.backend!.handlers[m.method as BackendMethod](m.params);
         deliver(msg({ type: 'res', id: m.id, ok: true, result: structuredClone(result) }));
       } catch (e) { deliver(msg({ type: 'res', id: m.id, ok: false, error: String(e) })); }

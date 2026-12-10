@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { icon } from '../src/editor/icons';
 import { createEditor, createSampleDesign } from '../src';
+import { destroyLiveEditors } from './setup/editor-registry';
+
+afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
 
 describe('createEditor (jsdom smoke test)', () => {
   let el: HTMLElement;
