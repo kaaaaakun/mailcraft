@@ -30,7 +30,7 @@ const fail = (e: unknown) => ({ error: mediaErrorCode(e) });
 export const mediaCaps = (a: MediaAdapter | undefined): MediaCaps | null => (a ? { delete: typeof a.delete === 'function', update: typeof a.update === 'function' } : null);
 
 /** Host side: serve the frame's media requests with the host's adapter. Returns the request handler and a cleanup. */
-export function createMediaHost(adapter: MediaAdapter, opts: { maxImageBytes: number; emit(event: 'media:progress', data: unknown): void }) {
+export function createMediaHost(adapter: MediaAdapter, opts: { maxImageBytes: () => number; emit(event: 'media:progress', data: unknown): void }) {
   const ops = new Map<string, AbortController>();
   // The frame is not trusted to pace itself (issue #69): 4 uploads run, 16 wait, more are refused with rate_limited.
   const uploads = createLimiter(MEDIA_HOST_UPLOADS.concurrency, MEDIA_HOST_UPLOADS.queue);
@@ -52,7 +52,7 @@ export function createMediaHost(adapter: MediaAdapter, opts: { maxImageBytes: nu
       } catch (e) { return fail(ac.signal.aborted ? new MediaError('aborted') : e); } finally { ops.delete(opId); }
     }
     if (method === 'media:upload') {
-      const file = checkUploadFile(p.file, opts.maxImageBytes); // defense in depth: the frame's origin could be compromised
+      const file = checkUploadFile(p.file, opts.maxImageBytes()); // defense in depth: the frame's origin could be compromised
       const { opId, ac } = begin(p.opId);
       let last = 0;
       try {

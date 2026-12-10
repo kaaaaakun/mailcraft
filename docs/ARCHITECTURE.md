@@ -49,6 +49,7 @@ Design
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式)。各ステップにラベル(`HistoryLabel`)と時刻、`goTo(index)`(連続 undo/redo を 1 回の通知で)、`subscribeHistory`、ラベル推定のフック `labeler` |
 | `src/editor/history.ts` | undo ステップのラベル推定 `inferLabel(before, after, selection)`(差分から「ボタンを追加」「行を削除」「色を変更」…。呼び出し側は何も渡さなくてよい)、表示用の翻訳 `formatLabel`、ツールバーの履歴ボタンとポップオーバー(listbox) |
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
+| `src/react/index.ts` | `mailcraft/react`(React バインディング、`MailcraftEditor` / `useMailcraft`)。埋め込み SDK の上に載せ、コアは **パッケージ `mailcraft` から import**(ビルドモード `lib-react` で `mailcraft` / `react` を external)するので、コアの複製もメインバンドルへの影響もない(`tests/bundle-react.test.ts`)。エディタはエフェクトで作るので SSR では空のコンテナだけ。ソースでは tsconfig の `paths` と vitest の `alias` で `mailcraft` → `src/index.ts` |
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
 | `src/core/sanitize-html.ts` | DOM 非依存の allow-list HTML サニタイザ `sanitizeHtml(html, 'rich' \| 'html')`。トークナイズして allow-list のタグ・属性・CSS だけを再シリアライズする。属性値の文字参照は HTML 仕様どおりに decode してから検証する(`&num=20` のような `;` なしの参照は decode しない)。`rich` は text ブロック用、`html` は Custom HTML ブロック用(table 等も保持)。html ブロックで除去されるもの(MSO 条件コメント、`<style>`、`class`/`id`、`cid:` や相対 URL、`*\|UNSUB\|*` 形式のマージタグ等)は README の Security notes を参照 |
 | `src/core/sanitize.ts` | `sanitizeRichText`(エディタ canvas 用の公開名)。中身は `sanitizeHtml` への委譲で DOM 非依存。canvas と export は同じ実装を通る |
@@ -59,7 +60,7 @@ Design
 | `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
 | `src/editor/context.ts` | モジュール共有の型: `EditorCtx`(store / options / DOM / 共有状態 / `t`)、`Payload`、`DropTarget` |
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |
-| `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置) |
+| `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置)。ブロックより幅が広くなる狭い列では副次操作(親の行を選択・上下移動・複製・削除)を「…」メニュー(WAI-ARIA menu button、`data-act` はそのまま)へ畳む。配置は選択時にレイアウトを一切動かさない: ①他ブロックにも文字にも触れない場所(上 → 下 → 左端 → ブロック内の四隅)、②文字に触れない場所(隣の余白は可)、③どこも文字に囲まれているときだけ「…」に畳んで背景だけ半透明(アイコンは不透明でコントラスト 3:1 以上。ホバー / フォーカスで背景も不透明)で最も文字を隠さない位置。はみ出し判定は実際に見えている帯(`visibleArea()`: スマホの固定ツール帯とボトムシートを除く)で行い、帯の外に隠れるだけの空き場所なら広いツールバーを畳む代わりにキャンバスを少しスクロールする(選択・再描画時のみ。ユーザーのスクロール中はしない)。スマホで「…」メニューが収まらないときはボトムシートを peek に下げる(`deps.makeRoom`)、それでも足りなければキャンバスをスクロール(#43) |
 | `src/editor/dnd.ts` | D&D。マウスは HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、タッチ / ペンは Pointer Events(長押しで持ち上げ・ハンドルは即時・ゴースト・端での自動スクロール・Esc / キャンセル)。ドロップ位置の計算(`targetAt`)とインジケーターは両方で共通。内部ドラッグの開始 / 終了を入力に関係なく root の `mc:dragstart`(`{ payload, input: 'html5' \| 'pointer' }`)/ `mc:dragend` で通知する |
 | `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter、Ctrl/Cmd+C/X/V/D、`?`)。キー入力・`copy`/`cut`/`paste` イベントの「どのエディタの・どこからの操作か」の判定(`scopeOf`)もここ |
 | `src/editor/clipboard.ts` | ブロック / 行のコピー・切り取り・貼り付け。`text/plain` の JSON 封筒 `{"mailcraft":1,"kind","data"}` の生成と、信頼しない入力としての解析(`parseClip`: サイズ上限 → JSON → `validateDesign` → 再サニタイズ → ID 振り直し)、選択位置への挿入(`insertClip`)、Clipboard API が拒否されたときのメモリ内クリップボード |

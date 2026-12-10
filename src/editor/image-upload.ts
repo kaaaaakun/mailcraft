@@ -17,7 +17,8 @@ export function createImageUpload(ctx: EditorCtx, deps: { rerenderCanvas(): void
   const { store, options, t } = ctx;
   /** Image block ids with an upload in flight (the canvas shows a spinner placeholder for them). */
   const uploading = new Set<string>();
-  const maxImageBytes = resolveMaxBytes(options.maxImageBytes);
+  /** Current limit (`setOptions({ maxImageBytes })` changes it). */
+  const maxBytes = () => resolveMaxBytes(options.maxImageBytes);
   /** Every upload in flight (aborted on destroy). */
   const inflight = new Set<AbortController>();
   /** At most MEDIA_UPLOAD_CONCURRENCY `media.upload` calls at once; more wait their turn (issue #69: a 30-file drop). */
@@ -25,6 +26,7 @@ export function createImageUpload(ctx: EditorCtx, deps: { rerenderCanvas(): void
 
   /** Validate, upload (errors / rejections are caught) and normalise to a result with a localized message. */
   async function uploadFile(file: File, o: MediaUploadOptions = {}): Promise<UploadResult & { asset?: MediaAsset }> {
+    const maxImageBytes = maxBytes();
     const params = { name: file.name, max: formatBytes(maxImageBytes) };
     const bad = validateImageFile(file, maxImageBytes);
     if (bad) return { ok: false, error: bad, message: t(bad, params) };
@@ -75,6 +77,6 @@ export function createImageUpload(ctx: EditorCtx, deps: { rerenderCanvas(): void
     })).then(() => { if (errors.length) { deps.rerenderCanvas(); deps.showNotice(errors); } });
   }
 
-  return { uploading, maxImageBytes, uploadFile, uploadInto, destroy: () => { for (const ac of inflight) ac.abort(); inflight.clear(); } };
+  return { uploading, get maxImageBytes() { return maxBytes(); }, uploadFile, uploadInto, destroy: () => { for (const ac of inflight) ac.abort(); inflight.clear(); } };
 }
 export type ImageUpload = ReturnType<typeof createImageUpload>;

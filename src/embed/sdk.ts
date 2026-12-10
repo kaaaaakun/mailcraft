@@ -146,6 +146,15 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     setTheme: (theme) => call<void>('setTheme', { theme }),
     setAppearance: (appearance) => call<void>('setAppearance', { appearance }),
     setLayout: (layout) => call<void>('setLayout', { layout }),
+    setOptions: async (o) => {
+      const params: Record<string, unknown> = {};
+      // `undefined` cannot cross postMessage as a present key: sent as null (= restore the default)
+      for (const k of ['statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs'] as const) if (o && k in o) params[k] = o[k] ?? null;
+      await call('setOptions', params);
+      // the host side keeps what it uses itself: the preview's dictionaries, the iframe upload limit
+      if ('messages' in params) init.messages = o.messages;
+      if ('maxImageBytes' in params) init.maxImageBytes = o.maxImageBytes;
+    },
     getLayout: () => call('getLayout'),
     openTemplateGallery: () => call<void>('openTemplateGallery'),
     audit: (o) => call<AuditResult>('audit', { opts: o ? { subject: o.subject, locale: o.locale, disable: o.disable, placeholders: o.placeholders } : {} }),
@@ -153,7 +162,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     showPreview: async (arg) => {
       const device: PreviewDevice = (typeof arg === 'string' ? arg : arg?.device) === 'mobile' ? 'mobile' : 'desktop';
       const { html } = await call<ExportHtmlResult>('exportHtml', { opts: {} });
-      if (!destroyed) preview.show(html, device, locale, opts.messages);
+      if (!destroyed) preview.show(html, device, locale, init.messages);
     },
     hidePreview: () => preview.hide(),
 
