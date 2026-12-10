@@ -23,10 +23,9 @@ import type { Align, CustomBlock, Padding } from '../types.js';
 import { buttonBlock } from './button.js';
 import { ALIGNS, err, fColor, fieldReader, fNum, fStr, isObj, newCtx, type Ctx, type Obj } from './fields.js';
 import { imageBlock } from './image.js';
-import type { PlainTextEnv } from './types.js';
 import type { BlockRegistry, CompiledBlock, CustomAuditFinding, IconShape } from './custom-types.js';
 
-export type { BlockRegistry, CompiledBlock, CustomAuditFinding, IconShape } from './custom-types.js';
+export type { BlockRegistry, IconShape } from './custom-types.js';
 
 import { pickText, type LocalizedText } from '../localize.js';
 export { pickText, type LocalizedText };
@@ -533,4 +532,3 @@ export function normalizeCustomBlock(b: CustomBlock, reg: BlockRegistry | undefi
   return { ...rest, ...(def.version > 1 ? { v: def.version } : {}), attrs: def.attrs(b, c, path) };
 }
 
-export type { PlainTextEnv };
