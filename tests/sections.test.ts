@@ -333,6 +333,71 @@ describe('saved sections UI', () => {
     expect(ed.getHistory().entries.at(-1)!.label).toBe('Insert section: Social footer');
   });
 
+  it('rename keeps the section id even when the adapter answers with another id (no duplicates)', async () => {
+    const items: SavedSection[] = [{ id: 'a', name: 'A', rows: twoRows() }, { id: 'p', name: 'P', rows: twoRows() }];
+    const adapter: SectionsAdapter = {
+      list: async () => ({ items: structuredClone(items) }), save: async () => { throw new Error(); },
+      rename: async (id, patch) => { items.find((x) => x.id === id)!.name = patch.name; return { id: 'p', name: patch.name, rows: twoRows() }; },
+    };
+    await mount(adapter);
+    rowsTab();
+    q('[data-sec-action="rename"][data-sec="a"]').click();
+    const form = q<HTMLFormElement>('.mc-sec-rename');
+    form.querySelector<HTMLInputElement>('input')!.value = 'A2';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await tick();
+    expect(qa('[data-sec-insert]').map((b) => b.dataset.secInsert)).toEqual(['a', 'p']);
+    expect(q('[data-sec-insert="a"] .mc-sec-name').textContent).toBe('A2');
+  });
+
+  it('thumbnails follow the email body settings (cache keyed on content + body)', async () => {
+    const mem = createMemorySectionsAdapter({ initial: [{ id: 's1', name: 'Footer', rows: twoRows() }] });
+    await mount(mem);
+    const doc = () => {
+      q('.mc-row > .mc-ins-after .mc-ins-rbtn').click();
+      q('[data-ins-tab="patterns"]').click();
+      const d = q('.mc-ins-opt[data-ins-item="section:s1"] iframe').getAttribute('srcdoc')!;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      return d;
+    };
+    const before = doc();
+    ed.loadDesign({ ...ed.getDesign(), body: { ...ed.getDesign().body, contentBackgroundColor: '#fef3c7' } });
+    const after = doc();
+    expect(after).not.toBe(before);
+    expect(after.toLowerCase()).toContain('#fef3c7');
+  });
+
+  it('custom (vendor/name) blocks in a section: currently dropped when the section is validated (documented behavior until #62)', () => {
+    const rows = twoRows();
+    rows[0].columns[0].blocks.push({ id: 'x', type: 'acme/countdown', props: { until: '2026-12-31' } } as never);
+    const s = sanitizeSection({ id: 'a', name: 'With custom block', rows })!;
+    expect(s).not.toBeNull();
+    expect(JSON.stringify(s.rows)).not.toContain('acme/countdown');
+    expect(s.rows[0].columns[0].blocks.length).toBe(twoRows()[0].columns[0].blocks.length);
+  });
+
+  it('My sections is fetched again each time it is shown (Rows tab, inserter): changed data appears', async () => {
+    let data: SavedSection[] = [{ id: 'a', name: 'First', rows: twoRows() }];
+    const list = vi.fn(async () => ({ items: structuredClone(data) }));
+    await mount({ list, save: async () => { throw new Error(); } });
+    rowsTab();
+    await tick();
+    expect(qa('.mc-sec-name').map((n) => n.textContent)).toEqual(['First']);
+    data = [{ id: 'b', name: 'Second', rows: twoRows() }];
+    q('[data-tab="content"]').click();
+    rowsTab();
+    expect(qa('.mc-sec-name').map((n) => n.textContent)).toEqual(['First']); // old list stays until the answer
+    await tick(); await tick();
+    expect(qa('.mc-sec-name').map((n) => n.textContent)).toEqual(['Second']);
+    const calls = list.mock.calls.length;
+    data = [{ id: 'c', name: 'Third', rows: twoRows() }];
+    q('.mc-row > .mc-ins-after .mc-ins-rbtn').click();
+    expect(list.mock.calls.length).toBe(calls + 1);
+    q('[data-ins-tab="patterns"]').click();
+    await tick(); await tick();
+    expect(el.querySelector('.mc-ins-opt[data-ins-item="section:c"]')).toBeTruthy(); // the open popover was refreshed
+  });
+
   it('a failing list shows an error with Retry', async () => {
     let fail = true;
     const adapter: SectionsAdapter = { list: async () => { if (fail) throw new Error('x'); return { items: [] }; }, save: async () => { throw new Error(); } };

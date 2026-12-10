@@ -108,7 +108,7 @@ export interface EditorInstance {
   goToHistory(index: number): void;
   /** Merge a partial theme into the current one and re-apply it. Does not touch the design. */
   setTheme(theme: Partial<MailcraftTheme>): void;
-  /** The resolved theme including derived tokens (`vars`, `palette`, `warnings`; these extra fields are @experimental, issue #4). Do not pass it back to `setTheme`: it contains all three brand colors and would switch on brand mode. */
+  /** The resolved theme including derived tokens (`vars`, `palette`, `warnings`; these extra fields are @experimental, issue #4). `setTheme(getTheme())` is a no-op: `setTheme` recognizes a resolved theme and uses the input it was derived from. */
   getTheme(): ResolvedTheme;
   /** @experimental (issue #4) The three resolved brand colors and their derived tints (for hosts and UI). */
   getBrandPalette(): BrandPalette;
@@ -194,14 +194,14 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
   const sections = createSections(ctx, {
     adapter: () => options.sections, actions, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
-    onChange: () => { if (ctx.dom.sidebar.dataset.activeTab === 'rows') focus.withFocus(() => sb.render()); },
+    onChange: () => { if (ctx.dom.sidebar.dataset.activeTab === 'rows') focus.withFocus(() => sb.render()); inserter.refresh(); },
   });
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd, sections: sections.enabled() ? sections : undefined }), listView });
   const status = createStatusbar(ctx, { announce: notice.announce });
   if (options.statusBar !== false) center.append(status.el);
   const inserter = createInserter(ctx, {
     actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
-    ...(sections.enabled() ? { extraItems: sections.inserterItems, extraLabel: () => t('secMy'), extraEmpty: () => t('secEmpty') } : {}),
+    ...(sections.enabled() ? { extraItems: sections.inserterItems, extraLabel: () => t('secMy'), extraEmpty: () => t('secEmpty'), onOpen: () => void sections.refresh() } : {}),
   });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });

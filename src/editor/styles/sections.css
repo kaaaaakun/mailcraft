@@ -3,7 +3,7 @@
 .mc-sec-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:600;padding:7px 12px;border-radius:8px;border:1px solid var(--mc-border);background:var(--mc-panel);color:var(--mc-text);cursor:pointer;white-space:nowrap}
 .mc-sec-btn:hover{background:var(--mc-hover)}
 .mc-sec-btn:disabled{background:var(--mc-disabled-bg,var(--mc-hover));color:var(--mc-disabled-text,var(--mc-muted));cursor:default}
-.mc-sec-btn:focus-visible,.mc-sec-insert:focus-visible,.mc-sec-tool:focus-visible,.mc-sec-x:focus-visible{outline:2px solid var(--mc-accent-outline,var(--mc-accent));outline-offset:2px}
+.mc-sec-btn:focus-visible,.mc-sec-insert:focus-visible,.mc-sec-tool:focus-visible,.mc-sec-x:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:2px}
 .mc-sec-primary{background:var(--mc-accent);border-color:var(--mc-accent);color:var(--mc-accent-contrast)}
 .mc-sec-primary:hover{background:var(--mc-accent-hover,var(--mc-accent))}
 .mc-sec-danger{color:var(--mc-danger-ink);border-color:color-mix(in srgb,var(--mc-danger-ink) 40%,var(--mc-border))}

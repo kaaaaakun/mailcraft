@@ -244,6 +244,22 @@ describe('Media Library dialog', () => {
     expect(el.querySelector('.mc-live')!.textContent).toContain('canceled');
   });
 
+  it('an empty library does not say "No images yet" while an upload is running (back after a cancel)', async () => {
+    const m: MediaAdapter = { list: async () => ({ items: [] }), upload: (_f, o) => new Promise((_, rej) => { o.signal?.addEventListener('abort', () => rej(new MediaError('aborted'))); }) };
+    await openLib(m);
+    const state = () => (q('.mc-ml-state')!.hidden ? '' : q('.mc-ml-state')!.textContent);
+    expect(state()).toContain('No images yet');
+    const input = q<HTMLInputElement>('.mc-ml input[type=file]')!;
+    Object.defineProperty(input, 'files', { configurable: true, value: [png('first.png')] });
+    input.dispatchEvent(new Event('change'));
+    await tick();
+    expect(q('.mc-ml-up')).not.toBeNull();
+    expect(state()).toBe('');
+    q('[data-ml="cancel-upload"]')!.click();
+    await tick();
+    expect(state()).toContain('No images yet');
+  });
+
   it('files are validated before the adapter runs (type / size); failures stay as a dismissable tile', async () => {
     const m = createMemoryMediaAdapter({ measure: false });
     const up = vi.spyOn(m, 'upload');

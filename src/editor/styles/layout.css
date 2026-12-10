@@ -54,7 +54,7 @@
      handles stay draggable for a mouse; dnd.ts turns `draggable` off for the length of a touch / pen gesture instead. */
   .mc-root .mc-canvas img,.mc-root .mc-canvas a{-webkit-user-drag:none}
 }
-.mc-root .mc-lifted{opacity:.45;transform:scale(.985);transition:opacity .12s,transform .12s;outline:2px dashed var(--mc-accent);outline-offset:2px}
+.mc-root .mc-lifted{opacity:.45;transform:scale(.985);transition:opacity .12s,transform .12s;outline:2px dashed var(--mc-accent-outline);outline-offset:2px}
 .mc-touch-ghost{position:absolute;left:0;top:0;z-index:70;pointer-events:none;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;background:var(--mc-accent);color:var(--mc-accent-contrast);font-size:12.5px;font-weight:600;box-shadow:0 10px 28px rgba(16,24,40,.32);transform-origin:left center;will-change:transform;white-space:nowrap}
 .mc-touch-ghost .mc-ico-wrap{color:inherit}
 @media (prefers-reduced-motion:reduce){.mc-root .mc-lifted{transition:none}}

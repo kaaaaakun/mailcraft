@@ -207,6 +207,8 @@ export function createInserter(ctx: EditorCtx, deps: {
   extraEmpty?(): string;
   /** The host's `layout.breakpoints.sheet` (0 = never a sheet). Default: `SHEET_BREAKPOINT`. */
   sheetBreakpoint?(): number;
+  /** Called on each `open()` (saved sections refresh their list). */
+  onOpen?(): void;
 }) {
   const { t } = ctx;
   const { root, canvasWrap } = ctx.dom;
@@ -484,6 +486,7 @@ export function createInserter(ctx: EditorCtx, deps: {
   /** Open (or re-target) the popover for an insertion at `at`. */
   function open(target: InsertAt, o: InserterOpenOptions = {}) {
     if (pop) close({ cancelled: true, restoreFocus: false }); // re-targeting cancels the previous request (its onCancel runs)
+    deps.onOpen?.();
     at = target;
     opts = { focusSearch: true, ...o };
     tab = o.tab ?? 'blocks';
@@ -609,6 +612,8 @@ export function createInserter(ctx: EditorCtx, deps: {
 
   return {
     open, close: () => close({ cancelled: true }), isOpen, setQuery, handleKey,
+    /** Re-list the options (extra items changed while open); keeps the query and the active option. */
+    refresh: () => { if (pop) renderBody(); },
     /** Id of the element holding the options (for `aria-controls` on an outside combobox). */
     controlsId: `${uid}-list`,
     /** The current insertion target (undefined when closed). */
