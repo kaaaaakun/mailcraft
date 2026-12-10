@@ -401,6 +401,54 @@ describe('merge-tag fixes apply where the problem is (#89 review M1) and stay fa
     const issues = auditDesign((() => { const d = createDesign(); d.body.preheader = 'Hi {{first_name}'; return d; })(), { mergeTags: ['{{first_name}}'] });
     expect(issues.find((i) => i.code === 'merge-tag-unbalanced')?.fix).toEqual({ field: 'preheader', find: '{{first_name}', at: 3, replace: '{{first_name}}' });
   });
+  it('a stale list (content edited since the check ran) changes nothing and refreshes the list', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const d = createDesign();
+    const row = createRow([1]);
+    row.columns[0].blocks.push({ ...createBlock('text'), html: '<p>Hi {{first_name}</p>' } as Block);
+    d.rows.push(row);
+    const ed = createEditor(host, { design: d, locale: 'en', mergeTags: [{ name: 'First', value: '{{first_name}}' }] });
+    const id = ed.getDesign().rows[0].columns[0].blocks[0].id;
+    host.querySelector<HTMLElement>(`.mc-block[data-id="${id}"]`)!.click();
+    host.querySelector<HTMLButtonElement>('[data-checks-badge]')!.click();
+    const btn = host.querySelector<HTMLButtonElement>('.mc-ck-apply')!;
+    // the author edits the text before the list re-runs (debounced): the old find text is still at the old offset
+    const el = host.querySelector<HTMLElement>(`.mc-block[data-id="${id}"] [data-editable]`)!;
+    el.innerHTML = '<p>Hi {{first_name}}</p>'; // (fixed by hand: the old fix would make it {{first_name}}})
+    expect(el.isContentEditable || el.getAttribute('contenteditable')).toBeTruthy();
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    const before = (ed.getDesign().rows[0].columns[0].blocks[0] as { html: string }).html;
+    btn.click();
+    expect((ed.getDesign().rows[0].columns[0].blocks[0] as { html: string }).html).toBe(before);
+    expect(document.body.textContent).toContain('the list is updated');
+    ed.destroy();
+    host.remove();
+  });
+  it('caps merge-tag issues for the whole design', () => {
+    const d = createDesign();
+    const row = createRow([1]);
+    for (let i = 0; i < 10; i++) row.columns[0].blocks.push({ ...createBlock('text'), html: `<p>${Array.from({ length: 40 }, (_, j) => `{{u${i}_${j}}}`).join(' ')}</p>` } as Block);
+    d.rows.push(row);
+    expect(auditDesign(d, { mergeTags: ['{{first_name}}'] }).filter((i) => i.code === 'merge-tag-unknown')).toHaveLength(200);
+  });
+  it('block helpers: every branch is checked on its own (#89 review N1)', async () => {
+    const { safeUrl, safeImgSrc } = await import('../src/core/safe');
+    const unsafe = [
+      '{{#if a}}https://ok{{else}}javascript:alert(1){{/if}}', '{{#if a}}/ok{{else}}javascript:alert(1){{/if}}',
+      '{{~#if a~}}https://ok{{~else~}}javascript:alert(1){{~/if~}}', '{{#x}}https://a{{/x}}{{^x}}javascript:alert(1){{/x}}',
+      '{{#if a}}{{x}}/ok{{else}}//evil.example{{/if}}', '{{#if a}}{{x}}.ok{{else}}//evil.example{{/if}}', '{{#if a}}{{x}}&ok{{else}}//evil.example{{/if}}',
+      '{{#if a}}{{x}}%20{{else}}//evil.example{{/if}}', '{{#if a}}{{x}}&#47;{{else}}//evil.example{{/if}}',
+      '/{{#if a}}ok{{/if}}/evil.example', '/{{x}}/evil.example', '{{a}}/{{b}}/evil.example', '{{#each l}}{{x}}/{{/each}}/evil.example',
+      '{{#if a}}https://a{{else if b}}javascript:x{{/if}}', '{{^}}javascript:x', '{{#if a}}https://a', '{{/if}}https://a', '{{#if a}}https://a{{/unless}}',
+      '{{#a}}{{/a}}{{#b}}{{/b}}{{#c}}{{/c}}{{#d}}{{/d}}{{#e}}{{/e}}https://x', // (more than 4 blocks)
+      '*|IF:VIP|**|X|*/ok*|ELSE:|*//evil.example*|END:IF|*', '*|IF:VIP|*https://a*|ELSE:|*javascript:x*|END:IF|*', '/*|IF:A|*x*|END:IF|*/evil.example',
+    ];
+    for (const u of unsafe) expect([safeUrl(u), safeImgSrc(u)], u).toEqual(['', '']);
+    for (const u of ['{{#if vip}}https://a{{else}}https://b{{/if}}', '{{#if a}}https://a{{else if b}}https://b{{else}}https://c{{/if}}', 'https://a/{{#if b}}x{{/if}}', '{{#unless a}}https://a{{/unless}}', '*|IF:VIP|*https://a*|ELSE:|*https://b*|END:IF|*', '/a/{{x}}', '{{site}}/x/{{y}}']) {
+      expect(safeUrl(u), u).toBe(u);
+    }
+  });
   it('caps the problems per field and stays fast on long / many unknown tags', async () => {
     const { findMergeTagProblems: f, MAX_TAG_PROBLEMS } = await import('../src/core/merge-tags');
     expect(f('{{'.repeat(50000))).toHaveLength(MAX_TAG_PROBLEMS);

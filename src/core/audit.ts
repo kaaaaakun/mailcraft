@@ -94,6 +94,8 @@ export const AUDIT_LIMITS = {
   minFontInfo: 14,
   /** Visible characters below which an email with images counts as "all images". */
   minTextWithImages: 50,
+  /** Most merge-tag issues reported for the whole design (each field is also capped at 50, MAX_TAG_PROBLEMS). */
+  mergeTagIssues: 200,
 } as const;
 
 const SEVERITY: Record<AuditCode, AuditSeverity> = {
@@ -241,9 +243,11 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
     ? (opts.mergeTags as readonly string[])
     : opts.mergeTags ? resolveMergeTags(opts.mergeTags, syntax).map((x) => x.value) : undefined;
   const { open: openD, close: closeD } = mergeTagDelims(syntax);
+  let tagIssues = 0; // (at most AUDIT_LIMITS.mergeTagIssues in the whole design: a usable list)
   const tagChecks = (value: unknown, field: AuditFix['field'] | null, path: string, ids: Partial<Pick<AuditIssue, 'rowId' | 'columnId' | 'blockId'>> = {}) => {
     if (typeof value !== 'string' || !value) return;
     for (const pr of findMergeTagProblems(value, { known: knownTags, syntax })) {
+      if (++tagIssues > AUDIT_LIMITS.mergeTagIssues) return;
       const fix = field && pr.fix ? { field, find: pr.text, at: pr.index, replace: pr.fix } : undefined;
       if (pr.kind === 'unknown') add('merge-tag-unknown', path, { tag: pr.text, ...(pr.fix ? { suggestion: pr.fix } : {}) }, ids, SEVERITY['merge-tag-unknown'], fix);
       else add('merge-tag-unbalanced', path, { text: pr.text, open: openD, close: closeD, ...(pr.fix ? { suggestion: pr.fix } : {}) }, ids, SEVERITY['merge-tag-unbalanced'], fix);

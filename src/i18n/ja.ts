@@ -121,6 +121,7 @@ export const ja: Messages = {
   'ckFix-merge-tag-unbalanced': '区切りを両方そろえるか、{ } の一覧から挿入し直します。',
   ckApply: '{to} に直す',
   ckApplied: '{to} に直しました。',
+  ckStale: 'チェック後に内容が変わったため、一覧を更新しました。もう一度確認してください。',
   'ckFix-block-custom': 'ブロックのプロパティで、プラグインの指示に従って直してください。',
   'ckFix-block-unknown': 'このブロックのプラグインを読み込むか、ブロックを削除してください。',
   // --- end checks ---

@@ -121,6 +121,7 @@ export const en = {
   'ckFix-merge-tag-unbalanced': 'Complete the tag with both delimiters, or insert it from the { } list.',
   ckApply: 'Change to {to}',
   ckApplied: 'Changed to {to}.',
+  ckStale: 'The content changed since the check ran: the list is updated, check it again.',
   'ckFix-block-custom': 'Follow the plugin’s hint in the block’s properties.',
   'ckFix-block-unknown': 'Load the plugin that provides this block, or delete the block.',
   // --- end checks ---

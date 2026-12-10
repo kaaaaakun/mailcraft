@@ -206,7 +206,7 @@ export function createChecks(ctx: EditorCtx, deps: {
         // one-step fix (merge tags): a separate button next to the item (a button inside the item button is not allowed)
         const apply = i.fix ? h('button', {
           type: 'button', class: 'mc-ck-apply', 'data-fix': i.code,
-          'on:click': () => { if (applyFix(i)) { const next = renderList(onPick); list.replaceWith(next); next.querySelector<HTMLElement>('.mc-ck-apply, .mc-ck-item, .mc-ck-empty')?.focus(); } },
+          'on:click': () => { applyFix(i); const next = renderList(onPick); list.replaceWith(next); next.querySelector<HTMLElement>('.mc-ck-apply, .mc-ck-item, .mc-ck-empty')?.focus(); },
         }, t('ckApply', { to: i.fix.replace })) : null;
         return h('li', {}, canGo(i)
           ? h('button', { type: 'button', ...attrs, 'on:click': () => { onPick(i); goTo(i); } }, ...body, h('span', { class: 'mc-ck-go', 'aria-hidden': 'true' }, `${t('ckShow')} →`))
@@ -224,8 +224,15 @@ export function createChecks(ctx: EditorCtx, deps: {
     const target = (f.field === 'preheader' ? d.body : i.blockId ? findBlock(d, i.blockId)?.block : undefined) as Record<string, unknown> | undefined;
     const v = target?.[f.field];
     if (!target || typeof v !== 'string') return false;
-    // only exactly where the problem was found: an earlier, correct use of the same tag must not be touched
-    if (!v.startsWith(f.find, f.at)) return false;
+    // only exactly where the problem was found (an earlier, correct use of the same tag must not be touched), and only
+    // while the list is current: the same problem must still be reported there (an edit within the debounce may have
+    // put other text at that offset). Otherwise refresh the list and say so.
+    const same = (x: AuditIssue) => x.code === i.code && x.blockId === i.blockId && x.fix?.field === f.field && x.fix.at === f.at && x.fix.find === f.find && x.fix.replace === f.replace;
+    if (!v.startsWith(f.find, f.at) || !audit().some(same)) {
+      run();
+      deps.announce?.(ctx.t('ckStale'));
+      return false;
+    }
     const next = v.slice(0, f.at) + f.replace + v.slice(f.at + f.find.length);
     store.change(() => { target[f.field] = next; });
     run();

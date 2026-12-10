@@ -27,37 +27,136 @@ const SAFE_IMG = /^(?:https?:|\/(?![/\\]))/i;
 const TAG = String.raw`(?:\{\{\{[^{}<>\x60\n\r]{1,200}\}\}\}|\{\{[^{}<>\x60\n\r]{1,200}\}\}|\*\|[^|*<>"'\x60\s]{1,200}\|\*|%%[^%<>"'\x60\s]{1,200}%%)`;
 const LEAD_TAGS = new RegExp(String.raw`^(?:${TAG})+`);
 const TAG_ONLY = new RegExp(String.raw`^${TAG}$`);
-/** Handlebars / Mustache block helpers (`{{#if x}}`, `{{else}}`, `{{/if}}`, `{{^x}}`): they render to nothing themselves. */
-const BLOCK_HELPER = /\{\{~?\s*(?:[#/^][^{}<>\n\r]{0,200}|else\b[^{}<>\n\r]{0,200})\}\}/g;
+const TAGS = new RegExp(TAG, 'g');
+/**
+ * Block-helper tags. Handlebars / Mustache: open `{{#if x}}` / `{{#each l}}` / `{{^x}}`, `{{else}}` / `{{else if y}}` /
+ * `{{^}}`, close `{{/if}}` (`~` trims allowed). Mailchimp: `*|IF:X|*` / `*|IFNOT:X|*` / `*|INTERESTED:…|*`,
+ * `*|ELSE:|*` / `*|ELSEIF:X|*`, `*|END:IF|*` / `*|END:INTERESTED|*`.
+ */
+const HB_HELPER = /\{\{~?\s*(?:([#^/])\s*([\w.-]*)|(else)\b)([^{}<>\n\r]{0,200}?)~?\}\}/g;
+const MC_HELPER = /\*\|(?:(IF|IFNOT|INTERESTED):[^|*]{0,200}|(ELSE):|(ELSEIF):[^|*]{0,200}|END:(IF|INTERESTED))\|\*/gi;
+interface Helper { at: number; end: number; kind: 'open' | 'else' | 'close'; name: string; plainElse?: boolean; loop?: boolean }
 const CTRL_OR_SPACE = new RegExp(URL_NOISE.source); // (same set as URL_NOISE, without the g flag)
+/** Most block helpers / rendered variants a URL may have (each block is checked branch by branch). */
+const MAX_HELPERS = 4;
+const MAX_VARIANTS = 16;
+
+function helpersOf(v: string): Helper[] {
+  const out: Helper[] = [];
+  for (const m of v.matchAll(HB_HELPER)) {
+    if (v[m.index + 2] === '{') continue; // (`{{{x}}}` is a tag, not a helper)
+    const at = m.index;
+    const end = at + m[0].length;
+    if (m[3] || (m[1] === '^' && !m[2])) out.push({ at, end, kind: 'else', name: '', plainElse: !m[3] || !m[4].trim() });
+    else if (m[1] === '/') out.push({ at, end, kind: 'close', name: m[2] });
+    // (a loop / Mustache section may render many times; if / unless / with once at most)
+    else out.push({ at, end, kind: 'open', name: m[2], loop: m[1] === '#' && !/^(?:if|unless|with)$/.test(m[2]) });
+  }
+  for (const m of v.matchAll(MC_HELPER)) {
+    const at = m.index;
+    const end = at + m[0].length;
+    if (m[1]) out.push({ at, end, kind: 'open', name: m[1].toUpperCase() === 'INTERESTED' ? 'INTERESTED' : 'IF' });
+    else if (m[4]) out.push({ at, end, kind: 'close', name: m[4].toUpperCase() });
+    else out.push({ at, end, kind: 'else', name: '', plainElse: !!m[2] });
+  }
+  return out.sort((x, y) => x.at - y.at);
+}
 
 /**
- * A URL led by merge tags (`{{unsubscribe_url}}`, `{{site_url}}/blog`, `{{url}}&utm=1`, `{{base}}.example.com/x`,
- * `{{#if vip}}https://a{{else}}https://b{{/if}}`). Block helpers are dropped first; what is left must be a URL with a safe
- * scheme, or tags followed by text that can never turn into a scheme or a protocol-relative host, whatever the ESP puts
- * in the tags: no `:` before the first `/` `?` `#`, no `//` or `/\` right after the tags, no backslash, control or space.
+ * Every way an ESP can render the block helpers of a URL (#89 review N1): the ESP renders ONE branch, so each one must be
+ * safe on its own, not their concatenation. A block is a choice of one of its sections (split by the else tags), or
+ * nothing when there is no plain else; a loop may also repeat (twice covers every boundary). null when the helpers are
+ * unbalanced or there are too many (the URL is rejected).
  */
-function tagLedOk(s: string, safe: RegExp): boolean {
-  const t = s.replace(BLOCK_HELPER, '');
-  if (!t) return s !== '';
-  if (safe.test(t)) return true;
-  const lead = LEAD_TAGS.exec(t);
+function helperVariants(v: string): string[] | null {
+  const toks = v.includes('{{') || v.includes('*|') ? helpersOf(v) : [];
+  if (!toks.length) return [v];
+  if (toks.length > MAX_HELPERS * 3) return null;
+  let t = 0;
+  let blocks = 0;
+  const cross = (xs: string[], ys: string[]): string[] => {
+    const out = xs.flatMap((x) => ys.map((y) => x + y));
+    if (out.length > MAX_VARIANTS) throw new Error('too many');
+    return out;
+  };
+  // a run of text and blocks, up to the next else / close of the enclosing block (or the end)
+  const run = (from: number): { vars: string[]; at: number; stop?: Helper } => {
+    let vars = [''];
+    let at = from;
+    while (t < toks.length) {
+      const h = toks[t++];
+      vars = cross(vars, [v.slice(at, h.at)]);
+      at = h.end;
+      if (h.kind !== 'open') return { vars, at, stop: h };
+      if (++blocks > MAX_HELPERS) throw new Error('too many');
+      const sections: string[][] = [];
+      let plainElse = false;
+      for (;;) {
+        const r = run(at);
+        sections.push(r.vars);
+        at = r.at;
+        if (!r.stop) throw new Error('unclosed');
+        if (r.stop.kind === 'close') { if (r.stop.name !== h.name) throw new Error('mismatched'); break; }
+        plainElse ||= !!r.stop.plainElse;
+      }
+      const opts = [...sections.flat(), ...(plainElse ? [] : ['']), ...(h.loop ? sections[0].map((x) => x + x) : [])];
+      vars = cross(vars, [...new Set(opts)]);
+    }
+    return { vars: cross(vars, [v.slice(at)]), at: v.length };
+  };
+  try {
+    const r = run(0);
+    return r.stop ? null : r.vars; // (an else / close with no open block)
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A URL led by merge tags (`{{unsubscribe_url}}`, `{{site_url}}/blog`, `{{url}}&utm=1`, `{{base}}.example.com/x`): tags
+ * followed by text that can never turn into a scheme or a protocol-relative host, whatever the ESP puts in the tags: no
+ * `:` before the first `/` `?` `#`, no `//` or `/\` right after the tags, no backslash, control or space.
+ */
+function tagLedOk(s: string): boolean {
+  const lead = LEAD_TAGS.exec(s);
   if (!lead) return false;
-  const rest = t.slice(lead[0].length);
+  const rest = s.slice(lead[0].length);
   // (text between later tags counts too: `{{a}}?x={{b}}:y` is fine, the `:` comes after `?`)
-  const lit = rest.replace(new RegExp(TAG, 'g'), 'x');
+  const lit = rest.replace(TAGS, 'x');
   if (!lit) return true;
   if (/^\/[/\\]/.test(lit) || lit.includes('\\') || CTRL_OR_SPACE.test(lit)) return false;
   const end = lit.search(/[/?#]/);
   return !(end < 0 ? lit : lit.slice(0, end)).includes(':');
 }
 
-/** Allow only safe URL schemes and merge-tag-led URLs (see tagLedOk). Anything else becomes ''. */
+/**
+ * One rendered variant: a safe scheme / root-relative / `#` URL, or merge-tag-led (see tagLedOk); '' renders no link.
+ * Any tag may also render empty (an unknown variable, a loop item's context), so the text without the tags must not
+ * start a protocol-relative host (`/{{x}}/evil.example`, `{{a}}/{{b}}/evil.example`) or another scheme either.
+ */
+function variantOk(w: string, safe: RegExp): boolean {
+  const probe = w.replace(URL_NOISE, '');
+  if (!probe) return true;
+  const bare = probe.replace(TAGS, '');
+  const end = bare.search(/[/?#]/);
+  if (/^[/\\]{2}/.test(bare) || ((end < 0 ? bare : bare.slice(0, end)).includes(':') && !safe.test(bare))) return false;
+  return safe.test(probe) || (tagLedOk(probe) && tagLedOk(w));
+}
+
+/** True when every way the ESP can render `v` (block helpers) is a safe URL; never true for ''. */
+function urlOk(v: string, safe: RegExp): boolean {
+  const vars = v ? helperVariants(v) : null;
+  return !!vars && vars.every((w) => variantOk(w, safe));
+}
+
+/**
+ * Allow only safe URL schemes, root-relative / `#` URLs and merge-tag-led URLs (see tagLedOk), checked for every branch
+ * of the block helpers (`{{#if vip}}https://a{{else}}https://b{{/if}}`). Anything else becomes ''.
+ */
 export function safeUrl(u: unknown): string {
   if (typeof u !== 'string') return '';
   const v = u.trim();
-  const probe = v.replace(URL_NOISE, '');
-  return SAFE_URL.test(probe) || (tagLedOk(probe, SAFE_URL) && tagLedOk(v, SAFE_URL)) ? v.replace(URL_CTRL, '') : '';
+  return urlOk(v, SAFE_URL) ? v.replace(URL_CTRL, '') : '';
 }
 
 /** True when the URL is exactly one merge tag (the ESP fills in the whole URL). */
@@ -71,7 +170,7 @@ export function safeImgSrc(u: unknown): string {
   const v = u.trim();
   const probe = v.replace(URL_NOISE, '');
   if (/^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(probe)) return probe;
-  return SAFE_IMG.test(probe) || (tagLedOk(probe, SAFE_IMG) && tagLedOk(v, SAFE_IMG)) ? v.replace(URL_CTRL, '') : '';
+  return urlOk(v, SAFE_IMG) ? v.replace(URL_CTRL, '') : '';
 }
 
 const ci = (w: string) => w.split('').map((c) => (c.toLowerCase() === c.toUpperCase() ? c : `[${c.toLowerCase()}${c.toUpperCase()}]`)).join('');
