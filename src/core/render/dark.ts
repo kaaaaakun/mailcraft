@@ -43,9 +43,7 @@ export const rowBackdrop = (row: Row, base: RGBA, dark: boolean): RGBA => {
  * Dark-mode default text / link colors on a painted background: light ones (`body.dark.color` or #ffffff) on a dark
  * background, the light-mode ones otherwise (a light card stays black-on-light in dark mode).
  */
-export const darkDefaults = (b: BodySettings, bg: RGB) => (isDarkBg(bg) ? { text: b.dark?.color || DARK_TEXT, link: DARK_LINK } : { text: baseTextColor(b), link: LIGHT_LINK });
-/** Inherited light-mode text color: the global styles' text color (`body.styles.text.color`), else black. */
-export const baseTextColor = (b: BodySettings): string => b.styles?.text?.color ?? LIGHT_TEXT;
+export const darkDefaults = (b: BodySettings, bg: RGB) => (isDarkBg(bg) ? { text: b.dark?.color || DARK_TEXT, link: DARK_LINK } : { text: LIGHT_TEXT, link: LIGHT_LINK });
 
 /** Whether exported (sanitized) markup has an `<a>` without its own inline `color` (it takes the inherited link color). */
 export const hasUncoloredLink = (html: string) =>

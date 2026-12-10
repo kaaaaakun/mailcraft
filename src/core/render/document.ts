@@ -1,5 +1,5 @@
 import { esc } from '../safe.js';
-import { LANG_RE, normalizeDesign } from '../validate.js';
+import { LANG_RE, normalizeForExport } from '../validate.js';
 import type { Design } from '../types.js';
 import { backdrops, classAttr, createDarkSink, darkDefaults, isDarkBg, LIGHT_LINK, LIGHT_TEXT } from './dark.js';
 import { inherits } from './inherits.js';
@@ -18,10 +18,10 @@ const SCHEMES = ['light', 'light dark', 'light only'] as const;
 
 /**
  * Design JSON → table-based, inline-styled, responsive email HTML.
- * The input is first run through `normalizeDesign` (never throws; one O(size) pass), so partial / hostile JSON is safe.
+ * The input is first run through `normalizeForExport` (= `normalizeDesign` for everything the export uses; never throws; one O(size) pass), so partial / hostile JSON is safe.
  */
 export function renderHtml(input: Design, opts: RenderOptions = {}): string {
-  const d = normalizeDesign(input);
+  const d = normalizeForExport(input);
   const trusted = !!opts.trustedHtml;
   const nl = opts.minify ? '' : '\n';
   const w = d.body.contentWidth;
@@ -31,8 +31,6 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
   const preheader = typeof opts.preheader === 'string' ? opts.preheader : d.body.preheader;
   const styles = stylesOf(d);
   const fontLinks = webFontLinks(styles, Array.isArray(opts.fontHosts) ? opts.fontHosts : undefined);
-  // the design's default text color (global styles) is what uncolored text inherits (Custom HTML, alt text)
-  const baseText = styles?.text?.color; // (= baseTextColor(d.body) when set)
 
   // "auto": declare dark support only when the page / content background has a dark color. Declaring `light dark`
   // makes clients switch the UA default text / link colors to light ones, which is only readable on a dark background.
@@ -104,7 +102,7 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
     `<body${classAttr(bodyCls)} style="margin:0;padding:0;background-color:${bg};">`,
     ...(pre ? [pre] : []),
     // role=article + aria-roledescription: screen readers announce "email"; lang/dir repeated because some clients drop <html>.
-    `<div role="article" aria-roledescription="email"${title ? ` aria-label="${title}"` : ''} lang="${esc(lang)}" dir="${dir}"${darkOn ? `${classAttr('mc-wrap', wrapCls)} style="color:${esc(baseText ?? LIGHT_TEXT)};"` : baseText ? ` style="color:${esc(baseText)};"` : ''}>`,
+    `<div role="article" aria-roledescription="email"${title ? ` aria-label="${title}"` : ''} lang="${esc(lang)}" dir="${dir}"${darkOn ? `${classAttr('mc-wrap', wrapCls)} style="color:${LIGHT_TEXT};"` : ''}>`,
     `<table role="presentation"${classAttr(bodyCls)} width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${bg}" style="background-color:${bg};"><tr><td align="center">`,
     `<table role="presentation"${classAttr('mc-container', contentCls)} width="${w}" cellpadding="0" cellspacing="0" border="0" bgcolor="${cbg}" style="width:${w}px;max-width:100%;background-color:${cbg};">`,
     rows,

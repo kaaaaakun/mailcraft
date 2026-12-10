@@ -7,10 +7,10 @@
  * allow-list) and web-font URLs are only ever emitted as a `<link href>` (never `@import` / `url()`), https only, on an
  * allow-listed host. DOM-free.
  */
-import { err, isObj, LIMITS, type Ctx, type Obj } from './blocks/fields.js';
+import { err, fColor, fNum, isObj, LIMITS, type Ctx, type Obj } from './blocks/fields.js';
 import { contrastRatio } from './color.js';
-import { clampNum, isSafeColor, isSafeFontFamily, safeUrl, toNumber } from './safe.js';
-import type { Block, Design, DesignStyles } from './types.js';
+import { isSafeColor, isSafeFontFamily } from './safe.js';
+import type { Block, Design, DesignStyles, WebFont } from './types.js';
 
 export const STYLE_LIMITS = { palette: 16, fonts: 4, name: 40, url: 500 } as const;
 
@@ -23,71 +23,69 @@ export const stylesOf = (d: Design): DesignStyles | undefined => d.body.styles;
 export const isSafeFontName = (v: unknown): v is string => isSafeFontFamily(v) && !/[,'"]/.test(v) && v.trim().length <= STYLE_LIMITS.name;
 
 /**
- * The stylesheet URL of a web font, or '' when it may not be used: `safeUrl`, `https:` only, no credentials / port,
- * host on the allow-list (exact match, lower case), and no characters that would need escaping in an attribute.
+ * `https://` + a plain host (no credentials / port) + an optional path / query, with nothing that would need escaping in
+ * an attribute (no quotes, angle brackets, backslash, backtick, control characters or spaces). Group 1 is the host.
  */
+const FONT_URL = /^https:\/\/([a-z0-9.-]+)(?:[/?#][^"'<>\\`\u0000- \u007f]*)?$/i;
+
+/** The stylesheet URL of a web font, or '' when it may not be used: FONT_URL shape, host on the allow-list (exact). */
 export function webFontUrl(url: unknown, hosts: readonly string[] = DEFAULT_FONT_HOSTS): string {
-  if (typeof url !== 'string' || url.length > STYLE_LIMITS.url) return '';
-  const u = safeUrl(url.trim());
-  if (!/^https:\/\//i.test(u) || /["'<>\s\\`]/.test(u)) return '';
-  let parsed: URL;
-  try { parsed = new URL(u); } catch { return ''; }
-  if (parsed.username || parsed.password || parsed.port) return '';
-  const allowed = hosts.map((h) => h.trim().toLowerCase()).filter(Boolean);
-  return allowed.includes(parsed.hostname.toLowerCase()) ? u : '';
+  const u = typeof url === 'string' && url.length <= STYLE_LIMITS.url ? url.trim() : '';
+  const host = FONT_URL.exec(u)?.[1].toLowerCase();
+  return host && hosts.some((h) => h.trim().toLowerCase() === host) ? u : '';
 }
 
-/** Fields of the default-style groups: a color, or a numeric range (`[range, integer]`). */
-const GROUPS: Record<'text' | 'heading' | 'button', Record<string, 'color' | readonly [readonly [number, number], boolean]>> = {
-  text: { color: 'color', fontSize: [LIMITS.fontSize, true], lineHeight: [LIMITS.lineHeight, false] },
-  heading: { color: 'color' },
-  button: { backgroundColor: 'color', color: 'color', borderRadius: [LIMITS.borderRadius, true] },
-};
+/** Keys of the default-style groups (numbers are clamped to the block field ranges in `LIMITS`; the rest are colors). */
+const GROUPS = { text: 'color fontSize lineHeight', heading: 'color', button: 'backgroundColor color borderRadius' };
 
 /**
- * Normalize `body.styles` (validate.ts): every invalid entry is dropped (or a number clamped) with an error. Returns
- * undefined when nothing valid is left, so a design without styles keeps exactly the same JSON.
+ * Normalize `body.styles` (validate.ts) with the block field helpers: an invalid color / entry is dropped and a number
+ * clamped, with an error. Returns undefined when nothing valid is left, so a design without styles keeps the same JSON.
  */
 export function normalizeStyles(raw: unknown, c: Ctx, path = 'body.styles'): DesignStyles | undefined {
   if (raw === undefined) return undefined;
-  const bad = (p: string, why = 'invalid; ignored') => err(c, p ? `${path}.${p}` : path, why);
-  if (!isObj(raw)) { bad(''); return undefined; }
+  const bad = (p: string, why = 'invalid; ignored') => err(c, `${path}.${p}`, why);
+  if (!isObj(raw)) { err(c, path, 'invalid; ignored'); return undefined; }
   const out: Obj = {};
-  for (const [g, fields] of Object.entries(GROUPS)) {
+  for (const [g, keys] of Object.entries(GROUPS)) {
     const o = raw[g];
     if (o === undefined) continue;
     if (!isObj(o)) { bad(g); continue; }
     const r: Obj = {};
-    for (const [k, spec] of Object.entries(fields)) {
-      const v = o[k];
-      if (v === undefined) continue;
-      if (spec === 'color') {
-        if (isSafeColor(v)) r[k] = v.trim(); else bad(`${g}.${k}`);
-        continue;
-      }
-      const n = toNumber(v);
-      if (n === undefined) { bad(`${g}.${k}`); continue; }
-      const [[lo, hi], int] = spec;
-      if (n < lo || n > hi) bad(`${g}.${k}`, `out of range ${lo}..${hi}, clamped`);
-      r[k] = clampNum(n, lo, hi, lo, int);
+    for (const k of keys.split(' ')) {
+      const range = (LIMITS as Record<string, readonly [number, number]>)[k];
+      const v = range ? fNum(c, o, k, `${path}.${g}`, range, NaN, k !== 'lineHeight') : fColor(c, o, k, `${path}.${g}`, '');
+      if (v === v && v !== '') r[k] = v; // (NaN / '': absent or invalid)
     }
     if (Object.keys(r).length) out[g] = r;
   }
-  const list = (key: 'palette' | 'fonts', max: number, read: (o: Obj) => object | undefined) => {
+  const list = (key: 'palette' | 'fonts', max: number, read: (o: Obj) => object | false) => {
     const v = raw[key];
     if (v === undefined) return;
     if (!Array.isArray(v)) { bad(key); return; }
     if (v.length > max) bad(key, `at most ${max}; the rest ignored`);
-    const r = v.slice(0, max).flatMap((x, i) => { const y = isObj(x) ? read(x) : undefined; if (!y) bad(`${key}[${i}]`); return y ? [y] : []; });
+    const r = v.slice(0, max).filter((x, i) => (isObj(x) && read(x)) || bad(`${key}[${i}]`)).map((x: Obj) => read(x));
     if (r.length) out[key] = r;
   };
-  list('palette', STYLE_LIMITS.palette, (p) => isSafeColor(p.color) ? { name: typeof p.name === 'string' ? p.name.replace(/\s+/g, ' ').trim().slice(0, STYLE_LIMITS.name) : '', color: p.color.trim() } : undefined);
+  const str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, STYLE_LIMITS.name) : '');
+  list('palette', STYLE_LIMITS.palette, (p) => isSafeColor(p.color) && { name: str(p.name), color: p.color.trim() });
   // (the URL host is checked at render time against RenderOptions.fontHosts; here only its shape)
-  list('fonts', STYLE_LIMITS.fonts, (f) => isSafeFontName(f.family) && typeof f.url === 'string' && webFontUrl(f.url, [hostOf(f.url)]) ? { family: f.family.trim(), url: f.url.trim() } : undefined);
+  list('fonts', STYLE_LIMITS.fonts, (f) => fontOk(f) && webFont(f));
   return Object.keys(out).length ? out : undefined;
 }
 
-const hostOf = (url: string): string => { try { return new URL(url.trim()).hostname; } catch { return ''; } };
+const fontOk = (f: unknown): f is WebFont => isObj(f) && isSafeFontName(f.family) && typeof f.url === 'string' && FONT_URL.test(f.url.trim());
+const webFont = (f: WebFont): WebFont => ({ family: f.family.trim(), url: f.url.trim() });
+
+/**
+ * The part of `body.styles` the export uses (the web fonts), validated exactly like `normalizeStyles` but without the
+ * editor-only parts (palette, defaults for new blocks: applied when a block is inserted) or error reports: `renderHtml` takes
+ * this path so server-side renderers do not ship the full validator (bundle budget, tests/bundle.test.ts).
+ */
+export function exportStyles(raw: unknown): DesignStyles | undefined {
+  const fonts = isObj(raw) && Array.isArray(raw.fonts) ? raw.fonts.slice(0, STYLE_LIMITS.fonts).filter(fontOk).map(webFont) : [];
+  return fonts.length ? { fonts } : undefined;
+}
 
 /** A new block with the design's style defaults applied (only the keys the styles set; other blocks unchanged). */
 export function applyStyles<T extends Block>(block: T, styles: DesignStyles | undefined): T {

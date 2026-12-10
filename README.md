@@ -803,7 +803,7 @@ The email's brand colors and defaults, stored in the design as the optional `bod
   - **Apply to existing blocks** restyles the whole email as one undo step. A color that would fail WCAG AA where the block sits is kept, and the announcement says how many blocks kept theirs. For example, a white heading on a dark hero stays white.
   - The web font appears in the Font menu as "Inter (web font)", in front of the sans-serif stack.
 - **Export**:
-  - **`text.color`** is also the color uncolored content inherits (Custom HTML, alt text). The dark-mode checks use it too.
+  - The palette and defaults only matter in the editor: they are written into the blocks when they are inserted (or by **Apply to existing blocks**), so the export depends only on the blocks and the web fonts. `renderHtml` reads only `styles.fonts` (validated like `validateDesign` does), which keeps server-side renderers small.
   - **Web fonts** are emitted only as `<link href rel="stylesheet">` inside `<!--[if !mso]><!-->`. The URL must be `https:` on an allowed host (`RenderOptions.fontHosts`, default `fonts.googleapis.com`), with no credentials, port, quotes or whitespace. It is never emitted as `@import` or `url()`.
   - **Outlook's font stacks** (the `mso` style and VML button labels) leave the web font out, because Word falls back to Times New Roman on a font it cannot resolve.
 - **Validation**:

@@ -85,13 +85,18 @@ describe('global styles: defaults', () => {
     expect(applyStyles(structuredClone(img), s)).toEqual(img);
   });
 
-  it('the text color is what uncolored content inherits, and the dark-mode audit uses it', () => {
+  it('exportStyles (renderHtml) keeps exactly the web fonts normalizeStyles keeps', async () => {
+    const { exportStyles } = await import('../src/core/styles');
+    const raw = { fonts: [{ family: 'Inter', url: ' https://fonts.googleapis.com/css2?family=Inter ' }, { family: 'Bad;}', url: 'https://fonts.googleapis.com/x' }, { family: 'X', url: 'http://fonts.googleapis.com/x' }, { family: 'Y', url: 'https://u:p@fonts.googleapis.com/x' }, 'nope', { family: 'Z', url: 'https://fonts.googleapis.com/z' }, { family: 'W', url: 'https://fonts.googleapis.com/w' }], text: { color: '#333' } };
+    expect(exportStyles(raw)?.fonts).toEqual(stylesOfNormalized(raw)?.fonts);
+    expect(exportStyles({ text: { color: '#333' } })).toBeUndefined();
+  });
+  it('defaults are applied when blocks are inserted, not at render time: the export depends only on the web fonts', () => {
+    // (bundle budget: renderHtml reads only body.styles.fonts, see exportStyles; the block defaults live in the blocks)
+    const plain = renderHtml(withStyles(undefined));
+    expect(renderHtml(withStyles({ text: { color: '#333333', fontSize: 18 }, heading: { color: '#1e3a5f' }, palette: [{ name: 'A', color: '#ff0000' }] }))).toBe(plain);
     const d = withStyles({ text: { color: '#bbbbbb' } }, (x) => { x.body.dark = { backgroundColor: '#111111' }; });
-    expect(renderHtml(d)).toContain('style="color:#bbbbbb;"');
-    expect(renderHtml(withStyles({ text: { color: '#333333' } }))).toContain('aria-roledescription="email" lang="en" dir="ltr" style="color:#333333;"');
-    // dark mode on, the content stays light: uncolored Custom HTML keeps the light-mode text color (#bbb on white: low)
-    expect(auditDesign(d).some((i) => i.code === 'dark-html-uncolored')).toBe(true);
-    expect(auditDesign(withStyles(undefined, (x) => { x.body.dark = { backgroundColor: '#111111' }; })).some((i) => i.code === 'dark-html-uncolored')).toBe(false);
+    expect(auditDesign(d).some((i) => i.code === 'dark-html-uncolored')).toBe(false);
   });
 });
 

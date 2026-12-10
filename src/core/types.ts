@@ -152,7 +152,7 @@ export interface WebFont {
 export interface DesignStyles {
   /** Brand colors (at most 16). */
   palette?: PaletteColor[];
-  /** Defaults for new text blocks; `color` is also the inherited text color (Custom HTML, alt text) in the export. */
+  /** Defaults for new text blocks. */
   text?: { color?: string; fontSize?: number; lineHeight?: number };
   /** Defaults for new headings. */
   heading?: { color?: string };
