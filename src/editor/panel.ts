@@ -22,6 +22,8 @@ export interface PanelContext {
   mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
   /** Opens the Media Library for an image block (only when the host passed `media`). */
   openMedia?: (blockId: string) => void;
+  /** Opens the "Save as section" dialog for a row (only when the host passed `sections`). */
+  saveSection?: (rowId: string) => void;
 }
 
 export const LAYOUTS: { ratios: number[] }[] = [
@@ -198,6 +200,7 @@ export function renderPanel(ctx: PanelContext, view: 'props' | 'body'): HTMLElem
     const stack = h('input', { type: 'checkbox', checked: row.stackOnMobile, 'on:change': (e: Event) => setRow('stackOnMobile', (e.target as HTMLInputElement).checked) });
     root.append(
       panelTitle('rows', t('rowName')),
+      ...(ctx.saveSection ? [h('button', { type: 'button', class: 'mc-sec-btn mc-sec-save', 'data-sec-save': row.id, 'on:click': () => ctx.saveSection!(row.id) }, icon('plus', 14), h('span', {}, t('secSave')))] : []),
       section(ctx, 'layout', t('secLayout'), field(t('fColumnLayout'), layouts), field(t('fStackOnMobile'), h('span', { class: 'mc-check' }, stack), true)),
       section(ctx, 'style', t('secStyle'), colorField(ctx, t('fBackground'), row.backgroundColor, (v) => setRow('backgroundColor', v), true)),
       section(ctx, 'spacing', t('secSpacing'),

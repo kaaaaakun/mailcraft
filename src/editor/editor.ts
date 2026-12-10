@@ -18,6 +18,8 @@ import { createActions } from './actions.js';
 import { createImageUpload } from './image-upload.js';
 import { createMediaLibrary } from './media-library.js';
 import type { MediaAdapter } from './media.js';
+import { createSections } from './sections-ui.js';
+import type { SectionsAdapter } from './sections.js';
 import { createToolbar } from './toolbar.js';
 import { createHistory, inferLabel, type EditorHistory } from './history.js';
 import { createPreview } from './preview.js';
@@ -55,6 +57,11 @@ export interface EditorOptions {
    * "Choose from library". Takes precedence over `imageUploader`. See `MediaAdapter` and docs/EMBEDDING.md.
    */
   media?: MediaAdapter;
+  /**
+   * Saved sections (WordPress-style patterns): with an adapter, rows can be saved ("Save as section" in the row properties)
+   * and inserted again from the inserter ("My sections"), the Rows palette and the slash command. See `SectionsAdapter`.
+   */
+  sections?: SectionsAdapter;
   /** Largest accepted image file in bytes (checked before `imageUploader` / FileReader run). Default 5 MB. Allowed types: PNG, JPEG, GIF, WebP. */
   maxImageBytes?: number;
   /** Editor chrome theme (not the email content). Partial values are merged over the light or dark preset. */
@@ -189,7 +196,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
-  const media = createMediaLibrary(ctx, { upload, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
   const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples() });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
@@ -200,10 +207,17 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const chrome = createChrome(ctx, { actions, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
-  const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }), listView });
+  const sections = createSections(ctx, {
+    adapter: () => options.sections, actions, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
+    onChange: () => { if (ctx.dom.sidebar.dataset.activeTab === 'rows') focus.withFocus(() => sb.render()); inserter.refresh(); },
+  });
+  const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd, sections: sections.enabled() ? sections : undefined }), listView });
   const status = createStatusbar(ctx, { announce: notice.announce });
   if (options.statusBar !== false) center.append(status.el);
-  const inserter = createInserter(ctx, { actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  const inserter = createInserter(ctx, {
+    actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
+    ...(sections.enabled() ? { extraItems: sections.inserterItems, extraLabel: () => t('secMy'), extraEmpty: () => t('secEmpty'), onOpen: () => void sections.refresh() } : {}),
+  });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
   const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
@@ -220,7 +234,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -258,6 +272,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable, clipboard, help: createShortcutsHelp(ctx) });
 
   renderAll();
+  void sections.load(); // no-op without `sections`
 
   /** The locale last asked for (setOptions({ messages }) re-resolves it against the new dictionaries). */
   let localeCode = options.locale;
@@ -311,7 +326,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       }
     },
     openTemplateGallery: () => { if (gallery.available) gallery.open(); },
-    destroy: () => { gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
 }

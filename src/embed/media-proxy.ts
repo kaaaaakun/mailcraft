@@ -13,7 +13,7 @@
  * The File is structured-cloned (Blobs are cloneable, not transferable; the browser shares the bytes). Every value
  * crossing either way is validated and capped (`MEDIA_LIMITS`, `sanitizeList` / `sanitizeAsset`).
  */
-import { MediaError, MEDIA_ERROR_CODES, MEDIA_LIMITS, mediaErrorCode, sanitizeAsset, sanitizeList, type MediaAdapter, type MediaErrorCode } from '../editor/media.js';
+import { createLimiter, MediaError, MEDIA_ERROR_CODES, MEDIA_HOST_UPLOADS, MEDIA_LIMITS, mediaErrorCode, sanitizeAsset, sanitizeList, type MediaAdapter, type MediaErrorCode } from '../editor/media.js';
 import { checkUploadFile } from './host.js';
 import { randomId, type Peer } from './protocol.js';
 
@@ -32,6 +32,8 @@ export const mediaCaps = (a: MediaAdapter | undefined): MediaCaps | null => (a ?
 /** Host side: serve the frame's media requests with the host's adapter. Returns the request handler and a cleanup. */
 export function createMediaHost(adapter: MediaAdapter, opts: { maxImageBytes: () => number; emit(event: 'media:progress', data: unknown): void }) {
   const ops = new Map<string, AbortController>();
+  // The frame is not trusted to pace itself (issue #69): 4 uploads run, 16 wait, more are refused with rate_limited.
+  const uploads = createLimiter(MEDIA_HOST_UPLOADS.concurrency, MEDIA_HOST_UPLOADS.queue);
   const begin = (opId: unknown) => {
     if (typeof opId !== 'string' || !OP_RE.test(opId)) throw new TypeError('opId required');
     if (ops.has(opId)) throw new TypeError('duplicate opId');
@@ -54,7 +56,7 @@ export function createMediaHost(adapter: MediaAdapter, opts: { maxImageBytes: ()
       const { opId, ac } = begin(p.opId);
       let last = 0;
       try {
-        const asset = sanitizeAsset(await adapter.upload(file, {
+        const asset = sanitizeAsset(await uploads.run(() => adapter.upload(file, {
           signal: ac.signal,
           onProgress: (loaded, total) => {
             const now = Date.now();
@@ -62,7 +64,7 @@ export function createMediaHost(adapter: MediaAdapter, opts: { maxImageBytes: ()
             last = now;
             if (typeof loaded === 'number' && typeof total === 'number' && Number.isFinite(loaded) && Number.isFinite(total)) opts.emit('media:progress', { opId, loaded, total });
           },
-        }));
+        }), ac.signal));
         return asset ? { asset } : { error: 'failed' };
       } catch (e) { return fail(ac.signal.aborted ? new MediaError('aborted') : e); } finally { ops.delete(opId); }
     }

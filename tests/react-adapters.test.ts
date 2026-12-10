@@ -80,7 +80,7 @@ describe('media prop (inline)', () => {
 });
 
 describe('sections prop', () => {
-  const sec = (): MailcraftReactSectionsAdapter => ({ list: async () => ({ items: [] }), save: async () => ({}) });
+  const sec = (): MailcraftReactSectionsAdapter => ({ list: async () => ({ items: [] }), save: async () => { throw new Error('n/a'); } });
   it('identity churn keeps the editor; adding rename recreates it (design kept)', async () => {
     const onChange = vi.fn();
     const base: MailcraftEditorProps = { design: createDesign(), onChange, updateDebounceMs: 0, locale: 'en' };
@@ -93,10 +93,38 @@ describe('sections prop', () => {
     rerender({ ...base, sections: sec() });
     await tick(20);
     expect(ref.current!.editor).toBe(editor);
-    rerender({ ...base, sections: { ...sec(), rename: async () => ({}) } });
+    rerender({ ...base, sections: { ...sec(), rename: async () => undefined } });
     await waitFor(() => expect(ref.current!.editor).not.toBe(editor));
     await ref.current!.ready();
     expect(types(await ref.current!.getDesign())).toEqual(['divider']);
+  });
+});
+
+describe('sections prop end to end (<MailcraftEditor sections>)', () => {
+  it('lists through the adapter, inserts a section as one undo step, and a swapped adapter shows its own data on reopen', async () => {
+    const { createMemorySectionsAdapter } = await import('../src');
+    const rows = createDesign().rows.length ? createDesign().rows : (await import('../src/templates')).createSampleDesign('en').rows.slice(0, 1);
+    const a = createMemorySectionsAdapter({ initial: [{ id: 'a1', name: 'Store A footer', rows: structuredClone(rows) }] });
+    const b = createMemorySectionsAdapter({ initial: [{ id: 'b1', name: 'Store B hero', rows: structuredClone(rows) }] });
+    const onChange = vi.fn();
+    const base: MailcraftEditorProps = { design: createDesign(), onChange, updateDebounceMs: 0, locale: 'en' };
+    const { ref, rerender } = mount({ ...base, sections: a });
+    await ref.current!.ready();
+    const editor = ref.current!.editor;
+    act(() => document.querySelector<HTMLElement>('[data-tab="rows"]')!.click());
+    await waitFor(() => expect(document.querySelector('[data-sec-insert="a1"]')).toBeTruthy());
+    act(() => document.querySelector<HTMLElement>('[data-sec-insert="a1"]')!.click());
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect((await ref.current!.getDesign()).rows.length).toBe(rows.length);
+    expect((await ref.current!.getHistory()).entries.at(-1)!.label).toBe('Insert section: Store A footer');
+    // another store: same editor, its list on the next open
+    rerender({ ...base, sections: b });
+    await tick(20);
+    expect(ref.current!.editor).toBe(editor);
+    act(() => document.querySelector<HTMLElement>('[data-tab="content"]')!.click());
+    act(() => document.querySelector<HTMLElement>('[data-tab="rows"]')!.click());
+    await waitFor(() => expect(document.querySelector('[data-sec-insert="b1"]')).toBeTruthy());
+    expect(document.querySelector('[data-sec-insert="a1"]')).toBeNull();
   });
 });
 

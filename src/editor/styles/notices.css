@@ -4,6 +4,8 @@
 .mc-notices{position:absolute;top:60px;left:50%;transform:translateX(-50%);z-index:30;max-width:min(520px,calc(100% - 24px));pointer-events:none}
 .mc-notice{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;padding:10px 10px 10px 12px;border-radius:var(--mc-radius);border:1px solid var(--mc-danger-line);background:var(--mc-danger-soft);color:var(--mc-text);box-shadow:0 6px 20px rgba(16,24,40,.18);font-size:12.5px;line-height:1.5}
 .mc-notice>.mc-ico-wrap{color:var(--mc-danger-ink);margin-top:2px}
+.mc-notice-info{border-color:var(--mc-accent-line);background:var(--mc-accent-soft)}
+.mc-notice-info>.mc-ico-wrap{color:var(--mc-accent-ink)}
 .mc-notice-msg{flex:1;min-width:0}
 .mc-notice-msg p{margin:0}
 .mc-notice-msg p+p{margin-top:4px}
