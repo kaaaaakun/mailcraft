@@ -199,6 +199,9 @@ export const en = {
   duplicate: 'Duplicate',
   delete: 'Delete',
   selectParentRow: 'Select parent row',
+  // --- block toolbar overflow (#43) ---
+  moreActions: 'More actions',
+  // --- end block toolbar overflow ---
   selectRow: 'Select row',
   dragHandleLabel: 'Drag to move (or press Alt+Up / Alt+Down)',
   canvasLabel: 'Email canvas',
@@ -362,6 +365,35 @@ export const en = {
   scTextToolbar: 'Move focus to the text toolbar (←/→ to move, Esc to go back)',
   scLinkApplyCancel: 'Link popover: apply / cancel',
   // --- end text toolbar (1-4) ---
+  // --- template gallery (4-4) ---
+  glTitle: 'Templates',
+  glOpen: 'Start from a template',
+  glClose: 'Close templates',
+  glSearch: 'Search templates',
+  glCategories: 'Categories',
+  glAll: 'All',
+  glCatOnboarding: 'Onboarding',
+  glCatNewsletter: 'Newsletter',
+  glCatPromotion: 'Promotion',
+  glCatEvent: 'Event',
+  glCatTransactional: 'Transactional',
+  glCatRetention: 'Retention',
+  glLoading: 'Loading templates…',
+  glError: 'The templates could not be loaded.',
+  glRetry: 'Try again',
+  glNone: 'No templates are available.',
+  glNoMatch: 'No templates match “{q}”.',
+  glCount: '{n} templates',
+  glCountOne: '1 template',
+  glPreviewOf: 'Preview of {name}',
+  glUse: 'Use this template',
+  glBack: 'All templates',
+  glConfirm: 'Replace the current email with “{name}”? You can undo this.',
+  glReplace: 'Replace',
+  glCancel: 'Cancel',
+  glApplied: 'Template applied: {name}. Undo with {undo}.',
+  histApplyTemplate: 'Apply template: {name}',
+  // --- end template gallery (4-4) ---
   // defaults for new blocks
   /** Initial content of new text blocks. Empty by default: the block shows the `phText` placeholder instead (never exported). */
   defaultText: '',

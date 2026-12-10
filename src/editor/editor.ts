@@ -38,6 +38,7 @@ import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
 import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
+import { createGallery, type EditorTemplatesOption } from './gallery.js';
 import './styles/index.css';
 
 export interface EditorOptions {
@@ -80,6 +81,12 @@ export interface EditorOptions {
   onAudit?: (issues: AuditIssue[]) => void;
   /** Called when the undo history changes (new step, undo, redo, jump, `loadDesign`); not for keystrokes merged into one step. */
   onHistoryChange?: (history: EditorHistory) => void;
+  /**
+   * Templates for the template gallery ("Start from a template", `openTemplateGallery()`): a list, or a loader called the
+   * first time the gallery opens, e.g. `() => import('mailcraft/templates').then((m) => m.starterTemplates)`. Without it the
+   * gallery and its entry points are not shown. The editor itself bundles no templates.
+   */
+  templates?: EditorTemplatesOption;
 }
 
 export interface EditorInstance {
@@ -111,14 +118,26 @@ export interface EditorInstance {
    * `opts` overrides them for this call (e.g. `{ subject: 'Autumn sale' }`). Messages are plain text: render with textContent.
    */
   audit(opts?: Partial<AuditOptions>): AuditIssue[];
+  /**
+   * Change creation options in place (no re-creation, the design / selection / undo history stay): `statusBar` shows or
+   * hides the status bar, `messages` replaces the custom dictionaries (re-renders in the current locale),
+   * `maxImageBytes` applies to the next upload. Keys that are absent are left alone; `undefined` restores the default.
+   */
+  setOptions(opts: EditorLiveOptions): void;
+  /** Open the template gallery (no-op without the `templates` option). Applying a template is one undo step. */
+  openTemplateGallery(): void;
   destroy(): void;
 }
+
+/** Options that `setOptions` can change after creation. */
+export type EditorLiveOptions = Partial<Pick<EditorOptions, 'statusBar' | 'messages' | 'maxImageBytes'>>;
 
 /**
  * Assembles the editor from its modules (see docs/ARCHITECTURE.md "エディタのモジュール構成"). Each module is a factory
  * `createX(ctx, deps)` over the shared `EditorCtx`; this function only wires them together and exposes the public API.
  */
-export function createEditor(container: HTMLElement, options: EditorOptions = {}): EditorInstance {
+export function createEditor(container: HTMLElement, input: EditorOptions = {}): EditorInstance {
+  const options: EditorOptions = { ...input }; // own copy: setOptions changes it
   const store = new EditorStore(options.design ? normalizeDesign(options.design) : createDesign());
   let userTheme: Partial<MailcraftTheme> = mergeThemeInput({}, options.theme);
   const collapsed = new Set<string>(); // panel sections the user collapsed (kept across panel re-renders)
@@ -163,7 +182,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const history = createHistory(ctx, { announce: notice.announce });
   const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history });
   const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
-  const chrome = createChrome(ctx, { actions });
+  const chrome = createChrome(ctx, { actions, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }), listView });
@@ -171,7 +190,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   if (options.statusBar !== false) center.append(status.el);
   const inserter = createInserter(ctx, { actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
 
   /** Text color swatches: the host's brand colors as given (not the dark-mode-adapted chrome tones), else the resolved palette. */
@@ -223,7 +243,9 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
 
   renderAll();
 
-  return {
+  /** The locale last asked for (setOptions({ messages }) re-resolves it against the new dictionaries). */
+  let localeCode = options.locale;
+  const api: EditorInstance = {
     getDesign: () => structuredClone(store.design),
     loadDesign: (d) => store.replace(normalizeDesign(d)),
     exportHtml: (opts) => renderHtml(store.design, opts),
@@ -238,11 +260,13 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     getTheme: () => resolveTheme(userTheme),
     getBrandPalette: () => resolveTheme(userTheme).palette,
     setLocale: (code) => {
+      localeCode = code;
       ctx.i18n = createI18n(code, options.messages);
       root.lang = ctx.i18n.locale;
       renderAll();
       if (checks.enabled || options.onAudit) checks.relocalize();
       preview.refresh();
+      gallery.refresh();
       // labels are translated on output: refresh an open history popover and tell hosts (onHistoryChange / history:changed)
       history.refresh();
       options.onHistoryChange?.(history.history());
@@ -253,6 +277,20 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     getResolvedLayout: () => layout.getResolvedLayout(),
     // without overrides: the editor's own check run (refreshes the badge and calls onAudit); with overrides: a one-off result
     audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run()),
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    setOptions: (o) => {
+      if ('maxImageBytes' in o) options.maxImageBytes = o.maxImageBytes; // read at each upload (image-upload.ts / dnd.ts)
+      if ('statusBar' in o && (o.statusBar !== false) !== (options.statusBar !== false)) {
+        options.statusBar = o.statusBar;
+        if (o.statusBar === false) status.el.remove();
+        else { center.append(status.el); status.render(); }
+      }
+      if ('messages' in o) {
+        options.messages = o.messages;
+        api.setLocale(localeCode ?? ctx.i18n.locale); // rebuilds the dictionaries and re-renders
+      }
+    },
+    openTemplateGallery: () => { if (gallery.available) gallery.open(); },
+    destroy: () => { gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
+  return api;
 }

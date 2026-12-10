@@ -2,7 +2,7 @@
  * The editor side of the SDK: wraps `createEditor` in a table of request handlers. The same table is used directly
  * (isolation 'none') and behind postMessage (isolation 'iframe', see frame.ts), so both modes behave identically.
  */
-import { createEditor, type EditorInstance } from '../editor/editor.js';
+import { createEditor, type EditorInstance, type EditorOptions } from '../editor/editor.js';
 import { darkTheme, defaultTheme, type MailcraftTheme } from '../editor/theme.js';
 import { renderHtml } from '../core/render.js';
 import { sanitizeHtml } from '../core/sanitize-html.js';
@@ -10,15 +10,20 @@ import { validateDesign, type ValidationError } from '../core/validate.js';
 import { AUDIT_CODES, countAuditIssues, type AuditCode, type AuditOptions } from '../core/audit.js';
 import type { Design } from '../core/types.js';
 import type { MailcraftLayoutInput } from '../editor/layout.js';
+import type { EditorTemplate, LocalizedString } from '../editor/gallery.js';
 import type { MediaAdapter } from '../editor/media.js';
 import { debounce } from './emitter.js';
 import { assertDesignInput } from './errors.js';
 import type { AuditResult, DesignUpdateType, ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
 
 export const DEFAULT_UPDATE_DEBOUNCE_MS = 300;
+/** Upper bound for `updateDebounceMs` (a larger value only delays saves and widens what an abrupt end can lose). */
+export const MAX_UPDATE_DEBOUNCE_MS = 10_000;
+/** `statusBar` as it may arrive over postMessage / from untyped config: `false` / `'false'` / `0` hide it, anything else shows it. */
+export const statusBarOff = (v: unknown): boolean => v === false || v === 'false' || v === 0;
 
 /** Request methods understood by the editor side. Anything else is rejected (also used to validate postMessage input). */
-export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit'] as const;
+export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit', 'setOptions', 'openTemplateGallery'] as const;
 export type BackendMethod = (typeof BACKEND_METHODS)[number];
 
 export interface BackendHooks {
@@ -87,18 +92,53 @@ export function classifyChange(prev: Design, next: Design): DesignUpdateType {
   return 'design:updated';
 }
 
+const MAX_TEMPLATES = 200;
+const text = (v: unknown, max: number): string | undefined => (typeof v === 'string' ? v.slice(0, max) : undefined);
+/** A string, or `{ [lang]: string }` with up to 20 short language keys. */
+function localized(v: unknown, max: number): LocalizedString | undefined {
+  if (typeof v === 'string') return v.slice(0, max);
+  if (!isObj(v)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, x] of Object.entries(v).slice(0, 20)) if (typeof x === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(k)) out[k] = x.slice(0, max);
+  return Object.keys(out).length ? out : undefined;
+}
+/**
+ * `templates` arrive over postMessage: only typed, capped fields are kept (strings are rendered with textContent anyway) and
+ * each design is validated + normalized like `loadDesign`. Anything else (functions cannot arrive; extra keys) is dropped.
+ */
+export function sanitizeTemplates(list: unknown): EditorTemplate[] {
+  if (!Array.isArray(list)) return [];
+  const out: EditorTemplate[] = [];
+  for (const t of list.slice(0, MAX_TEMPLATES)) {
+    if (!isObj(t)) continue;
+    const id = text(t.id, 100);
+    const name = localized(t.name, 200);
+    const d = t.design;
+    if (!id || !name || !isObj(d) || !Array.isArray(d.rows)) continue;
+    const tpl: EditorTemplate = { id, name, design: validateDesign(d).design! };
+    const description = localized(t.description, 500);
+    if (description) tpl.description = description;
+    const category = text(t.category, 40);
+    if (category) tpl.category = category;
+    if (Array.isArray(t.tags)) tpl.tags = t.tags.slice(0, 30).filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 60));
+    out.push(tpl);
+  }
+  return out;
+}
+
 export function createBackend(container: HTMLElement, options: MailcraftSerializableOptions, hooks: BackendHooks): Backend {
   let loading = false;
   if (options.design !== undefined) assertDesignInput(options.design);
   const initial = options.design !== undefined ? validateDesign(options.design) : undefined;
-  const ms = typeof options.updateDebounceMs === 'number' && options.updateDebounceMs >= 0 ? options.updateDebounceMs : DEFAULT_UPDATE_DEBOUNCE_MS;
+  const delay = (v: unknown) => (typeof v === 'number' && v >= 0 ? Math.min(v, MAX_UPDATE_DEBOUNCE_MS) : DEFAULT_UPDATE_DEBOUNCE_MS);
   /** The design as of the last `design:loaded` / `design:updated`, used to classify the next update. */
   let base: Design;
-  const updated = debounce((design: Design) => {
+  const emitUpdate = (design: Design) => {
     const type = classifyChange(base, design);
     base = design;
     hooks.emit('design:updated', { type, design });
-  }, ms);
+  };
+  let updated = debounce(emitUpdate, delay(options.updateDebounceMs));
 
   const editor = createEditor(container, {
     design: initial?.design,
@@ -106,8 +146,9 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     messages: options.messages,
     theme: { ...(appearanceToTheme(options.appearance) ?? {}), ...(options.theme ?? {}) },
     layout: options.layout,
-    ...(options.statusBar === false ? { statusBar: false } : {}),
+    ...(statusBarOff(options.statusBar) ? { statusBar: false } : {}),
     ...(typeof options.maxImageBytes === 'number' ? { maxImageBytes: options.maxImageBytes } : {}),
+    ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
     ...(hooks.media ? { media: hooks.media } : {}),
     onChange: (design) => { if (!loading) updated.call(design); },
@@ -151,6 +192,28 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     return { issues, counts: countAuditIssues(issues) };
   };
 
+  /** `setOptions` params arrive over postMessage too: typed fields only; `null` / absent-but-present keys reset to the default. */
+  const setOptions = (p: Record<string, unknown>) => {
+    const o: Parameters<EditorInstance['setOptions']>[0] = {};
+    const has = (k: string) => Object.prototype.hasOwnProperty.call(p, k);
+    if (has('statusBar')) o.statusBar = statusBarOff(p.statusBar) ? false : undefined;
+    if (has('maxImageBytes')) o.maxImageBytes = typeof p.maxImageBytes === 'number' ? p.maxImageBytes : undefined;
+    if (has('messages')) {
+      if (p.messages != null && !isObj(p.messages)) throw new TypeError('messages must be an object');
+      const m: Record<string, Record<string, string>> = {};
+      for (const [loc, dict] of Object.entries(p.messages ?? {})) {
+        if (!isObj(dict)) continue;
+        m[loc] = Object.fromEntries(Object.entries(dict).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
+      }
+      o.messages = p.messages == null ? undefined : (m as EditorOptions['messages']);
+    }
+    editor.setOptions(o);
+    if (has('updateDebounceMs')) {
+      updated.flush(); // a pending update goes out with the old delay
+      updated = debounce(emitUpdate, delay(p.updateDebounceMs));
+    }
+  };
+
   const str = (v: unknown, name: string): string => { if (typeof v !== 'string') throw new TypeError(`${name} must be a string`); return v; };
   const obj = (v: unknown, name: string): Record<string, unknown> => { if (!isObj(v)) throw new TypeError(`${name} must be an object`); return v; };
 
@@ -167,6 +230,8 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     getLayout: () => ({ layout: editor.getLayout(), resolved: editor.getResolvedLayout() }),
     audit: (p) => audit(isObj(p.opts) ? p.opts : {}),
     getHistory: () => editor.getHistory(),
+    setOptions: (p) => { setOptions(p); },
+    openTemplateGallery: () => { editor.openTemplateGallery(); },
     goToHistory: (p) => { if (typeof p.index !== 'number' || !Number.isFinite(p.index)) throw new TypeError('index must be a number'); editor.goToHistory(p.index); },
   };
 

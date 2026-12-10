@@ -49,6 +49,7 @@ Design
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式)。各ステップにラベル(`HistoryLabel`)と時刻、`goTo(index)`(連続 undo/redo を 1 回の通知で)、`subscribeHistory`、ラベル推定のフック `labeler` |
 | `src/editor/history.ts` | undo ステップのラベル推定 `inferLabel(before, after, selection)`(差分から「ボタンを追加」「行を削除」「色を変更」…。呼び出し側は何も渡さなくてよい)、表示用の翻訳 `formatLabel`、ツールバーの履歴ボタンとポップオーバー(listbox) |
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
+| `src/react/index.ts` | `mailcraft/react`(React バインディング、`MailcraftEditor` / `useMailcraft`)。埋め込み SDK の上に載せ、コアは **パッケージ `mailcraft` から import**(ビルドモード `lib-react` で `mailcraft` / `react` を external)するので、コアの複製もメインバンドルへの影響もない(`tests/bundle-react.test.ts`)。エディタはエフェクトで作るので SSR では空のコンテナだけ。ソースでは tsconfig の `paths` と vitest の `alias` で `mailcraft` → `src/index.ts` |
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
 | `src/core/sanitize-html.ts` | DOM 非依存の allow-list HTML サニタイザ `sanitizeHtml(html, 'rich' \| 'html')`。トークナイズして allow-list のタグ・属性・CSS だけを再シリアライズする。属性値の文字参照は HTML 仕様どおりに decode してから検証する(`&num=20` のような `;` なしの参照は decode しない)。`rich` は text ブロック用、`html` は Custom HTML ブロック用(table 等も保持)。html ブロックで除去されるもの(MSO 条件コメント、`<style>`、`class`/`id`、`cid:` や相対 URL、`*\|UNSUB\|*` 形式のマージタグ等)は README の Security notes を参照 |
 | `src/core/sanitize.ts` | `sanitizeRichText`(エディタ canvas 用の公開名)。中身は `sanitizeHtml` への委譲で DOM 非依存。canvas と export は同じ実装を通る |
@@ -59,7 +60,7 @@ Design
 | `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
 | `src/editor/context.ts` | モジュール共有の型: `EditorCtx`(store / options / DOM / 共有状態 / `t`)、`Payload`、`DropTarget` |
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |
-| `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置) |
+| `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置)。ブロックより幅が広くなる狭い列では副次操作(親の行を選択・上下移動・複製・削除)を「…」メニュー(WAI-ARIA menu button、`data-act` はそのまま)へ畳む。配置は選択時にレイアウトを一切動かさない: ①他ブロックにも文字にも触れない場所(上 → 下 → 左端 → ブロック内の四隅)、②文字に触れない場所(隣の余白は可)、③どこも文字に囲まれているときだけ「…」に畳んで背景だけ半透明(アイコンは不透明でコントラスト 3:1 以上。ホバー / フォーカスで背景も不透明)で最も文字を隠さない位置。はみ出し判定は実際に見えている帯(`visibleArea()`: スマホの固定ツール帯とボトムシートを除く)で行い、帯の外に隠れるだけの空き場所なら広いツールバーを畳む代わりにキャンバスを少しスクロールする(選択・再描画時のみ。ユーザーのスクロール中はしない)。スマホで「…」メニューが収まらないときはボトムシートを peek に下げる(`deps.makeRoom`)、それでも足りなければキャンバスをスクロール(#43) |
 | `src/editor/dnd.ts` | D&D。マウスは HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、タッチ / ペンは Pointer Events(長押しで持ち上げ・ハンドルは即時・ゴースト・端での自動スクロール・Esc / キャンセル)。ドロップ位置の計算(`targetAt`)とインジケーターは両方で共通。内部ドラッグの開始 / 終了を入力に関係なく root の `mc:dragstart`(`{ payload, input: 'html5' \| 'pointer' }`)/ `mc:dragend` で通知する |
 | `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter、Ctrl/Cmd+C/X/V/D、`?`)。キー入力・`copy`/`cut`/`paste` イベントの「どのエディタの・どこからの操作か」の判定(`scopeOf`)もここ |
 | `src/editor/clipboard.ts` | ブロック / 行のコピー・切り取り・貼り付け。`text/plain` の JSON 封筒 `{"mailcraft":1,"kind","data"}` の生成と、信頼しない入力としての解析(`parseClip`: サイズ上限 → JSON → `validateDesign` → 再サニタイズ → ID 振り直し)、選択位置への挿入(`insertClip`)、Clipboard API が拒否されたときのメモリ内クリップボード |
@@ -67,6 +68,7 @@ Design
 | `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
 | `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボード / インサーターで共用。挿入は `insertBlockAt(type, at)` / `insertRowAt(ratios, at)`(`InsertAt` = 列内の位置 or 行間)に集約し、選択・必要時だけスクロール(`reveal`)・位置付きの読み上げまで行う。パレットのクリック追加は「選択中ブロックの直後 → 選択中の行の後 → 末尾」 |
 | `src/editor/toolbar.ts` | 上部バー(undo/redo — tooltip と aria-label に「元に戻す: ボタンを追加」—、履歴ボタン、編集キャンバスのデスクトップ/モバイル幅の切替、プレビューを開くボタン) |
+| `src/editor/gallery.ts` | テンプレートギャラリー(4-4)。ホストが渡す `templates`(配列 / ローダー)を検索・カテゴリで絞り、ライブサムネイルと大きなプレビューで見せ、1 回の undo ステップで適用する。詳細は「テンプレートギャラリー」 |
 | `src/editor/checks.ts` | 送信前チェックの UI: キャンバス右下のバッジ、プレビューの「チェック」タブの一覧、問題箇所への移動、ライブ再計算(`auditDesign` を使用)。詳細は「送信前チェックの UI」 |
 | `src/editor/preview.ts` | プレビューダイアログ(1-5)。**書き出し HTML** を sandbox 付き iframe に表示。端末プリセット・回転・ダーク表示シミュレーション・受信箱の見え方・HTML サイズ(102KB 警告)。純関数(`buildPreviewDoc` / `htmlBytes` / `sizeLevel` / `inboxInfo`)は再利用可。詳細は「プレビュー」 |
 | `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs: コンテンツ / 行 / リスト表示)/ 追加タイル(ブロック・行レイアウト) |
@@ -89,7 +91,7 @@ Design
 | `src/editor/color.ts` | OKLCH 計算(ブランドカラー導出用の純関数)。色のパースと WCAG コントラストは `core/color.ts` を再 export |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` / `inserter` / … / `media-library` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` / `inserter` / `gallery` / … / `media-library` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
 | `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
@@ -264,6 +266,46 @@ Design
 - 旧「キャンバスのプレビューモード」(`state.preview` / `.mc-previewing` / `.mc-preview`)はツールバーから使われなくなった。`canvas.ts`・`shell.css`・`canvas.css` の分岐は他 PR の所有範囲のため残置(`exitPreview` の文言は埋め込み SDK の `showPreview` が使用中)。整理は別 PR で。
 - **タブ**: HTML / プレーンテキスト / チェック(WAI-ARIA tabs、←→ Home End で移動)。プレーンテキストは `renderPlainText(design, { width })` を `textContent` で表示し、1 行の幅(折り返さない / 60 / 72 / 78。既定 78)とコピー(Clipboard API、使えなければテキストを選択して `execCommand('copy')`)。幅と最後のタブは記憶する。チェックのタブは次節。
 - 既知の制限: iframe の中にフォーカスがあると Esc は届かない(sandbox で script 不可のため)。外部 `<link>` の Web フォントは読み込まない(代替フォントで表示)。プレビューは常に安全側(`trustedHtml` なし)の書き出しを表示する。埋め込み SDK の `showPreview()`(`src/embed/preview.ts`)は別実装のままで、上記の純関数への寄せは今後の課題。
+
+## テンプレートギャラリー (`gallery.ts`, ROADMAP 4-4)
+
+```
+ 入口: 空キャンバスの「テンプレートから始める」(canvas.ts) / editor.openTemplateGallery() / SDK openTemplateGallery()
+   │       ※ どれも options.templates があるときだけ
+   ▼
+ templates: 配列 ──────────────┐
+            () => Promise<配列> ┴─▶ cleanTemplates(使えないものを除外・id 重複除去) ─▶ 一覧(初回だけ読み込み、結果を保持)
+   ▼
+ ┌ dialog(aria-modal、背景の .mc-root 子要素は inert、Tab を閉じ込め、keydown はエディタへ伝えない) ─────────┐
+ │ [検索] [すべて|オンボーディング|…]       │  名前 / 説明                    [PC|スマホ]  │
+ │ ┌カード┐┌カード┐  ← listbox + roving    │  ┌ 書き出し HTML(大) ────────────┐           │
+ │ │thumb ││thumb │    tabindex              │  │ sandbox="" iframe + CSP          │           │
+ │ └──────┘└──────┘  ← IntersectionObserver │  └──────────────────────────────────┘           │
+ │                     で見えたら iframe 生成│                     [このテンプレートを使う]     │
+ └────────────────────────────────────────────────────────────────────────────────────────────┘
+   幅 <= layout.breakpoints.sheet: 下からのボトムシート。一覧 → カードを選ぶとプレビュー(「テンプレート一覧」で戻る)
+   ▼ 使う
+ デザインが空 ─▶ そのまま適用 / 空でない ─▶ 「置き換えますか?」(Esc / キャンセルで戻る)
+   ▼
+ store.change(デザイン全体を差し替え, { label: 'Apply template: X' })  ← undo 1 回で元に戻る。行・列・ブロックの id は振り直し
+```
+
+- **本体のバンドルにテンプレートを含めない**: エディタは `mailcraft/templates` を static にも dynamic にも import しない。テンプレートは
+  ホストが `templates` で渡す(デモは `() => import('../src/templates')` のローダーで別チャンクにしている)。`tests/bundle.test.ts`
+  の editor-only バンドルにテンプレートの文面が入らないことを確認している。`StarterTemplate` はそのまま `EditorTemplate` として渡せる。
+- **サムネイルとプレビュー**: `renderHtml` → `buildPreviewDoc`(プレビュー 1-5 と同じ CSP・リンク無効化)→ `sandbox=""` の iframe。
+  サムネイルはメールを 640px 幅で組み、カード幅に `transform: scale()` で縮小(`--mc-gl-ts`、ResizeObserver で追従)。
+  生成した srcdoc はテンプレート × 言語ごとにキャッシュする。サムネイルは装飾(`aria-hidden`、pointer-events なし)。
+- **文字列は textContent**: 名前・説明・カテゴリ・検索語はすべて `h()` のテキストノードで出す(ホストのデータに HTML を書かれても効かない)。
+- **キーボード**: 検索欄で ↓ → カード、←→↑↓ / Home / End で移動(列数は実際の配置から数える)、Enter → 「このテンプレートを使う」。
+  Esc は段階的(確認 → シートのプレビュー → 閉じる)。閉じると開いた要素へフォーカスを戻す。
+- **埋め込み SDK**: `templates` は SDK 側で `create({ locale })` を呼んで純データにしてから送り、フレーム側の `sanitizeTemplates` が
+  型・長さを確認し、デザインを `validateDesign` に通す。メソッド `openTemplateGallery` は `BACKEND_METHODS` の許可リストに追加。
+- 既知の制限: ツールバーのボタンは未追加(`toolbar.ts` は別担当。ホストは `openTemplateGallery()` で自前のボタンから開ける)。
+  サムネイルの iframe は見えている間だけ作り、画面外に出たら外す(同時に最大 `MAX_LIVE_THUMBS` = 24 個。200 件で e2e 確認)。
+- **フォーカス**: サムネイルは `inert`(中のリンクも Tab で辿れない)、iframe はすべて `tabindex=-1`。プレビューの中をクリックして
+  フォーカスが iframe に入った場合は、親ウィンドウの `blur` で検知して「このテンプレートを使う」へ戻す(iframe の中では keydown が
+  ダイアログに届かず、Esc や Tab の閉じ込めが効かなくなるため)。
 
 ## 送信前チェックの UI (`checks.ts`)
 
