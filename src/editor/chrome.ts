@@ -272,9 +272,12 @@ export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
       chrome.classList.remove(...PLACE_CLASSES);
       chrome.classList.add(...p);
       const c = chrome.getBoundingClientRect();
-      const dy = c.top < band.top + 1 ? band.top + 1 - c.top : c.bottom > band.bottom - 1 ? band.bottom - 1 - c.bottom : 0; // move needed to fit vertically
+      // (less than 1px over counts as fitting: scrollTop and layout round, and a sub-pixel "overflow" left after a nudge must
+      // not flip the toolbar to the translucent fallback on the next placement)
+      const fit = (v: number) => (Math.abs(v) < 1 ? 0 : v);
+      const dy = fit(c.top < band.top + 1 ? band.top + 1 - c.top : c.bottom > band.bottom - 1 ? band.bottom - 1 - c.bottom : 0); // move needed to fit vertically
       const sideClip = c.left < band.left + 1 || c.right > band.right - 1;
-      const clip = Math.max(0, band.top + 1 - c.top) + Math.max(0, c.bottom - band.bottom + 1) + Math.max(0, band.left + 1 - c.left) + Math.max(0, c.right - band.right + 1);
+      const clip = fit(Math.max(0, band.top + 1 - c.top) + Math.max(0, c.bottom - band.bottom + 1) + Math.max(0, band.left + 1 - c.left) + Math.max(0, c.right - band.right + 1));
       return {
         p,
         clip,
@@ -307,10 +310,12 @@ export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
     if (nudge && pointerHeld) nudgeLater = true; // never scroll under a finger / mouse that is still down (long press, drag)
     else if (nudge) {
       // (a neighbour's padding is fine, as in the in-band tiers; spots touching no other block first)
-      const fits = tries.filter((m) => !m.covered && Number.isFinite(m.dy) && m.dy && r.top + m.dy >= band.top && r.bottom + m.dy <= band.bottom)
+      // (whole pixels, one more than needed: a fractional scroll is rounded by scrollTop and could leave the spot 0.5px over)
+      const step = (dy: number) => Math.sign(dy) * (Math.ceil(Math.abs(dy)) + 1);
+      const fits = tries.filter((m) => !m.covered && Number.isFinite(m.dy) && m.dy && r.top + step(m.dy) >= band.top && r.bottom + step(m.dy) <= band.bottom)
         .sort((a, b) => Number(a.boxes) - Number(b.boxes) || Math.abs(a.dy) - Math.abs(b.dy))[0];
       if (fits) {
-        scrollBy(el, -fits.dy);
+        scrollBy(el, -step(fits.dy));
         chrome.classList.remove(...PLACE_CLASSES); chrome.classList.add(...fits.p);
         return;
       }
@@ -341,8 +346,14 @@ export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
   document.addEventListener('pointercancel', onPointerUp, true);
   let placeRaf = 0;
   const schedulePlace = () => { if (!placeRaf) placeRaf = requestAnimationFrame(() => { placeRaf = 0; placeChrome(false); }); };
-  // Any scroller (the canvas wrap on desktop, the stacked main area on phones, the host page): the toolbar follows the block.
-  document.addEventListener('scroll', schedulePlace, { passive: true, capture: true });
+  // Any scroller that moves the canvas (the canvas wrap on desktop, the stacked main area on phones, the host page): the
+  // toolbar follows the block. Scrolls that cannot move it (the properties panel, a list, another editor on the page) are
+  // ignored, so several editors / long designs do not re-place on every unrelated scroll; one placement per frame.
+  const onScroll = (e: Event) => {
+    const t = e.target;
+    if (t === document || (t instanceof Node && t.contains(canvas))) schedulePlace();
+  };
+  document.addEventListener('scroll', onScroll, { passive: true, capture: true });
   // The bottom sheet moving (e.g. peek -> half right after a tap selects a block) changes the visible band: follow it while
   // it animates, and once it has settled place again with the nudge allowed (#77: the toolbar was left under the sheet).
   let sheetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -356,7 +367,7 @@ export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
 
   function destroy() {
     cancelAnimationFrame(placeRaf);
-    document.removeEventListener('scroll', schedulePlace, { capture: true });
+    document.removeEventListener('scroll', onScroll, { capture: true });
     sheetObserver?.disconnect();
     clearTimeout(sheetTimer);
     document.removeEventListener('pointerdown', onPointerDown, true);

@@ -350,7 +350,53 @@ for (const mode of ['light', 'dark']) {
   check(`B9 a block straddling the sheet's top edge: its toolbar is tappable (${res.length} cases)`, bad.length === 0, bad.length ? bad : res.map(([i, o, r]) => [i, o, r.before, r.after, r.c, r.cls]));
   const fresh = res.filter(([, o]) => o === 48);
   check('B9 a newly selected straddling block: the canvas scrolls a little so the full toolbar shows (not translucent, inside the band)', fresh.every(([, , r]) => !/ghost/.test(r.cls) && r.c[1] <= r.sheetTop && r.after[0] !== r.before[0]), fresh.map(([i, , r]) => [i, r.before, r.after, r.c, r.cls]));
+  // m2 (#85 review): scrolling the properties panel does not re-place the toolbar (only scrollers that move the canvas do)
+  const moves = await p.evaluate(async () => {
+    const ch = document.querySelector('.mc-block.selected > .mc-chrome');
+    let n = 0; const mo = new MutationObserver(() => n++); mo.observe(ch, { attributes: true, attributeFilter: ['class'] });
+    const ps = document.querySelector('.mc-panel-scroll');
+    for (let i = 0; i < 6; i++) { ps.scrollTop += 20; ps.dispatchEvent(new Event('scroll')); await new Promise((r) => requestAnimationFrame(r)); }
+    const panelN = n;
+    let sc = ch.parentElement; while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement;
+    sc.dispatchEvent(new Event('scroll')); await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => requestAnimationFrame(r));
+    mo.disconnect();
+    return { panelN, canvasN: n - panelN };
+  });
+  check('B9 a panel scroll does not re-place the toolbar; a canvas scroll does', moves.panelN === 0 && moves.canvasN > 0, moves);
+  const halfTop = res.find(([, , r]) => r.sheet === 'half')?.[2].sheetTop;
   await ctx.close();
+
+  // m1 (#85 review): the final state after the tap, once the sheet has finished rising from peek to half, is the opaque
+  // spot below the block (a sub-pixel leftover of the nudge must not flip it to the translucent fallback)
+  const fin = [];
+  for (const [id, frac] of [['b0', 0.5], ['b1', 0.33], ['b2', 0.67], ['b3', 0.25]]) {
+    const c2 = await b.newContext({ viewport: { width: 390, height: 845 }, locale: 'en-US', hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+    const q = await c2.newPage(); q.setDefaultTimeout(5000);
+    await q.addInitScript((d) => { if (!sessionStorage.getItem('__kept')) localStorage.setItem('mailcraft-demo-design', JSON.stringify(d)); sessionStorage.setItem('__kept', '1'); }, D9);
+    await q.goto(BASE); await q.waitForSelector('.mc-root'); await tick(q, 400);
+    const sheet0 = await q.evaluate(() => document.querySelector('.mc-root').dataset.sheet);
+    await q.evaluate(({ id, top }) => {
+      const el = document.querySelector(`.mc-block[data-id="${id}"]`);
+      let sc = el.parentElement; while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement;
+      (sc ?? document.scrollingElement).scrollTop += el.getBoundingClientRect().top - (top - 48) + frac; // (a fractional offset on purpose; DPR 3 like a phone)
+    }, { id, top: halfTop, frac });
+    await tick(q, 250);
+    const bb = await q.locator(`.mc-block[data-id="${id}"]`).boundingBox();
+    await q.touchscreen.tap(bb.x + 3, bb.y + 14);
+    const states = [];
+    for (let i = 0; i < 8; i++) { await tick(q, 150); states.push(await q.evaluate(() => document.querySelector('.mc-block.selected > .mc-chrome')?.className ?? '')); }
+    const r = await q.evaluate(() => {
+      const ch = document.querySelector('.mc-block.selected > .mc-chrome');
+      const btns = [...ch.querySelectorAll(':scope > button, :scope > .mc-handle, :scope > .mc-more > .mc-more-btn')].filter((x) => x.getBoundingClientRect().width);
+      const hits = btns.map((x) => { const qq = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(qq.left + qq.width / 2, qq.top + qq.height / 2)); });
+      const c = ch.getBoundingClientRect();
+      return { cls: ch.className, hits, c: [c.top, c.bottom], sheetTop: document.querySelector('.mc-panel').getBoundingClientRect().top, sheet: document.querySelector('.mc-root').dataset.sheet };
+    });
+    fin.push({ id, frac, sheet0, ...r, states: [...new Set(states.map((x) => x.replace('mc-chrome ', '')))] });
+    await c2.close();
+  }
+  check('B9 after the sheet rises (peek -> half): the final toolbar is the opaque spot below the block, fully above the sheet, every button tappable',
+    fin.every((r) => r.sheet === 'half' && /mc-chrome-below/.test(r.cls) && !/ghost/.test(r.cls) && r.c[1] <= r.sheetTop + 0.01 && r.hits.length && r.hits.every(Boolean)), fin);
 }
 
 await b.close();
