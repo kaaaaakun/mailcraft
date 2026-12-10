@@ -3,7 +3,7 @@ import type { MessageKey } from '../i18n/index.js';
 import type { EditorCtx } from './context.js';
 import { locales } from '../i18n/index.js';
 import { foldSearch } from './inserter.js';
-import { isMacLike, keyLabels, shortcutGroups, type KeyToken } from './shortcuts.js';
+import { isImeKeydown, isMacLike, keyLabels, shortcutGroups, type KeyToken } from './shortcuts.js';
 
 export { isMacLike, keyLabels } from './shortcuts.js';
 
@@ -75,7 +75,7 @@ export function createShortcutsHelp(ctx: EditorCtx, opts: { mac?: boolean } = {}
         for (const sec of groups) {
           let any = false;
           for (const row of Array.from(sec.querySelectorAll<HTMLElement>('.mc-sc-row'))) {
-            const on = !q || row.dataset.search!.includes(q);
+            const on = !q || (row.dataset.search ?? '').includes(q);
             row.hidden = !on;
             if (on) { any = true; n++; }
           }
@@ -85,7 +85,7 @@ export function createShortcutsHelp(ctx: EditorCtx, opts: { mac?: boolean } = {}
         empty.textContent = n ? '' : t('scNoMatch', { q: search.value.trim() });
         status.textContent = q ? (n ? String(n) : empty.textContent) : '';
       },
-    }) as HTMLInputElement;
+    });
     const closeBtn = h('button', { type: 'button', class: 'mc-sc-close', title: t('dismiss'), 'aria-label': t('dismiss'), 'on:click': close }, '×');
     const dialog = h('div', { class: 'mc-sc-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title`, 'aria-describedby': `${uid}-note`, tabindex: '-1' },
       h('header', { class: 'mc-sc-head' }, h('h2', { id: `${uid}-title`, class: 'mc-sc-title' }, t('scTitle')), closeBtn),
@@ -96,7 +96,7 @@ export function createShortcutsHelp(ctx: EditorCtx, opts: { mac?: boolean } = {}
     overlay = h('div', { class: 'mc-sc-overlay', 'data-mc-shortcuts': '', 'on:mousedown': (e: Event) => { if (e.target === overlay) close(); } }, dialog);
     overlay.addEventListener('keydown', (e) => {
       // IME composing in the search box: Esc / Enter belong to the IME (Safari: keyCode 229 with isComposing false)
-      if (e.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
+      if (isImeKeydown(e)) { e.stopPropagation(); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
       if (e.key === 'Tab') { // focus trap
         const list = Array.from(dialog.querySelectorAll<HTMLElement>(TABBABLE));

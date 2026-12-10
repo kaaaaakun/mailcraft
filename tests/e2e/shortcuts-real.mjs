@@ -31,7 +31,7 @@ async function fresh({ vp = { width: 1400, height: 1000 }, q = '?lang=en', mac =
   const p = await ctx.newPage(); p.setDefaultTimeout(5000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  await p.addInitScript(() => { try { localStorage.removeItem('mailcraft-demo-design'); localStorage.removeItem('mailcraft:preview'); } catch {} });
+  await p.addInitScript(() => { try { localStorage.removeItem('mailcraft-demo-design'); localStorage.removeItem('mailcraft:preview'); } catch { /* storage unavailable: nothing to clear */ } });
   await p.goto(BASE + q);
   await p.waitForSelector('.mc-root');
   await p.waitForTimeout(200);
