@@ -250,6 +250,8 @@ export const ja: Messages = {
   mediaCancelUpload: '{name} のアップロードを取り消す',
   mediaUploadingName: '{name} をアップロード中',
   mediaUploaded: '{name} をアップロードしました',
+  mediaUploadedBackground: '{name} をメディアライブラリに追加しました。',
+  mediaUploadsContinue: 'アップロードはバックグラウンドで続きます({n} 件)。終わったらお知らせします。',
   mediaSelected: '{name} を選択',
   mediaAlt: '代替テキスト',
   mediaAltHint: '画像が見えない人のための説明です。装飾だけの画像のときだけ空にします。',

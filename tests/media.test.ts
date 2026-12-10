@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, createMemoryMediaAdapter, MediaError, sanitizeAsset, type EditorInstance, type MediaAdapter, type MediaAsset } from '../src';
-import { sanitizeList } from '../src/editor/media';
+import { createLimiter, sanitizeList } from '../src/editor/media';
 import { columnWidthOf, fitWidthPercent } from '../src/editor/media-library';
 import { createMediaHost, createMediaProxy, MEDIA_HOST_METHODS } from '../src/embed/media-proxy';
 import { HOST_METHODS } from '../src/embed/frame';
@@ -39,6 +39,14 @@ describe('sanitizing what an adapter returns', () => {
     expect(a.alt).toBeUndefined();
     expect(sanitizeAsset({ id: 'x'.repeat(500), url: 'https://x/a.png', name: 'n'.repeat(999) })!.name).toHaveLength(300);
   });
+  it('merge tags are not asset URLs (issue #69): the asset is refused, a tagged thumbnail falls back to the URL', () => {
+    expect(sanitizeAsset({ id: 'x', url: 'https://cdn.example/{{user_id}}.png', name: 'a' })).toBeNull();
+    expect(sanitizeAsset({ id: 'x', url: 'https://cdn.example/a.png?u={{ id }}', name: 'a' })).toBeNull();
+    expect(sanitizeAsset({ id: 'x', url: 'https://cdn.example/a}}.png', name: 'a' })).toBeNull();
+    expect(sanitizeAsset({ id: 'x', url: 'https://cdn.example/a.png', thumbUrl: 'https://cdn.example/{{t}}.png', name: 'a' })!.thumbUrl).toBe('https://cdn.example/a.png');
+    expect(sanitizeAsset({ id: 'x', url: 'https://cdn.example/a{b}.png', name: 'a' })).not.toBeNull(); // single braces are fine
+  });
+
   it('a list page: bad items skipped, at most 200, cursor a bounded string', () => {
     const r = sanitizeList({ items: [asset(1), { id: 'bad', url: 'javascript:1' }, ...Array.from({ length: 300 }, (_, i) => asset(i + 10))], nextCursor: 'c'.repeat(3000) });
     expect(r.items.length).toBeLessThanOrEqual(200);
@@ -74,6 +82,28 @@ describe('createMemoryMediaAdapter', () => {
     ac.abort();
     await expect(p).rejects.toMatchObject({ code: 'aborted' });
     expect(m.assets).toHaveLength(0);
+  });
+});
+
+describe('createLimiter', () => {
+  it('runs at most n at once, keeps order, refuses beyond the queue with rate_limited, drops aborted waiters', async () => {
+    const lim = createLimiter(2, 2);
+    const started: number[] = [];
+    const done: (() => void)[] = [];
+    const task = (i: number) => () => new Promise<number>((res) => { started.push(i); done[i] = () => res(i); });
+    const ac = new AbortController();
+    const p = [lim.run(task(0)), lim.run(task(1)), lim.run(task(2), ac.signal), lim.run(task(3))];
+    await expect(lim.run(task(4))).rejects.toMatchObject({ code: 'rate_limited' });
+    expect(started).toEqual([0, 1]);
+    expect([lim.active, lim.queued]).toEqual([2, 2]);
+    ac.abort();
+    await expect(p[2]).rejects.toMatchObject({ code: 'aborted' });
+    done[0]();
+    await tick();
+    expect(started).toEqual([0, 1, 3]);
+    done[1](); done[3]();
+    expect(await Promise.all([p[0], p[1], p[3]])).toEqual([0, 1, 3]);
+    expect([lim.active, lim.queued]).toEqual([0, 0]);
   });
 });
 
@@ -340,6 +370,68 @@ describe('Media Library dialog', () => {
     expect(img().src).toBe(m.assets[0].url);
   });
 
+  it('closing with uploads in flight keeps them running (notice), shows them again on reopen, reports the result (issue #69)', async () => {
+    const release: (() => void)[] = [];
+    const signals: AbortSignal[] = [];
+    let n = 0;
+    const m: MediaAdapter = {
+      list: async () => ({ items: [] }),
+      upload: (file, o) => new Promise<MediaAsset>((res, rej) => {
+        signals.push(o.signal!);
+        o.signal?.addEventListener('abort', () => rej(new MediaError('aborted')));
+        const i = ++n;
+        release.push(() => res(asset(100 + i, { name: file.name })));
+      }),
+    };
+    await openLib(m);
+    // the empty-library text is hidden while an upload tile shows
+    expect(q('.mc-ml-state')!.textContent).toContain('No images yet');
+    const input = q<HTMLInputElement>('.mc-ml input[type=file]')!;
+    Object.defineProperty(input, 'files', { configurable: true, value: [png('one.png'), png('two.png')] });
+    input.dispatchEvent(new Event('change'));
+    await tick();
+    expect(qa('.mc-ml-up')).toHaveLength(2);
+    expect(q<HTMLElement>('.mc-ml-state')!.hidden).toBe(true);
+    q('[data-ml="close"]')!.click();
+    expect(q('.mc-ml')).toBeNull();
+    expect(signals.every((s) => !s.aborted)).toBe(true); // not canceled by closing
+    expect(q('.mc-notices')!.textContent).toContain('Uploads continue in the background (2)');
+    release[0]();
+    await tick(350);
+    expect(q('.mc-notices')!.textContent).toContain('one.png was added to the media library');
+    // reopen: the running upload is shown again and lands in the grid when it finishes
+    q('.mc-panel [data-media-open]')!.click();
+    await tick();
+    expect(qa('.mc-ml-up').map((t) => t.textContent)).toEqual([expect.stringContaining('two.png')]);
+    release[1]();
+    await tick();
+    expect(q('.mc-ml-up')).toBeNull();
+    expect(q('.mc-ml-item[aria-selected="true"]')!.dataset.mediaId).toBe('a102');
+  });
+
+  it('many files: at most 4 adapter uploads at once, the rest wait their turn', async () => {
+    let active = 0;
+    let peak = 0;
+    const m: MediaAdapter = {
+      list: async () => ({ items: [] }),
+      upload: async (file) => { active++; peak = Math.max(peak, active); await tick(5); active--; return asset(Number(file.name.replace(/\D/g, '')), { name: file.name }); },
+    };
+    await openLib(m);
+    const input = q<HTMLInputElement>('.mc-ml input[type=file]')!;
+    Object.defineProperty(input, 'files', { configurable: true, value: Array.from({ length: 10 }, (_, i) => png(`f${i + 200}.png`)) });
+    input.dispatchEvent(new Event('change'));
+    await tick(100);
+    expect(peak).toBe(4);
+    expect(qa('.mc-ml-item')).toHaveLength(10);
+  });
+
+  it('library images do not send a Referer', async () => {
+    await openLib(createMemoryMediaAdapter({ initial: [asset(1)], measure: false }));
+    expect(q('.mc-ml-item img')!.getAttribute('referrerpolicy')).toBe('no-referrer');
+    q('.mc-ml-item')!.click();
+    expect(q('.mc-ml-preview img')!.getAttribute('referrerpolicy')).toBe('no-referrer');
+  });
+
   it('a bottom sheet on small widths', async () => {
     const w = window.innerWidth;
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
@@ -404,6 +496,30 @@ describe('embed: media over postMessage', () => {
     await expect(proxy.upload(png('big.png', 50), {})).rejects.toMatchObject({ code: 'failed' });
     expect(upload).not.toHaveBeenCalled();
     expect(proxy.delete).toBeUndefined(); // capability not announced
+  });
+
+  it('the host caps concurrent frame uploads: 4 run, 16 wait, the rest get rate_limited (issue #69)', async () => {
+    let active = 0;
+    let peak = 0;
+    const release: (() => void)[] = [];
+    const m: MediaAdapter = { list: async () => ({ items: [] }), upload: (f) => new Promise((res) => { active++; peak = Math.max(peak, active); release.push(() => { active--; res(asset(release.length, { name: f.name })); }); }) };
+    const { host } = wire(m);
+    const calls = Array.from({ length: 300 }, (_, i) => host.handle('media:upload', { opId: `op${i}`, file: png(`p${i}.png`) }) as Promise<Record<string, unknown>>);
+    await tick();
+    expect(peak).toBe(4);
+    const refused = (await Promise.all(calls.slice(20))).filter((r) => r.error === 'rate_limited');
+    expect(refused).toHaveLength(280);
+    // the waiting ones run as slots free up
+    for (let i = 0; i < 20; i++) { release[i](); await tick(); }
+    const ok = await Promise.all(calls.slice(0, 20));
+    expect(ok.every((r) => r.asset)).toBe(true);
+    expect(peak).toBe(4);
+    // an aborted waiter leaves the queue
+    const a = Array.from({ length: 6 }, (_, i) => host.handle('media:upload', { opId: `q${i}`, file: png() }) as Promise<Record<string, unknown>>);
+    await tick();
+    await host.handle('media:abort', { opId: 'q5' });
+    expect(await a[5]).toEqual({ error: 'aborted' });
+    host.destroy();
   });
 
   it('cancellation reaches the host adapter', async () => {

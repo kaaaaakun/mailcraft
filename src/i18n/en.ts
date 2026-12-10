@@ -255,6 +255,8 @@ export const en = {
   mediaCancelUpload: 'Cancel upload of {name}',
   mediaUploadingName: 'Uploading {name}',
   mediaUploaded: '{name} uploaded',
+  mediaUploadedBackground: '{name} was added to the media library.',
+  mediaUploadsContinue: 'Uploads continue in the background ({n}). You will be notified when they finish.',
   mediaSelected: '{name} selected',
   mediaAlt: 'Alt text',
   mediaAltHint: 'Describe the image for people who cannot see it. Leave empty only for decorative images.',

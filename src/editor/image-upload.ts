@@ -2,7 +2,7 @@ import { findBlock } from '../core/ops.js';
 import { safeImgSrc } from '../core/safe.js';
 import type { Block } from '../core/types.js';
 import { formatBytes, resolveMaxBytes, validateImageFile, type UploadResult } from './upload.js';
-import { mediaErrorCode, sanitizeAsset, type MediaAsset, type MediaUploadOptions } from './media.js';
+import { createLimiter, MEDIA_UPLOAD_CONCURRENCY, mediaErrorCode, sanitizeAsset, type MediaAsset, type MediaUploadOptions } from './media.js';
 import type { EditorCtx } from './context.js';
 
 const readAsDataUrl = (f: File) =>
@@ -20,6 +20,8 @@ export function createImageUpload(ctx: EditorCtx, deps: { rerenderCanvas(): void
   const maxImageBytes = resolveMaxBytes(options.maxImageBytes);
   /** Every upload in flight (aborted on destroy). */
   const inflight = new Set<AbortController>();
+  /** At most MEDIA_UPLOAD_CONCURRENCY `media.upload` calls at once; more wait their turn (issue #69: a 30-file drop). */
+  const limiter = createLimiter(MEDIA_UPLOAD_CONCURRENCY);
 
   /** Validate, upload (errors / rejections are caught) and normalise to a result with a localized message. */
   async function uploadFile(file: File, o: MediaUploadOptions = {}): Promise<UploadResult & { asset?: MediaAsset }> {
@@ -34,7 +36,7 @@ export function createImageUpload(ctx: EditorCtx, deps: { rerenderCanvas(): void
       o.signal?.addEventListener('abort', onAbort, { once: true });
       if (o.signal?.aborted) ac.abort();
       try {
-        const asset = sanitizeAsset(await media.upload(file, { onProgress: o.onProgress, signal: ac.signal }));
+        const asset = sanitizeAsset(await limiter.run(() => media.upload(file, { onProgress: o.onProgress, signal: ac.signal }), ac.signal));
         if (asset) return { ok: true, src: asset.url, asset };
       } catch (e) {
         const code = ac.signal.aborted ? 'aborted' : mediaErrorCode(e);
