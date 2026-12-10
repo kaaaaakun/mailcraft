@@ -17,8 +17,8 @@
 | 🔄 Phase 5 | 5-1 第 2 段(#82)/ 5-2 参考サーバー `server/` + MinIO E2E(`feat/media-server`)。5-4 の CI ジョブは #52 待ち(YAML は `server/README.md`) |
 | ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21)/ 7-1 React ラッパー `mailcraft/react`(#66) |
 | ✅ 品質 | #40 #46 #56(テストの安定化・no-op の移動を履歴に残さない) |
-| 🔄 レビュー中 | 1-9 自動保存・下書き復元・版の履歴(feat/autosave-revisions)/ #62 カスタムブロック API 第 1 段(3-1)/ #68 マージタグ UI(6-1)/ #76 保存セクション(4-2 第 1 段)/ #78 React の `media` / `sections`(#75) |
-| ⏳ 未着手 | 0-1 eslint / 0-2 ts-stricter / 0-4 ci-lint-e2e / 3-2〜3-5 / 4-1〜4-3, 4-5, 4-6 / 5-4 MinIO E2E の CI ジョブ(#52 待ち)/ 5-5 / 6-2〜6-5 / 7-2〜7-5 |
+| 🔄 レビュー中 | 5-5 画像の簡易編集(feat/image-edit)/ 1-9 自動保存・下書き復元・版の履歴(feat/autosave-revisions)/ #62 カスタムブロック API 第 1 段(3-1)/ #68 マージタグ UI(6-1)/ #76 保存セクション(4-2 第 1 段)/ #78 React の `media` / `sections`(#75) |
+| ⏳ 未着手 | 0-1 eslint / 0-2 ts-stricter / 0-4 ci-lint-e2e / 3-2〜3-5 / 4-1〜4-3, 4-5, 4-6 / 5-4 MinIO E2E の CI ジョブ(#52 待ち)/ 6-2〜6-5 / 7-2〜7-5 |
 
 > 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。レビュー中の PR が触るファイル(`core/blocks` #62、`merge-tags` 関連と `panel.ts` #68)は、そのマージまで大きく触らない。
 
@@ -128,7 +128,7 @@
 | AMP | ✅ Carousel [U2] | — | ❌ | 小 | 対象外 |
 | 送信前チェック(監査) | ✅ `audit()`、alt 不足・リンク不足、`setValidator` で追加 [U17] 💰 | — | ✅ `auditDesign`(#29)+ バッジ・チェックタブ・`editor.audit()`(#37) | 小 | 2-4 |
 | プレビュー | ✅ desktop / tablet / mobile、`previewHtml` 差し替え、実クライアントのスクショ(有料)[U23] | ✅ プレビュー | ✅ 書き出し HTML を sandbox iframe で(desktop / tablet / mobile + 回転、ダーク表示シミュレーション、102KB 警告、プレーンテキストタブ) | 小 | 1-5 |
-| テスト送信 | ✅ サーバー API [U24] | — | ❌ | 中 | 6-4 |
+| テスト送信 | ✅ サーバー API [U24] | — | 🟨 ホストの `send` フック(6-4、レビュー中) | 中 | 6-4 |
 | 構造の検証(安全性) | — | — | ✅ `validateDesign` / `normalizeDesign` / JSON Schema / サニタイザ(#9) | **Mailcraft が先行** | — |
 
 ### 2.5 組み込み・拡張(ゴール A)
@@ -429,7 +429,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | 5-2 🔄 | `feat/media-server` | `server/` のみ(参考サーバー + MinIO compose + 適合スイート)+ ルートの `tests/server-package.test.ts`(CI で server のテストを走らせる) | なし | **G5-A と並列(server/ のみ)** |
 | 5-3 ✅ #64 | (5-1 第 1 段に統合)`src/editor/media-library.ts`, i18n, `demo/` | 5-1 | — |
 | 5-4 | `chore/minio-e2e` | `.github/workflows/*`(非必須ジョブ、オーナー承認済み。権限・シークレットは追加しない) | 5-2 | 単独(波 7b) |
-| 5-5 | `feat/image-editor` | 切り抜き・リサイズ・フォーカルポイント(canvas で処理しアップロード経路に流す) | 5-3 | 単独(将来) |
+| 5-5 | `feat/image-edit` | 🔄 切り抜き(自由 / 1:1 / 16:9 / 4:3 / 3:2)・90° 回転・注目点・表示幅と 2 倍画素・JPEG / PNG(WebP は opt-in)。canvas で処理し、アップロード経路(`media` → `imageUploader` → data URL)で新しい画像として保存。EXIF の向き、`maxImageBytes`、キーボード / タッチ、1 回の undo | 5-3 | 単独 |
 
 ### Phase 6 — マージタグ・表示条件・特殊リンク
 
@@ -438,7 +438,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | 6-1 🔄 #68 | `feat/merge-tags-ui` | `mergeTags`(入れ子・サンプル値付き)オプション。書式バーの挿入メニュー、キャンバスでは **チップ表示**、プレビューではサンプル値で置換。出力構文は設定可能(`{{name}}` / `*|FNAME|*` / Liquid) | `src/core/merge-tags.ts`(新), `src/editor/text-toolbar.ts`(メニュー追加), `sanitize-html.ts`(チップの保存形式を allow-list) | 1-4 | ボタンのラベル・リンク URL・件名/プリヘッダーにも挿入できる。`*|UNSUB|*` 形式が URL として通る設定 | G6-A |
 | 6-2 | `feat/special-links` | 配信停止・ブラウザで表示などの **特殊リンク** をリンクポップオーバーの候補に出す(ホスト定義) | `src/editor/link-popover.ts` | 1-4 | 未定義なら表示しない | G6-A(6-1 と別ファイル) |
 | 6-3 | `feat/display-conditions` | 行に **表示条件**(`{ label, before, after }` = 例 `{% if vip %}` / `{% endif %}`)。ホストが条件一覧を提供。キャンバスにバッジ、プレビューで ON/OFF | `src/core/types.ts`(`row.condition`), `render/row.ts`, `validate.ts`, `src/editor/controls/condition.ts`(新) | 3-2 | 条件文字列は **ホスト提供のものだけ** を出力(エディタ利用者が任意の文字列を書けない設定が既定) | G6-B |
-| 6-4 | `feat/send-test-hook` | ツールバーに「テスト送信」: `onSendTest({ html, text, subject })` をホストが実装 | `src/editor/toolbar.ts` | 2-3 | 未指定ならボタンを出さない | G6-B |
+| 6-4 🔄 | `feat/send-test`(当初案 `feat/send-test-hook`) | ツールバーに「テスト送信」: `sendTest.send({ to, subject, html, text, sampleData, idempotencyKey })` をホストが実装。**実際**: 宛先のチェック(許可ドメイン・件数)、サンプル値への置換(切替可)、監査はエラー時だけ確認、10 秒のクールダウン、宛先はメモリだけ(覚えるのはホストのフック)、iframe ではホスト側で再チェック | `src/editor/send-test.ts` / `send-test-ui.ts`(新), `src/embed/send-test-proxy.ts`(新), `src/editor/toolbar.ts` | 2-3 | 未指定ならボタンを出さない | G6-B |
 | 6-5 | `feat/dynamic-loops` | 繰り返し(商品リスト等)。行に `repeat: { source, alias }` → Liquid/Handlebars の for を出力 | 6-3 と同じ | 6-3 | 将来(必要性をオーナー確認) | 単独 |
 
 ### Phase 7 — React ラッパー / AI(MCP)API
@@ -605,3 +605,4 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | 2026-12-10 | 4-2 の第 1 段(保存セクション)を `feat/saved-sections` で実装: 差分表の保存ブロック行を 🟨 に、4-2 行に経緯を追記 |
 | 2026-12-10 | #53 / #66 / #73 のマージを反映: 進捗表(Phase 1・Phase 7・規約文書)と差分表の React 行・7-1 行を ✅ にし、レビュー中の一覧を #62 #68 #76 #78 に更新 |
 | 2026-12-11 | 4-2 の第 2 段(組み込みパターン)を `feat/builtin-patterns` で実装: 4-2 行に経緯を追記、差分表の保存ブロック行に組み込みパターンを追記 |
+| 2026-12-11 | 6-4(テスト送信)を `feat/send-test` で実装: 6-4 行に実際の仕様を、差分表のテスト送信行を 🟨 に |

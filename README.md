@@ -683,6 +683,41 @@ The answer is validated like any input (`src` must be http(s), root-relative, a 
 
 ![Media Library](docs/images/media/01-desktop-selected.png)
 
+### Image editing lite
+
+**Edit image** (in the image properties, and on the selected asset in the Media Library) opens a dialog that works in
+the browser, with no server and no extra dependency:
+
+- **Crop:** free, or the presets 1:1, 16:9, 4:3 and 3:2. You can drag the box or its corners with the mouse or by touch.
+  The handles are 44 px targets. From the keyboard, arrow keys move the box or the focused corner (Shift moves 10 %).
+- **Rotate** 90° left or right. The EXIF orientation of the photo is applied first.
+- **Focal point** (optional): the presets keep this point in the picture.
+- **Display width** and **2× pixels** for sharp images on high-resolution screens. The output is never upscaled.
+- **Format:** JPEG or PNG. PNG stays PNG, which keeps transparency. WebP is offered only with `imageEditor: { webp: true }`,
+  because Outlook desktop does not show WebP.
+
+**Apply** encodes the result with a canvas and uploads it as a **new** image, through `media` (a new asset), then
+`imageUploader`, else as a data URL. The original is never changed. If the file is over `maxImageBytes`, the editor
+first lowers the JPEG / WebP quality, then makes the image smaller. If it still does not fit, it says so and changes
+nothing. Changing `src`, `assetId` and the width is **one** undo step ("Edit image"). Only images the browser may read
+can be edited: your storage must send `Access-Control-Allow-Origin` for `GET`. Otherwise the dialog explains this and
+suggests uploading the file again. Images whose URL contains a merge tag cannot be edited. Pass `imageEditor: false` to
+hide the feature.
+
+While it saves, **Cancel**, **Escape**, **×** and the backdrop still work: they stop the save (`media.upload` gets an
+aborted `signal`; a slow `imageUploader` is no longer waited for) and nothing changes. If the host replaces the design
+(`loadDesign`) during the upload, the result is not applied and a notice says so. Sources larger than 40 MB or 40 million
+pixels are refused: the size is checked from `Content-Length` and while downloading, the pixel size from the file header
+(PNG / GIF / JPEG / WebP) before anything is decoded.
+
+```ts
+createEditor(el, { media, imageEditor: { webp: true } }); // default: on, JPEG / PNG only
+```
+
+| Crop (keyboard / mouse) | 390 px, touch, Japanese | Rotated, in `isolation: 'iframe'` |
+| --- | --- | --- |
+| ![Edit image: 1:1 crop](docs/images/media/10-image-edit-crop.png) | ![Edit image at 390 px](docs/images/media/12-image-edit-390-ja.png) | ![Edit image, rotated](docs/images/media/13-image-edit-iframe-rotated.png) |
+
 ## Saved sections
 
 Pass a `sections` adapter and users can keep their own building blocks, WordPress "patterns" style: select a row, choose **Save as section…** in its properties, give it a name (and optionally a category) and tick any other rows to include. Saved sections show up under **My sections** in the inserter's Patterns tab (and in its search), in the Rows palette (click to insert after the selection, rename, delete with a confirmation) and in the slash menu (`/footer`). Inserting makes fresh copies with new ids, as **one** undo step ("Insert section: Footer"); later edits never change the saved section. Thumbnails are the section's exported HTML in `sandbox=""` iframes (inert, built near the viewport, at most 24 live). Without `sections` the feature is hidden.
@@ -769,6 +804,37 @@ createEditor(el, { autosave, revisions }); // createMemoryRevisionsAdapter({ ini
 
 ![Versions dialog](docs/images/revisions/03-versions-dialog.png)
 ![Draft recovery banner (ja, dark)](docs/images/revisions/02-draft-banner-ja-dark.png)
+## Send test
+
+Pass `sendTest` and the toolbar gets **Send test**. The dialog collects recipients and a subject. The editor renders the email (HTML + plain text) and hands it to your `send()`; your server does the sending. Without `sendTest` there is no button.
+
+```ts
+createEditor(el, {
+  sendTest: {
+    send: (req) => api.sendTest(req), // { to, subject, html, text, sampleData, idempotencyKey }
+    defaultRecipients: () => [currentUser.email],
+    rememberRecipients: (to) => prefs.save('testRecipients', to), // optional, your own storage
+    allowedRecipients: ['example.com'], // optional: only these domains (subdomains included)
+    subject: () => campaign.subject, // optional
+    maxRecipients: 5, // default 5, at most 20
+  },
+});
+```
+
+- **Recipients:**
+  - Plain addresses only, separated by commas or new lines, deduplicated, with the domain lower-cased.
+  - Invalid addresses and addresses outside `allowedRecipients` are named in the error, and nothing is sent.
+  - The editor keeps the last list **in memory only** for the session, because addresses are personal data. Hosts that want to remember them use `defaultRecipients` / `rememberRecipients` with their own per-user storage.
+- **Sample data:** **Use sample data** is on by default. Merge tags are replaced by their sample values (`mergeTags`), so the test reads like a real email. Turn it off to see the raw tags.
+- **Checks:** the pre-send checklist runs first. Warnings are shown but don't stop the send. When there are errors, **Send** asks once for confirmation.
+- **No double sends:** after a send, the button waits 10 s. `idempotencyKey` is the same for a retry of the same attempt (also after closing and reopening the dialog, until it is sent), so your server can drop duplicates.
+- **The email is the export:** the HTML and the plain text come from the same options as `exportHtml()` (custom blocks, merge tag syntax), with merge tags replaced by samples when that is on.
+- **Too many recipients** (after removing duplicates) is an error, never a silent cut. Invisible / bidi format characters are removed from addresses.
+- **Errors:** throw `new SendTestError('rate_limited')` (`invalid_recipient`, `not_allowed`, `too_large`, `unauthorized`, `forbidden`, `rate_limited`, `network`, `failed`) for a translated message. Server messages are never shown.
+- **Other APIs:** `editor.openSendTest()` opens the dialog (also on the React ref and the embed SDK). The React `sendTest` prop always calls the latest functions. The embed SDK fires `test:sent` (`{ to, subject, sampleData, idempotencyKey }`) once per email sent.
+- **Iframe mode:** with `isolation: 'iframe'`, `send` stays in the host page, and recipients and sizes are checked again there ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.8).
+
+![Send test dialog](docs/images/send-test/01-dialog.png)
 
 ## Patterns
 
@@ -795,7 +861,9 @@ createEditor(el, { patterns: [...starterPatterns, mine] });
 
 - A pattern has `id`, `name` and optional `description` (plain string or `{ en, ja, … }`), `category` (`header` `content` `promotion` `commerce` `layout` `footer` get translated labels), `tags` (search words), and either `rows` or `create({ locale }) => Row[]`.
 - Inserting gives fresh ids and is one undo step ("Insert pattern: Hero"). Rows are validated and their text / HTML sanitized like saved sections; names are rendered as text. At most 200 patterns; entries without rows are left out.
-- Every starter pattern sets its own light and dark backgrounds, uses 14px+ text and proper heading levels, and passes the pre-send audit and WCAG contrast checks in both modes (`tests/patterns.test.ts`); their exported HTML is pinned by golden files.
+- Every starter pattern sets its own light and dark backgrounds, uses 14px+ text and proper heading levels, and passes the pre-send audit and WCAG contrast checks in both modes (`tests/patterns.test.ts`); their exported HTML is pinned by golden files. Exception: **Product grid** (2 × 2, stacked on phones) has an empty image slot per product (alt text and link already set) — the canvas shows the upload / Media Library drop target, the export leaves an empty slot out, and the pre-send check reports each slot (`image-src-missing`) until you add your product photos.
+- Japanese headlines are short enough to stay on one line down to 320 px (CJK text can wrap between any two characters, so a longer headline breaks mid-word); a unit test checks the width and `patterns-real` measures the exported headings at 375 / 320.
+- While searching, saved sections and built-in patterns are ranked together by how well they match (in the slash menu and the inserter they share one group, "Patterns & my sections"); on equal scores the user's saved sections come first. A bare `/` and the Patterns tab keep **My sections** as its own group, listed first. In the command palette a match at the start of a word ("Insert **Hero**" for `hero`) ranks above a match inside a word ("Insert Super**hero** sale").
 - With saved sections, the Patterns tab shows both groups (**Patterns**, **My sections**). Without either it says there are no patterns yet.
 - Embed SDK: pass `patterns` like `templates`; each one is turned into plain data (`create()` called once with `locale`) before it crosses to the editor and checked again there. React: `patterns` prop (a change of the ids recreates the editor).
 - The demo passes `starterPatterns` (`?patterns=0` turns them off).

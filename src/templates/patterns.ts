@@ -9,8 +9,8 @@
  * `{{merge_tags}}` for links (`TEMPLATE_MERGE_TAGS`). Every row carries its own background (light + dark), so a pattern
  * stays readable whatever the email around it uses; contrast and the pre-send checks are verified in tests/patterns.test.ts.
  */
-import { pad } from '../core/defaults.js';
-import type { Row } from '../core/types.js';
+import { createBlock, pad } from '../core/defaults.js';
+import type { ImageBlock, Row } from '../core/types.js';
 import { ACCENTS, button, C, divider, heading, langOf, link, P, paras, row, spacer, text, type Accent, type Lang, type RowOpts } from './kit.js';
 import type { LocalizedText } from './index.js';
 import type { TemplateMergeTag } from './merge-tags.js';
@@ -109,7 +109,8 @@ const COPY = () => ({
   ja: {
     hero: {
       eyebrow: '今月の新着',
-      title: '必要なものを、ひとつの場所に',
+      // headlines fit one line at 320 px (CJK wraps between any two characters: 「ひと/つ」, orphans, issue #84)
+      title: 'ぜんぶ、ここに',
       text: 'きれいなメールを、数分で企画・作成・配信。パターンから始めて自分らしく仕上げ、すべての受信箱へ届けましょう。',
       cta: 'はじめる',
       second: `${link('{{site_url}}/tour', '2分でわかるツアー')}もご覧ください`,
@@ -128,7 +129,7 @@ const COPY = () => ({
       more: link('{{site_url}}/customers', 'お客様の声をもっと読む'),
     },
     cta: {
-      title: '準備ができたら、いつでも',
+      title: 'いつでも、どうぞ',
       text: 'より良いメールを届けている多くのチームに加わりませんか。クレジットカードは不要です。',
       button: '無料で試してみる',
     },
@@ -207,7 +208,11 @@ const ctaBand = (a: Accent): Build => (lang) => {
 
 const productGrid: Build = (lang) => {
   const t = COPY()[lang].products;
+  // An empty image slot per product: the canvas shows a drop target (upload / Media Library), the export leaves it out
+  // until an image is set (patterns host no images). alt / link are filled in already.
+  const image = (alt: string, href: string): ImageBlock => ({ ...(createBlock('image') as ImageBlock), alt, href, padding: pad(16, 16, 0, 16) });
   const card = ([name, desc, price, href]: [string, string, string, string]) => [
+    image(name, href),
     heading(name, { level: 3, fontSize: 18, padding: pad(16, 16, 2, 16) }),
     text(desc, { fontSize: 15, ...muted, padding: pad(0, 16, 4, 16) }),
     text(P(`<b>${price}</b>`), { fontSize: 17, color: C.ink, dark: { color: C.dark.ink }, padding: pad(2, 16, 4, 16) }),
@@ -287,8 +292,8 @@ export const starterPatterns: readonly StarterPattern[] = /* @__PURE__ */ Object
   }),
   /* @__PURE__ */ def('product-grid', productGrid, {
     name: { en: 'Product grid', ja: '商品グリッド' },
-    description: { en: 'Four products in a 2 × 2 grid with prices and buttons.', ja: '価格とボタンつきの商品 4 点(2 × 2)。' },
-    category: 'commerce', tags: ['products', 'grid', 'shop', 'ecommerce', '商品', 'ショップ'], mergeTags: ['shop_url'],
+    description: { en: 'Four products in a 2 × 2 grid: image, name, price and button (stacked on phones).', ja: '商品 4 点の 2 × 2 グリッド: 画像・商品名・価格・ボタン(スマートフォンでは縦並び)。' },
+    category: 'commerce', tags: ['products', 'grid', 'shop', 'ecommerce', 'images', '2 columns', '商品', 'ショップ', '画像', '2列'], mergeTags: ['shop_url'],
   }),
   /* @__PURE__ */ def('section-break', sectionBreak, {
     name: { en: 'Section break', ja: '区切り' },

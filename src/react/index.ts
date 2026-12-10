@@ -25,7 +25,7 @@ import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
   AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   BlockRegistry, MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
-  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, SelectImageHook, AutosaveOptions, RevisionsAdapter, PreviewDevice, RenderOptions, ResolvedLayout,
+  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, SelectImageHook, AutosaveOptions, RevisionsAdapter, SendTestOptions, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
 
 /** Saved-sections adapter of the `sections` prop: the core's `SectionsAdapter` (kept as an alias for compatibility). */
@@ -50,6 +50,8 @@ export interface MailcraftReactOptions {
   layout?: MailcraftLayoutInput;
   statusBar?: boolean;
   maxImageBytes?: number;
+  /** Image editing lite (`EditorOptions.imageEditor`): `false` hides "Edit image", `{ webp: true }` adds WebP output. Changing it re-creates the editor. */
+  imageEditor?: boolean | { webp?: boolean };
   /** Debounce of `onChange` in ms (SDK `updateDebounceMs`, default 300). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (`{ }` buttons, typing `{{`); a change is applied in place with `setMergeTags`. */
@@ -100,6 +102,11 @@ export interface MailcraftReactOptions {
   autosave?: AutosaveOptions;
   /** Saved versions adapter (README "Autosave & versions"). Same rules as `media` (optional `save` / `delete`). */
   revisions?: RevisionsAdapter;
+  /**
+   * "Send test" hooks (README "Send test"). `send` / `defaultRecipients` / `rememberRecipients` / `subject` are always the
+   * latest props; adding / removing it, or changing `allowedRecipients` / `maxRecipients`, recreates the editor.
+   */
+  sendTest?: SendTestOptions;
   /** `mode="iframe"` only (see `MailcraftIframeOptions`). */
   frameUrl?: string;
   scriptUrl?: string;
@@ -164,6 +171,8 @@ export interface MailcraftEditorApi {
   openRevisions(): Promise<void>;
   /** Save now through `autosave.save` (reason `'manual'`). */
   saveNow(): Promise<void>;
+  /** Open the "Send test" dialog (needs the `sendTest` prop). */
+  openSendTest(): Promise<void>;
   /** SDK `setOptions` (in place). Props of the same names win at their next change. */
   setOptions(opts: MailcraftLiveOptions): Promise<void>;
   /** Replace the merge tags (and optionally the syntax); the `mergeTags` prop wins at its next change. */
@@ -243,6 +252,19 @@ function latestAutosave(get: () => AutosaveOptions | undefined, at: AutosaveOpti
     onStatus: (s) => { (get() ?? at).onStatus?.(s); },
   };
 }
+/** `sendTest` with its functions read from the latest props; domains / cap as at creation (they are part of the key). */
+function latestSendTest(get: () => SendTestOptions | undefined, at: SendTestOptions): SendTestOptions {
+  const cur = () => get() ?? at;
+  const pick = <T,>(v: T | (() => T | Promise<T>) | undefined) => (typeof v === 'function' ? (v as () => T | Promise<T>)() : v);
+  return {
+    send: (req) => cur().send(req),
+    defaultRecipients: async () => (await pick(cur().defaultRecipients)) ?? [],
+    rememberRecipients: (to) => { cur().rememberRecipients?.(to); },
+    subject: async () => (await pick(cur().subject)) ?? '',
+    ...(at.allowedRecipients ? { allowedRecipients: at.allowedRecipients } : {}),
+    ...(at.maxRecipients !== undefined ? { maxRecipients: at.maxRecipients } : {}),
+  };
+}
 /**
  * A stable adapter whose methods call the adapter currently in the props (`get()`), so a new adapter object on each
  * render neither recreates the editor nor leaves it with a stale one. Optional methods exist if they did at creation.
@@ -290,10 +312,11 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
 
   // A change of these recreates the editor (design carried over).
   const iframe = options.mode === 'iframe';
-  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null,
+  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null, options.imageEditor ?? null,
     iframe ? null : registryKey(options.blocks),
     capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL), !!options.onSelectImage,
-    capsOf(options.autosave, AUTOSAVE_OPTIONAL), options.autosave ? [options.autosave.debounceMs ?? null, options.autosave.warnUnsaved ?? null] : null, capsOf(options.revisions, REVISIONS_OPTIONAL), rev]);
+    capsOf(options.autosave, AUTOSAVE_OPTIONAL), options.autosave ? [options.autosave.debounceMs ?? null, options.autosave.warnUnsaved ?? null] : null, capsOf(options.revisions, REVISIONS_OPTIONAL),
+    options.sendTest ? [options.sendTest.allowedRecipients ?? null, options.sendTest.maxRecipients ?? null] : null, rev]);
 
   const current = useCallback((): Promise<MailcraftInstance> => {
     const i = instRef.current;
@@ -328,6 +351,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       openTemplateGallery: () => via((i) => i.openTemplateGallery()),
       openRevisions: () => via((i) => i.openRevisions()),
       saveNow: () => via((i) => i.saveNow()),
+      openSendTest: () => via((i) => i.openSendTest()),
       getLayout: () => via((i) => i.getLayout()),
       showPreview: (d) => via((i) => i.showPreview(d)),
       hidePreview: () => instRef.current?.hidePreview(),
@@ -362,7 +386,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       propPending.current = false;
       const base = {
         design, locale: o.locale, messages: o.messages, theme: o.theme, appearance: o.appearance, layout: o.layout,
-        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns,
+        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns, imageEditor: o.imageEditor,
         mergeTags: o.mergeTags, mergeTagSyntax: o.mergeTagSyntax,
         // Always the latest prop; the SDK default (data URL) when none is given.
         imageUploader: o.imageUploader ? ((up) => (f: File) => (opts.current.imageUploader ?? up)(f))(o.imageUploader) : undefined,
@@ -371,6 +395,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         sections: o.sections ? latestAdapter(() => opts.current.sections, ['list', 'save'], SECTIONS_OPTIONAL, o.sections) : undefined,
         autosave: o.autosave ? latestAutosave(() => opts.current.autosave, o.autosave, first) : undefined,
         revisions: o.revisions ? latestAdapter(() => opts.current.revisions, ['list', 'load'], REVISIONS_OPTIONAL, o.revisions) : undefined,
+        sendTest: o.sendTest ? latestSendTest(() => opts.current.sendTest, o.sendTest) : undefined,
       };
       const init = (o.mode === 'iframe'
         ? { ...base, container: el, isolation: 'iframe', frameUrl: o.frameUrl, scriptUrl: o.scriptUrl, styleUrl: o.styleUrl, frameOrigin: o.frameOrigin, timeoutMs: o.timeoutMs, readyTimeoutMs: o.readyTimeoutMs, iframeAttributes: o.iframeAttributes }

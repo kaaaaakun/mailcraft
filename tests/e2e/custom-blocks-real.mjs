@@ -50,7 +50,9 @@ const exportHtml = (p) => p.evaluate(async () => {
   document.querySelector('dialog[open]')?.close?.();
   return v;
 });
-const savedDesign = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), SAVED);
+// The editor's current design. (Not the demo's localStorage copy: since autosave (#92) the demo writes it only after a
+// quiet time / on page hide, so reading it right after an edit sees the design before that edit.)
+const savedDesign = (p) => p.evaluate(() => window.mailcraftEditor.getDesign());
 const customIn = (d) => (d?.rows ?? []).flatMap((r) => r.columns.flatMap((c) => c.blocks)).filter((x) => x.type === TYPE);
 const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('title');
 

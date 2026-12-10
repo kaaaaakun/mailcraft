@@ -142,8 +142,16 @@ export function createMediaStore(o) {
         return record();
       };
       if (await o.s3.head(published, 1)) return replay();
+      /**
+       * The upload vanished or changed under us. A concurrent complete for the same id publishes and then deletes it
+       * (issue #102): answer as that one did. Otherwise the client really changed / removed it: 409, retry.
+       */
+      const gone = async (status, message) => {
+        if (await o.s3.head(published, 1)) return replay();
+        throw new ApiError(status, 'bad_request', message);
+      };
       const head = await o.s3.head(incoming, 16);
-      if (!head) throw new ApiError(400, 'bad_request', 'nothing uploaded');
+      if (!head) return gone(400, 'nothing uploaded');
       const reject = async (status, code, event = 'complete') => {
         await o.s3.del(incoming);
         audit({ event, tenant, key: incoming, size: head.size, ip, result: code });
@@ -154,10 +162,11 @@ export function createMediaStore(o) {
       // the exact bytes that were checked (If-Match on the ETag), re-checked in full, then written create-only
       let bytes;
       try { bytes = await o.s3.getBytes(incoming, { ifMatch: head.etag, max: p.s }); } catch (e) {
-        if (e?.code === 'PreconditionFailed') throw new ApiError(409, 'bad_request', 'upload changed during verification; retry');
+        if (e?.code === 'PreconditionFailed') return gone(409, 'upload changed during verification; retry');
         throw e;
       }
-      if (!bytes || bytes.length !== p.s) return reject(413, 'too_large');
+      if (!bytes) return gone(409, 'upload changed during verification; retry');
+      if (bytes.length !== p.s) return reject(413, 'too_large');
       if (sniff(bytes) !== p.c) return reject(415, 'unsupported_type', 'verify-failed');
       try {
         await o.s3.put(published, bytes, { 'content-type': p.c, 'cache-control': 'public, max-age=31536000, immutable', 'content-disposition': 'inline', 'if-none-match': '*' });
