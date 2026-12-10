@@ -105,7 +105,7 @@ export const en = {
   'ckFix-image-too-large': 'Compress or resize the image, or host it and use its URL.',
   'ckFix-image-insecure': 'Use an https:// image URL.',
   'ckFix-link-empty': 'Edit the link and enter a full URL.',
-  'ckFix-link-unsupported': 'Use a {{x}}, *|X|* or %%x%% merge tag (the whole URL, or followed by a path) or a full URL.',
+  'ckFix-link-unsupported': 'Use a full URL, or start with a {{x}}, {{{x}}}, *|X|* or %%x%% merge tag and keep ":", "//", backslashes and spaces out of what follows it.',
   'ckFix-link-placeholder': 'Replace the example address with your real URL.',
   'ckFix-link-insecure': 'Change the link to https:// if the site supports it.',
   'ckFix-link-text-generic': 'Rewrite the link text to name the destination ("See the autumn collection").',

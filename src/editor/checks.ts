@@ -216,7 +216,7 @@ export function createChecks(ctx: EditorCtx, deps: {
     return list;
   }
 
-  /** Apply an issue's `fix` (replace the first `find` in the field) as one undo step; false when the text is no longer there. */
+  /** Apply an issue's `fix` (replace `find` at `at` in the field) as one undo step; false when the text there changed. */
   function applyFix(i: AuditIssue): boolean {
     const f = i.fix;
     if (!f) return false;
@@ -224,9 +224,9 @@ export function createChecks(ctx: EditorCtx, deps: {
     const target = (f.field === 'preheader' ? d.body : i.blockId ? findBlock(d, i.blockId)?.block : undefined) as Record<string, unknown> | undefined;
     const v = target?.[f.field];
     if (!target || typeof v !== 'string') return false;
-    const at = v.indexOf(f.find);
-    if (at < 0) return false;
-    const next = v.slice(0, at) + f.replace + v.slice(at + f.find.length);
+    // only exactly where the problem was found: an earlier, correct use of the same tag must not be touched
+    if (!v.startsWith(f.find, f.at)) return false;
+    const next = v.slice(0, f.at) + f.replace + v.slice(f.at + f.find.length);
     store.change(() => { target[f.field] = next; });
     run();
     deps.announce?.(ctx.t('ckApplied', { to: f.replace }));

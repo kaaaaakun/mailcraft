@@ -291,10 +291,16 @@ describe('html block: what the default sanitizer strips (documented in README / 
     for (const u of ['[unsubscribe]', '{% unsub %}', '$unsub$']) expect(html(`<a href="${u}">u</a>`)).toBe('<a>u</a>');
     for (const u of ['{{unsubscribe_url}}', '*|UNSUB|*', '%%unsubscribe%%', '{{site_url}}/blog', '*|ARCHIVE|*?x=1']) expect(html(`<a href="${u}">u</a>`)).toBe(`<a href="${u}">u</a>`);
   });
-  it('a merge tag never smuggles a scheme or another host into a URL', () => {
-    for (const u of ['{{x}}javascript:alert(1)', '{{x}}//evil.test', '{{x}}/\\evil.test', '*|X|*javascript:alert(1)', '%%x%%data:text/html,x', '{{a"b}}', '{{x}}{{y}}']) {
+  it('a merge tag never smuggles a scheme or a protocol-relative host into a URL', () => {
+    for (const u of ['{{x}}javascript:alert(1)', '{{x}}//evil.test', '{{x}}/\\evil.test', '*|X|*javascript:alert(1)', '%%x%%data:text/html,x', '{{#if a}}javascript:alert(1){{/if}}', '{{x}}{{y}}:z', '{{x}} javascript:x', '{{#if x}}//evil{{/if}}']) {
       expect(html(`<a href="${u}">u</a>`), u).toBe('<a>u</a>');
     }
     expect(html('<a href="https://e.test/?u={{id}}&amp;m=*|EMAIL|*">u</a>')).toBe('<a href="https://e.test/?u={{id}}&amp;m=*|EMAIL|*">u</a>');
+  });
+  it('keeps the real-world ESP forms: triple braces, query / host continuations, conditionals, filters with quotes', () => {
+    // Postmark, SendGrid / Handlebars, Mailchimp, HubSpot unsubscribe forms + common continuations
+    for (const u of ['{{{ pm:unsubscribe }}}', '{{{unsubscribe}}}', '*|UNSUB|*', '{{ unsubscribe_link }}', '{{url}}&amp;utm=1', '{{base}}.example.com/x', '{{#if vip}}https://a.test{{else}}https://b.test{{/if}}', '{{ url | default: &quot;https://a.test&quot; }}', '{{x}}{{y}}']) {
+      expect(html(`<a href="${u}">u</a>`), u).toBe(`<a href="${u}">u</a>`);
+    }
   });
 });

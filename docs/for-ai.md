@@ -67,7 +67,7 @@ CSS color name (black, white, red, green, blue, gray, ...). Anything else (inclu
 is replaced by the default.
 
 **URLs** (`href`, `image.src`): `https://`, `http://`, `mailto:`, `tel:`, `#anchor`, root-relative `/path`, or a
-merge tag (`{{x}}`, `*|X|*`, `%%x%%`: the whole URL, or followed by `/path` / `?query` / `#hash`). `image.src` may also be a base64 `data:image/png|jpeg|gif|webp`. `javascript:`, `data:text/html`,
+URL led by merge tags (`{{x}}`, `{{{x}}}`, `*|X|*`, `%%x%%`) with no `:` before the first `/` `?` `#` and no `//` right after the tags (`{{site_url}}/blog`, `{{url}}&utm=1`). `image.src` may also be a base64 `data:image/png|jpeg|gif|webp`. `javascript:`, `data:text/html`,
 SVG data URLs etc. are dropped.
 
 ### Rich text (`text.html`) allowlist

@@ -375,3 +375,41 @@ describe('preview samples in URLs with every syntax', () => {
     expect(s(html)).toContain('href="https://x.test/u"');
   });
 });
+
+describe('merge-tag fixes apply where the problem is (#89 review M1) and stay fast (m2)', () => {
+  const run = (html: string) => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const d = createDesign();
+    const row = createRow([1]);
+    row.columns[0].blocks.push({ ...createBlock('text'), html } as Block);
+    d.rows.push(row);
+    const ed = createEditor(host, { design: d, locale: 'en', mergeTags: [{ name: 'First', value: '{{first_name}}' }] });
+    host.querySelector<HTMLButtonElement>('[data-checks-badge]')!.click();
+    host.querySelector<HTMLButtonElement>('.mc-ck-apply')!.click();
+    const out = (ed.getDesign().rows[0].columns[0].blocks[0] as { html: string }).html;
+    ed.destroy();
+    host.remove();
+    return out;
+  };
+  it('a correct earlier use of the same tag is left alone', () => {
+    expect(run('<p>Hi {{first_name}}, bye {{first_name}</p>')).toBe('<p>Hi {{first_name}}, bye {{first_name}}</p>');
+    expect(run('<p>Hi {{first_name}}, bye first_name}}</p>')).toBe('<p>Hi {{first_name}}, bye {{first_name}}</p>');
+    expect(run('<p>{{frist_name}} and {{first_name}} and {{frist_name}}</p>')).toBe('<p>{{first_name}} and {{first_name}} and {{frist_name}}</p>');
+  });
+  it('a fix whose text moved is a no-op', () => {
+    const issues = auditDesign((() => { const d = createDesign(); d.body.preheader = 'Hi {{first_name}'; return d; })(), { mergeTags: ['{{first_name}}'] });
+    expect(issues.find((i) => i.code === 'merge-tag-unbalanced')?.fix).toEqual({ field: 'preheader', find: '{{first_name}', at: 3, replace: '{{first_name}}' });
+  });
+  it('caps the problems per field and stays fast on long / many unknown tags', async () => {
+    const { findMergeTagProblems: f, MAX_TAG_PROBLEMS } = await import('../src/core/merge-tags');
+    expect(f('{{'.repeat(50000))).toHaveLength(MAX_TAG_PROBLEMS);
+    const known = Array.from({ length: 50 }, (_, i) => `{{${'k'.repeat(70)}_${i}}}`);
+    const fields = Array.from({ length: 1000 }, (_, i) => `<p>Hi {{${'u'.repeat(76)}${i % 20}}} and {{first_name}} and {{${'k'.repeat(70)}_${i % 50}}}</p>`);
+    for (const v of fields) f(v, { known }); // (warm up: JIT)
+    const t0 = performance.now();
+    for (const v of fields) f(v, { known });
+    const ms = performance.now() - t0;
+    expect(ms, `1000 fields x 50 known tags: ${ms.toFixed(1)} ms`).toBeLessThan(250); // (~2-8 ms in a production build; generous for CI / jsdom)
+  });
+});

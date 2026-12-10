@@ -20,24 +20,44 @@ const URL_CTRL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 const SAFE_URL = /^(?:https?:|mailto:|tel:|#|\/(?![/\\]))/i;
 const SAFE_IMG = /^(?:https?:|\/(?![/\\]))/i;
 /**
- * A merge tag in one of the built-in syntaxes (`{{x}}` / `{{ x }}`, Mailchimp `*|X|*`, `%%x%%` incl. AMPscript
- * `%%=RedirectTo(@u)=%%`). No quotes, `<` `>` or line breaks inside.
+ * A merge tag in one of the built-in syntaxes: `{{x}}` / `{{ x | filter: "a" }}`, triple-brace `{{{ pm:unsubscribe }}}`
+ * (Postmark, Handlebars-based ESPs), Mailchimp `*|X|*`, `%%x%%` incl. AMPscript `%%=RedirectTo(@u)=%%`. No `<` `>` or line
+ * breaks inside (quotes are fine: the attribute is escaped on output).
  */
-const TAG = String.raw`(?:\{\{[^{}<>"'\x60\n\r]{1,200}\}\}|\*\|[^|*<>"'\x60\s]{1,200}\|\*|%%[^%<>"'\x60\s]{1,200}%%)`;
-/**
- * A URL that starts with a merge tag is allowed only as the whole tag (`{{unsubscribe_url}}`), or the tag followed by a path /
- * query / fragment (`{{site_url}}/blog`): whatever the ESP puts in, the text after the tag can never become a scheme
- * (`{{x}}javascript:…`) or another host (`{{x}}//evil`). URLs with a safe scheme may contain tags anywhere.
- */
-const TAG_URL = new RegExp(String.raw`^${TAG}(?:$|[?#]|\/(?![/\\]))`);
+const TAG = String.raw`(?:\{\{\{[^{}<>\x60\n\r]{1,200}\}\}\}|\{\{[^{}<>\x60\n\r]{1,200}\}\}|\*\|[^|*<>"'\x60\s]{1,200}\|\*|%%[^%<>"'\x60\s]{1,200}%%)`;
+const LEAD_TAGS = new RegExp(String.raw`^(?:${TAG})+`);
 const TAG_ONLY = new RegExp(String.raw`^${TAG}$`);
+/** Handlebars / Mustache block helpers (`{{#if x}}`, `{{else}}`, `{{/if}}`, `{{^x}}`): they render to nothing themselves. */
+const BLOCK_HELPER = /\{\{~?\s*(?:[#/^][^{}<>\n\r]{0,200}|else\b[^{}<>\n\r]{0,200})\}\}/g;
+const CTRL_OR_SPACE = new RegExp(URL_NOISE.source); // (same set as URL_NOISE, without the g flag)
 
-/** Allow only safe URL schemes and merge-tag URLs (see TAG_URL). Anything else becomes ''. */
+/**
+ * A URL led by merge tags (`{{unsubscribe_url}}`, `{{site_url}}/blog`, `{{url}}&utm=1`, `{{base}}.example.com/x`,
+ * `{{#if vip}}https://a{{else}}https://b{{/if}}`). Block helpers are dropped first; what is left must be a URL with a safe
+ * scheme, or tags followed by text that can never turn into a scheme or a protocol-relative host, whatever the ESP puts
+ * in the tags: no `:` before the first `/` `?` `#`, no `//` or `/\` right after the tags, no backslash, control or space.
+ */
+function tagLedOk(s: string, safe: RegExp): boolean {
+  const t = s.replace(BLOCK_HELPER, '');
+  if (!t) return s !== '';
+  if (safe.test(t)) return true;
+  const lead = LEAD_TAGS.exec(t);
+  if (!lead) return false;
+  const rest = t.slice(lead[0].length);
+  // (text between later tags counts too: `{{a}}?x={{b}}:y` is fine, the `:` comes after `?`)
+  const lit = rest.replace(new RegExp(TAG, 'g'), 'x');
+  if (!lit) return true;
+  if (/^\/[/\\]/.test(lit) || lit.includes('\\') || CTRL_OR_SPACE.test(lit)) return false;
+  const end = lit.search(/[/?#]/);
+  return !(end < 0 ? lit : lit.slice(0, end)).includes(':');
+}
+
+/** Allow only safe URL schemes and merge-tag-led URLs (see tagLedOk). Anything else becomes ''. */
 export function safeUrl(u: unknown): string {
   if (typeof u !== 'string') return '';
   const v = u.trim();
   const probe = v.replace(URL_NOISE, '');
-  return SAFE_URL.test(probe) || (TAG_URL.test(probe) && TAG_URL.test(v)) ? v.replace(URL_CTRL, '') : '';
+  return SAFE_URL.test(probe) || (tagLedOk(probe, SAFE_URL) && tagLedOk(v, SAFE_URL)) ? v.replace(URL_CTRL, '') : '';
 }
 
 /** True when the URL is exactly one merge tag (the ESP fills in the whole URL). */
@@ -45,13 +65,13 @@ export function isMergeTagUrl(u: unknown): boolean {
   return typeof u === 'string' && TAG_ONLY.test(u.trim());
 }
 
-/** Image source: http(s), root-relative, merge-tag URL, or a base64 raster data URL (no SVG). */
+/** Image source: http(s), root-relative, merge-tag-led URL, or a base64 raster data URL (no SVG). */
 export function safeImgSrc(u: unknown): string {
   if (typeof u !== 'string') return '';
   const v = u.trim();
   const probe = v.replace(URL_NOISE, '');
   if (/^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(probe)) return probe;
-  return SAFE_IMG.test(probe) || (TAG_URL.test(probe) && TAG_URL.test(v)) ? v.replace(URL_CTRL, '') : '';
+  return SAFE_IMG.test(probe) || (tagLedOk(probe, SAFE_IMG) && tagLedOk(v, SAFE_IMG)) ? v.replace(URL_CTRL, '') : '';
 }
 
 const ci = (w: string) => w.split('').map((c) => (c.toLowerCase() === c.toUpperCase() ? c : `[${c.toLowerCase()}${c.toUpperCase()}]`)).join('');

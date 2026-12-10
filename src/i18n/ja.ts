@@ -105,7 +105,7 @@ export const ja: Messages = {
   'ckFix-image-too-large': '画像を圧縮・縮小するか、ホストしてその URL を使います。',
   'ckFix-image-insecure': 'https:// の画像 URL にします。',
   'ckFix-link-empty': 'リンクを編集し、完全な URL を入れます。',
-  'ckFix-link-unsupported': '{{x}}・*|X|*・%%x%% 形式のマージタグ(URL 全体か、後ろにパスが続く形)か完全な URL にします。',
+  'ckFix-link-unsupported': '完全な URL にするか、{{x}}・{{{x}}}・*|X|*・%%x%% 形式のマージタグで始め、その後ろに「:」「//」・バックスラッシュ・空白を入れないようにします。',
   'ckFix-link-placeholder': '例のアドレスを実際の URL に置き換えます。',
   'ckFix-link-insecure': 'サイトが対応していればリンクを https:// にします。',
   'ckFix-link-text-generic': 'リンク先が分かる文言にします(例:「秋の新作を見る」)。',

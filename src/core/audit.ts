@@ -40,7 +40,7 @@ export interface AuditIssue {
   /** Values interpolated into the message (plain text as well; strings are cut to 200 characters). */
   params: Record<string, string | number>;
   /**
-   * A one-step fix the UI can offer (merge-tag checks): replace the first `find` in `field` of the element at `path`
+   * A one-step fix the UI can offer (merge-tag checks): replace `find` at offset `at` in `field` of the element at `path`
    * (`'html'` / `'text'` / `'href'` / `'alt'` / `'src'` of a block, or `'preheader'` of `body`) with `replace`.
    */
   fix?: AuditFix;
@@ -48,7 +48,9 @@ export interface AuditIssue {
 
 export interface AuditFix {
   field: 'html' | 'text' | 'href' | 'alt' | 'src' | 'preheader';
+  /** The text to replace, and where it starts in the field (the fix applies only if it is still there). */
   find: string;
+  at: number;
   replace: string;
 }
 
@@ -236,7 +238,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const tagChecks = (value: unknown, field: AuditFix['field'] | null, path: string, ids: Partial<Pick<AuditIssue, 'rowId' | 'columnId' | 'blockId'>> = {}) => {
     if (typeof value !== 'string' || !value) return;
     for (const pr of findMergeTagProblems(value, { known: knownTags, syntax })) {
-      const fix = field && pr.fix ? { field, find: pr.text, replace: pr.fix } : undefined;
+      const fix = field && pr.fix ? { field, find: pr.text, at: pr.index, replace: pr.fix } : undefined;
       if (pr.kind === 'unknown') add('merge-tag-unknown', path, { tag: pr.text, ...(pr.fix ? { suggestion: pr.fix } : {}) }, ids, SEVERITY['merge-tag-unknown'], fix);
       else add('merge-tag-unbalanced', path, { text: pr.text, open: openD, close: closeD, ...(pr.fix ? { suggestion: pr.fix } : {}) }, ids, SEVERITY['merge-tag-unbalanced'], fix);
     }
