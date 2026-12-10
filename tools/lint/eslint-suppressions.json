@@ -202,15 +202,12 @@
       "count": 1
     },
     "@typescript-eslint/unbound-method": {
-      "count": 2
+      "count": 1
     }
   },
   "src/editor/bottom-sheet.ts": {
     "@typescript-eslint/prefer-optional-chain": {
       "count": 2
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
     }
   },
   "src/editor/canvas.ts": {
@@ -219,9 +216,6 @@
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
     }
   },
   "src/editor/checks.ts": {
@@ -233,9 +227,6 @@
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 2
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
     }
   },
   "src/editor/chrome.ts": {
@@ -244,16 +235,10 @@
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 3
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
     }
   },
   "src/editor/clipboard.ts": {
     "@typescript-eslint/prefer-string-starts-ends-with": {
-      "count": 1
-    },
-    "@typescript-eslint/unbound-method": {
       "count": 1
     }
   },
@@ -265,7 +250,7 @@
       "count": 3
     },
     "@typescript-eslint/unbound-method": {
-      "count": 3
+      "count": 2
     }
   },
   "src/editor/dom.ts": {
@@ -281,9 +266,6 @@
   },
   "src/editor/editor.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "@typescript-eslint/unbound-method": {
       "count": 1
     }
   },
@@ -317,9 +299,6 @@
     "@typescript-eslint/prefer-optional-chain": {
       "count": 1
     },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
-    },
     "no-useless-assignment": {
       "count": 1
     }
@@ -330,9 +309,6 @@
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
     }
   },
   "src/editor/image-upload.ts": {
@@ -343,9 +319,6 @@
       "count": 1
     },
     "@typescript-eslint/prefer-optional-chain": {
-      "count": 1
-    },
-    "@typescript-eslint/unbound-method": {
       "count": 1
     }
   },
@@ -363,7 +336,7 @@
       "count": 1
     },
     "@typescript-eslint/unbound-method": {
-      "count": 2
+      "count": 1
     }
   },
   "src/editor/keyboard.ts": {
@@ -373,11 +346,8 @@
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 3
     },
-    "@typescript-eslint/no-unused-expressions": {
-      "count": 1
-    },
     "@typescript-eslint/unbound-method": {
-      "count": 3
+      "count": 2
     }
   },
   "src/editor/layout-controller.ts": {
@@ -407,7 +377,7 @@
       "count": 2
     },
     "@typescript-eslint/unbound-method": {
-      "count": 2
+      "count": 1
     }
   },
   "src/editor/media-library.ts": {
@@ -470,16 +440,6 @@
       "count": 7
     }
   },
-  "src/editor/notices.ts": {
-    "@typescript-eslint/unbound-method": {
-      "count": 1
-    }
-  },
-  "src/editor/palette.ts": {
-    "@typescript-eslint/unbound-method": {
-      "count": 1
-    }
-  },
   "src/editor/panel.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
@@ -518,9 +478,6 @@
     },
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 9
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
     },
     "no-useless-assignment": {
       "count": 2
@@ -576,9 +533,6 @@
     "@typescript-eslint/prefer-optional-chain": {
       "count": 1
     },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
-    },
     "no-useless-assignment": {
       "count": 1
     }
@@ -592,24 +546,12 @@
     }
   },
   "src/editor/shortcuts-help.ts": {
-    "@typescript-eslint/no-redundant-type-constituents": {
-      "count": 12
-    },
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
     "@typescript-eslint/prefer-optional-chain": {
-      "count": 1
-    },
-    "@typescript-eslint/unbound-method": {
       "count": 1
     }
   },
   "src/editor/sidebar.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/unbound-method": {
       "count": 1
     }
   },
@@ -632,9 +574,6 @@
     "@typescript-eslint/prefer-string-starts-ends-with": {
       "count": 1
     },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
-    },
     "no-misleading-character-class": {
       "count": 1
     }
@@ -644,9 +583,6 @@
       "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
-    "@typescript-eslint/unbound-method": {
       "count": 1
     }
   },
@@ -659,9 +595,6 @@
     },
     "@typescript-eslint/prefer-optional-chain": {
       "count": 3
-    },
-    "@typescript-eslint/unbound-method": {
-      "count": 1
     }
   },
   "src/editor/text-toolbar.ts": {
@@ -708,9 +641,6 @@
   },
   "src/editor/toolbar.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "@typescript-eslint/unbound-method": {
       "count": 1
     }
   },

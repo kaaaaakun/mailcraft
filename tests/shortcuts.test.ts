@@ -232,7 +232,7 @@ describe('editor: help (?, ⌘/ / Ctrl+/) and palette (⌘K / Ctrl+K)', () => {
     const cmds = qa('.mc-cp-opt').map((o) => o.dataset.cmd!);
     expect(cmds.filter((c) => c.startsWith('rows:')).length).toBeGreaterThan(0);
     const first = qa('.mc-cp-opt').find((o) => o.dataset.cmd!.startsWith('rows:'))!;
-    input.value = first.textContent!.replace(/^Insert /, '');
+    input.value = first.textContent.replace(/^Insert /, '');
     input.dispatchEvent(new Event('input'));
     expect(document.getElementById(input.getAttribute('aria-activedescendant')!)!.dataset.cmd).toBe(first.dataset.cmd);
     key(input, 'Enter');

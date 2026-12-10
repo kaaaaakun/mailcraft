@@ -60,7 +60,7 @@ Design
 | `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
 | `src/editor/context.ts` | モジュール共有の型: `EditorCtx`(store / options / DOM / 共有状態 / `t`)、`Payload`、`DropTarget` |
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |
-| `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置)。ブロックより幅が広くなる狭い列では副次操作(親の行を選択・上下移動・複製・削除)を「…」メニュー(WAI-ARIA menu button、`data-act` はそのまま)へ畳む。配置は選択時にレイアウトを一切動かさない: ①他ブロックにも文字にも触れない場所(上 → 下 → 左端 → ブロック内の四隅)、②文字に触れない場所(隣の余白は可)、③どこも文字に囲まれているときだけ「…」に畳んで背景だけ半透明(アイコンは不透明でコントラスト 3:1 以上。ホバー / フォーカスで背景も不透明)で最も文字を隠さない位置。はみ出し判定は実際に見えている帯(`visibleArea()`: スマホの固定ツール帯とボトムシートを除く)で行い、帯の外に隠れるだけの空き場所なら広いツールバーを畳む代わりにキャンバスを少しスクロールする(選択・再描画時のみ。ユーザーのスクロール中はしない)。スマホで「…」メニューが収まらないときはボトムシートを peek に下げる(`deps.makeRoom`)、それでも足りなければキャンバスをスクロール(#43) |
+| `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置)。ブロックより幅が広くなる狭い列では副次操作(親の行を選択・上下移動・複製・削除)を「…」メニュー(WAI-ARIA menu button、`data-act` はそのまま)へ畳む。配置は選択時にレイアウトを一切動かさない: ①他ブロックにも文字にも触れない場所(上 → 下 → 左端 → ブロック内の四隅)、②文字に触れない場所(隣の余白は可)、③どこも文字に囲まれているときだけ「…」に畳んで背景だけ半透明(アイコンは不透明でコントラスト 3:1 以上。ホバー / フォーカスで背景も不透明)で最も文字を隠さない位置。はみ出し判定は実際に見えている帯(`visibleArea()`: スマホの固定ツール帯とボトムシートを除く)で行い、帯の外に隠れるだけの空き場所なら広いツールバーを畳む代わりにキャンバスを少しスクロールする(選択・再描画時のみ。ユーザーのスクロール中はしない)。ブロック自体が帯からはみ出しているときの「一部だけ見える位置」は半分以上見えるものに限り、スクロールでの調整を先に試す。ボトムシートの高さが変わったとき(選択直後の peek → half など)は落ち着いてから置き直す。スクロールは、キャンバスを動かすスクロール要素(キャンバスの祖先と document)のものだけ追従し、プロパティパネルや別のエディタのスクロールは無視する。置き直しは 1 フレーム 1 回にまとめる(#77、#85 m2)。スクロール量は整数に切り上げて 1px 足し、1px 未満のはみ出しは収まっている扱いにする(scrollTop の丸めで半透明の代替位置に切り替わらないように。#85 m1)。スマホで「…」メニューが収まらないときはボトムシートを peek に下げる(`deps.makeRoom`)、それでも足りなければキャンバスをスクロール(#43) |
 | `src/editor/dnd.ts` | D&D。マウスは HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、タッチ / ペンは Pointer Events(長押しで持ち上げ・ハンドルは即時・ゴースト・端での自動スクロール・Esc / キャンセル)。ドロップ位置の計算(`targetAt`)とインジケーターは両方で共通。内部ドラッグの開始 / 終了を入力に関係なく root の `mc:dragstart`(`{ payload, input: 'html5' \| 'pointer' }`)/ `mc:dragend` で通知する |
 | `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter、Ctrl/Cmd+C/X/V/D、`?` / Ctrl/Cmd+/、Ctrl/Cmd+K)。キーの判定は shortcuts.ts の `matchShortcut`。キー入力・`copy`/`cut`/`paste` イベントの「どのエディタの・どこからの操作か」の判定(`scopeOf`)もここ |
 | `src/editor/clipboard.ts` | ブロック / 行のコピー・切り取り・貼り付け。`text/plain` の JSON 封筒 `{"mailcraft":1,"kind","data"}` の生成と、信頼しない入力としての解析(`parseClip`: サイズ上限 → JSON → `validateDesign` → 再サニタイズ → ID 振り直し)、選択位置への挿入(`insertClip`)、Clipboard API が拒否されたときのメモリ内クリップボード |
@@ -534,6 +534,25 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
 - **画像**: `<img width="px">` を「列幅 - ブロックの左右 padding」× `widthPercent` で計算(Outlook は % の width を無視して原寸で出すため)。他のクライアント向けに `style="width:%;max-width:px;height:auto;display:block"`、`border="0"`。
 - **ボタン**: Outlook には VML `<v:roundrect>`(角丸・塗り・全体がクリック可能)を `<!--[if mso]>` で、他のクライアントには従来の HTML ボタンを `<!--[if !mso]><!-->` で出す。VML は固定幅が必要なので、文字幅を見積もって(CJK は 1em、他は 0.62em)列幅を上限に決める。`arcsize` = 角丸半径 / 短辺(上限 50%)。色は VML が読める `#rrggbb` に変換。
 - **スペーサー**: Outlook は div の height を無視するので `<td height>` の table。
+- **長い URL・単語(issue #70、`render/wrap.ts`)**: 書き出し時、ブロックの HTML のうち**空白を含まない 30 文字以上の連続**だけを
+  `<span style="word-break:break-all;">` で包む(`breakLongRuns`)。タグ・属性値(`href` など)・コメント(`<!--[if mso]>` を含む)・
+  `<style>` / `<script>` の中は触らない。CJK 文字は連続を区切る(もともと文字間で折り返せるので日本語は無変更)。差し込みタグ
+  (`{{x}}` / `*|X|*` / `%%x%%`)は span の外に残すので途中で切れない。`&nbsp;` も U+00A0 と同じく区切り。走査は線形(`<` ごとに sticky 正規表現 / `indexOf` で閉じを 1 回探す。閉じられないタグ・引用符・コメント・style 等があればそこから先は手を付けない)。`trustedHtml: true` の Custom HTML は約束どおり素通し(span を足さない)。ブロックの `<td>` には `overflow-wrap:break-word` を付ける。
+  ```
+  セル全体に overflow-wrap:anywhere(初版)       長い連続だけ span(現行)
+  ┌──────────┬────────┐                     ┌────────────┬───────┐
+  │ Item      │ $12,345.│ ← 最小幅が縮み       │ Item        │$12,345.67│ ← 列は中身の幅
+  │           │ 67      │   金額が途中で折返し │             │          │
+  └──────────┴────────┘                     └────────────┴───────┘
+  ```
+  `anywhere` / `word-break:break-word` をセルに付けると、そのセル内の**すべての語**の min-content が縮むため、スマホ幅で 2 列の行が
+  中身に合わせて広がらなくなり、金額(`$12,345.67`)や差し込みタグが途中で折り返された(PR #74 レビュー)。`overflow-wrap:break-word`
+  は min-content を変えないので、短い語の挙動は従来と同じ。キャンバスは `.mc-block-content{overflow-wrap:break-word;min-width:0}`
+  (列幅が固定なので break-word で足りる)。ゴールデン `long-words` が 3 列 + 長い URL / 単語、e2e `wrap-real` が受注明細・ニュースレター
+  テンプレートの 375 / 320px で main と同じ表示になることを確認する。
+  - **メールクライアント(caniemail、実機未確認)**: Outlook for Windows は `word-break` を対応と記載(`overflow-wrap` は不明)。
+    Gmail Web は長い語に 30 文字ごとの `<wbr>` を自前で入れる。Apple Mail / iOS Mail、Gmail アプリ、Outlook.com / macOS / モバイル、
+    Samsung などは `word-wrap:break-word` を既定で当てる。長い URL はリンクの文字にせず、短い文言にリンクを付けるのが確実。
 - キャンバス(`renderBlockContent` に書き出しコンテキストを渡さない場合)は従来どおりのシンプルなマークアップのまま。
 
 ### セキュリティ上の約束
