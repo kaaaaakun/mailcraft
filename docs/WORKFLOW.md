@@ -183,3 +183,5 @@ GitHub Issue(label: `design` / `discussion`)で議論し、オーナーの決定
       # - run: npm run format:check
   ```
 
+- **CI に入るまでの確認**(#52 が入るまで): lint / knip は CI で走らないため、レビュアーは承認前に **PR を現在の `origin/main` へマージした状態(merge-tree)** で `npm run lint` と `npm run knip` を実行し、結果をレビューに書く。PR 単体で通っていても、先にマージされた PR との組み合わせで赤になることがある(#80 / #74 のマージ後に main で 57 件)。
+

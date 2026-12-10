@@ -271,7 +271,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     let armedAt: { node: Node | null; offset: number } | null = null;
     const onSelectionChange = () => {
       const s = window.getSelection();
-      if (!s?.rangeCount || !s.isCollapsed || s.anchorNode !== armedAt?.node || s.anchorOffset !== armedAt?.offset) disarm();
+      if (!s?.rangeCount || !s.isCollapsed || s.anchorNode !== armedAt?.node || s.anchorOffset !== armedAt.offset) disarm();
     };
     const disarm = () => {
       skipComposedSlash = false;
@@ -284,7 +284,7 @@ export function createSlash(ctx: EditorCtx, deps: {
       if (!/[/／]/.test((e).data ?? '')) return;
       skipComposedSlash = true;
       const s = window.getSelection();
-      armedAt = s && s.rangeCount ? { node: s.anchorNode, offset: s.anchorOffset } : { node: null, offset: -1 };
+      armedAt = s?.rangeCount ? { node: s.anchorNode, offset: s.anchorOffset } : { node: null, offset: -1 };
       document.addEventListener('selectionchange', onSelectionChange);
       armed.add(disarm);
     });

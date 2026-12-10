@@ -32,7 +32,7 @@ export interface InserterItem {
   hint?: string;
   ratios?: number[];
   /** Saved section (group `sections`): fresh copies of its rows for each insertion (sections-ui.ts). */
-  rows?(): Row[];
+  rows?: () => Row[];
   /** Undo label of the insertion (rows items); default "Insert section: {label}". */
   insertLabel?: string;
   /** Visual for the grid tile (a thumbnail); default the block icon / layout preview. */
