@@ -1,3 +1,6 @@
+// NOTE: mailcraft now ships this client as `createHttpMediaAdapter({ baseUrl, headers, onUnauthorized })` (README
+// "Your own storage over HTTP"); use that. This file stays as a readable walkthrough of the flow and of the bucket setup.
+//
 // Example MediaAdapter for S3 (or R2 / MinIO) with presigned uploads, following the HTTP protocol v1 of
 // docs/requirements/image-storage.md (section 4). DOCS ONLY: there are no credentials here and none belong in the browser.
 // Your server signs uploads for the signed-in user's tenant, verifies them and lists / deletes; the browser only talks to

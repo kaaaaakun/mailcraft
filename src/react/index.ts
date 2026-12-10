@@ -25,7 +25,7 @@ import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
   AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   BlockRegistry, MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
-  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, AutosaveOptions, RevisionsAdapter, SendTestOptions, PreviewDevice, RenderOptions, ResolvedLayout,
+  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, SelectImageHook, AutosaveOptions, RevisionsAdapter, SendTestOptions, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
 
 /** Saved-sections adapter of the `sections` prop: the core's `SectionsAdapter` (kept as an alias for compatibility). */
@@ -83,6 +83,11 @@ export interface MailcraftReactOptions {
    * editor (the design is carried over). In `mode="iframe"` the adapter stays in this page (postMessage proxy).
    */
   media?: MediaAdapter;
+  /**
+   * Your own image picker (`EditorOptions.onSelectImage`): always the latest function is called; adding / removing it
+   * recreates the editor (the design is carried over). In `mode="iframe"` it runs in this page.
+   */
+  onSelectImage?: SelectImageHook;
   /**
    * Saved sections adapter (README "Saved sections").
    * Same rules as `media`: always the latest adapter; adding / removing it or its optional `delete` / `rename` recreates.
@@ -307,7 +312,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
   const iframe = options.mode === 'iframe';
   const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null,
     iframe ? null : registryKey(options.blocks),
-    capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL),
+    capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL), !!options.onSelectImage,
     capsOf(options.autosave, AUTOSAVE_OPTIONAL), options.autosave ? [options.autosave.debounceMs ?? null, options.autosave.warnUnsaved ?? null] : null, capsOf(options.revisions, REVISIONS_OPTIONAL),
     options.sendTest ? [options.sendTest.allowedRecipients ?? null, options.sendTest.maxRecipients ?? null] : null, rev]);
 
@@ -329,7 +334,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       getDesign: () => via((i) => i.saveDesign()),
       loadDesign: (d) => via((i) => i.loadDesign(d)),
       // custom blocks render with the registry of the editor (inline mode; in iframe mode the host page has none)
-      renderHtml: (o) => via((i) => i.saveDesign()).then((d) => renderHtml(d, { ...(usedBlocks.current ? { blocks: usedBlocks.current } : {}), ...o })),
+      renderHtml: (o) => via((i) => i.saveDesign()).then((d) => renderHtml(d, { ...(usedBlocks.current ? { blocks: usedBlocks.current } : {}), mergeTagSyntax: opts.current.mergeTagSyntax, ...o })),
       audit: (o) => via((i) => i.audit(o)),
       undo: () => via((i) => i.undo()),
       redo: () => via((i) => i.redo()),
@@ -382,7 +387,8 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns,
         mergeTags: o.mergeTags, mergeTagSyntax: o.mergeTagSyntax,
         // Always the latest prop; the SDK default (data URL) when none is given.
-        imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
+        imageUploader: o.imageUploader ? ((up) => (f: File) => (opts.current.imageUploader ?? up)(f))(o.imageUploader) : undefined,
+        onSelectImage: o.onSelectImage ? ((pick: SelectImageHook): SelectImageHook => (c) => (opts.current.onSelectImage ?? pick)(c))(o.onSelectImage) : undefined,
         media: o.media ? latestAdapter(() => opts.current.media, ['list', 'upload'], MEDIA_OPTIONAL, o.media) : undefined,
         sections: o.sections ? latestAdapter(() => opts.current.sections, ['list', 'save'], SECTIONS_OPTIONAL, o.sections) : undefined,
         autosave: o.autosave ? latestAutosave(() => opts.current.autosave, o.autosave, first) : undefined,
@@ -490,7 +496,6 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       });
     };
     // `initKey` stands for the options that need a new editor; everything else is applied below or read through `opts`.
-     
   }, [el, initKey, api]);
 
   // Unmount: pending calls reject. Deferred: StrictMode's simulated unmount is followed by a re-mount right away, and

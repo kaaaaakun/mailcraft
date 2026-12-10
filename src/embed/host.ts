@@ -13,6 +13,8 @@ import type { MediaAdapter } from '../editor/media.js';
 import { createMediaHost, mediaCaps } from './media-proxy.js';
 import type { SectionsAdapter } from '../editor/sections.js';
 import { createSectionsHost, sectionsCaps } from './sections-proxy.js';
+import { createSelectHost } from './select-proxy.js';
+import type { SelectImageHook } from '../editor/select-image.js';
 import type { AutosaveOptions, RevisionsAdapter } from '../editor/revisions.js';
 import { autosaveCaps, createRevisionsHost, revisionsCaps } from './revisions-proxy.js';
 import type { SendTestOptions } from '../editor/send-test.js';
@@ -36,6 +38,8 @@ export interface IframeHooks {
   media?: MediaAdapter;
   /** The host's saved-sections adapter: the frame reaches it through `sections:*` requests (sections-proxy.ts). */
   sections?: SectionsAdapter;
+  /** The host's image picker: the frame asks for it with `image:select` (select-proxy.ts). */
+  onSelectImage?: SelectImageHook;
   /** The host's autosave hooks: the frame reaches them through `autosave:*` requests (revisions-proxy.ts). */
   autosave?: AutosaveOptions;
   /** The host's saved-versions adapter: the frame reaches it through `revisions:*` requests (revisions-proxy.ts). */
@@ -120,6 +124,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
 
   const mediaHost = hooks.media ? createMediaHost(hooks.media, { maxImageBytes: () => resolveMaxBytes(init.maxImageBytes), emit: (event, data) => peer.emit(event, data) }) : null;
   const sectionsHost = hooks.sections ? createSectionsHost(hooks.sections) : null;
+  const selectHost = hooks.onSelectImage ? createSelectHost(hooks.onSelectImage, () => iframe) : null;
   const revisionsHost = hooks.autosave || hooks.revisions ? createRevisionsHost(hooks.autosave, hooks.revisions) : null;
   const sendTestHost = hooks.sendTest && typeof hooks.sendTest.send === 'function' ? createSendTestHost(hooks.sendTest) : null;
   const peer: Peer = new Peer({
@@ -137,6 +142,10 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
     onRequest: async (method, params) => {
       if (method === 'callback:image') {
         return { url: await hooks.uploadImage(checkUploadFile(params.file, resolveMaxBytes(init.maxImageBytes))) };
+      }
+      if (method.startsWith('image:select')) {
+        if (!selectHost) throw new Error('no image picker');
+        return selectHost.handle(method, params);
       }
       if (method.startsWith('media:')) {
         if (!mediaHost) throw new Error('no media adapter');
@@ -165,7 +174,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   readyTimer = setTimeout(() => abort(new TimeoutError('ready', readyTimeoutMs)), readyTimeoutMs);
   const ready = Promise.race([
-    hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media), sections: sectionsCaps(hooks.sections), autosave: autosaveCaps(hooks.autosave), revisions: revisionsCaps(hooks.revisions), sendTest: sendTestCaps(hooks.sendTest) }, timeoutMs)),
+    hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media), sections: sectionsCaps(hooks.sections), autosave: autosaveCaps(hooks.autosave), revisions: revisionsCaps(hooks.revisions), selectImage: !!hooks.onSelectImage, sendTest: sendTestCaps(hooks.sendTest) }, timeoutMs)),
     aborted,
   ]).finally(() => clearTimeout(readyTimer));
   // A failed start leaves nothing listening: stop handling messages (the iframe stays until destroy()).
@@ -182,6 +191,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
       abort(new MailcraftError('destroyed', 'mailcraft: destroyed before the editor was ready'));
       mediaHost?.destroy();
       sectionsHost?.destroy();
+      selectHost?.destroy();
       revisionsHost?.destroy();
       peer.close();
       iframe.remove();

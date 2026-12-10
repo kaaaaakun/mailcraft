@@ -7,6 +7,8 @@
 | 版 | 日付 | 内容 |
 |---|---|---|
 | v4 | 2026-12-10 | ✅ **名前を `MediaAdapter` / `EditorOptions.media` に決定**(旧案 `ImageStorage` / `imageStorage`)。将来の動画・ファイルも扱えるよう画像に限らない名前にした。まだ公開前なので別名(alias)は設けない。関連: `createMemoryImageStorage` → `createMemoryMediaAdapter`、`createHttpImageStorage` → `createHttpMediaAdapter`(未実装)、`ImageAsset` → `MediaAsset`、`capabilities` は廃止し任意メソッド(`delete` / `update`)の有無で判定。第 1 段は PR #64(アダプタ API・ダイアログ・iframe 中継・S3 例) |
+| v5 | 2026-12-11 | 第 2 段(ライブラリ側): ✅ F12 `ImageBlock.assetId`、✅ F13 `onSelectImage`(inline + iframe 中継 `image:select`)、✅ `createHttpMediaAdapter`(プロトコル v1 のクライアント。ローカルの模擬サーバー `tests/helpers/mock-media-server.mjs` で単体テストと実ブラウザ E2E `tests/e2e/media-stage2-real.mjs`)。マージタグは `{{ }}` `{% %}` `*\|…\|*` `%%…%%` を拒否。参考サーバー `server/` と MinIO E2E は v6 |
+| v6 | 2026-12-11 | ✅ 参考サーバー `server/`(ROADMAP 5-2): 独立パッケージ・**依存ゼロ**(AWS SigV4 を `node:crypto` で実装し AWS 公開のテストベクタで検証。AWS SDK は不採用: 必要な S3 操作は 8 種だけで、SDK を入れると数 MB の依存と更新追従が要るため)。プロトコル v1、`authorize` 必須、magic byte 検証、`DELETE_MODE=soft\|hard`(既定 soft。hard は名前を残さない墓標 `trash/…/{id}.{ext}.0~` を置き、有効な presign での再公開を防ぐ)、`complete` の同時実行上限 `MAX_CONCURRENT_COMPLETE`(既定 4。超過分は最大 2 秒待ってから 503 + Retry-After、テナントのレート制限は消費しない。`createHttpMediaAdapter` は complete を Retry-After に従い最大 3 回再試行。メモリ ≈ 2 × MAX_BYTES × 上限)、`purgeTenant`、監査ログ(JSON Lines)。MinIO の docker compose + E2E(`npm run e2e:minio`、38 チェック)。CI ジョブ(5-4)は workflow 権限待ち(#52)のため YAML を `server/README.md` に記載 |
 | v3 | 2026-12-10 | MinIO E2E の非必須ジョブ承認、削除方式をホスト選択に |
 
 ## 0. 決定済み事項
@@ -24,7 +26,7 @@
  ブラウザ (Mailcraft ライブラリ: 依存ゼロ)
    MediaAdapter ── createHttpMediaAdapter() ──┐   (他: createMemoryMediaAdapter / 独自実装 / onSelectImage)
                                                        │ HTTPS + ホストの認証ヘッダ
- 参考サーバー server/ (独立パッケージ, AWS SDK) ◀──────┘
+ 参考サーバー server/ (独立パッケージ, 依存ゼロ) ◀──────┘
    authorize(req) → { tenant }   ← ホストが必ず実装 (未設定なら起動拒否)
    ├ presign : incoming/{tenant}/… へ POST するための署名 (サイズ/型/期限を policy で強制)
    ├ complete: Range GET で magic byte 検証 → public/{tenant}/… へ Copy (Content-Type, Cache-Control 確定)
@@ -55,8 +57,8 @@
 | F9 | エラーは型付きコード → i18n 文言。サーバーの message はそのまま表示しない |
 | F10 | 認証ヘッダは関数で毎回評価、401 時 `onUnauthorized` → 1 回だけ再試行 |
 | F11 | `createMemoryMediaAdapter()` (GitHub Pages デモ用。src は data URL、blob: はサムネのみ) |
-| F12 | デザイン JSON に任意項目 `ImageBlock.assetId` (HTML 出力には出ない, URL 手入力でクリア) |
-| F13 | `onSelectImage` フック: ホスト独自のピッカー (自社 CMS / Cloudinary 等) に差し替え可能 |
+| F12 | ✅ デザイン JSON に任意項目 `ImageBlock.assetId` (HTML 出力には出ない, URL 手入力でクリア) |
+| F13 | ✅ `onSelectImage` フック: ホスト独自のピッカー (自社 CMS / Cloudinary 等) に差し替え可能 |
 
 ### Should (v1 で余力があれば / v1.1)
 - alt は自動でファイル名を入れず空のまま「alt 未設定」警告 (既存 D&D の挙動変更)
@@ -94,7 +96,7 @@
 
 ### 互換性・品質
 - ライブラリ本体は依存ゼロのまま。`dist/` に `@aws-sdk` が入らないことを CI で確認。gzip 増分を PR に記載
-- `server/` は独立パッケージ (独自 lockfile, ルートの `files` に含めない)。GitHub から `npm i` しても AWS SDK を取らない
+- `server/` は独立パッケージ (独自 lockfile, ルートの `files` に含めない)。依存ゼロ (SigV4 は自前実装、AWS のテストベクタで検証)
 - HTTP プロトコルに版番号 (`protocol: 1`)。upload は `{method:'POST',url,fields} | {method:'PUT',url,headers}` (Cloudflare R2 は presigned PUT のみのため。PUT では content-length-range が効かないので Content-Length を署名に含め、complete でサイズを再確認する)
 - 既存の `imageUploader` 利用者は無変更で動く
 

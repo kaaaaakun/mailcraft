@@ -2,7 +2,7 @@ import { findBlock } from '../core/ops.js';
 import { safeImgSrc } from '../core/safe.js';
 import type { Block } from '../core/types.js';
 import { formatBytes, resolveMaxBytes, validateImageFile, type UploadResult } from './upload.js';
-import { createLimiter, MEDIA_UPLOAD_CONCURRENCY, mediaErrorCode, sanitizeAsset, type MediaAsset, type MediaUploadOptions } from './media.js';
+import { cleanAssetId, createLimiter, MEDIA_UPLOAD_CONCURRENCY, mediaErrorCode, sanitizeAsset, type MediaAsset, type MediaUploadOptions } from './media.js';
 import type { EditorCtx } from './context.js';
 
 const readAsDataUrl = (f: File) =>
@@ -71,7 +71,12 @@ export function createImageUpload(ctx: EditorCtx, deps: { rerenderCanvas(): void
       uploading.delete(blocks[i].id);
       if (res.ok) store.change((d) => {
         const loc = findBlock(d, blocks[i].id);
-        if (loc && loc.block.type === 'image') { loc.block.src = res.src; loc.block.alt = f.name.replace(/\.[^.]+$/, ''); }
+        if (loc && loc.block.type === 'image') {
+          loc.block.src = res.src;
+          loc.block.alt = f.name.replace(/\.[^.]+$/, '');
+          const aid = cleanAssetId(res.asset?.id);
+          if (aid) loc.block.assetId = aid; else delete loc.block.assetId;
+        }
       }, { label: { key: 'histUploadImage' } });
       else errors.push(res.message);
     })).then(() => { if (errors.length) { deps.rerenderCanvas(); deps.showNotice(errors); } });
