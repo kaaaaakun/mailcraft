@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHttpMediaAdapter, storageError } from '../src/editor/media-http';
 import { MediaError, type MediaErrorCode } from '../src/editor/media';
-import { imageFile, startMockMediaServer, type MockMediaServer } from './helpers/mock-media-server';
+import { imageFile, startMockMediaServer, type MockMediaServer } from './helpers/mock-media-server.mjs';
 
 let m: MockMediaServer;
 beforeEach(async () => { m = await startMockMediaServer(); });
@@ -166,7 +166,7 @@ describe('createHttpMediaAdapter: errors', () => {
     expect(await codeOf(a.upload(imageFile('a.png'), { signal: ac.signal }))).toBe('aborted');
     expect(await codeOf(a.list({ signal: ac.signal }))).toBe('aborted');
     // abort while the API call is in flight
-    const slow = createHttpMediaAdapter({ baseUrl: m.baseUrl, fetch: (u, i) => new Promise((_, rej) => { i?.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError'))); }) });
+    const slow = createHttpMediaAdapter({ baseUrl: m.baseUrl, fetch: (_u, i) => new Promise((_, rej) => { i?.signal?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError'))); }) });
     const ac2 = new AbortController();
     const p = codeOf(slow.list({ signal: ac2.signal }));
     ac2.abort();
@@ -209,8 +209,13 @@ describe('createHttpMediaAdapter: auth', () => {
 
 describe('createHttpMediaAdapter: storage upload with XHR', () => {
   /** Fake XHR driven by the test: records what was sent, then plays `script`. */
-  function fakeXhr(script: (x: FakeXhr) => void) {
-    const made: FakeXhr[] = [];
+  interface FakeXhrLike {
+    method: string; url: string; headers: Record<string, string>; body: unknown; withCredentials: boolean; status: number; responseText: string;
+    upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null };
+    onload: (() => void) | null; onerror: (() => void) | null;
+  }
+  function fakeXhr(script: (x: FakeXhrLike) => void) {
+    const made: FakeXhrLike[] = [];
     class FakeXhr {
       method = ''; url = ''; headers: Record<string, string> = {}; body: unknown; withCredentials = true; status = 0; responseText = '';
       upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
