@@ -51,11 +51,11 @@ describe('bundle size: starter templates tree-shake', () => {
   // tolerance (13,559 B at 2c8dd82 + #60).
   //
   // Re-baselined on purpose (PR #62, Phase 3 custom blocks; the policy from #39: an intended renderer increase updates
-  // the baseline in the same PR, with the reason): main 694077a measures 13,559 B gzip; this PR 13,724 B (+165 B). The
+  // the baseline in the same PR, with the reason): main 1fae9a9 measures 13,597 B gzip (36,208 B minified); this PR 13,765 B (36,590 B, +168 B gzip). The
   // render path now keeps plugin blocks ("vendor/name", with their other keys) in normalizeDesign and hands them to
   // `opts.blocks` in render / plain text / audit / `inherits`. The plugin machinery itself (`defineBlocks`, ctx helpers,
-  // island builder, icon parser) is NOT in this bundle (checked below). New baseline = 13,724 B, so +3% headroom again.
-  const RENDER_ONLY_GZIP_BASELINE = 13_724;
+  // island builder, icon parser) is NOT in this bundle (checked below). New baseline = 13,765 B, so +3% headroom again.
+  const RENDER_ONLY_GZIP_BASELINE = 13_765;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
