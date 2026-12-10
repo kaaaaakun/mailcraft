@@ -144,7 +144,7 @@ const CLOCK = '<svg class="mc-ico" viewBox="0 0 24 24" width="18" height="18" fi
  * Enter / Space jump, Escape closes and returns focus to the button). The popover lives on the editor root, so toolbar
  * re-renders (every canvas render) never destroy it.
  */
-export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): void }) {
+export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): void; /** "Versions…" at the foot of the popover (with a `revisions` adapter). */ openVersions?: () => void }) {
   const { store, t } = ctx;
   const { root } = ctx.dom;
   let pop: HTMLElement | null = null;
@@ -157,6 +157,8 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
   const fmtTime = (ms: number) => {
     try { return new Intl.DateTimeFormat(ctx.i18n.locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(ms); } catch { return new Date(ms).toLocaleTimeString(); }
   };
+  /** Something to show: undo steps, or (with a `revisions` adapter) the Versions entry. */
+  const canOpen = () => store.getHistory().entries.length > 0 || !!deps.openVersions;
   const btnEl = () => ctx.dom.toolbar.querySelector<HTMLElement>('[data-action=history]');
 
   function button(): HTMLElement {
@@ -166,7 +168,7 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
       'on:click': () => (pop ? close(false) : open()),
     });
     b.innerHTML = CLOCK; // static, trusted markup
-    b.disabled = store.getHistory().entries.length === 0;
+    b.disabled = !canOpen();
     return b;
   }
 
@@ -177,8 +179,15 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
       'on:keydown': (e: KeyboardEvent) => {
         if (e.isComposing) return;
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-        // Tab / Shift+Tab: close and continue the tab order from the History button (never out of the editor)
-        else if (e.key === 'Tab') close();
+        // Tab / Shift+Tab: close and continue the tab order from the History button (never out of the editor);
+        // with "Versions…" Tab first moves between the list and that button
+        else if (e.key === 'Tab') {
+          const vb = pop?.querySelector<HTMLElement>('[data-action=versions]');
+          const inList = !!(e.target as HTMLElement).closest('.mc-history-list');
+          if (vb && inList && !e.shiftKey) { e.preventDefault(); vb.focus(); }
+          else if (vb && e.target === vb && e.shiftKey) { e.preventDefault(); focusOption(focusIndex); }
+          else close();
+        }
         // `?` opens the shortcuts help (keyboard.ts, on the document): hand focus to the button first so the help returns there,
         // and close after this event has been dispatched. Not a microtask: browsers run those between listeners, which would
         // detach the event target before the document listener sees it (and the help would not open).
@@ -247,7 +256,11 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
     const list = h('ul', { class: 'mc-history-list', role: 'listbox', 'aria-label': t('historyTitle'), 'on:keydown': onKeydown }, ...rows);
     const hint = h('p', { class: 'mc-history-hint' });
     hint.textContent = hs.entries.length ? t('historyHint') : t('historyEmpty');
-    pop.replaceChildren(title, list, hint);
+    const openVersions = deps.openVersions;
+    const versions = openVersions
+      ? h('button', { type: 'button', class: 'mc-history-versions', 'data-action': 'versions', 'on:click': () => { close(false); openVersions(); } }, t('rvOpen'))
+      : null;
+    pop.replaceChildren(...([title, list, hint, versions] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x));
     const opt = list.querySelector<HTMLElement>(`[data-index="${focusIndex}"]`) ?? list.querySelector<HTMLElement>('[aria-current=step]');
     if (opt) { opt.tabIndex = 0; opt.setAttribute('aria-selected', 'true'); }
   }
@@ -304,6 +317,6 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
     if (had) focusOption(focusIndex);
   }
 
-  return { button, open, close, refresh, history, isOpen: () => !!pop, destroy: () => { close(false); unsubscribe(); } };
+  return { button, canOpen, open, close, refresh, history, isOpen: () => !!pop, destroy: () => { close(false); unsubscribe(); } };
 }
 export type History = ReturnType<typeof createHistory>;

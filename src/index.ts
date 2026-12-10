@@ -52,3 +52,5 @@ export { createHttpMediaAdapter, MEDIA_PROTOCOL } from './editor/media-http.js';
 export type { HttpMediaOptions } from './editor/media-http.js';
 export { sanitizeSelection } from './editor/select-image.js';
 export type { ImageSelection, SelectImageContext, SelectImageHook } from './editor/select-image.js';
+export { createMemoryRevisionsAdapter, RevisionError, REVISION_ERROR_CODES, REVISION_LIMITS } from './editor/revisions.js';
+export type { AutosaveOptions, AutosaveMeta, AutosaveReason, AutosaveDraft, RevisionsAdapter, RevisionMeta, Revision, RevisionDraft, RevisionErrorCode, SaveState, SaveStatus, MemoryRevisionsOptions } from './editor/revisions.js';
