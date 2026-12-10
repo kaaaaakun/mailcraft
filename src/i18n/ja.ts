@@ -173,6 +173,7 @@ export const ja: Messages = {
   insTabBlocks: 'ブロック',
   insTabRows: '行レイアウト',
   insTabPatterns: 'パターン',
+  insPatternsSections: 'パターンとマイセクション',
   insPatternsSoon: 'このエディタにはまだパターンがありません。',
   insNoResults: '「{q}」に一致するものはありません。「画像」「ボタン」「2列」などで検索できます。',
   insResults: '{n}件',

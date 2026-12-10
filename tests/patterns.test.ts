@@ -229,6 +229,32 @@ describe('patterns in the editor', () => {
     expect(rank('pattern:hero')).toBeGreaterThan(rank('section:sh'));
   });
 
+  // PR #100 re-review B1 / m2: the arrow keys walk the merged grid as shown (2 columns), the heading names both
+  it('"+" search with sections and patterns mixed: ArrowDown / ArrowUp move by the shown grid; one "Patterns & my sections" heading', async () => {
+    const rows = () => structuredClone(createSampleDesign('en').rows.slice(0, 1));
+    const mem = createMemorySectionsAdapter({ initial: ['Superhero one', 'Superhero two', 'Superhero three', 'Superhero four'].map((name, i) => ({ id: `s${i + 1}`, name, rows: rows() })) });
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: starterPatterns, sections: mem });
+    await tick();
+    openPatterns();
+    const input = q<HTMLInputElement>('.mc-ins-search input, .mc-ins-pop input');
+    input.value = 'hero';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const ids = qa('.mc-ins-opt').map((o) => o.dataset.insItem!);
+    expect(ids.filter((x) => x.startsWith('section:')).length).toBe(4);
+    expect(ids.some((x) => x.startsWith('pattern:'))).toBe(true);
+    expect(qa('.mc-ins-group').map((g) => g.textContent)).toEqual(['Patterns & my sections']);
+    const on = () => q('.mc-ins-opt.on').dataset.insItem!;
+    const press = (key: string) => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    expect(on()).toBe(ids[0]);
+    // down: two items further each time (the grid has two columns), every item in column 0 is reached
+    for (let i = 2; i < ids.length; i += 2) { press('ArrowDown'); expect(on()).toBe(ids[i]); }
+    for (let i = ids.length - 1 - ((ids.length - 1) % 2) - 2; i >= 0; i -= 2) { press('ArrowUp'); expect(on()).toBe(ids[i]); }
+    // column 1 too (every section is reachable)
+    press('ArrowRight');
+    expect(on()).toBe(ids[1]);
+    for (let i = 3; i < ids.length; i += 2) { press('ArrowDown'); expect(on()).toBe(ids[i]); }
+  });
+
   it('Japanese UI: Japanese names and copy; search finds patterns by any language and category', () => {
     ed = createEditor(el, { locale: 'ja', design: createSampleDesign('ja'), patterns: starterPatterns });
     openPatterns();

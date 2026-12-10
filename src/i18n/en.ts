@@ -175,6 +175,7 @@ export const en = {
   insTabBlocks: 'Blocks',
   insTabRows: 'Row layouts',
   insTabPatterns: 'Patterns',
+  insPatternsSections: 'Patterns & my sections',
   insPatternsSoon: 'No patterns in this editor yet.',
   insNoResults: 'Nothing matches “{q}”. Try “image”, “button” or “2 columns”.',
   insResults: '{n} results',

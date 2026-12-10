@@ -561,3 +561,38 @@ describe('slash: weak-match section vs exact pattern', () => {
     expect(ed.getDesign().rows.length).toBeGreaterThanOrEqual(rows0);
   });
 });
+
+// PR #100 re-review B1 / m1: the inline list is one column; the arrow keys visit every item in the shown (merged) order,
+// and a bare "/" keeps My sections apart with its heading
+describe('slash: sections and patterns mixed', () => {
+  it('"/fe" (section, pattern, section): ArrowDown / ArrowUp visit every item in the shown order', async () => {
+    const rows = () => structuredClone(createSampleDesign().rows.slice(0, 1));
+    const sections = createMemorySectionsAdapter({ initial: [{ id: 'fe', name: 'Fe', rows: rows() }, { id: 'cof', name: 'Coffee', rows: rows() }] });
+    mount({ patterns: starterPatterns, sections });
+    await new Promise((r) => setTimeout(r, 0));
+    const el = await editText();
+    caretToEnd(el);
+    typeText(el, '/fe');
+    const ids = opts();
+    // a pattern between the two sections (score order: exact "Fe", "Features" word start, "Coffee" inside a word)
+    expect(ids.indexOf('section:fe')).toBe(0);
+    expect(ids.indexOf('pattern:features-3')).toBeGreaterThan(0);
+    expect(ids.indexOf('section:cof')).toBeGreaterThan(ids.indexOf('pattern:features-3'));
+    const seen = [q('.mc-ins-opt.on').getAttribute('data-ins-item')];
+    for (let i = 1; i < ids.length; i++) { key(el, 'ArrowDown'); seen.push(q('.mc-ins-opt.on').getAttribute('data-ins-item')); }
+    expect(seen).toEqual(ids);
+    for (let i = ids.length - 2; i >= 0; i--) { key(el, 'ArrowUp'); expect(q('.mc-ins-opt.on').getAttribute('data-ins-item')).toBe(ids[i]); }
+  });
+  it('a bare "/" keeps My sections as its own group with its heading', async () => {
+    const sections = createMemorySectionsAdapter({ initial: [{ id: 'sh', name: 'Superhero sale', rows: structuredClone(createSampleDesign().rows.slice(0, 1)) }] });
+    mount({ patterns: starterPatterns, sections });
+    await new Promise((r) => setTimeout(r, 0));
+    const el = await editText();
+    caretToEnd(el);
+    typeText(el, '/');
+    const heads = Array.from(host.querySelectorAll('.mc-ins-group')).map((g) => g.textContent);
+    expect(opts()).toContain('section:sh');
+    expect(heads).toContain('My sections');
+    expect(heads).not.toContain('Patterns & my sections');
+  });
+});
