@@ -32,7 +32,7 @@ export function crumbsFor(ctx: Pick<EditorCtx, 'store' | 't'>): Crumb[] {
  * Status bar under the canvas with a breadcrumb of the selection. Each crumb selects its level (Body / Row / Block);
  * the last crumb is the current selection (`aria-current`). Keeps keyboard focus on the same level across re-renders.
  */
-export function createStatusbar(ctx: EditorCtx, deps: { announce(msg: string): void }) {
+export function createStatusbar(ctx: EditorCtx, deps: { announce(msg: string): void; /** Shown at the end of the bar (the autosave status). */ extra?(): HTMLElement | null }) {
   const { store, t } = ctx;
   const { canvas } = ctx.dom;
   const el = h('nav', { class: 'mc-statusbar' });
@@ -60,7 +60,8 @@ export function createStatusbar(ctx: EditorCtx, deps: { announce(msg: string): v
         : h('span', { class: 'mc-crumb mc-crumb-static', 'data-crumb': c.key, title: t('lvColumnCrumbHint') }, label, h('span', { class: 'mc-vh' }, ` (${t('lvColumnCrumbHint')})`));
       return h('li', {}, i ? h('span', { class: 'mc-crumb-sep', 'aria-hidden': 'true' }, '›') : null, inner);
     });
-    el.replaceChildren(h('ol', { class: 'mc-crumbs' }, ...items));
+    const extra = deps.extra?.() ?? null;
+    el.replaceChildren(...[h('ol', { class: 'mc-crumbs' }, ...items), extra].filter((x): x is HTMLElement => !!x));
     if (focusedKey) {
       const btns = Array.from(el.querySelectorAll<HTMLElement>('button.mc-crumb'));
       (btns.find((b) => b.dataset.crumb === focusedKey) ?? btns[btns.length - 1])?.focus({ preventScroll: true });

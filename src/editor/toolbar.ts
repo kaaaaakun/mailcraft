@@ -8,7 +8,7 @@ import type { EditorCtx } from './context.js';
  * Top bar: undo / redo, desktop / mobile switch of the *editing* canvas, and Preview, which opens the iframe preview dialog
  * of the exported HTML (preview.ts). Re-rendered with the canvas.
  */
-export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void; openPreview(): void; history: Pick<History, 'button'> }) {
+export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void; openPreview(): void; history: Pick<History, 'button' | 'canOpen'> }) {
   const { store, state, t } = ctx;
   const { toolbar } = ctx.dom;
   let undoBtn: HTMLButtonElement;
@@ -55,7 +55,7 @@ export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void; openPre
     };
     set(undoBtn, store.canUndo, t('undo'), 'undoWith', store.undoLabel, 'Ctrl+Z');
     set(redoBtn, store.canRedo, t('redo'), 'redoWith', store.redoLabel, 'Ctrl+Shift+Z');
-    if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = store.getHistory().entries.length === 0;
+    if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = !deps.history.canOpen();
   }
   const unsubscribe = store.subscribeHistory(syncHistory);
 

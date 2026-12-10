@@ -1,0 +1,336 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEditor, createMemoryRevisionsAdapter, createSampleDesign, RevisionError, REVISION_LIMITS, type AutosaveOptions, type Design, type EditorInstance, type RevisionsAdapter } from '../src';
+import { EditorStore } from '../src/core/store';
+import { createAutosave, sanitizeDraftResult, sanitizeRevisionList, sanitizeStoredDesign, type SaveState } from '../src/editor/revisions';
+import { destroyLiveEditors } from './setup/editor-registry';
+
+afterEach(destroyLiveEditors);
+
+const sample = () => createSampleDesign('en');
+const flush = async (n = 4) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const withText = (d: Design, text: string): Design => {
+  const c = structuredClone(d);
+  const b = c.rows[1]!.columns[0]!.blocks.find((x) => x.type === 'text') as { html: string } | undefined;
+  if (b) b.html = `<p>${text}</p>`;
+  else c.body.preheader = text;
+  return c;
+};
+
+// ---------------------------------------------------------------- pure
+describe('revisions: sanitize', () => {
+  it('version lists: bad entries skipped, duplicate ids dropped, newest first, plain-text label / author, capped', () => {
+    const r = sanitizeRevisionList({
+      items: [
+        { id: 'a', createdAt: '2026-01-01T10:00:00Z', label: ' Before\u0000 sale ‮x ', author: 'Ann' },
+        { id: 'b', createdAt: 1767268800000 + 3600_000 },
+        { id: 'a', createdAt: '2026-02-01T00:00:00Z' },
+        { id: '', createdAt: 1 },
+        { id: 'c', createdAt: 'not a date' },
+        { id: 'd\u0001e', createdAt: '2026-03-01T00:00:00Z', label: 'L'.repeat(999) },
+        'junk', null,
+      ],
+    });
+    expect(r.items.map((x) => x.id)).toEqual(['de', 'b', 'a']);
+    expect(r.items[2]!.label).toBe('Before sale x');
+    expect(r.items[2]!.author).toBe('Ann');
+    expect(r.items[0]!.label).toHaveLength(REVISION_LIMITS.label);
+    expect(sanitizeRevisionList(null).items).toEqual([]);
+    expect(sanitizeRevisionList({ items: Array.from({ length: 900 }, (_, i) => ({ id: `v${i}`, createdAt: i + 1 })) }).items).toHaveLength(REVISION_LIMITS.items);
+  });
+
+  it('stored designs are validated, sanitized and size-capped', () => {
+    const d = sample();
+    (d.rows[1]!.columns[0]!.blocks.find((b) => b.type === 'text') as { html: string }).html = '<p>x<img src=x onerror="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)">y</a></p>';
+    const out = JSON.stringify(sanitizeStoredDesign(d));
+    expect(out).not.toMatch(/onerror|<script|javascript:/i);
+    expect(sanitizeStoredDesign({ rows: 'nope' })!.rows).toEqual([]); // normalized like loadDesign
+    expect(sanitizeStoredDesign(null)).toBeNull();
+    const huge = sample();
+    huge.body.preheader = 'x'.repeat(REVISION_LIMITS.bytes);
+    expect(sanitizeStoredDesign(huge)).toBeNull();
+    expect(sanitizeDraftResult({ design: sample(), savedAt: '2026-01-01T00:00:00Z' })!.savedAt).toBe(Date.parse('2026-01-01T00:00:00Z'));
+    expect(sanitizeDraftResult({ design: 'x' })).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- autosave controller
+describe('autosave controller', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function setup(o: Partial<AutosaveOptions> = {}) {
+    const store = new EditorStore(sample());
+    const saved: { design: Design; reason: string }[] = [];
+    const states: SaveState[] = [];
+    const opts: AutosaveOptions = { save: (d, m) => { saved.push({ design: d, reason: m.reason }); }, ...o };
+    const a = createAutosave(store, opts, (s) => states.push(s));
+    const edit = (s: string) => store.change((d) => { d.body.preheader = s; });
+    return { store, saved, states, a, edit };
+  }
+
+  it('saves once after the quiet time; selection changes and unchanged designs do not save', async () => {
+    const { store, saved, a, edit } = setup({ debounceMs: 1000 });
+    store.select({ kind: 'row', id: store.design.rows[0]!.id });
+    vi.advanceTimersByTime(5000);
+    expect(saved).toHaveLength(0);
+    edit('a'); vi.advanceTimersByTime(500); edit('ab'); vi.advanceTimersByTime(999);
+    expect(saved).toHaveLength(0);
+    expect(a.state().status).toBe('pending');
+    vi.advanceTimersByTime(1);
+    await flush();
+    expect(saved.map((s) => [s.reason, s.design.body.preheader])).toEqual([['idle', 'ab']]);
+    expect(a.state().status).toBe('saved');
+    store.change((d) => { d.body.preheader = 'ab'; }); // no-op change
+    vi.advanceTimersByTime(5000);
+    expect(saved).toHaveLength(1);
+  });
+
+  it('a change during a running save is saved right after it (one save in flight)', async () => {
+    let release!: () => void;
+    const calls: string[] = [];
+    const { a, edit } = setup({ debounceMs: 200, save: (d) => { calls.push(d.body.preheader); return new Promise<void>((r) => { release = r; }); } });
+    edit('one');
+    vi.advanceTimersByTime(200); await flush();
+    expect(calls).toEqual(['one']);
+    expect(a.state().status).toBe('saving');
+    edit('two');
+    vi.advanceTimersByTime(200); await flush();
+    expect(calls).toEqual(['one']); // waits for the running save
+    release(); await flush(8);
+    vi.advanceTimersByTime(200); await flush(8);
+    expect(calls).toEqual(['one', 'two']);
+    release(); await flush(8);
+    expect(a.state().status).toBe('saved');
+  });
+
+  it('a failing save shows error; retry saves; saveNow flushes with reason "manual"', async () => {
+    let fail = true;
+    const reasons: string[] = [];
+    const { a, edit } = setup({ debounceMs: 200, save: (_d, m) => { reasons.push(m.reason); if (fail) throw new Error('x'); } });
+    edit('x'); vi.advanceTimersByTime(200); await flush();
+    expect(a.state().status).toBe('error');
+    fail = false;
+    await a.retry();
+    expect(a.state().status).toBe('saved');
+    edit('y');
+    await a.saveNow();
+    expect(reasons).toEqual(['idle', 'manual', 'manual']);
+  });
+
+  it('markSaved (loadDesign) does not save the loaded design; destroy stops everything', async () => {
+    const { store, saved, a, edit } = setup({ debounceMs: 200 });
+    store.replace(withText(sample(), 'loaded'));
+    a.markSaved();
+    vi.advanceTimersByTime(1000);
+    expect(saved).toHaveLength(0);
+    edit('z');
+    a.destroy();
+    vi.advanceTimersByTime(1000); await flush();
+    expect(saved).toHaveLength(0);
+  });
+
+  it('page hidden saves at once; warnUnsaved asks before leaving with unsaved changes only', async () => {
+    const { saved, edit } = setup({ debounceMs: 60_000, warnUnsaved: true });
+    const ev = () => { const e = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent; window.dispatchEvent(e); return e.defaultPrevented; };
+    expect(ev()).toBe(false);
+    edit('x');
+    expect(ev()).toBe(true);
+    window.dispatchEvent(new Event('pagehide'));
+    await flush();
+    expect(saved.map((s) => s.reason)).toEqual(['hidden']);
+    expect(ev()).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------- in the editor
+let el: HTMLElement;
+let ed: EditorInstance;
+const q = <T extends HTMLElement = HTMLElement>(sel: string) => el.querySelector<T>(sel)!;
+const qa = <T extends HTMLElement = HTMLElement>(sel: string) => Array.from(el.querySelectorAll<T>(sel));
+beforeEach(() => { document.body.replaceChildren(); el = document.createElement('div'); document.body.append(el); });
+
+describe('autosave in the editor', () => {
+  it('status bar: Saving… → Saved; error shows Retry; nothing without the option', async () => {
+    let fail = false;
+    const save = vi.fn(async () => { if (fail) throw new RevisionError('network'); });
+    ed = createEditor(el, { locale: 'en', design: sample(), autosave: { save, debounceMs: 200 } });
+    expect(q('.mc-save').hidden).toBe(true);
+    ed.loadDesign(withText(sample(), 'changed')); // loadDesign = saved
+    expect(ed.getSaveState().status).toBe('idle');
+    fail = true;
+    ed.getDesign(); // (no-op)
+    await ed.saveNow();
+    expect(q('.mc-save').dataset.state).toBe('error');
+    expect(q('.mc-save').textContent).toContain('Not saved');
+    fail = false;
+    q('[data-action="save-retry"]').click();
+    await tick(); await tick();
+    expect(q('.mc-save').dataset.state).toBe('saved');
+    expect(q('.mc-save').textContent).toMatch(/^Saved /);
+    expect(save).toHaveBeenCalledTimes(2);
+    ed.destroy();
+    ed = createEditor(el, { locale: 'en', design: sample() });
+    expect(el.querySelector('.mc-save')).toBeNull();
+    expect(el.querySelector('.mc-draft')).toBeNull();
+  });
+
+  it('draft recovery: a different stored draft is offered; Restore is one undo step; Discard calls discard()', async () => {
+    const draft = withText(sample(), 'From the draft');
+    const discard = vi.fn();
+    ed = createEditor(el, { locale: 'en', design: sample(), autosave: { save: () => {}, recover: async () => ({ design: draft, savedAt: Date.now() - 60_000 }), discard } });
+    await tick();
+    expect(q('.mc-draft').textContent).toContain('An unsaved draft from');
+    q('[data-action="draft-restore"]').click();
+    expect(JSON.stringify(ed.getDesign())).toContain('From the draft');
+    expect(ed.getHistory().entries.at(-1)!.label).toBe('Restore draft');
+    expect(el.querySelector('.mc-draft')).toBeNull();
+    expect(ed.getSaveState().status).not.toBe('pending'); // the restored draft is what is stored
+    ed.undo();
+    expect(JSON.stringify(ed.getDesign())).not.toContain('From the draft');
+    ed.destroy();
+    ed = createEditor(el, { locale: 'en', design: sample(), autosave: { save: () => {}, recover: () => ({ design: draft }), discard } });
+    await tick();
+    q('[data-action="draft-discard"]').click();
+    await tick();
+    expect(discard).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('.mc-draft')).toBeNull();
+    expect(JSON.stringify(ed.getDesign())).not.toContain('From the draft');
+  });
+
+  it('no banner when the draft equals the design, is unusable, recover throws, or the user already edited', async () => {
+    const same = sample();
+    const cases: AutosaveOptions['recover'][] = [
+      () => ({ design: structuredClone(same) }),
+      () => ({ design: 'nope' as unknown as Design }),
+      () => { throw new Error('x'); },
+      () => null,
+    ];
+    for (const recover of cases) {
+      ed = createEditor(el, { locale: 'en', design: structuredClone(same), autosave: { save: () => {}, recover } });
+      await tick();
+      expect(el.querySelector('.mc-draft')).toBeNull();
+      ed.destroy();
+    }
+    let resolve!: (v: { design: Design }) => void;
+    ed = createEditor(el, { locale: 'en', design: sample(), autosave: { save: () => {}, recover: () => new Promise((r) => { resolve = r; }) } });
+    ed.loadDesign(withText(sample(), 'typed meanwhile'));
+    resolve({ design: withText(sample(), 'old draft') });
+    await tick();
+    expect(el.querySelector('.mc-draft')).toBeNull();
+  });
+});
+
+describe('versions dialog', () => {
+  function adapter(extra: Partial<RevisionsAdapter> = {}) {
+    const a = createMemoryRevisionsAdapter({
+      initial: [
+        { id: 'v1', createdAt: '2026-01-01T09:00:00Z', label: 'First draft', author: 'Ann', design: withText(sample(), 'Version one') },
+        { id: 'v2', createdAt: '2026-01-02T09:00:00Z', design: withText(sample(), 'Version two') },
+      ],
+    });
+    return Object.assign(a, extra);
+  }
+  const openDialog = async () => {
+    q('[data-action=history]').click();
+    q('[data-action=versions]').click();
+    await tick(); await tick();
+  };
+
+  it('History popover offers "Versions…" only with an adapter (and is enabled before any edit)', () => {
+    ed = createEditor(el, { locale: 'en', design: sample(), revisions: adapter() });
+    expect(q<HTMLButtonElement>('[data-action=history]').disabled).toBe(false);
+    q('[data-action=history]').click();
+    expect(q('[data-action=versions]').textContent).toBe('Versions…');
+    ed.destroy();
+    ed = createEditor(el, { locale: 'en', design: sample() });
+    expect(q<HTMLButtonElement>('[data-action=history]').disabled).toBe(true);
+    ed.openRevisions();
+    expect(el.querySelector('.mc-rv')).toBeNull();
+  });
+
+  it('lists newest first, previews in a sandboxed frame, restores as one undo step, focus returns on Escape', async () => {
+    ed = createEditor(el, { locale: 'en', design: sample(), revisions: adapter() });
+    await openDialog();
+    const dlg = q('.mc-rv');
+    expect(dlg.getAttribute('aria-modal')).toBe('true');
+    const names = qa('.mc-rv-name').map((n) => n.textContent);
+    expect(names[1]).toBe('First draft');
+    expect(qa('.mc-rv-item')[0]!.getAttribute('aria-selected')).toBe('true');
+    expect(qa('.mc-rv-meta')[1]!.textContent).toContain('Ann');
+    await tick();
+    expect(q('.mc-gl-pane iframe').getAttribute('sandbox')).toBe('');
+    expect(q('.mc-gl-pane iframe').getAttribute('srcdoc')).toContain('Version two');
+    qa('.mc-rv-item')[1]!.click();
+    await tick(); await tick();
+    expect(q('.mc-gl-pane iframe').getAttribute('srcdoc')).toContain('Version one');
+    q('[data-action="restore"]').click();
+    expect(el.querySelector('.mc-rv')).toBeNull();
+    expect(JSON.stringify(ed.getDesign())).toContain('Version one');
+    expect(ed.getHistory().entries.at(-1)!.label).toBe('Restore version: First draft');
+    ed.undo();
+    expect(JSON.stringify(ed.getDesign())).not.toContain('Version one');
+    ed.openRevisions();
+    await tick();
+    q('.mc-rv').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(el.querySelector('.mc-rv')).toBeNull();
+  });
+
+  it('save version (with a name) and delete (with confirmation) when the adapter has them', async () => {
+    const a = adapter();
+    ed = createEditor(el, { locale: 'en', design: withText(sample(), 'Now'), revisions: a });
+    await openDialog();
+    q('[data-action="save-version"]').click();
+    q<HTMLInputElement>('.mc-rv-input').value = 'Before <b>launch</b>';
+    q('.mc-rv-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    await tick(); await tick();
+    expect(qa('.mc-rv-name').map((n) => n.textContent)[0]).toBe('Before <b>launch</b>');
+    expect(el.querySelector('.mc-rv b')).toBeNull();
+    expect(a.items[0]!.label).toBe('Before <b>launch</b>');
+    expect(JSON.stringify(a.items[0]!.design)).toContain('Now');
+    q('[data-action="delete"]').click();
+    expect(q('.mc-gl-confirm').textContent).toContain('cannot be undone');
+    q('[data-action="delete-yes"]').click();
+    await tick(); await tick();
+    expect(a.items.map((x) => x.id).sort()).toEqual(['v1', 'v2']); // the selected (just saved) one is gone
+    expect(qa('.mc-rv-item')).toHaveLength(2);
+  });
+
+  it('read-only adapters show no Save / Delete; errors show a message with Retry; unusable versions cannot be restored', async () => {
+    let failList = true;
+    const base = adapter();
+    const ro: RevisionsAdapter = {
+      list: async (p) => { if (failList) throw new RevisionError('network'); return base.list(p); },
+      load: async (id, p) => (id === 'v2' ? { design: { rows: 'x'.repeat(REVISION_LIMITS.bytes) } as unknown as Design } : base.load(id, p)),
+    };
+    ed = createEditor(el, { locale: 'en', design: sample(), revisions: ro });
+    await openDialog();
+    expect(el.querySelector('[data-action="save-version"]')).toBeNull();
+    expect(q('.mc-rv [role=alert]').textContent).toContain('Network problem');
+    failList = false;
+    q('[data-action="retry"]').click();
+    await tick(); await tick(); await tick();
+    expect(qa('.mc-rv-item')).toHaveLength(2);
+    expect(el.querySelector('[data-action="delete"]')).toBeNull();
+    expect(q('.mc-gl-pane [role=alert]').textContent).toContain('could not be read');
+    expect(q<HTMLButtonElement>('[data-action="restore"]').disabled).toBe(true);
+  });
+
+  it('a list answer that arrives after a save does not drop the saved version', async () => {
+    const base = adapter();
+    let release!: () => void;
+    const slow: RevisionsAdapter = {
+      list: (p) => new Promise((r) => { release = () => void base.list(p).then(r, () => { /* aborted by the save */ }); }),
+      load: base.load, save: base.save,
+    };
+    ed = createEditor(el, { locale: 'en', design: sample(), revisions: slow });
+    q('[data-action=history]').click();
+    q('[data-action=versions]').click();
+    q('[data-action="save-version"]').click();
+    q('.mc-rv-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    await tick(); await tick();
+    release();
+    await tick(); await tick();
+    expect(qa('.mc-rv-item')).toHaveLength(1); // the stale list (started before the save) was dropped
+  });
+});

@@ -1,0 +1,305 @@
+/**
+ * Autosave, draft recovery and saved versions (ROADMAP 1-9). The editor keeps no storage of its own: everything goes
+ * through two optional, host-implemented options (no option = nothing happens, nothing is shown).
+ *
+ *   EditorOptions.autosave  { save(design, meta), recover?(), discard?(), debounceMs?, warnUnsaved? }
+ *     store change ──debounce──▶ save(design, { reason: 'idle' })      (one call in flight; changes made meanwhile
+ *     page hidden / pagehide ──▶ save(design, { reason: 'hidden' })     are saved right after it)
+ *     editor.saveNow()        ──▶ save(design, { reason: 'manual' })
+ *     start ──▶ recover() ──▶ a newer, different draft? ──▶ banner "Restore / Discard"
+ *
+ *   EditorOptions.revisions  RevisionsAdapter { list, load, save?, delete? }
+ *     history popover "Versions…" / editor.openRevisions() ──▶ dialog: list ▸ preview (sandboxed) ▸ restore (one undo step)
+ *
+ * Everything coming back from the host (drafts, versions) is untrusted: validated like a loaded design, text / HTML blocks
+ * sanitized, size-capped, metadata reduced to capped plain text (rendered with textContent).
+ */
+import type { EditorStore } from '../core/store.js';
+import type { Design } from '../core/types.js';
+import { validateDesign } from '../core/validate.js';
+import { cleanSectionText, hardenBlock } from './sections.js';
+
+// ---------------------------------------------------------------- public types
+
+export type AutosaveReason = 'idle' | 'hidden' | 'manual';
+export interface AutosaveMeta {
+  reason: AutosaveReason;
+  /** When the editor started this save (ms since epoch). */
+  time: number;
+}
+export interface AutosaveDraft {
+  design: Design;
+  /** When the draft was saved (ISO date or ms since epoch); shown in the recovery banner. */
+  savedAt?: string | number;
+}
+
+export interface AutosaveOptions {
+  /** Store the design (your API, localStorage, IndexedDB …). Throw / reject to show "Not saved" with a Retry button. */
+  save(design: Design, meta: AutosaveMeta): void | Promise<void>;
+  /**
+   * Optional: the last draft you stored, read once at start. When it differs from the design the editor was created with,
+   * a banner offers to restore it (one undo step) or discard it (`discard()`).
+   */
+  recover?(): AutosaveDraft | null | undefined | Promise<AutosaveDraft | null | undefined>;
+  /** Optional: called when the user discards the recovered draft. */
+  discard?(): void | Promise<void>;
+  /** Quiet time after the last change before saving, ms. Default 1500 (clamped to 200 … 60000). */
+  debounceMs?: number;
+  /** Ask the browser to confirm leaving the page while a change is not saved yet (`beforeunload`). Default false. */
+  warnUnsaved?: boolean;
+  /** Save status changes, e.g. to show your own indicator (the editor shows one in its status bar). */
+  onStatus?(state: SaveState): void;
+}
+
+export interface RevisionMeta {
+  /** Opaque, adapter-defined id. */
+  id: string;
+  /** ISO date (or ms since epoch) of the version. */
+  createdAt: string | number;
+  /** Optional name ("Before the sale copy"), plain text. */
+  label?: string;
+  /** Optional author, plain text. */
+  author?: string;
+}
+export interface Revision extends RevisionMeta { design: Design }
+export interface RevisionDraft { design: Design; label?: string }
+
+/**
+ * Host storage for saved versions. `list` and `load` are required; `save` ("Save version") and `delete` are optional
+ * (the UI only offers what exists). Throw `RevisionError` with a code for a specific message; anything else is `failed`.
+ */
+export interface RevisionsAdapter {
+  /** Newest first. */
+  list(params: { signal?: AbortSignal }): Promise<{ items: RevisionMeta[] }>;
+  load(id: string, params: { signal?: AbortSignal }): Promise<Revision | { design: Design }>;
+  save?(draft: RevisionDraft): Promise<RevisionMeta>;
+  delete?(id: string): Promise<void>;
+}
+
+export const REVISION_ERROR_CODES = ['too_large', 'invalid', 'unauthorized', 'forbidden', 'not_found', 'rate_limited', 'network', 'aborted', 'failed'] as const;
+export type RevisionErrorCode = (typeof REVISION_ERROR_CODES)[number];
+export class RevisionError extends Error {
+  constructor(public code: RevisionErrorCode, message: string = code) { super(message); this.name = 'RevisionError'; }
+}
+export function revisionErrorCode(e: unknown): RevisionErrorCode {
+  const c = (e as { code?: unknown } | null)?.code;
+  if (typeof c === 'string' && (REVISION_ERROR_CODES as readonly string[]).includes(c)) return c as RevisionErrorCode;
+  if ((e as { name?: unknown } | null)?.name === 'AbortError') return 'aborted';
+  return 'failed';
+}
+
+/** Caps on what a host (or a proxied frame) may hand us. `bytes`: JSON size of one design. */
+export const REVISION_LIMITS = { items: 200, id: 200, label: 120, author: 80, bytes: 5_000_000 } as const;
+
+// ---------------------------------------------------------------- sanitizing
+
+/** A design from outside: size-capped, validated / normalized like `loadDesign`, text / HTML blocks sanitized. */
+export function sanitizeStoredDesign(v: unknown): Design | null {
+  if (typeof v !== 'object' || v === null) return null;
+  let json: string;
+  try { json = JSON.stringify(v); } catch { return null; }
+  if (json.length > REVISION_LIMITS.bytes) return null;
+  try {
+    const d = validateDesign(JSON.parse(json)).design;
+    if (!d) return null;
+    d.rows.forEach((r) => r.columns.forEach((c) => c.blocks.forEach(hardenBlock)));
+    return d;
+  } catch { return null; }
+}
+
+/** A date from outside as ms since epoch (ISO string or number), or null. */
+export function timeOf(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.length <= 40 ? Date.parse(v) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+// eslint-disable-next-line no-control-regex
+const cleanId = (v: unknown) => (typeof v === 'string' ? v.slice(0, REVISION_LIMITS.id).replace(/[\u0000-\u001f\u007f]/g, '') : '');
+
+export function sanitizeRevisionMeta(v: unknown): RevisionMeta | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  const id = cleanId(o.id);
+  const t = timeOf(o.createdAt);
+  if (!id || t === null) return null;
+  const out: RevisionMeta = { id, createdAt: t };
+  const label = cleanSectionText(o.label, REVISION_LIMITS.label);
+  if (label) out.label = label;
+  const author = cleanSectionText(o.author, REVISION_LIMITS.author);
+  if (author) out.author = author;
+  return out;
+}
+
+/** Bad items skipped, duplicate ids dropped, newest first, at most `REVISION_LIMITS.items`. */
+export function sanitizeRevisionList(r: unknown): { items: RevisionMeta[] } {
+  const raw = (r as { items?: unknown } | null)?.items;
+  const items: RevisionMeta[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(raw)) {
+    for (const x of raw.slice(0, REVISION_LIMITS.items * 2)) {
+      const m = sanitizeRevisionMeta(x);
+      if (m && !seen.has(m.id)) { seen.add(m.id); items.push(m); }
+    }
+  }
+  items.sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
+  return { items: items.slice(0, REVISION_LIMITS.items) };
+}
+
+/** A recovered draft: a usable design and an optional time. */
+export function sanitizeDraftResult(v: unknown): { design: Design; savedAt: number | null } | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  const design = sanitizeStoredDesign(o.design);
+  return design ? { design, savedAt: timeOf(o.savedAt) } : null;
+}
+
+// ---------------------------------------------------------------- autosave controller (no DOM)
+
+export type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+export interface SaveState { status: SaveStatus; savedAt: number | null }
+
+export const AUTOSAVE_DEFAULT_MS = 1500;
+const clampMs = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(60_000, Math.max(200, v)) : AUTOSAVE_DEFAULT_MS);
+
+/**
+ * Debounced saving of the design. Only real design changes count (selection changes do not); a change made while a save
+ * is running is saved right after it; a design equal to the last saved one is not saved again. Window listeners
+ * (visibilitychange / pagehide / beforeunload) only while `opts` is given.
+ */
+export function createAutosave(store: EditorStore, opts: AutosaveOptions | undefined, onState: (s: SaveState) => void) {
+  let last = opts ? JSON.stringify(store.design) : '';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let running: Promise<void> | null = null;
+  let again: AutosaveReason | null = null;
+  let state: SaveState = { status: 'idle', savedAt: null };
+  let destroyed = false;
+  const ms = clampMs(opts?.debounceMs);
+
+  const set = (s: Partial<SaveState>) => { state = { ...state, ...s }; onState(state); };
+  const dirty = () => JSON.stringify(store.design) !== last;
+
+  function run(reason: AutosaveReason): Promise<void> {
+    clearTimeout(timer); timer = undefined;
+    if (!opts || destroyed) return Promise.resolve();
+    if (running) { again = again === 'manual' ? again : reason; return running; }
+    const json = JSON.stringify(store.design);
+    if (json === last && reason !== 'manual') { if (state.status === 'pending') set({ status: last ? 'saved' : 'idle' }); return Promise.resolve(); }
+    set({ status: 'saving' });
+    const time = Date.now();
+    running = (async () => {
+      await null; // never settle synchronously: `running` must be assigned before the `finally` below clears it
+      try {
+        await opts.save(JSON.parse(json) as Design, { reason, time });
+        last = json;
+        if (!destroyed) set({ status: dirty() ? 'pending' : 'saved', savedAt: time });
+      } catch {
+        if (!destroyed) set({ status: 'error' });
+      } finally {
+        running = null;
+      }
+      const next = again;
+      again = null;
+      if (next && !destroyed && (state.status !== 'error' || next === 'manual')) await run(next); // a Retry / saveNow during a failing save still runs
+      else if (!destroyed && dirty() && state.status !== 'error') schedule();
+    })();
+    return running;
+  }
+
+  function schedule() {
+    if (!opts || destroyed) return;
+    clearTimeout(timer);
+    if (!dirty()) { if (state.status === 'pending') set({ status: state.savedAt ? 'saved' : 'idle' }); return; }
+    if (state.status !== 'saving') set({ status: 'pending' });
+    timer = setTimeout(() => void run('idle'), ms);
+  }
+
+  const onHidden = () => { if (document.visibilityState === 'hidden' && dirty()) void run('hidden'); };
+  const onPageHide = () => { if (dirty()) void run('hidden'); };
+  const onBeforeUnload = (e: BeforeUnloadEvent) => {
+    if (!opts?.warnUnsaved || (!dirty() && !running)) return;
+    e.preventDefault();
+    e.returnValue = ''; // older browsers need it set
+  };
+  const unsubscribe = opts ? store.subscribe(() => schedule()) : () => {};
+  if (opts && typeof window !== 'undefined') {
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
+  }
+
+  return {
+    enabled: !!opts,
+    state: () => state,
+    /** Save now (flushes the debounce); resolves when the design is saved or the save failed. */
+    saveNow: () => run('manual'),
+    /** Retry after an error. */
+    retry: () => run('manual'),
+    /** The design was replaced from outside (loadDesign / a restored draft that is already stored): treat it as saved. */
+    markSaved(d: Design = store.design) { last = JSON.stringify(d); clearTimeout(timer); timer = undefined; if (state.status === 'pending') set({ status: state.savedAt ? 'saved' : 'idle' }); },
+    destroy() {
+      destroyed = true;
+      clearTimeout(timer);
+      unsubscribe();
+      if (opts && typeof window !== 'undefined') {
+        document.removeEventListener('visibilitychange', onHidden);
+        window.removeEventListener('pagehide', onPageHide);
+        window.removeEventListener('beforeunload', onBeforeUnload);
+      }
+    },
+  };
+}
+export type Autosave = ReturnType<typeof createAutosave>;
+
+// ---------------------------------------------------------------- reference adapters
+
+export interface MemoryRevisionsOptions {
+  initial?: Revision[];
+  /** Called after every change with all versions (e.g. to persist them). */
+  onChange?(items: Revision[]): void;
+  /** Keep at most this many versions (oldest dropped). Default 50. */
+  max?: number;
+}
+
+/** Reference `RevisionsAdapter` in memory (newest first); with `onChange` the base of a persistent one (demo: localStorage). */
+export function createMemoryRevisionsAdapter(opts: MemoryRevisionsOptions = {}): RevisionsAdapter & { items: Revision[] } {
+  const max = Math.max(1, opts.max ?? 50);
+  const items: Revision[] = [];
+  for (const r of opts.initial ?? []) {
+    const m = sanitizeRevisionMeta(r);
+    const d = sanitizeStoredDesign((r as { design?: unknown }).design);
+    if (m && d) items.push({ ...m, design: d });
+  }
+  let n = 0;
+  const changed = () => opts.onChange?.(items.map((r) => structuredClone(r)));
+  const meta = (r: Revision): RevisionMeta => { const { design: _d, ...m } = r; return { ...m }; };
+  return {
+    items,
+    async list({ signal } = {}) {
+      if (signal?.aborted) throw new RevisionError('aborted');
+      return { items: items.map(meta) };
+    },
+    async load(id, { signal } = {}) {
+      if (signal?.aborted) throw new RevisionError('aborted');
+      const r = items.find((x) => x.id === id);
+      if (!r) throw new RevisionError('not_found');
+      return structuredClone(r);
+    },
+    async save(draft) {
+      const design = sanitizeStoredDesign(draft.design);
+      if (!design) throw new RevisionError('invalid');
+      const r: Revision = { id: `v${Date.now().toString(36)}${(++n).toString(36)}`, createdAt: new Date().toISOString(), design };
+      const label = cleanSectionText(draft.label, REVISION_LIMITS.label);
+      if (label) r.label = label;
+      items.unshift(r);
+      items.splice(max);
+      changed();
+      return meta(r);
+    },
+    async delete(id) {
+      const i = items.findIndex((x) => x.id === id);
+      if (i < 0) throw new RevisionError('not_found');
+      items.splice(i, 1);
+      changed();
+    },
+  };
+}
