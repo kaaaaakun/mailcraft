@@ -442,7 +442,7 @@ describe('merge-tag fixes apply where the problem is (#89 review M1) and stay fa
     d.rows.push(row);
     for (const locale of ['en', 'ja'] as const) {
       const issues = auditDesign(d, { locale }).filter((i) => i.code === 'link-unsupported');
-      expect(issues.map((i) => i.params?.reason)).toEqual(['scheme', 'host']);
+      expect(issues.map((i) => i.params.reason)).toEqual(['scheme', 'host']);
       expect(issues[0].message).toContain(locale === 'en' ? 'a scheme other than' : 'スキーム');
       expect(issues[1].message).toContain('//host');
     }

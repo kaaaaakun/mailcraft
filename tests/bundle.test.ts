@@ -73,8 +73,9 @@ describe('bundle size: starter templates tree-shake', () => {
   // PR #89 (merge tags 2): URL safety for merge-tag-led URLs moved from "starts with {{" to a real rule in safe.ts (the
   // tags, `{{{x}}}`, what may follow them, "any tag may render empty"), and block helpers (Handlebars / Mustache /
   // Mailchimp if / else / each) are checked branch by branch (#89 review N1, a security fix that also covers main's hole).
-  // Measured on main f3b0d50 + this PR: 40,769 B minified / 15,496 B gzip (main alone: 39,061 B / 14,781 B, so +715 B gzip).
-  const RENDER_ONLY_GZIP_BASELINE = 15_496;
+  // The reason codes for `link-unsupported` (safe.ts `urlRejection`) share that code path (+69 B).
+  // Measured on main 2b1089b + this PR: 40,995 B minified / 15,565 B gzip (main alone: 39,061 B / 14,781 B, so +784 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 15_565;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
