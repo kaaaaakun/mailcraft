@@ -24,13 +24,13 @@ const tick = (p, ms = 150) => p.waitForTimeout(ms);
 const shot = async (p, n, doc) => { await p.screenshot({ path: `${OUT}/${n}.png` }); if (SHOTS && doc) await p.screenshot({ path: `${SHOTS}/${doc}.png` }); };
 const STYLES = { palette: [{ name: 'Navy', color: '#1e3a5f' }, { name: 'Coral', color: '#ff6b5a' }], heading: { color: '#1e3a5f' }, button: { backgroundColor: '#ff6b5a', borderRadius: 20 } };
 
-async function fresh(vp = { width: 1400, height: 1000 }, extra = {}) {
+async function fresh(vp = { width: 1400, height: 1000 }, extra = {}, q = '') {
   const ctx = await b.newContext({ locale: 'en-US', viewport: vp, ...extra });
   const p = await ctx.newPage(); p.setDefaultTimeout(5000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(String(e)));
   await p.addInitScript(() => { try { if (!sessionStorage.getItem('__kept')) localStorage.clear(); sessionStorage.setItem('__kept', '1'); } catch { /* sandboxed preview frame */ } });
-  await p.goto(BASE);
+  await p.goto(BASE + q);
   await p.waitForSelector('.mc-root');
   await tick(p, 250);
   return { p, ctx, errors };
@@ -127,6 +127,20 @@ const toBody = (p) => p.evaluate(() => { document.querySelector('.mc-crumb, [dat
   check('S3 swatches are 36px on touch', sizes.length > 0 && sizes.every(([w, h]) => w >= 36 && h >= 36), sizes.slice(0, 2));
   await shot(p, 's3-touch', 'styles-touch');
   check('S3 no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- S4 the Styles section in Japanese and in dark mode
+for (const [q, name, word] of [['?lang=ja', 'styles-section-ja', 'スタイル'], ['?lang=en&mode=dark', 'styles-section-dark', 'Styles']]) {
+  const { p, ctx, errors } = await fresh(undefined, {}, q);
+  await p.evaluate((s) => { const d = window.mailcraftEditor.getDesign(); d.body.styles = s; window.mailcraftEditor.loadDesign(d); }, STYLES);
+  await tick(p, 300);
+  await toBody(p); await tick(p, 250);
+  const sec = p.locator('.mc-panel details.mc-section', { hasText: word });
+  await sec.last().evaluate((el) => { el.open = true; el.scrollIntoView({ block: 'start' }); }); await tick(p, 250);
+  check(`S4 ${q}: Styles section with the palette swatches`, (await sec.count()) >= 1 && (await p.locator('.mc-panel .mc-pal-row').count()) === 2, await sec.count());
+  await shot(p, `s4-${name}`, name);
+  check(`S4 ${q}: no page errors`, errors.length === 0, errors);
   await ctx.close();
 }
 
