@@ -290,7 +290,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     openChecks: checks.enabled ? () => { checks.run(); preview.open('checks'); } : undefined,
     openHistory: () => { if (store.getHistory().entries.length) history.open(); },
     openGallery: gallery.available ? () => gallery.open() : undefined,
-    rowItems: sections.enabled() || patterns.enabled() ? () => [...patterns.inserterItems(), ...sections.inserterItems()].filter((i) => i.rows).map((i) => ({
+    rowItems: sections.enabled() || patterns.enabled() ? () => [...sections.inserterItems(), ...patterns.inserterItems()].filter((i) => i.rows).map((i) => ({
       id: i.id, label: i.label, keywords: i.keywords, hint: i.hint,
       insert: () => { actions.insertRowsAt(i.rows!(), actions.clickAt(), { focus: true, name: i.label, label: i.insertLabel ?? t('histInsertSection', { name: i.label }) }); },
     })) : undefined,

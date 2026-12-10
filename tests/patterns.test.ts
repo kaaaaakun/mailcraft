@@ -111,7 +111,7 @@ describe('starter patterns: every pattern and language', () => {
             for (const c of r.columns) for (const b of c.blocks) {
               if (b.type !== 'heading') continue;
               const avail = 320 - r.padding.left - r.padding.right - b.padding.left - b.padding.right;
-              const w = [...b.text].reduce((n, ch) => n + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 1 : 0.6) * b.fontSize, 0);
+              const w = Array.from(b.text).reduce((n, ch) => n + (/[\u3000-\u9fff\uff00-\uffef]/.test(ch) ? 1 : 0.6) * b.fontSize, 0);
               expect(w, `${p.id} heading "${b.text}" at 320 px`).toBeLessThanOrEqual(avail);
             }
           }
