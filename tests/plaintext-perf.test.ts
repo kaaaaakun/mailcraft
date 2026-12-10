@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createBlock, createDesign, createRow } from '../src/core/defaults';
-import { displayWidth, isHiddenStyle, renderPlainText } from '../src/core/render/plaintext';
+import { displayWidth, isHiddenStyle, renderPlainText, stripChars } from '../src/core/render/plaintext';
 import type { Block, Design } from '../src/core/types';
 
 import src from '../src/core/render/plaintext.ts?raw';
@@ -102,4 +102,73 @@ describe('HIDDEN_STYLE per declaration (issue #63)', () => {
     ['max-height:0 1px', false], ['opacity:0.5', false], ['', false], ['color:red', false], ['display:block', false],
   ];
   for (const [s, h] of cases) it(`${JSON.stringify(s)} → ${h}`, () => expect(isHiddenStyle(s)).toBe(h));
+});
+
+describe('long whitespace runs stay linear (PR #72 review)', () => {
+  const text = (html: string) => {
+    const d: Design = createDesign();
+    const r = createRow();
+    r.columns[0].blocks.push({ ...(createBlock('html') as Extract<Block, { type: 'html' }>), html });
+    d.rows = [r];
+    return d;
+  };
+  const N = 40_000;
+  const runs: [string, string][] = [['spaces', ' '.repeat(N)], ['tabs', '\t'.repeat(N)], ['newlines', '\n'.repeat(N)], ['mixed', ' \t\n'.repeat(N / 3)]];
+  for (const [name, run] of runs) {
+    for (const tag of ['pre', 'p']) {
+      it(`<${tag}> with ${N} ${name} between words: < 50 ms`, () => {
+        const d = text(`<${tag}>a${run}b${run}</${tag}><${tag}>${run}c</${tag}>`);
+        renderPlainText(text('<p>warm up</p>'));
+        const t = performance.now();
+        const out = renderPlainText(d);
+        const ms = performance.now() - t;
+        expect(out).toContain('a');
+        expect(out).toContain('c');
+        expect(ms, `<${tag}> ${name}: ${ms.toFixed(1)} ms`).toBeLessThan(50);
+      });
+    }
+  }
+  it(`a style value with ${N} spaces before the end (sanitizer): < 50 ms`, () => {
+    const d = text(`<p style="color:red${' '.repeat(N)}x">styled</p>`);
+    const t = performance.now();
+    expect(renderPlainText(d)).toContain('styled');
+    const ms = performance.now() - t;
+    expect(ms, `${ms.toFixed(1)} ms`).toBeLessThan(50);
+  });
+});
+
+describe('whitespace helpers are drop-in replacements (PR #72 review)', () => {
+  // trimEnd() / trim() strip exactly the code points \s matches (both: WhiteSpace + LineTerminator). Checked for every
+  // code point of this runtime, like the CLUSTERING test (a Unicode upgrade that adds a space character keeps them equal).
+  it('trimEnd() === replace(/\\s+$/) and trim() === replace(/^\\s+|\\s+$/g) for every code point', () => {
+    const bad: string[] = [];
+    for (let cp = 0; cp <= 0x10ffff; cp++) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      const c = String.fromCodePoint(cp);
+      const s = `x${c}${c}`;
+      const t = `${c}x${c}`;
+      if (s.trimEnd() !== s.replace(/\s+$/, '') || t.trim() !== t.replace(/^\s+|\s+$/g, '')) bad.push(cp.toString(16));
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('flush / sanitizer rewrites match the old regexes on random inputs (differential fuzz)', () => {
+    const parts = [' ', '\t', '\n', '\r', ' ', ' ', '﻿', '\f', '\v', 'a', 'b', '!important', '!IMPORTANT', 'x;', '  '];
+    let seed = 7;
+    const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+    const oldPara = (s: string) => s.replace(/[ \t ]*\n[ \t ]*/g, '\n').trim();
+    const newPara = (s: string) => s.split('\n').map((l) => stripChars(l, ' \t')).join('\n').trim();
+    const oldImp = (s: string) => s.replace(/\s*!important\s*$/i, '').trim();
+    const newImp = (s: string) => { let v = s.trimEnd(); if (v.slice(-10).toLowerCase() === '!important') v = v.slice(0, -10); return v.trim(); };
+    let diffs = 0;
+    for (let i = 0; i < 200_000; i++) {
+      let s = '';
+      for (let j = 0, n = 1 + rnd(10); j < n; j++) s += parts[rnd(parts.length)];
+      if (oldPara(s) !== newPara(s)) diffs++;
+      if (s.replace(/^\n+|\n+$/g, '') !== stripChars(s, '\n')) diffs++;
+      if (s.replace(/\s+$/, '') !== s.trimEnd()) diffs++;
+      if (oldImp(s) !== newImp(s)) diffs++;
+    }
+    expect(diffs).toBe(0);
+  });
 });

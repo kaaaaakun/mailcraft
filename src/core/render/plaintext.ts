@@ -171,7 +171,8 @@ function formatPara(p: Para, width: number): string[] {
     const firstPrefix = hi === 0 ? p.first : p.rest;
     const line = p.pre ? h : h.replace(/[ \t ]+/g, ' ').trim();
     const wrapped = p.pre ? [line] : wrapLine(line, width, Math.max(10, width - displayWidth(firstPrefix)), Math.max(10, width - displayWidth(p.rest)));
-    wrapped.forEach((l, i) => out.push(((hi === 0 && i === 0 ? firstPrefix : p.rest) + l).replace(/\s+$/, '')));
+    wrapped.forEach((l, i) => out.push(((hi === 0 && i === 0 ? firstPrefix : p.rest) + l)
+      .trimEnd())); // = replace(/\s+$/, '') (same whitespace set), without its quadratic retries on long runs
   });
   return out;
 }
@@ -197,6 +198,14 @@ const sameText = (text: string, href: string) => {
 };
 
 const VOID_TAGS = new Set(['br', 'img', 'hr', 'wbr']);
+/** `s` without leading / trailing characters from `set` (index loops: linear on any run). */
+export function stripChars(s: string, set: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && set.includes(s[a])) a++;
+  while (b > a && set.includes(s[b - 1])) b--;
+  return s.slice(a, b);
+}
 /**
  * Inline styles that hide content in the HTML version: `display:none`, `opacity:0`, `max-height:0` / `max-width:0`
  * (the usual preheader / "mobile only" tricks). `hidden`, `aria-hidden` and `mso-hide` never get here: the sanitizer
@@ -278,7 +287,9 @@ function htmlToParas(html: string, links: LinkSink): Para[] {
   const quotePrefix = () => '> '.repeat(quote);
   const listIndent = () => '   '.repeat(Math.max(0, lists.length - 1));
   const flush = () => {
-    const text = pre ? cur.replace(/^\n+|\n+$/g, '') : cur.replace(/[ \t ]*\n[ \t ]*/g, '\n').trim();
+    // Index loops instead of `replace(/^\n+|\n+$/g)` / `replace(/[ \t]*\n[ \t]*/g, '\n')`: those retry from every
+    // position of a long run without a match (quadratic on e.g. 40k spaces in a paragraph, PR #72 review).
+    const text = pre ? stripChars(cur, '\n') : cur.split('\n').map((l) => stripChars(l, ' \t')).join('\n').trim();
     if (text.replace(/\n/g, '').trim()) {
       const base = quotePrefix() + listIndent();
       const pad = lists.length ? lists[lists.length - 1].pad : '';
