@@ -276,6 +276,8 @@ export const en = {
   mediaNoSelection: 'Select an image to see its details.',
   mediaDims: '{w} × {h} px',
   mediaInserted: 'Image set: {name}',
+  mediaImageSet: 'Image set.',
+  mediaSelectFailed: 'The selected image could not be used.',
   mediaGrid: 'Images',
   mediaKeysHint: 'Arrows move · Enter uses the image · Esc closes',
   histChooseImage: 'Choose image',

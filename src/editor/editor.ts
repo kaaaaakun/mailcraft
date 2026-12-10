@@ -21,6 +21,7 @@ import type { MediaAdapter } from './media.js';
 import { createSections } from './sections-ui.js';
 import { createPatterns, type EditorPattern } from './patterns.js';
 import type { SectionsAdapter } from './sections.js';
+import { createImagePicker, type SelectImageHook } from './select-image.js';
 import { createToolbar } from './toolbar.js';
 import { createHistory, inferLabel, type EditorHistory } from './history.js';
 import { createPreview } from './preview.js';
@@ -73,6 +74,13 @@ export interface EditorOptions {
    * and inserted again from the inserter ("My sections"), the Rows palette and the slash command. See `SectionsAdapter`.
    */
   sections?: SectionsAdapter;
+  /**
+   * Your own image picker (a CMS asset browser, Cloudinary's widget …) for "Choose from library" in the image properties
+   * and on empty image placeholders; used instead of the Media Library dialog when both are set (uploads still go
+   * through `media` / `imageUploader`). Resolve `{ src, alt?, width?, assetId? }`, or `null` when the user cancelled.
+   * The answer is validated like any input (`src` must be http(s), root-relative, a merge tag or an image data URL).
+   */
+  onSelectImage?: SelectImageHook;
   /**
    * Autosave: `save(design, meta)` is called after changes (debounced), when the page is hidden and on `saveNow()`; the
    * status bar shows Saving… / Saved / Not saved (Retry). With `recover()` the stored draft is offered for restoring when it differs from the canvas (also after a later `loadDesign`).
@@ -236,8 +244,9 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
   const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  const picker = createImagePicker(ctx, { library: media, announce: notice.announce, showNotice: notice.showNotice }, () => options.onSelectImage);
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
-  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, { ...o, blocks: ctx.blocks.registry }), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples() });
+  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, { ...o, blocks: ctx.blocks.registry }), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples(), mergeTagSyntax: () => mergeSyntax });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   let revisionsUi: RevisionsUi | null = null;
@@ -266,7 +275,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
   const rvUi = createRevisionsUi(ctx, { autosave, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   revisionsUi = rvUi;
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
   textToolbar.addItem(mergeTags.toolbarItem);
 
@@ -280,7 +289,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -331,7 +340,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       id: i.id, label: i.label, keywords: i.keywords, hint: i.hint,
       insert: () => { actions.insertRowsAt(rows(), actions.clickAt(), { focus: true, name: i.label, label: i.insertLabel ?? t('histInsertSection', { name: i.label }) }); },
     }] : [])) : undefined,
-    copyHtml: async () => { try { await navigator.clipboard.writeText(renderHtml(store.design)); return true; } catch { return false; } },
+    copyHtml: async () => { try { await navigator.clipboard.writeText(renderHtml(store.design, { blocks: ctx.blocks.registry, mergeTagSyntax: mergeSyntax })); return true; } catch { return false; } },
     announce: notice.announce,
     sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
   });
@@ -346,7 +355,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const api: EditorInstance = {
     getDesign: () => structuredClone(store.design),
     loadDesign: (d) => { store.replace(normalizeDesign(d)); autosave.markSaved(); rvUi.onLoaded(); },
-    exportHtml: (opts) => renderHtml(store.design, { ...opts, blocks: ctx.blocks.registry }),
+    exportHtml: (opts) => renderHtml(store.design, { mergeTagSyntax: mergeSyntax, ...opts, blocks: ctx.blocks.registry }),
     undo: () => store.undo(),
     redo: () => store.redo(),
     getHistory: () => history.history(),
@@ -397,7 +406,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     openRevisions: () => rvUi.open(),
     saveNow: () => autosave.saveNow(),
     getSaveState: () => autosave.state(),
-    destroy: () => { autosave.destroy(); rvUi.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { autosave.destroy(); rvUi.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); picker.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
 }

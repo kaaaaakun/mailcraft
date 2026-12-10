@@ -32,6 +32,12 @@ export interface RenderOptions {
   trustedHtml?: boolean;
   /** Custom blocks (`defineBlocks([...])`), the same registry the editor uses. Custom blocks without a definition are left out. */
   blocks?: BlockRegistry;
+  /**
+   * The merge-tag syntax of the design (the editor's `mergeTagSyntax`). Only custom delimiters (`{ open, close }`) change
+   * the output: long-run wrapping never puts a span inside such a tag (`{{x}}`, `{{{x}}}`, `{% x %}`, `*|X|*`, `%%x%%`
+   * are always recognized). The editor's `exportHtml` / preview and the embed SDK pass it.
+   */
+  mergeTagSyntax?: 'curly' | 'mailchimp' | 'percent' | { open: string; close: string };
 }
 
 /**
