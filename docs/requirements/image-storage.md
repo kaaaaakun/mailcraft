@@ -9,6 +9,7 @@
 | v4 | 2026-12-10 | ✅ **名前を `MediaAdapter` / `EditorOptions.media` に決定**(旧案 `ImageStorage` / `imageStorage`)。将来の動画・ファイルも扱えるよう画像に限らない名前にした。まだ公開前なので別名(alias)は設けない。関連: `createMemoryImageStorage` → `createMemoryMediaAdapter`、`createHttpImageStorage` → `createHttpMediaAdapter`(未実装)、`ImageAsset` → `MediaAsset`、`capabilities` は廃止し任意メソッド(`delete` / `update`)の有無で判定。第 1 段は PR #64(アダプタ API・ダイアログ・iframe 中継・S3 例) |
 | v5 | 2026-12-11 | 第 2 段(ライブラリ側): ✅ F12 `ImageBlock.assetId`、✅ F13 `onSelectImage`(inline + iframe 中継 `image:select`)、✅ `createHttpMediaAdapter`(プロトコル v1 のクライアント。ローカルの模擬サーバー `tests/helpers/mock-media-server.mjs` で単体テストと実ブラウザ E2E `tests/e2e/media-stage2-real.mjs`)。マージタグは `{{ }}` `{% %}` `*\|…\|*` `%%…%%` を拒否。参考サーバー `server/` と MinIO E2E は v6 |
 | v6 | 2026-12-11 | ✅ 参考サーバー `server/`(ROADMAP 5-2): 独立パッケージ・**依存ゼロ**(AWS SigV4 を `node:crypto` で実装し AWS 公開のテストベクタで検証。AWS SDK は不採用: 必要な S3 操作は 8 種だけで、SDK を入れると数 MB の依存と更新追従が要るため)。プロトコル v1、`authorize` 必須、magic byte 検証、`DELETE_MODE=soft\|hard`(既定 soft。hard は名前を残さない墓標 `trash/…/{id}.{ext}.0~` を置き、有効な presign での再公開を防ぐ)、`complete` の同時実行上限 `MAX_CONCURRENT_COMPLETE`(既定 4。超過分は最大 2 秒待ってから 503 + Retry-After、テナントのレート制限は消費しない。`createHttpMediaAdapter` は complete を Retry-After に従い最大 3 回再試行。メモリ ≈ 2 × MAX_BYTES × 上限)、`purgeTenant`、監査ログ(JSON Lines)。MinIO の docker compose + E2E(`npm run e2e:minio`、38 チェック)。CI ジョブ(5-4)は workflow 権限待ち(#52)のため YAML を `server/README.md` に記載 |
+| v7 | 2026-12-11 | 画像の簡易編集(ROADMAP 5-5、`EditorOptions.imageEditor`): 切り抜き(自由 + 1:1 / 16:9 / 4:3 / 3:2)・90° 回転・注目点(任意)・表示幅と Retina 用の 2 倍画素。ブラウザの canvas で処理し、結果は **新しい画像** として既存のアップロード経路へ(元画像は残す)。`maxImageBytes` を超えたら品質→寸法の順に下げ、それでも超えたら明示エラー。出力は JPEG / PNG、WebP は `{ webp: true }` のときだけ(Outlook 対策で既定オフ)。EXIF の向きを反映。読み込みは `mode: cors`・認証情報なし・リファラなし(CORS 非対応のサーバーの画像は編集不可と表示)。キーボード(矢印 / Shift)・タッチ(44px ハンドル)・390px シート・1 回の undo・日英 |
 | v3 | 2026-12-10 | MinIO E2E の非必須ジョブ承認、削除方式をホスト選択に |
 
 ## 0. 決定済み事項
@@ -68,7 +69,7 @@
 - ホスト向けイベント `onImageUploaded` / `onImageDeleted` (監査・DB 連携)
 
 ### Won't (v1 ではやらない)
-フォルダ / タグ / トリミング等の画像編集 / ストックフォト / 外部 URL 取り込み (SSRF 対策が必要になるため) / サムネイル生成 / 重複検出
+フォルダ / タグ / 高度な画像編集(フィルタ・文字入れ。簡易な切り抜き・回転は v7 で対応) / ストックフォト / 外部 URL 取り込み (SSRF 対策が必要になるため) / サムネイル生成 / 重複検出
 
 ## 3. 非機能要件
 
