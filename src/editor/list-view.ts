@@ -7,6 +7,7 @@ import { BLOCK_ICON, BLOCK_LABEL } from './panel.js';
 import type { Actions } from './actions.js';
 import type { Dnd } from './dnd.js';
 import type { EditorCtx, ItemKind } from './context.js';
+import { matchShortcut } from './shortcuts.js';
 
 // ---------- names: plain text only (rendered with textContent, never innerHTML) ----------
 
@@ -290,7 +291,7 @@ export function createListView(ctx: EditorCtx, deps: {
     const handled = () => { e.preventDefault(); e.stopPropagation(); };
     const go = (to: HTMLElement | undefined) => { handled(); if (to?.dataset.id) focusNode(to.dataset.id); };
 
-    if (e.altKey && e.shiftKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { handled(); moveFocused(kind, id, e.key === 'ArrowUp' ? -1 : 1); return; }
+    if (matchShortcut(e, 'listMove')) { handled(); moveFocused(kind, id, e.key === 'ArrowUp' ? -1 : 1); return; }
     if (mod || e.altKey) return;
     switch (e.key) {
       case 'ArrowDown': go(vis[i + 1]); break;
