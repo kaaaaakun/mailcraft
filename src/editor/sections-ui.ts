@@ -63,6 +63,7 @@ export function createSections(ctx: EditorCtx, deps: {
   let palMsg: { text: string; alert: boolean } | null = null;
   let confirmId: string | null = null;
   let renameId: string | null = null;
+  let lastGroup: HTMLElement | null = null;
   const docs = new Map<string, string | null>();
   const pool = createThumbPool({ max: MAX_SECTION_THUMBS, frameClass: 'mc-sec-thumb-frame', doc: (th) => docFor(th.dataset.sec ?? '') });
 
@@ -71,24 +72,27 @@ export function createSections(ctx: EditorCtx, deps: {
   const byId = (id: string) => items.find((s) => s.id === id);
 
   // ---------------------------------------------------------------- list
-  async function load() {
+  /**
+   * (Re)load the list. `quiet`: a refresh while a list is shown (My sections opened again): the current items stay until
+   * the answer arrives, and a failed refresh keeps them.
+   */
+  async function load(quiet = false) {
     const a = deps.adapter();
     if (!a) return;
     listAbort?.abort();
     const ac = new AbortController();
     listAbort = ac;
-    status = 'loading';
-    deps.onChange();
+    quiet = quiet && status === 'ready';
+    if (!quiet) { status = 'loading'; deps.onChange(); }
     try {
       const r = sanitizeSectionList(await a.list({ query: '', signal: ac.signal }));
       if (ac.signal.aborted) return;
       items = r.items;
       status = 'ready';
     } catch {
-      if (ac.signal.aborted) return;
+      if (ac.signal.aborted || quiet) return;
       status = 'error';
     } finally { if (listAbort === ac) listAbort = null; }
-    docs.clear();
     deps.onChange();
   }
 
@@ -150,6 +154,9 @@ export function createSections(ctx: EditorCtx, deps: {
     const a = deps.adapter();
     if (!a) return null;
     pool.disconnect();
+    // shown again (tab switched back, sidebar reopened): fetch the list again, e.g. the adapter now points at other data
+    const opening = !lastGroup?.isConnected;
+    if (opening && status === 'ready') queueMicrotask(() => void load(true));
     const head = h('h3', { class: 'mc-sec-head' }, t('secMy'));
     const msg = palMsg ? h('p', { class: 'mc-sec-msg', role: palMsg.alert ? 'alert' : 'status' }, palMsg.text) : null;
     let body: HTMLElement;
@@ -158,6 +165,7 @@ export function createSections(ctx: EditorCtx, deps: {
     else if (!items.length) body = h('p', { class: 'mc-hint mc-sec-empty' }, t('secEmpty'));
     else body = h('ul', { class: 'mc-sec-list', 'aria-label': t('secMy') }, ...items.map((s) => tile(s, a)));
     const group = h('section', { class: 'mc-sec-group', 'aria-label': t('secMy') }, head, items.length ? h('p', { class: 'mc-hint' }, t('secPaletteHint')) : null, msg, body);
+    lastGroup = group;
     requestAnimationFrame(() => {
       if (!group.isConnected) return;
       pool.observe(Array.from(group.querySelectorAll<HTMLElement>('.mc-sec-thumb[data-sec]')), group.closest<HTMLElement>('.mc-panel-scroll'));
@@ -352,7 +360,9 @@ export function createSections(ctx: EditorCtx, deps: {
 
   return {
     enabled,
-    load,
+    load: () => load(),
+    /** My sections is shown again (inserter opened): refresh the list in the background. */
+    refresh: () => load(true),
     inserterItems,
     renderPaletteGroup,
     openSave,

@@ -321,7 +321,7 @@ const editor = mailcraft.init({
 ```
 
 - 型・エラーコード・上限は README「Saved sections」。アダプタが無ければ「セクションとして保存」「マイセクション」は出ません。
-- React(`mailcraft/react`)では `sections` プロパティで渡します(PR #78)。
+- React(`mailcraft/react`)では `sections` プロパティで渡します。一覧は「マイセクション」を開くたび(Rows タブ・インサーター)に取り直すので、別のアダプタ(ワークスペースの切り替えなど)に替えるとその内容が出ます。
 - メディアと同じく **アダプタは常にホストのページで動きます**。iframe モードではフレームが `sections:*` で頼みます。
 
 ```mermaid

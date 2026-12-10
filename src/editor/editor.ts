@@ -194,14 +194,14 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
   const sections = createSections(ctx, {
     adapter: () => options.sections, actions, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
-    onChange: () => { if (ctx.dom.sidebar.dataset.activeTab === 'rows') focus.withFocus(() => sb.render()); },
+    onChange: () => { if (ctx.dom.sidebar.dataset.activeTab === 'rows') focus.withFocus(() => sb.render()); inserter.refresh(); },
   });
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd, sections: sections.enabled() ? sections : undefined }), listView });
   const status = createStatusbar(ctx, { announce: notice.announce });
   if (options.statusBar !== false) center.append(status.el);
   const inserter = createInserter(ctx, {
     actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
-    ...(sections.enabled() ? { extraItems: sections.inserterItems, extraLabel: () => t('secMy'), extraEmpty: () => t('secEmpty') } : {}),
+    ...(sections.enabled() ? { extraItems: sections.inserterItems, extraLabel: () => t('secMy'), extraEmpty: () => t('secEmpty'), onOpen: () => void sections.refresh() } : {}),
   });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });

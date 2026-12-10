@@ -337,7 +337,7 @@ describe('saved sections UI', () => {
     const items: SavedSection[] = [{ id: 'a', name: 'A', rows: twoRows() }, { id: 'p', name: 'P', rows: twoRows() }];
     const adapter: SectionsAdapter = {
       list: async () => ({ items: structuredClone(items) }), save: async () => { throw new Error(); },
-      rename: async (_id, patch) => ({ id: 'p', name: patch.name, rows: twoRows() }),
+      rename: async (id, patch) => { items.find((x) => x.id === id)!.name = patch.name; return { id: 'p', name: patch.name, rows: twoRows() }; },
     };
     await mount(adapter);
     rowsTab();
@@ -374,6 +374,28 @@ describe('saved sections UI', () => {
     expect(s).not.toBeNull();
     expect(JSON.stringify(s.rows)).not.toContain('acme/countdown');
     expect(s.rows[0].columns[0].blocks.length).toBe(twoRows()[0].columns[0].blocks.length);
+  });
+
+  it('My sections is fetched again each time it is shown (Rows tab, inserter): changed data appears', async () => {
+    let data: SavedSection[] = [{ id: 'a', name: 'First', rows: twoRows() }];
+    const list = vi.fn(async () => ({ items: structuredClone(data) }));
+    await mount({ list, save: async () => { throw new Error(); } });
+    rowsTab();
+    await tick();
+    expect(qa('.mc-sec-name').map((n) => n.textContent)).toEqual(['First']);
+    data = [{ id: 'b', name: 'Second', rows: twoRows() }];
+    q('[data-tab="content"]').click();
+    rowsTab();
+    expect(qa('.mc-sec-name').map((n) => n.textContent)).toEqual(['First']); // old list stays until the answer
+    await tick(); await tick();
+    expect(qa('.mc-sec-name').map((n) => n.textContent)).toEqual(['Second']);
+    const calls = list.mock.calls.length;
+    data = [{ id: 'c', name: 'Third', rows: twoRows() }];
+    q('.mc-row > .mc-ins-after .mc-ins-rbtn').click();
+    expect(list.mock.calls.length).toBe(calls + 1);
+    q('[data-ins-tab="patterns"]').click();
+    await tick(); await tick();
+    expect(el.querySelector('.mc-ins-opt[data-ins-item="section:c"]')).toBeTruthy(); // the open popover was refreshed
   });
 
   it('a failing list shows an error with Retry', async () => {
