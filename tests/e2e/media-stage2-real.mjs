@@ -50,7 +50,10 @@ const page = (isolation) => `<!doctype html><html lang="en"><head><meta charset=
     window.__pick.push({ blockId: ctx.blockId, src: ctx.src, assetId: ctx.assetId ?? null, columnWidth: ctx.columnWidth });
     const el = document.getElementById('picker'); el.classList.add('on');
     document.getElementById('pick-hero').focus(); // like most pickers: focus moves into the overlay
-    const done = (v) => { el.classList.remove('on'); resolve(v); };
+    // picker=fade: answer first, then fade out (opacity transition) and hide 200 ms later, like many dialog libraries
+    const done = mode === 'fade'
+      ? (v) => { resolve(v); el.style.transition = 'opacity .2s'; el.style.opacity = '0'; setTimeout(() => { el.classList.remove('on'); el.style.opacity = ''; }, 200); }
+      : (v) => { el.classList.remove('on'); resolve(v); };
     document.getElementById('pick-hero').onclick = () => done({ src: ${JSON.stringify(api.origin)} + '/public/hero.png', alt: 'Hero banner', width: 300, assetId: 'cms:hero-banner' });
     document.getElementById('pick-cancel').onclick = () => done(null);
     ctx.signal.addEventListener('abort', () => el.classList.remove('on'));
@@ -85,12 +88,12 @@ const check = (name, ok, info = '') => {
 };
 const shot = async (p, n) => { await p.waitForTimeout(250); await p.screenshot({ path: `${OUT}/${n}.png` }); if (SHOTS) await p.screenshot({ path: `${SHOTS}/${n}.png` }); };
 
-async function open(iso, picker = false) {
+async function open(iso, picker = false) { // picker: false | true | 'fade'
   const ctx = await b.newContext({ viewport: { width: 1280, height: 820 }, locale: 'en-US' });
   const p = await ctx.newPage(); p.setDefaultTimeout(8000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  await p.goto(`${BASE}/__stage2.html?iso=${iso}${picker ? '&picker=1' : ''}`);
+  await p.goto(`${BASE}/__stage2.html?iso=${iso}${picker ? `&picker=${picker === 'fade' ? 'fade' : '1'}` : ''}`);
   await p.evaluate(() => window.editor.ready);
   const ed = iso === 'iframe' ? p.frameLocator('#editor iframe') : p.locator('body');
   await ed.locator('.mc-canvas .mc-block[data-id="img"]').click();
@@ -175,15 +178,15 @@ for (const iso of ['none', 'iframe']) {
   // ------------------------------------------------------------ focus after the host picker closes (PR #82 review)
   // The page's picker hides itself with display:none, so its focused button stays document.activeElement.
   section = `picker-focus/${iso}`;
-  for (const how of ['keyboard-cancel', 'keyboard-pick', 'mouse-cancel', 'mouse-pick']) {
-    const { p, ctx, errors, ed } = await open(iso, true);
+  for (const how of ['keyboard-cancel', 'keyboard-pick', 'mouse-cancel', 'mouse-pick', 'fade-keyboard-cancel', 'fade-mouse-pick']) {
+    const { p, ctx, errors, ed } = await open(iso, how.startsWith('fade') ? 'fade' : true);
     const trigger = ed.locator('.mc-panel [data-media-open]');
-    if (how.startsWith('keyboard')) { await trigger.focus(); await p.keyboard.press('Enter'); } else await trigger.click();
+    if (how.includes('keyboard')) { await trigger.focus(); await p.keyboard.press('Enter'); } else await trigger.click();
     await p.locator('#picker.on').waitFor();
-    if (how === 'keyboard-cancel') { await p.keyboard.press('Tab'); await p.keyboard.press('Enter'); }
-    else if (how === 'keyboard-pick') await p.keyboard.press('Enter');
-    else await p.click(how === 'mouse-cancel' ? '#pick-cancel' : '#pick-hero');
-    await p.waitForTimeout(300);
+    if (how.endsWith('keyboard-cancel')) { await p.keyboard.press('Tab'); await p.keyboard.press('Enter'); }
+    else if (how.endsWith('keyboard-pick')) await p.keyboard.press('Enter');
+    else await p.click(how.endsWith('mouse-cancel') ? '#pick-cancel' : '#pick-hero');
+    await p.waitForTimeout(how.startsWith('fade') ? 700 : 300);
     const host = await p.evaluate(() => document.activeElement?.tagName);
     const frame = iso === 'iframe' ? p.frames().find((f) => f !== p.mainFrame()) : p.mainFrame();
     const inEditor = await frame.evaluate(() => { const a = document.activeElement; return a ? (a.matches('[data-media-open]') ? 'trigger' : a.closest('.mc-canvas .mc-block') ? 'block' : a.tagName) : null; });

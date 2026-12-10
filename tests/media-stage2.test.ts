@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, createMemoryMediaAdapter, designJsonSchema, MediaError, normalizeDesign, renderHtml, renderPlainText, sanitizeAsset, validateDesign, type EditorInstance, type MediaAdapter, type MediaAsset } from '../src';
 import { cleanAssetId, hasMergeTag } from '../src/editor/media';
-import { sanitizeSelection, type SelectImageContext } from '../src/editor/select-image';
+import { hostKeptFocus, sanitizeSelection, type SelectImageContext } from '../src/editor/select-image';
 import { createSelectHost, createSelectProxy, SELECT_HOST_METHODS } from '../src/embed/select-proxy';
 import { HOST_METHODS } from '../src/embed/frame';
 import type { Design, ImageBlock } from '../src/core/types';
@@ -247,6 +247,36 @@ describe('editor: assetId, onSelectImage and the library leftovers', () => {
       expect(document.activeElement!.matches('.mc-panel [data-media-open]'), hide).toBe(true);
       overlay.remove();
     }
+    // a picker that fades out: its button is still shown when it answers, hidden / inert a moment later → restored
+    for (const later of ['display', 'inert'] as const) {
+      const overlay = document.createElement('div');
+      const okBtn = document.createElement('button');
+      overlay.append(okBtn);
+      document.body.append(overlay);
+      mount({ onSelectImage: async () => {
+        okBtn.focus();
+        setTimeout(() => { if (later === 'display') overlay.style.display = 'none'; else overlay.setAttribute('inert', ''); }, 120);
+        return null;
+      } });
+      q<HTMLButtonElement>('.mc-panel [data-media-open]')!.focus();
+      q<HTMLButtonElement>('.mc-panel [data-media-open]')!.click();
+      await tick(20);
+      expect(document.activeElement, later).toBe(okBtn); // not yet: the picker still shows it
+      await tick(330);
+      expect(document.activeElement!.matches('.mc-panel [data-media-open]'), later).toBe(true);
+      overlay.remove();
+    }
+    // a transparent (or off-screen) element keeps its focus: skip links, visually hidden controls
+    {
+      const skip = document.createElement('a');
+      skip.href = '#main'; skip.textContent = 'Skip'; skip.style.opacity = '0';
+      document.body.append(skip);
+      mount({ onSelectImage: async () => { skip.focus(); return null; } });
+      q<HTMLButtonElement>('.mc-panel [data-media-open]')!.click();
+      await tick(350);
+      expect(document.activeElement).toBe(skip);
+      skip.remove();
+    }
     // the host moved focus to one of its own fields: not stolen back
     const field = document.createElement('input');
     document.body.append(field);
@@ -395,9 +425,21 @@ describe('onSelectImage over postMessage', () => {
     const field = document.createElement('input');
     document.body.append(field);
     const w = wire(async () => { field.focus(); return { src: 'https://cms/p.png' }; });
-    await w.hook(ctx());
+    const sig = new AbortController().signal;
+    await w.hook(ctx(sig));
     expect(document.activeElement).toBe(field);
     expect(focus).toHaveBeenCalledTimes(3); // not again
+    expect(hostKeptFocus.has(sig)).toBe(true); // …and the frame's own restore stands down
+    // the host's picker fades out: answered while still shown, hidden 100 ms later → the frame may take focus back
+    const fade = document.createElement('div');
+    const fadeBtn = document.createElement('button');
+    fade.append(fadeBtn);
+    document.body.append(fade);
+    const sig2 = new AbortController().signal;
+    await wire(async () => { fadeBtn.focus(); setTimeout(() => { fade.style.display = 'none'; }, 100); return null; }).hook(ctx(sig2));
+    expect(focus).toHaveBeenCalledTimes(4);
+    expect(hostKeptFocus.has(sig2)).toBe(false);
+    fade.remove();
     frame.remove(); field.remove();
     focus.mockRestore();
   });

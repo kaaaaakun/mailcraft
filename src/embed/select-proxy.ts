@@ -12,7 +12,7 @@
  */
 import { ASSET_ID_MAX } from '../core/blocks/image.js';
 import { MEDIA_LIMITS } from '../editor/media.js';
-import { focusLost, sanitizeSelection, type ImageSelection, type SelectImageHook } from '../editor/select-image.js';
+import { focusLost, hostKeptFocus, sanitizeSelection, whenFocusSettles, type ImageSelection, type SelectImageHook } from '../editor/select-image.js';
 import { randomId, type Peer } from './protocol.js';
 
 export const SELECT_HOST_METHODS = ['image:select', 'image:select-abort'] as const;
@@ -48,10 +48,12 @@ export function createSelectHost(hook: SelectImageHook, frame?: () => Element | 
       const cw = typeof p.columnWidth === 'number' && Number.isFinite(p.columnWidth) ? Math.max(1, Math.min(10_000, Math.round(p.columnWidth))) : 600;
       const sel = await hook({ blockId: str(p.blockId, 64), src: str(p.src, MEDIA_LIMITS.url), alt: str(p.alt, MEDIA_LIMITS.alt), ...(assetId ? { assetId } : {}), columnWidth: cw, signal: op.ac.signal });
       if (op.ac.signal.aborted) return { selection: null };
+      await whenFocusSettles(() => frameMayFocus(frame)); // a fading / inert picker gives its focus up a moment later
       return { selection: sanitizeSelection(sel), refocus: frameMayFocus(frame) };
     } catch (e) {
       // eslint-disable-next-line no-console -- the host's own picker failed: report it in the host's console
       if (!op.ac.signal.aborted) console.error(e); // the host's own picker failed: its console, not the frame
+      await whenFocusSettles(() => frameMayFocus(frame));
       return { error: 'failed', refocus: frameMayFocus(frame) };
     } finally {
       if (current === op) current = null;
@@ -73,6 +75,7 @@ export function createSelectProxy(peer: Pick<Peer, 'request'>): SelectImageHook 
       // another document is focused). Focus the host moved to one of its own fields stays there.
       const r = typeof answer === 'object' && answer !== null ? answer as Record<string, unknown> : null;
       if (!ctx.signal.aborted && r?.refocus === true) { try { window.focus(); } catch { /* not allowed */ } }
+      if (r?.refocus === false) hostKeptFocus.add(ctx.signal); // the host moved focus to its page on purpose
       if (!r || 'error' in r) throw new Error('image picker failed');
       return sanitizeSelection(r.selection);
     } finally {
