@@ -121,6 +121,8 @@ export const en = {
   'ckFix-merge-tag-unbalanced': 'Complete the tag with both delimiters, or insert it from the { } list.',
   ckApply: 'Change to {to}',
   ckApplied: 'Changed to {to}.',
+  'ckFix-block-custom': 'Follow the plugin’s hint in the block’s properties.',
+  'ckFix-block-unknown': 'Load the plugin that provides this block, or delete the block.',
   // --- end checks ---
   // left sidebar tabs
   sidebarLabel: 'Add to email',
@@ -371,6 +373,12 @@ export const en = {
   scTextToolbar: 'Move focus to the text toolbar (←/→ to move, Esc to go back)',
   scLinkApplyCancel: 'Link popover: apply / cancel',
   // --- end text toolbar (1-4) ---
+  // --- custom blocks (Phase 3) ---
+  cbMissing: 'Missing plugin: {type}',
+  cbMissingHint: 'This block comes from a plugin that is not loaded in this editor. It is kept as it is, but it is not exported.',
+  cbMissingPanel: 'This block ({type}) comes from a plugin that is not loaded here. Its content is kept unchanged and is left out of the export until the plugin is added.',
+  cbCustom: 'Custom block',
+  // --- end custom blocks (Phase 3) ---
   // --- shortcuts registry / command palette ---
   scGroupHistory: 'History',
   scGroupNavigation: 'Navigation',
@@ -490,4 +498,4 @@ export const en = {
 
 export type MessageKey = keyof typeof en;
 /** A complete message dictionary. */
-export type Messages = { [K in MessageKey]: string };
+export type Messages = Record<MessageKey, string>;

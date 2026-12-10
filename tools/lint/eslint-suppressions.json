@@ -1,8 +1,5 @@
 {
   "demo/main.ts": {
-    "@typescript-eslint/array-type": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
@@ -108,15 +105,7 @@
       "count": 1
     }
   },
-  "src/core/render/inherits.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "src/core/render/plaintext.ts": {
-    "@typescript-eslint/consistent-type-definitions": {
-      "count": 1
-    },
     "@typescript-eslint/no-misused-spread": {
       "count": 1
     },
@@ -125,9 +114,6 @@
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 5
-    },
-    "@typescript-eslint/prefer-optional-chain": {
-      "count": 1
     },
     "no-control-regex": {
       "count": 2
@@ -302,7 +288,7 @@
       "count": 5
     },
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 2
+      "count": 1
     }
   },
   "src/editor/image-upload.ts": {
@@ -355,17 +341,11 @@
     }
   },
   "src/editor/list-view.ts": {
-    "@typescript-eslint/consistent-type-definitions": {
-      "count": 1
-    },
     "@typescript-eslint/no-non-null-assertion": {
       "count": 3
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 10
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
     },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 2
@@ -482,13 +462,10 @@
       "count": 1
     },
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
+      "count": 2
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 9
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
     },
     "@typescript-eslint/no-unsafe-argument": {
       "count": 1
@@ -559,14 +536,8 @@
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 3
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "@typescript-eslint/prefer-optional-chain": {
-      "count": 8
-    },
-    "@typescript-eslint/prefer-string-starts-ends-with": {
-      "count": 1
+      "count": 6
     },
     "no-misleading-character-class": {
       "count": 1
@@ -658,13 +629,7 @@
     }
   },
   "src/embed/frame.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     }
   },
@@ -742,11 +707,6 @@
       "count": 1
     }
   },
-  "src/i18n/en.ts": {
-    "@typescript-eslint/consistent-indexed-object-style": {
-      "count": 1
-    }
-  },
   "src/i18n/index.ts": {
     "@typescript-eslint/no-unnecessary-type-conversion": {
       "count": 1
@@ -777,9 +737,6 @@
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "no-console": {
       "count": 1
     }
@@ -801,11 +758,6 @@
   },
   "src/templates/starters/newsletter.ts": {
     "@typescript-eslint/consistent-type-definitions": {
-      "count": 1
-    }
-  },
-  "tests/block-registry.test.ts": {
-    "@typescript-eslint/no-unnecessary-template-expression": {
       "count": 1
     }
   },
@@ -1029,9 +981,6 @@
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
     },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "@typescript-eslint/prefer-nullish-coalescing": {
       "count": 6
     },
@@ -1057,16 +1006,8 @@
       "count": 1
     }
   },
-  "tests/react.test.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    }
-  },
   "tests/sections.test.ts": {
     "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-type-assertion": {
       "count": 1
     },
     "@typescript-eslint/no-useless-default-assignment": {

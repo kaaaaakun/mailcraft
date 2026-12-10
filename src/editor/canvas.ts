@@ -2,7 +2,6 @@ import { renderBlockContent, paddingCss } from '../core/render.js';
 import type { Block, Row } from '../core/types.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
-import { BLOCK_LABEL } from './panel.js';
 import type { Actions } from './actions.js';
 import type { Chrome } from './chrome.js';
 import type { Dnd } from './dnd.js';
@@ -62,7 +61,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
    * selected block's toolbar.
    */
   const blockIns = (pos: 'before' | 'after', b: Block, colId: string, index: number) => {
-    const label = t(pos === 'after' ? 'insAddBlockAfter' : 'insAddBlockBefore', { name: t(BLOCK_LABEL[b.type]) });
+    const label = t(pos === 'after' ? 'insAddBlockAfter' : 'insAddBlockBefore', { name: ctx.blocks.name(b.type) });
     return h('div', { class: `mc-ins mc-ins-blk mc-ins-${pos}` }, h('span', { class: 'mc-ins-line', 'aria-hidden': 'true' }),
       insButton('mc-ins-btn', label, { kind: 'col', colId, index: pos === 'after' ? index + 1 : index }, 'blocks', false, `${pos}|${b.id}`, h('span', { class: 'mc-ins-dot', 'aria-hidden': 'true' }, icon('plus', 14))));
   };
@@ -88,7 +87,10 @@ export function createCanvas(ctx: EditorCtx, deps: {
       // mouse / touch entry point (tabindex -1 like the `+` buttons: keyboard users get the same button in the properties panel)
       if (!pending && deps.openMedia) ph.append(h('button', { type: 'button', class: 'mc-img-ph-lib', tabindex: '-1', 'data-media-open': b.id, 'on:click': () => queueMicrotask(() => deps.openMedia!(b.id)) }, t('mediaChoose')));
       content.append(ph);
-    } else content.innerHTML = renderBlockContent(b); // coerces fields + sanitizes text/html (same code as the export)
+    } else if (b.type.includes('/') && !ctx.blocks.custom(b.type)) {
+      // a plugin block whose plugin is not loaded: kept in the design, shown as a placeholder, never exported
+      content.append(h('div', { class: 'mc-cb-missing', role: 'note' }, h('strong', {}, icon('warn', 16), t('cbMissing', { type: b.type })), h('span', {}, t('cbMissingHint'))));
+    } else content.innerHTML = renderBlockContent(b, { blocks: ctx.blocks.registry }); // coerces fields + sanitizes text/html / plugin output (same code as the export)
     // Links never navigate and never take part in keyboard navigation inside the canvas.
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
     if (b.type === 'button') deps.decorateStatic?.(content);
@@ -96,15 +98,15 @@ export function createCanvas(ctx: EditorCtx, deps: {
     attachEditable(b, content.firstElementChild as HTMLElement | null, selected && !state.preview); // text / heading (text-edit.ts)
     const el: HTMLElement = h('div', {
       class: 'mc-block' + (selected ? ' selected' : ''), 'data-id': b.id, style: `padding:${paddingCss(b.padding)}`,
-      tabindex: '-1', role: 'group', 'aria-label': t(BLOCK_LABEL[b.type]), ...(selected ? { 'aria-current': 'true' } : {}),
+      tabindex: '-1', role: 'group', 'aria-label': ctx.blocks.name(b.type), ...(selected ? { 'aria-current': 'true' } : {}),
       'on:click': (e: Event) => {
         e.stopPropagation();
         if (state.preview || (store.selection.kind === 'block' && store.selection.id === b.id)) return;
         selectBlock(b);
       },
     },
-      state.preview ? null : h('div', { class: 'mc-chrome' }, handle({ kind: 'move-block', id: b.id }, () => el), h('span', { class: 'mc-tag' }, t(BLOCK_LABEL[b.type])),
-        ...actionBtns('block', b.id), selected ? chromeIns(t('insAddBlockAfter', { name: t(BLOCK_LABEL[b.type]) }), { kind: 'col', colId, index: index + 1 }, 'blocks', b.id) : null),
+      state.preview ? null : h('div', { class: 'mc-chrome' }, handle({ kind: 'move-block', id: b.id }, () => el), h('span', { class: 'mc-tag' }, ctx.blocks.name(b.type)),
+        ...actionBtns('block', b.id), selected ? chromeIns(t('insAddBlockAfter', { name: ctx.blocks.name(b.type) }), { kind: 'col', colId, index: index + 1 }, 'blocks', b.id) : null),
       content,
       state.preview ? null : blockIns('before', b, colId, index),
       state.preview ? null : blockIns('after', b, colId, index));

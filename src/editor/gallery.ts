@@ -138,7 +138,7 @@ export function createGallery(ctx: EditorCtx, deps: {
     let doc = thumbs.get(key);
     if (doc === undefined) {
       const d = designOf(tpl);
-      doc = d ? buildPreviewDoc(renderHtml(d)) : '';
+      doc = d ? buildPreviewDoc(renderHtml(d, { blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry })) : '';
       thumbs.set(key, doc);
     }
     return doc;

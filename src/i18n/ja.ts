@@ -121,6 +121,8 @@ export const ja: Messages = {
   'ckFix-merge-tag-unbalanced': '区切りを両方そろえるか、{ } の一覧から挿入し直します。',
   ckApply: '{to} に直す',
   ckApplied: '{to} に直しました。',
+  'ckFix-block-custom': 'ブロックのプロパティで、プラグインの指示に従って直してください。',
+  'ckFix-block-unknown': 'このブロックのプラグインを読み込むか、ブロックを削除してください。',
   // --- end checks ---
   sidebarLabel: '追加',
   tabContent: 'コンテンツ',
@@ -362,6 +364,12 @@ export const ja: Messages = {
   scTextToolbar: '書式ツールバーへ移動(←/→ で移動、Esc で本文へ)',
   scLinkApplyCancel: 'リンク入力: 適用 / キャンセル',
   // --- end text toolbar (1-4) ---
+  // --- custom blocks (Phase 3) ---
+  cbMissing: 'プラグインがありません: {type}',
+  cbMissingHint: 'このブロックのプラグインは、このエディタに読み込まれていません。内容はそのまま残りますが、書き出しには含まれません。',
+  cbMissingPanel: 'このブロック({type})のプラグインはここでは読み込まれていません。内容は変更せずに残し、プラグインが追加されるまで書き出しには含めません。',
+  cbCustom: 'カスタムブロック',
+  // --- end custom blocks (Phase 3) ---
   // --- shortcuts registry / command palette ---
   scGroupHistory: '履歴',
   scGroupNavigation: '移動と選択',
