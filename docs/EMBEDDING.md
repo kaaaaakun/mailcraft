@@ -101,7 +101,8 @@ const { html } = await ref.current!.exportHtml();
  useEffect(mount) ─────────────────────▶ createMailcraft({ container, ... }) ─▶ createEditor / iframe
  props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
  props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
- props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates の id、live prop を undefined に戻す
+ props: media / sections(アダプタ)─────▶ 毎回新しいオブジェクトでも作り直さない(呼び出しは常に最新のアダプタへ)
+ props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates の id、media / sections の有無と任意メソッド(delete / update / rename)の有無、live prop を undefined に戻す
         ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
             (作業内容は引き継ぐ。undo 履歴だけリセット)
             saveDesign は 2 秒(timeoutMs が小さければそれ)でタイムアウト。応答がなければ最後の onChange の
@@ -114,6 +115,8 @@ const { html } = await ref.current!.exportHtml();
 ```
 
 - **非制御を推奨**: `design` は初期値として渡し、保存は `onChange` で行う。`onChange` の値を state 経由で `design` に戻しても、エコーは検出されて再読み込みしない。外部から別のデザインを入れたときだけ `loadDesign`(undo 履歴はリセット)。1 秒に 5 回を超えて再読み込みが続くと、開発時に警告を出す。
+- **テンプレートの内容変更**: `templates` は作成時に 1 回だけ読む。作り直しの判定は id だけなので、同じ id のまま内容を変えても反映されない。新しい内容を出すには id を変えるか、再マウントする(React の `key` を変えるなど)。
+- **`media` / `sections`**: アダプタはホストのページ(React 側)で動き、iframe モードでもフレームへは postMessage の中継だけが渡る(§3.5 / §3.6)。描画ごとに新しいオブジェクトを渡しても作り直さず、呼び出しは常に最新のアダプタへ届く。
 - 詳細(props / ref メソッド / フック `useMailcraft`)は README の「React」を参照。サンプル: `examples/react`(`npm run build:examples`)。
 
 ### 2.3 iframe 分離
@@ -295,6 +298,7 @@ sequenceDiagram
 | 許可リスト | Frame → Host: `media:list` `media:upload` `media:delete` `media:update` `media:abort`、Host → Frame (evt): `media:progress` のみ。アダプタが無ければ `media:*` はエラー応答 |
 | 能力 | `init` で `{ delete, update }` を通知。無い操作はフレーム側に出さない(削除ボタンなし) |
 | 上限 | `query` 200 文字、`cursor` 2,048 文字、`limit` 1〜100、`id` 200 文字、`alt` 1,000 文字、`opId` は `[A-Za-z0-9_-]{1,64}`。1 ページ最大 200 件 |
+| 同時アップロード | ホスト側でアダプタの `upload` を同時に 4 件まで実行し、16 件まで待たせる。それを超える要求は `rate_limited` で断る(フレームを信用しない)。エディタ自身も 4 件ずつしか送らないので、通常の操作でこの上限に当たることはない |
 | ファイル | `File` は構造化複製で渡る(コピーは 1 回)。ホスト側で PNG / JPEG / GIF / WebP・`maxImageBytes` を再確認し、満たさなければアダプタを呼ばない |
 | 戻り値 | ホスト側 **とフレーム側の両方** で `sanitizeAsset` を通す(URL は `safeImgSrc` 相当、名前は制御 / bidi 文字を除去)。エラーは **コードだけ** が渡り、サーバーのメッセージは渡らない |
 | キャンセル | フレームの `AbortSignal` → `media:abort {opId}` → ホストの `AbortController.abort()`。`destroy()` でも進行中の操作を中断 |

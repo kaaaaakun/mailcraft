@@ -15,7 +15,7 @@
  *   exactly that one, so the double mount leaves one live editor and no leaked listeners.
  * - Props after mount: `locale` / `theme` / `appearance` / `layout` (SDK setters) and `statusBar` / `messages` /
  *   `maxImageBytes` / `updateDebounceMs` (`setOptions`) are applied in place; callbacks (`onChange`, `imageUploader`, ...)
- *   are read through refs (always the latest). Only `mode`, the iframe URLs / origin / attributes, and a live prop going
+ *   and the `media` / `sections` adapters are read through refs (always the latest). Only `mode`, the iframe URLs / origin / attributes, and a live prop going
  *   back to `undefined` (= default) recreate the editor; the current design is carried over (see RECREATE_KEYS).
  *   `design`: see `MailcraftReactOptions.design`.
  */
@@ -25,8 +25,19 @@ import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
   AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
-  MailcraftLayoutInput, MailcraftTheme, Messages, PreviewDevice, RenderOptions, ResolvedLayout,
+  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, Messages, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
+
+/**
+ * Saved-sections adapter as the React wrapper sees it (structurally the core's `SectionsAdapter`: `list`, `save`, optional
+ * `delete` / `rename`). Passed through to the SDK's `sections` option; a core without saved sections ignores it.
+ */
+export interface MailcraftReactSectionsAdapter {
+  list(params: { query?: string; signal?: AbortSignal }): Promise<{ items: unknown[] }>;
+  save(draft: { name: string; category?: string; rows: unknown[] }): Promise<unknown>;
+  delete?(id: string): Promise<void>;
+  rename?(id: string, patch: { name: string; category?: string }): Promise<unknown>;
+}
 
 /** Options of `useMailcraft` / props of `<MailcraftEditor>` (besides `style` / `className` / `minHeight`). */
 export interface MailcraftReactOptions {
@@ -53,9 +64,22 @@ export interface MailcraftReactOptions {
   imageUploader?: (file: File) => Promise<string>;
   /**
    * Templates for the gallery (`openTemplateGallery()`, "Start from a template" on an empty canvas), e.g. `starterTemplates`
-   * from `mailcraft/templates`. A change of the template ids recreates the editor (the design is carried over).
+   * from `mailcraft/templates`. A change of the template ids recreates the editor (the design is carried over). Templates
+   * are read when the editor is created: a template whose content changed but kept its id is **not** updated; give it a
+   * new id (or remount the component, e.g. with a React `key`) to apply new content.
    */
   templates?: readonly EditorTemplate[];
+  /**
+   * Media Library adapter (see `MediaAdapter`, README "Media Library"). A new object on every render is fine: calls always
+   * go to the latest adapter. Only adding / removing the adapter, or its optional `delete` / `update`, recreates the
+   * editor (the design is carried over). In `mode="iframe"` the adapter stays in this page (postMessage proxy).
+   */
+  media?: MediaAdapter;
+  /**
+   * Saved sections adapter (README "Saved sections"; needs a mailcraft core with saved sections, ignored otherwise).
+   * Same rules as `media`: always the latest adapter; adding / removing it or its optional `delete` / `rename` recreates.
+   */
+  sections?: MailcraftReactSectionsAdapter;
   /** `mode="iframe"` only (see `MailcraftIframeOptions`). */
   frameUrl?: string;
   scriptUrl?: string;
@@ -159,6 +183,27 @@ const isDev = () => {
   return p?.env?.NODE_ENV !== 'production';
 };
 const liveKeyOf = (o: MailcraftReactOptions) => json(LIVE_KEYS.map((k) => o[k]));
+/** Which adapter methods exist (part of the re-creation key: the editor shows only what the adapter can do). */
+const capsOf = (a: object | undefined, optional: readonly string[]) =>
+  (a ? optional.map((k) => typeof (a as Record<string, unknown>)[k] === 'function') : null);
+const MEDIA_OPTIONAL = ['delete', 'update'] as const;
+const SECTIONS_OPTIONAL = ['delete', 'rename'] as const;
+/**
+ * A stable adapter whose methods call the adapter currently in the props (`get()`), so a new adapter object on each
+ * render neither recreates the editor nor leaves it with a stale one. Optional methods exist if they did at creation.
+ */
+function latestAdapter<T extends object>(get: () => T | undefined, required: readonly string[], optional: readonly string[], at: T): T {
+  const out: Record<string, unknown> = {};
+  const call = (k: string) => (...args: unknown[]) => {
+    const cur = (get() ?? at) as Record<string, unknown>;
+    const fn = cur[k];
+    if (typeof fn !== 'function') return Promise.reject(Object.assign(new Error(`mailcraft/react: the adapter has no ${k}()`), { code: 'failed' }));
+    return (fn as (...a: unknown[]) => unknown).apply(cur, args);
+  };
+  for (const k of required) out[k] = call(k);
+  for (const k of optional) if (typeof (at as Record<string, unknown>)[k] === 'function') out[k] = call(k);
+  return out as T;
+}
 const destroyedError = () => new MailcraftError('destroyed', 'mailcraft/react: the editor is unmounted');
 
 /** Hook form of `<MailcraftEditor>`: you render the container yourself. */
@@ -187,7 +232,8 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
 
   // A change of these recreates the editor (design carried over).
   const iframe = options.mode === 'iframe';
-  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, rev]);
+  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null,
+    capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL), rev]);
 
   const current = useCallback((): Promise<MailcraftInstance> => {
     const i = instRef.current;
@@ -255,6 +301,8 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates,
         // Always the latest prop; the SDK default (data URL) when none is given.
         imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
+        media: o.media ? latestAdapter(() => opts.current.media, ['list', 'upload'], MEDIA_OPTIONAL, o.media) : undefined,
+        sections: o.sections ? latestAdapter(() => opts.current.sections, ['list', 'save'], SECTIONS_OPTIONAL, o.sections) : undefined,
       };
       const init = (o.mode === 'iframe'
         ? { ...base, container: el, isolation: 'iframe', frameUrl: o.frameUrl, scriptUrl: o.scriptUrl, styleUrl: o.styleUrl, frameOrigin: o.frameOrigin, timeoutMs: o.timeoutMs, readyTimeoutMs: o.readyTimeoutMs, iframeAttributes: o.iframeAttributes }

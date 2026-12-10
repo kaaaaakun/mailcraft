@@ -5,7 +5,7 @@
 .mc-sc-head h2{margin:0;font-size:15px;font-weight:600}
 .mc-sc-close{border:0;background:transparent;color:var(--mc-muted);font-size:20px;line-height:1;cursor:pointer;padding:2px 8px;border-radius:6px}
 .mc-sc-close:hover{color:var(--mc-text);background:var(--mc-hover)}
-.mc-sc-close:focus-visible{outline:2px solid var(--mc-focus-ring,var(--mc-accent));outline-offset:1px}
+.mc-sc-close:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
 .mc-sc-body{overflow:auto;overscroll-behavior:contain;min-height:0;padding:8px 16px 4px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 24px}
 .mc-sc-group h3{margin:10px 0 6px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mc-muted)}
 .mc-sc-group dl{margin:0;display:grid;grid-template-columns:minmax(130px,1fr) minmax(0,max-content);gap:6px 12px;align-items:center}

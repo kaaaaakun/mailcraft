@@ -12,7 +12,7 @@
 .mc-root[data-sheet=peek] .mc-panel .mc-panel-scroll{overflow:hidden}
 .mc-root[data-sheet] .mc-sheet-handle{display:flex;align-items:center;justify-content:center;flex:none;width:100%;height:24px;margin:0;padding:0;border:0;background:transparent;cursor:grab;touch-action:none;border-radius:16px 16px 0 0}
 .mc-root[data-sheet] .mc-sheet-handle:active{cursor:grabbing}
-.mc-root[data-sheet] .mc-sheet-handle:focus-visible{outline:2px solid var(--mc-accent);outline-offset:-3px}
+.mc-root[data-sheet] .mc-sheet-handle:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:-3px}
 .mc-sheet-grip{width:40px;height:5px;border-radius:3px;background:color-mix(in srgb,var(--mc-text) 28%,transparent)}
 .mc-root[data-sheet] .mc-panel .mc-panel-inner{padding-top:4px}
 @media (prefers-reduced-motion:reduce){.mc-root[data-sheet] .mc-panel{transition:none}}
