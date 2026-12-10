@@ -8,6 +8,7 @@ import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
 import type { SelectImageHook } from '../editor/select-image.js';
 import type { AutosaveOptions, RevisionsAdapter, SaveState } from '../editor/revisions.js';
+import type { SendTestOptions } from '../editor/send-test.js';
 import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
 import type { BlockRegistry } from '../core/blocks/custom-types.js';
@@ -106,6 +107,12 @@ export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
    * (iframe mode: `revisions:*` requests, designs re-sanitized on both sides). Without it the feature is hidden.
    */
   revisions?: RevisionsAdapter;
+  /**
+   * "Send test" (see `SendTestOptions`): a toolbar button and `openSendTest()` open a dialog; `send` gets the rendered
+   * email and the recipients. Runs in the host page; with `isolation: 'iframe'` the frame reaches it over allow-listed
+   * `sendTest:*` requests, and recipients / allowed domains / sizes are checked again on the host.
+   */
+  sendTest?: SendTestOptions;
 }
 
 export interface MailcraftInlineOptions extends MailcraftInitOptionsBase {
@@ -208,6 +215,11 @@ export interface MailcraftEventMap {
   'history:changed': { history: EditorHistory };
   /** The autosave state changed (`autosave` option): idle / pending / saving / saved / error, and when it last saved. */
   'save:status': SaveState;
+  /**
+   * A test email went out (`sendTest.send` resolved): recipients, subject, whether merge tags were replaced by samples, and
+   * the idempotency key. Fired in the host page, once per sent email (a duplicate request dropped by the host does not fire).
+   */
+  'test:sent': { to: string[]; subject: string; sampleData: boolean; idempotencyKey: string };
   /** A transport / callback error that could not be returned to a caller (iframe mode). */
   error: { message: string };
 }
@@ -266,6 +278,8 @@ export interface MailcraftInstance {
   openRevisions(): Promise<void>;
   /** Save now through `autosave.save` (reason `'manual'`), e.g. on the host's own Save button. Resolves when done. */
   saveNow(): Promise<void>;
+  /** Open the "Send test" dialog (needs the `sendTest` option; otherwise nothing happens). */
+  openSendTest(): Promise<void>;
 
   /** Read-only rendering of the current HTML in an overlay over the editor (sandboxed iframe, no scripts). */
   showPreview(device?: PreviewDevice | { device?: PreviewDevice }): Promise<void>;
