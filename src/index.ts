@@ -36,6 +36,8 @@ export type { EditorAuditOptions } from './editor/checks.js';
 /** Media Library (image storage adapter, roadmap 5-1). */
 export { createMemoryMediaAdapter, MediaError, MEDIA_ERROR_CODES, sanitizeAsset } from './editor/media.js';
 export type { MediaAdapter, MediaAsset, MediaListParams, MediaListResult, MediaUploadOptions, MediaErrorCode, MemoryMediaOptions } from './editor/media.js';
+export { createMemorySectionsAdapter, SectionError, SECTION_ERROR_CODES, SECTION_LIMITS, sanitizeSection, cloneSectionRows } from './editor/sections.js';
+export type { SectionsAdapter, SavedSection, SectionDraft, SectionsListParams, SectionsListResult, SectionErrorCode, MemorySectionsOptions } from './editor/sections.js';
 export { createHttpMediaAdapter, MEDIA_PROTOCOL } from './editor/media-http.js';
 export type { HttpMediaOptions } from './editor/media-http.js';
 export { sanitizeSelection } from './editor/select-image.js';

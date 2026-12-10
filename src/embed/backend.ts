@@ -12,6 +12,7 @@ import type { Design } from '../core/types.js';
 import type { MailcraftLayoutInput } from '../editor/layout.js';
 import type { EditorTemplate, LocalizedString } from '../editor/gallery.js';
 import type { MediaAdapter } from '../editor/media.js';
+import type { SectionsAdapter } from '../editor/sections.js';
 import type { SelectImageHook } from '../editor/select-image.js';
 import { debounce } from './emitter.js';
 import { assertDesignInput } from './errors.js';
@@ -32,6 +33,8 @@ export interface BackendHooks {
   uploadImage(file: File): Promise<string>;
   /** Media Library adapter (the host's own in inline mode, a postMessage proxy in the frame). */
   media?: MediaAdapter;
+  /** Saved-sections adapter (the host's own in inline mode, a postMessage proxy in the frame). */
+  sections?: SectionsAdapter;
   /** Image picker (the host's own inline, a postMessage proxy in the frame). */
   onSelectImage?: SelectImageHook;
 }
@@ -154,6 +157,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
     ...(hooks.media ? { media: hooks.media } : {}),
+    ...(hooks.sections ? { sections: hooks.sections } : {}),
     ...(hooks.onSelectImage ? { onSelectImage: hooks.onSelectImage } : {}),
     onChange: (design) => { if (!loading) updated.call(design); },
     onLayoutChange: (layout) => hooks.emit('layout:changed', { layout }),

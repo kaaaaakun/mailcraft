@@ -339,6 +339,45 @@ sequenceDiagram
 
 ---
 
+### 3.6 保存セクション(`sections`)
+
+```js
+const editor = mailcraft.init({
+  id: 'editor-container',
+  isolation: 'iframe', frameUrl: 'https://editor.example.com/frame.html',
+  sections: {
+    list: ({ query, signal }) => myApi.listSections({ query }, signal), // { items: [{ id, name, category?, rows }] }
+    save: ({ name, category, rows }) => myApi.createSection({ name, category, rows }), // SavedSection
+    rename: (id, { name, category }) => myApi.renameSection(id, { name, category }), // 任意
+    delete: (id) => myApi.deleteSection(id), // 任意
+  },
+});
+```
+
+- 型・エラーコード・上限は README「Saved sections」。アダプタが無ければ「セクションとして保存」「マイセクション」は出ません。
+- React(`mailcraft/react`)では `sections` プロパティで渡します。一覧は「マイセクション」を開くたび(Rows タブ・インサーター)に取り直すので、別のアダプタ(ワークスペースの切り替えなど)に替えるとその内容が出ます。
+- メディアと同じく **アダプタは常にホストのページで動きます**。iframe モードではフレームが `sections:*` で頼みます。
+
+```mermaid
+sequenceDiagram
+    participant F as Frame (エディタ + createSectionsProxy)
+    participant H as Host (createSectionsHost + あなたのアダプタ)
+    H->>F: req init { options, sections: { delete, rename } }
+    F->>H: req sections:list { opId, query }
+    H-->>F: res { items } (sanitizeSectionList 済み)
+    F->>H: req sections:save { name, category, rows }
+    Note over H: sanitizeDraft: 行を検証・テキスト / HTML を無害化・上限を再確認
+    H-->>F: res { section } または { error: code }
+    F->>H: req sections:abort { opId } (一覧の中断)
+```
+
+| 項目 | 約束 |
+| --- | --- |
+| 許可リスト | Frame → Host: `sections:list` `sections:save` `sections:rename` `sections:delete` `sections:abort`。アダプタが無ければエラー応答 |
+| 能力 | `init` で `{ delete, rename }` を通知。無い操作はフレーム側に出さない |
+| 上限 | 200 件、1 セクション 20 行・JSON 2 MB、名前 120 文字、カテゴリ 60 文字、`query` 200 文字、`id` 200 文字、`opId` は `[A-Za-z0-9_-]{1,64}` |
+| 戻り値・保存内容 | ホスト側 **とフレーム側の両方** で検証・無害化(フレームが乗っ取られても、ホストのアダプタには検証済みの行しか届かない)。エラーは **コードだけ** |
+
 ## 4. postMessage プロトコル(iframe モード)
 
 ### 4.1 シーケンス

@@ -25,19 +25,11 @@ import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
   AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
-  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, Messages, SelectImageHook, PreviewDevice, RenderOptions, ResolvedLayout,
+  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, Messages, SectionsAdapter, SelectImageHook, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
 
-/**
- * Saved-sections adapter as the React wrapper sees it (structurally the core's `SectionsAdapter`: `list`, `save`, optional
- * `delete` / `rename`). Passed through to the SDK's `sections` option; a core without saved sections ignores it.
- */
-export interface MailcraftReactSectionsAdapter {
-  list(params: { query?: string; signal?: AbortSignal }): Promise<{ items: unknown[] }>;
-  save(draft: { name: string; category?: string; rows: unknown[] }): Promise<unknown>;
-  delete?(id: string): Promise<void>;
-  rename?(id: string, patch: { name: string; category?: string }): Promise<unknown>;
-}
+/** Saved-sections adapter of the `sections` prop: the core's `SectionsAdapter` (kept as an alias for compatibility). */
+export type MailcraftReactSectionsAdapter = SectionsAdapter;
 
 /** Options of `useMailcraft` / props of `<MailcraftEditor>` (besides `style` / `className` / `minHeight`). */
 export interface MailcraftReactOptions {
@@ -81,7 +73,7 @@ export interface MailcraftReactOptions {
    */
   onSelectImage?: SelectImageHook;
   /**
-   * Saved sections adapter (README "Saved sections"; needs a mailcraft core with saved sections, ignored otherwise).
+   * Saved sections adapter (README "Saved sections").
    * Same rules as `media`: always the latest adapter; adding / removing it or its optional `delete` / `rename` recreates.
    */
   sections?: MailcraftReactSectionsAdapter;
@@ -200,6 +192,7 @@ const SECTIONS_OPTIONAL = ['delete', 'rename'] as const;
 function latestAdapter<T extends object>(get: () => T | undefined, required: readonly string[], optional: readonly string[], at: T): T {
   const out: Record<string, unknown> = {};
   const call = (k: string) => (...args: unknown[]) => {
+    // `at` (the adapter at creation) only between a render without the prop and the re-creation that render triggers
     const cur = (get() ?? at) as Record<string, unknown>;
     const fn = cur[k];
     if (typeof fn !== 'function') return Promise.reject(Object.assign(new Error(`mailcraft/react: the adapter has no ${k}()`), { code: 'failed' }));
