@@ -60,6 +60,15 @@ export function createSections(ctx: EditorCtx, deps: {
   let items: SavedSection[] = [];
   let status: 'idle' | 'loading' | 'error' | 'ready' = 'idle';
   let listAbort: AbortController | null = null;
+  /**
+   * Bumped by every load and every successful save / rename / delete: a list answer whose generation is no longer the
+   * current one is dropped, so a slow refresh never brings back a deleted section or hides a just-saved one.
+   */
+  let gen = 0;
+  const mutated = () => { gen++; listAbort?.abort(); listAbort = null; };
+  /** Fingerprint of each item's rows, computed once per item (thumbnail cache key). */
+  const prints = new WeakMap<SavedSection, string>();
+  const printOf = (s: SavedSection) => { let v = prints.get(s); if (v === undefined) { v = hash(JSON.stringify(s.rows)); prints.set(s, v); } return v; };
   let palMsg: { text: string; alert: boolean } | null = null;
   let confirmId: string | null = null;
   let renameId: string | null = null;
@@ -82,15 +91,16 @@ export function createSections(ctx: EditorCtx, deps: {
     listAbort?.abort();
     const ac = new AbortController();
     listAbort = ac;
+    const my = ++gen;
     quiet = quiet && status === 'ready';
     if (!quiet) { status = 'loading'; deps.onChange(); }
     try {
       const r = sanitizeSectionList(await a.list({ query: '', signal: ac.signal }));
-      if (ac.signal.aborted) return;
+      if (ac.signal.aborted || my !== gen) return;
       items = r.items;
       status = 'ready';
     } catch {
-      if (ac.signal.aborted || quiet) return;
+      if (ac.signal.aborted || my !== gen || quiet) return;
       status = 'error';
     } finally { if (listAbort === ac) listAbort = null; }
     deps.onChange();
@@ -101,7 +111,7 @@ export function createSections(ctx: EditorCtx, deps: {
     const s = byId(id);
     if (!s) return null;
     // the thumbnail depends on the rows and on the email's body settings (width, colors, dark, font): key on both
-    const key = `${id}\u0000${hash(JSON.stringify(s.rows))}\u0000${hash(JSON.stringify(store.design.body))}`;
+    const key = `${id}\u0000${printOf(s)}\u0000${hash(JSON.stringify(store.design.body))}`;
     if (docs.has(key)) { const v = docs.get(key)!; docs.delete(key); docs.set(key, v); return v; }
     let doc: string | null = null;
     try {
@@ -212,6 +222,7 @@ export function createSections(ctx: EditorCtx, deps: {
           const got = r ? sanitizeSection(r) : null;
           const upd = got && got.id === s.id ? got : { ...s, name: got?.name ?? n, category: got ? got.category : cleanSectionText(cat.value, SECTION_LIMITS.category) || undefined };
           if (!upd.category) delete upd.category;
+          mutated();
           items = items.map((x) => (x.id === s.id ? upd : x));
           renameId = null;
           palMsg = null;
@@ -230,6 +241,7 @@ export function createSections(ctx: EditorCtx, deps: {
   async function remove(s: SavedSection, a: SectionsAdapter) {
     try {
       await a.delete!(s.id);
+      mutated();
       items = items.filter((x) => x.id !== s.id);
       for (const k of [...docs.keys()]) if (k.startsWith(`${s.id}\u0000`)) docs.delete(k);
       confirmId = null;
@@ -320,6 +332,7 @@ export function createSections(ctx: EditorCtx, deps: {
       try {
         const saved = sanitizeSection(await a!.save(draft));
         if (!saved) throw new SectionError('failed');
+        mutated();
         items = [saved, ...items.filter((x) => x.id !== saved.id)];
         status = 'ready';
         saving = false;
