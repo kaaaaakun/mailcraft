@@ -26,6 +26,7 @@ export async function startMockMediaServer() {
   const m = {
     origin: '', baseUrl: '', requests: [], assets: [], token: null, uploadMethod: 'POST', maxBytes: 1_000_000,
     failNext(path, status, body, contentType = 'application/json') { fails.set(path, { status, body, contentType }); },
+    busyNext(path, times = 1, retryAfter = '0') { fails.set(path, { status: 503, body: { error: { code: 'rate_limited', message: 'busy' } }, contentType: 'application/json', retryAfter, times }); },
     redirectNext(path, location, status = 307) { fails.set(path, { status, body: '', contentType: 'text/plain', location }); },
     close: () => new Promise((r) => server.close(() => r())),
   };
@@ -50,8 +51,8 @@ export async function startMockMediaServer() {
     m.requests.push({ method: req.method ?? '', path: path + url.search, headers: req.headers, body: path.startsWith('/storage/') ? undefined : raw.toString('utf8') });
     const f = fails.get(path);
     if (f) {
-      fails.delete(path);
-      res.writeHead(f.status, { 'Content-Type': f.contentType, ...(f.location ? { Location: f.location } : {}) });
+      if (!f.times || --f.times <= 0) fails.delete(path);
+      res.writeHead(f.status, { 'Content-Type': f.contentType, ...(f.location ? { Location: f.location } : {}), ...(f.retryAfter ? { 'Retry-After': f.retryAfter } : {}) });
       res.end(typeof f.body === 'string' ? f.body : JSON.stringify(f.body));
       return;
     }

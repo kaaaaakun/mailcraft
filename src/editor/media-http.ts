@@ -98,7 +98,21 @@ export function createHttpMediaAdapter(opts: HttpMediaOptions): MediaAdapter {
     return url.href;
   }
 
-  async function api<T>(path: string, init: { method: string; body?: unknown; signal?: AbortSignal }, retried = false): Promise<T | null> {
+  /** Wait `ms`, or reject with `aborted` as soon as the signal aborts. */
+  function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(new MediaError('aborted')); return; }
+      const onAbort = () => { clearTimeout(timer); reject(new MediaError('aborted')); };
+      const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  /**
+   * `busyRetries`: a 503 (the server is at its concurrency cap) is retried that many times, after its `Retry-After`
+   * (seconds, at most 5; 1 when absent) plus up to 250 ms of jitter. Only for idempotent calls (`complete` is).
+   */
+  async function api<T>(path: string, init: { method: string; body?: unknown; signal?: AbortSignal; busyRetries?: number }, retried = false): Promise<T | null> {
     const headers: Record<string, string> = { Accept: 'application/json', ...(typeof opts.headers === 'function' ? await opts.headers() : opts.headers ?? {}) };
     if (init.body !== undefined) headers['Content-Type'] = 'application/json'; // GET / DELETE stay simple requests (no preflight for this)
     let res: Response;
@@ -115,6 +129,14 @@ export function createHttpMediaAdapter(opts: HttpMediaOptions): MediaAdapter {
       try { await opts.onUnauthorized(); } catch { throw new MediaError('unauthorized'); }
       if (init.signal?.aborted) throw new MediaError('aborted');
       return api<T>(path, init, true);
+    }
+    if (res.status === 503 && (init.busyRetries ?? 0) > 0) {
+      const raw = res.headers.get('retry-after')?.trim();
+      const after = raw ? Number(raw) : NaN; // absent / empty: the documented 1 s (Number(null) would be 0)
+      const wait = (Number.isFinite(after) && after >= 0 ? Math.min(after, 5) : 1) * 1000 + Math.random() * 250;
+      await res.body?.cancel().catch(() => undefined);
+      await pause(wait, init.signal);
+      return api<T>(path, { ...init, busyRetries: (init.busyRetries ?? 0) - 1 }, retried);
     }
     if (!res.ok) throw new MediaError(await apiError(res));
     if (res.status === 204) return null;
@@ -188,7 +210,8 @@ export function createHttpMediaAdapter(opts: HttpMediaOptions): MediaAdapter {
     async upload(file, { onProgress, signal } = {}): Promise<MediaAsset> {
       const pre = parsePresign(await api('/presign', { method: 'POST', body: { name: file.name, contentType: file.type, size: file.size }, signal }));
       await sendToStorage(pre, file, onProgress, signal);
-      const asset = sanitizeAsset(await api('/complete', { method: 'POST', body: { id: pre.id, token: pre.token }, signal }));
+      // complete is idempotent (a retry answers the same asset): retry it when the server is busy
+      const asset = sanitizeAsset(await api('/complete', { method: 'POST', body: { id: pre.id, token: pre.token }, signal, busyRetries: 3 }));
       if (!asset) throw new MediaError('failed');
       return asset;
     },
