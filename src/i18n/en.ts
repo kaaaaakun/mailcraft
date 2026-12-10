@@ -375,6 +375,16 @@ export const en = {
   cbMissingPanel: 'This block ({type}) comes from a plugin that is not loaded here. Its content is kept unchanged and is left out of the export until the plugin is added.',
   cbCustom: 'Custom block',
   // --- end custom blocks (Phase 3) ---
+  // --- merge tags (6-1) ---
+  mtInsert: 'Insert merge tag',
+  mtSearch: 'Search merge tags',
+  mtList: 'Merge tags',
+  mtNone: 'No matching merge tags',
+  mtChip: 'Merge tag: {name}',
+  mtSamples: 'Sample values',
+  mtSamplesTitle: 'Show merge tags with their sample values',
+  mtInserted: '{name} inserted',
+  // --- end merge tags (6-1) ---
   // --- template gallery (4-4) ---
   glTitle: 'Templates',
   glOpen: 'Start from a template',

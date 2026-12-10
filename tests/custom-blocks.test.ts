@@ -230,6 +230,30 @@ describe('custom blocks: island content is sanitized (review attacks)', () => {
     }
     err.mockRestore();
   });
+  // re-review m1': `<table/>` is an open tag in HTML (the sanitizer keeps it open and closes it later), so it must count
+  it('self-closing non-void tags count as open (<table/>, <div/>); voids and namespaced VML self-close', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const depth = (h: string) => { const d = new DOMParser().parseFromString(h, 'text/html'); let n = 0; for (const el of d.body.querySelectorAll('*')) { let k = 0; for (let p: Element | null = el; p; p = p.parentElement) k++; n = Math.max(n, k); } return n; };
+    const base = depth(renderHtml(withBlock({ type: 'evil/none', attrs: {} } as never)));
+    for (const trusted of [false, true]) {
+      for (const r of [
+        (_a: Record<string, string>, c: C) => c.mso(c.html`<table/>`),
+        (_a: Record<string, string>, c: C) => c.html`${c.notMso(c.html`<div/><p>open</p>`)}`,
+      ]) {
+        err.mockClear();
+        const html = renderHtml(design(), { blocks: reg(r, trusted) });
+        expect(err).toHaveBeenCalled();
+        expect(html).not.toContain('<table/>');
+        expect(html).not.toContain('open');
+        expect(depth(html)).toBe(base);
+      }
+    }
+    err.mockClear();
+    const ok = renderHtml(design(), { blocks: reg((_a, c) => c.html`${c.mso(c.html`<v:rect fillcolor="#fff"/><br/><img src="https://x.test/a.png" alt=""/>`)}<p>fine</p>`, true) });
+    expect(err).not.toHaveBeenCalled();
+    expect(ok).toContain('<p>fine</p>');
+    err.mockRestore();
+  });
   it('a ghost table split over two mso() calls (open ... close) is fine', () => {
     const blocks = reg((_a, c) => c.html`${c.mso(c.html`<table role="presentation"><tr><td width="300">`)}<p>col</p>${c.mso(c.html`</td></tr></table>`)}`);
     const html = renderHtml(design(), { blocks });

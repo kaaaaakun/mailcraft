@@ -120,7 +120,7 @@ export function inboxInfo(design: Design, html: string): { subject: string; preh
 
 // ---------- the dialog ----------
 
-interface PreviewPrefs { device: PreviewDeviceId; landscape: boolean; dark: boolean; wrap: number }
+interface PreviewPrefs { device: PreviewDeviceId; landscape: boolean; dark: boolean; wrap: number; samples: boolean }
 const STORE_KEY = 'mailcraft:preview';
 function loadPrefs(): Partial<PreviewPrefs> {
   try {
@@ -131,6 +131,7 @@ function loadPrefs(): Partial<PreviewPrefs> {
       landscape: typeof v.landscape === 'boolean' ? v.landscape : undefined,
       dark: typeof v.dark === 'boolean' ? v.dark : undefined,
       wrap: (PLAIN_TEXT_WIDTHS as readonly unknown[]).includes(v.wrap) ? (v.wrap as number) : undefined,
+      samples: typeof v.samples === 'boolean' ? v.samples : undefined,
     };
   } catch { return {}; } // storage blocked (sandboxed / privacy mode): remember for this editor only
 }
@@ -146,6 +147,7 @@ const SVG: Record<string, string> = {
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
   warn: '<path d="M12 4 3 19.5h18zM12 10v4.5M12 17v.2"/>',
+  braces: '<path d="M8 4.5H7a2 2 0 0 0-2 2V10a2 2 0 0 1-2 2 2 2 0 0 1 2 2v3.5a2 2 0 0 0 2 2h1M16 4.5h1a2 2 0 0 1 2 2V10a2 2 0 0 0 2 2 2 2 0 0 0-2 2v3.5a2 2 0 0 1-2 2h-1"/>',
 };
 function ico(name: keyof typeof SVG, size = 17): HTMLElement {
   const s = document.createElement('span');
@@ -165,6 +167,8 @@ export interface PreviewDeps {
   plainText?: (design: Design, opts: { width: number }) => string;
   /** The Checks tab (checks.ts). Without it the tab is not shown. */
   checks?: { renderList(onPick: () => void): HTMLElement; counts(): { error: number; warning: number; info: number } };
+  /** Merge tag sample values (merge-tags.ts). When it returns helpers, the HTML tab offers a "Sample values" toggle. */
+  samples?: () => { html(s: string): string; text(s: string): string } | null;
 }
 
 /**
@@ -180,6 +184,7 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
     landscape: saved.landscape ?? false,
     dark: saved.dark ?? false,
     wrap: saved.wrap ?? 78,
+    samples: saved.samples ?? true,
   };
   let tab: PreviewTab = 'html';
   const hasTab = (k: PreviewTab) => k === 'html' || (k === 'text' ? !!deps.plainText : !!deps.checks);
@@ -202,6 +207,11 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
     const bytes = htmlBytes(html);
     const level = sizeLevel(bytes);
     const info = inboxInfo(store.design, html);
+    // merge tags shown with their sample values (the export, its size and the other tabs keep the tags)
+    const samples = deps.samples?.() ?? null;
+    const useSamples = !!samples && prefs.samples;
+    const shownHtml = useSamples ? samples!.html(html) : html;
+    if (useSamples) { info.preheader = samples!.text(info.preheader); if (info.subject) info.subject = samples!.text(info.subject); }
     const dark = prefs.dark;
     const darkMode = hasDarkStyles(html) ? 'media' : 'invert';
     const size = deviceSize();
@@ -220,6 +230,10 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
       type: 'button', class: 'mc-pv-btn mc-pv-dark', 'data-action': 'dark', 'aria-pressed': String(dark),
       title: `${t('pvDark')} (${t('pvDarkBadge')})`, 'on:click': () => update({ dark: !prefs.dark }, '[data-action="dark"]'),
     }, ico('moon'), h('span', { class: 'mc-pv-btn-label' }, t('pvDark')), h('span', { class: 'mc-pv-sim' }, t('pvDarkBadge')));
+    const samplesBtn = samples ? h('button', {
+      type: 'button', class: 'mc-pv-btn mc-pv-samples', 'data-action': 'samples', 'aria-pressed': String(prefs.samples), title: t('mtSamplesTitle'),
+      'on:click': () => update({ samples: !prefs.samples }, '[data-action="samples"]'),
+    }, ico('braces'), h('span', { class: 'mc-pv-btn-label' }, t('mtSamples'))) : null;
     const sizeTip = t(level === 'over' ? 'pvSizeOver' : level === 'near' ? 'pvSizeNear' : 'pvSizeOk');
     const sizeEl = h('span', { class: `mc-pv-size mc-pv-size-${level}`, 'data-level': level, 'data-bytes': String(bytes), title: sizeTip },
       level === 'ok' ? null : ico('warn', 14),
@@ -260,6 +274,7 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
         tab === 'html' ? h('div', { class: 'mc-pv-seg', role: 'group', 'aria-label': t('pvDevice') }, devBtn('desktop'), devBtn('tablet'), devBtn('mobile')) : null,
         tab === 'html' ? rotate : null,
         tab === 'html' ? darkBtn : null,
+        tab === 'html' ? samplesBtn : null,
         sizeEl,
         close));
 
@@ -281,7 +296,7 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
         // presets get their exact width (the email's @media rules see it); desktop fills the pane (CSS), at least size.width
         style: `${size.height ? `width:${size.width}px;height:${size.height}px;` : ''}${dark ? 'color-scheme:dark;' : ''}`,
       });
-      frame.srcdoc = buildPreviewDoc(html, { dark });
+      frame.srcdoc = buildPreviewDoc(shownHtml, { dark });
       const inbox = h('div', { class: 'mc-pv-inbox', 'aria-label': t('pvInbox'), role: 'group', style: size.height ? `width:${size.width}px` : null },
         h('span', { class: 'mc-pv-avatar', 'aria-hidden': 'true' }),
         h('div', { class: 'mc-pv-inbox-text' },

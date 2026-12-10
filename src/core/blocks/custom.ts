@@ -330,7 +330,9 @@ function tagsBalanced(h: string): boolean {
   const st: string[] = [];
   for (const m of h.matchAll(TAG_RE)) {
     const name = m[2].toLowerCase();
-    if (m[3] || VOIDS.has(name)) continue;
+    // `<table/>` is an open tag in HTML (the sanitizer keeps it open and closes it later, outside the condition); only
+    // void elements and namespaced (VML / Office) names really self-close
+    if (VOIDS.has(name) || (m[3] && name.includes(':'))) continue;
     if (!m[1]) st.push(name);
     else if (st.pop() !== name) return false;
   }
