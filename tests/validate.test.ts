@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createBlock, createDesign, createRow } from '../src/core/defaults';
 import { createSampleDesign } from '../src/templates/sample';
 import { renderHtml } from '../src/core/render';
@@ -8,6 +8,9 @@ import { starterTemplates } from '../src/templates';
 import { ALL_HOSTILE } from './helpers/hostile';
 import forAiMd from '../docs/for-ai.md?raw';
 import llmsTxt from '../llms.txt?raw';
+import { destroyLiveEditors } from './setup/editor-registry';
+
+afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
 
 // ---- a minimal JSON Schema validator (just the keywords our schema uses) ------------------------------------
 

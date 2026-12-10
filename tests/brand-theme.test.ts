@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEditor, darkTheme, defaultTheme, deriveTheme, checkContrast, mergeThemeInput, type MailcraftTheme, type ResolvedTheme } from '../src';
 import { contrastRatio, parseColor } from '../src/editor/color';
+import { destroyLiveEditors } from './setup/editor-registry';
+
+afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
 
 const BRANDS: Array<[string, string, string]> = [
   ['#4f46e5', '#0ea5e9', '#475467'], // indigo
