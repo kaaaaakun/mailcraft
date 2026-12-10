@@ -46,7 +46,7 @@ async function fresh(q = '', vp = { width: 1400, height: 1000 }, locale = 'en-US
   const errors = [];
   p.on('pageerror', (e) => errors.push(String(e)));
   await p.addInitScript((d) => { try { if (!sessionStorage.getItem('__kept')) localStorage.setItem('mailcraft-demo-design', JSON.stringify(d)); sessionStorage.setItem('__kept', '1'); } catch { /* sandboxed preview frame */ } }, DESIGN);
-  await p.goto(BASE + q);
+  await p.goto(BASE + (q ? q + '&' : '?') + 'autosave=0'); // (#92: the demo autosaves on its own schedule; the checks read the stored design)
   await p.waitForSelector('.mc-root');
   await tick(p, 250);
   return { p, ctx, errors };
