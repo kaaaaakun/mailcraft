@@ -52,5 +52,5 @@ export interface EditorCtx {
   /** Current UI dictionary (replaced by `setLocale`). */
   i18n: I18n;
   /** Translate with the current dictionary. */
-  t(k: MessageKey, p?: Record<string, string | number>): string;
+  t: (k: MessageKey, p?: Record<string, string | number>) => string; // (a property: modules destructure / alias it)
 }
