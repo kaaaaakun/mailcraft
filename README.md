@@ -994,6 +994,21 @@ editor.setMergeTags(otherList); // e.g. after switching audiences or languages
 
 ## Email client compatibility
 
+**Render matrix.** Every starter template and pattern, plus fixtures that use every block, column layout, merge-tag
+syntax and some hostile input, is exported and checked by `scripts/email-lint.mjs`. The linter has no dependencies.
+
+- **Outlook view and normal view:** each is read separately. Tags and conditional comments must balance, and every VML
+  button must match its HTML button.
+- **CSS:** caniemail-style rules.
+- **Images and links:** image attributes and link schemes are checked.
+- **Size limits:** Gmail's 102 KB clip and the 16 KB `<style>` block limit.
+- **Dark mode:** the meta tag and the dark-mode classes.
+
+The findings are compared with an exact known-issues list in `tests/render-matrix.test.ts`, so a new finding fails the
+tests. `examples/render-matrix.html` shows every case at 600 / 320 px in light and dark next to its findings. The CLI is
+`node scripts/email-lint.mjs email.html`, which prints JSON Lines and exits 1 on errors. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 The exported HTML follows the usual "bulletproof" email patterns:
 
 - Table-based layout (`role="presentation"`), inline styles, a small `<style>` block with resets and an `@media` rule.
