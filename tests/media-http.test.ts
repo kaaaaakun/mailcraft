@@ -225,6 +225,41 @@ describe('createHttpMediaAdapter: errors', () => {
   });
 });
 
+describe('createHttpMediaAdapter: a busy server (503 on complete, #86 review m8)', () => {
+  it('complete is retried after Retry-After (3 times at most); presign / list are not', async () => {
+    const a = createHttpMediaAdapter({ baseUrl: m.baseUrl });
+    m.busyNext('/api/media/complete', 2, '0');
+    const asset = await a.upload(imageFile('a.png'), {});
+    expect(asset.name).toBe('a.png');
+    expect(m.requests.filter((r) => r.path === '/api/media/complete').length).toBe(3);
+    expect(m.assets.length).toBe(1);
+    // still busy after 3 retries: the error the user sees is "try again shortly"
+    m.busyNext('/api/media/complete', 4, '0');
+    expect(await codeOf(a.upload(imageFile('b.png'), {}))).toBe('rate_limited');
+    m.busyNext('/api/media/presign', 1, '0');
+    expect(await codeOf(a.upload(imageFile('c.png'), {}))).toBe('rate_limited');
+    m.busyNext('/api/media/', 1, '0');
+    expect(await codeOf(a.list({}))).toBe('rate_limited');
+  });
+  it('waits for Retry-After (capped at 5 s, with jitter) and stops waiting when aborted', async () => {
+    const a = createHttpMediaAdapter({ baseUrl: m.baseUrl });
+    m.busyNext('/api/media/complete', 1, '1');
+    const t0 = Date.now();
+    await a.upload(imageFile('a.png'), {});
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(1000);
+    expect(took).toBeLessThan(2500);
+    m.busyNext('/api/media/complete', 1, '3600');
+    const ac = new AbortController();
+    const p = a.upload(imageFile('b.png'), { signal: ac.signal });
+    await new Promise((r) => setTimeout(r, 150));
+    const t1 = Date.now();
+    ac.abort();
+    expect(await codeOf(p)).toBe('aborted');
+    expect(Date.now() - t1).toBeLessThan(500);
+  });
+});
+
 describe('createHttpMediaAdapter: auth', () => {
   it('headers are evaluated for every request; 401 → onUnauthorized → one retry with the new header', async () => {
     m.token = 'new';

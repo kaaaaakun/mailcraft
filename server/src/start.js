@@ -25,7 +25,7 @@ export async function startServer(cfg, opts = {}) {
   const audit = (e) => log(JSON.stringify({ ts: new Date().toISOString(), ...e }));
   const s3 = createS3(cfg.s3);
   const store = createMediaStore({ s3, secret: cfg.secret, publicBaseUrl: cfg.publicBaseUrl, maxBytes: cfg.maxBytes, types: cfg.types, uploadMethod: cfg.uploadMethod, presignSeconds: cfg.presignSeconds, deleteMode: cfg.deleteMode, audit });
-  const handler = createHandler({ authorize, store, basePath: cfg.basePath, corsOrigins: cfg.corsOrigins, rateLimit: memoryRateLimit({ perMinute: cfg.rateLimitPerMinute }), trustProxy: cfg.trustProxy, maxConcurrentComplete: cfg.maxConcurrentComplete, onError: (e) => audit({ event: 'error', result: 'internal', message: e instanceof Error ? e.message : String(e) }) });
+  const handler = createHandler({ authorize, store, basePath: cfg.basePath, corsOrigins: cfg.corsOrigins, rateLimit: memoryRateLimit({ perMinute: cfg.rateLimitPerMinute, onEvictBlocked: (key) => audit({ event: 'rate-limit-evict', key, result: 'evicted-blocked' }) }), trustProxy: cfg.trustProxy, maxConcurrentComplete: cfg.maxConcurrentComplete, onError: (e) => audit({ event: 'error', result: 'internal', message: e instanceof Error ? e.message : String(e) }) });
   const server = createServer(handler);
   // bodies are at most 16 KB: slow clients (slowloris) are cut off early; still, put a reverse proxy in front
   server.headersTimeout = 10_000;

@@ -359,31 +359,43 @@ describe('client address and rate limits (review m2, n1)', () => {
     for (let i = 0; i < 1000; i++) { rl(`spray-${i}`); if (i % 50 === 0) assert.equal(rl('busy'), false); }
     assert.equal(rl('busy'), false);
   });
-  test('a blocked key is never evicted, even when it is the least recently used; all blocked → newcomers refused (review n1)', () => {
-    const rl = memoryRateLimit({ perMinute: 1, maxKeys: 3, now: () => 0 });
+  test('blocked keys are evicted last (review n1); a table full of blocked keys never locks out other tenants (review m7)', () => {
+    const evicted = [];
+    const rl = memoryRateLimit({ perMinute: 1, maxKeys: 3, now: () => 0, onEvictBlocked: (k) => evicted.push(k) });
     for (const k of ['b1', 'b2']) { rl(k); assert.equal(rl(k), false); } // two blocked keys, oldest first
     for (let i = 0; i < 50; i++) assert.equal(rl(`new-${i}`), true); // fresh keys only push each other out
     assert.equal(rl('b1'), false);
     assert.equal(rl('b2'), false);
-    rl('b3'); rl('b3'); // third blocked key: the map is full of blocked keys
-    assert.equal(rl('late'), false); // fail closed instead of forgetting a blocked count
-    assert.equal(rl('b1'), false);
+    assert.deepEqual(evicted, []);
+    rl('b3'); rl('b3'); // third blocked key: the table is full of blocked keys
+    assert.equal(rl('late'), true); // a newcomer still gets in…
+    assert.deepEqual(evicted, ['b1']); // …by evicting the least recently used blocked key, reported for the audit log
+    // an attacker filling the table with blocked keys: legitimate tenants keep working
+    const big = memoryRateLimit({ perMinute: 2, maxKeys: 100, now: () => 0 });
+    for (let i = 0; i < 100; i++) for (let j = 0; j < 3; j++) big(`spray-${i}`);
+    let ok = 0;
+    for (let t = 0; t < 20; t++) if (big(`tenant-${t}:complete`)) ok++;
+    assert.equal(ok, 20);
     const later = memoryRateLimit({ perMinute: 1, maxKeys: 3, now: (() => { let t = 0; return () => (t += 20_000); })() });
     for (const k of ['x', 'x', 'y', 'y', 'z', 'z']) later(k); // the window moves on: old windows are dropped first
     assert.equal(later('fresh'), true);
   });
-  test('complete runs at most maxConcurrentComplete at once; more → 503 + Retry-After, rate_limited (review m6)', async () => {
+  test('complete runs at most maxConcurrentComplete at once; more wait briefly, then 503 + Retry-After without using the quota (review m6, m8)', async () => {
     const gates = [];
     const store = { complete: () => new Promise((r) => gates.push(() => r({ id: 'x' }))) };
-    const server = createServer(createHandler({ store, authorize: () => ({ tenant: 'acme' }), rateLimit: () => true, maxConcurrentComplete: 2 }));
+    const quota = [];
+    const server = createServer(createHandler({ store, authorize: () => ({ tenant: 'acme' }), rateLimit: (k) => { quota.push(k); return true; }, maxConcurrentComplete: 2, completeQueueMs: 150 }));
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const url = `http://127.0.0.1:${server.address().port}/api/media/complete`;
     const post = () => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     try {
       const a = post(), b = post();
       while (gates.length < 2) await new Promise((r) => setTimeout(r, 5));
+      const t0 = Date.now();
       const c = await post();
+      assert.ok(Date.now() - t0 >= 140, 'waited for a slot first');
       assert.equal(c.status, 503);
+      assert.equal(quota.length, 2, 'the 503 did not use the tenant quota');
       assert.equal(c.headers.get('retry-after'), '1');
       assert.deepEqual(await c.json(), { error: { code: 'rate_limited', message: 'rate_limited' } });
       gates.shift()();
@@ -393,6 +405,15 @@ describe('client address and rate limits (review m2, n1)', () => {
       gates.splice(0).forEach((g) => g());
       assert.equal((await b).status, 200);
       assert.equal((await d).status, 200);
+      // a waiter gets the slot as soon as one is released (within completeQueueMs)
+      const e = post(), f = post();
+      while (gates.length < 2) await new Promise((r) => setTimeout(r, 5));
+      const g = post();
+      await new Promise((r) => setTimeout(r, 50));
+      gates.shift()();
+      while (gates.length < 2) await new Promise((r) => setTimeout(r, 5));
+      gates.splice(0).forEach((x) => x());
+      assert.deepEqual([(await e).status, (await f).status, (await g).status], [200, 200, 200]);
     } finally { await new Promise((r) => server.close(r)); }
   });
 });
