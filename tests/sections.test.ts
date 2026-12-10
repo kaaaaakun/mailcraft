@@ -398,6 +398,94 @@ describe('saved sections UI', () => {
     expect(el.querySelector('.mc-ins-opt[data-ins-item="section:c"]')).toBeTruthy(); // the open popover was refreshed
   });
 
+  describe('a slow refresh never overwrites a newer save / rename / delete (review of #76)', () => {
+    /** Adapter whose `list` calls wait until `flush(snapshot)` answers them (oldest first) with the given items. */
+    function deferred(initial: SavedSection[]) {
+      const store = structuredClone(initial);
+      const pending: ((items: SavedSection[]) => void)[] = [];
+      const adapter: SectionsAdapter = {
+        list: () => new Promise((res) => pending.push((items) => res({ items: structuredClone(items) }))),
+        save: async (d) => { const x = { id: `n${store.length}`, ...d } as SavedSection; store.unshift(x); return structuredClone(x); },
+        rename: async (id, patch) => { const x = store.find((i) => i.id === id)!; x.name = patch.name; return structuredClone(x); },
+        delete: async (id) => { store.splice(store.findIndex((i) => i.id === id), 1); },
+      };
+      /** Answer every waiting `list` call with `items`. */
+      const flush = async (items: SavedSection[]) => { for (const r of pending.splice(0)) r(items); await tick(); await tick(); };
+      return { adapter, store, pending, flush };
+    }
+    const names = () => qa('.mc-sec-name').map((n) => n.textContent);
+    const reopen = () => { q('[data-tab="content"]').click(); rowsTab(); };
+    const A = (): SavedSection => ({ id: 'a', name: 'Alpha', rows: twoRows() });
+    const B = (): SavedSection => ({ id: 'b', name: 'Beta', rows: twoRows() });
+
+    async function start() {
+      const d = deferred([A(), B()]);
+      await mount(d.adapter);
+      await d.flush([A(), B()]); // initial load
+      rowsTab();
+      await tick();
+      expect(names()).toEqual(['Alpha', 'Beta']);
+      reopen(); // refresh pending (stale snapshot answered later)
+      await tick();
+      expect(d.pending.length).toBeGreaterThan(0);
+      return d;
+    }
+
+    it('delete during a pending refresh: the deleted section does not come back', async () => {
+      const d = await start();
+      q('[data-sec-action="delete"][data-sec="a"]').click();
+      q('[data-sec-action="delete-yes"]').click();
+      await tick();
+      expect(names()).toEqual(['Beta']);
+      await d.flush([A(), B()]);
+      expect(names()).toEqual(['Beta']);
+    });
+
+    it('save during a pending refresh: the new section stays', async () => {
+      const d = await start();
+      selectRow(0);
+      q('[data-sec-save]').click();
+      q<HTMLInputElement>('.mc-sec-dialog input[type=text]').value = 'Fresh';
+      q('.mc-sec-dialog').dispatchEvent(new Event('submit', { cancelable: true }));
+      await tick();
+      rowsTab();
+      expect(names()).toContain('Fresh');
+      await d.flush([B()]);
+      expect(names()).toContain('Fresh');
+    });
+
+    it('rename during a pending refresh: the new name stays', async () => {
+      const d = await start();
+      q('[data-sec-action="rename"][data-sec="b"]').click();
+      const form = q<HTMLFormElement>('.mc-sec-rename');
+      form.querySelector<HTMLInputElement>('input')!.value = 'Beta 2';
+      form.dispatchEvent(new Event('submit', { cancelable: true }));
+      await tick();
+      await d.flush([A(), B()]);
+      expect(names()).toEqual(['Alpha', 'Beta 2']);
+    });
+
+    it('other order: a refresh started after the delete shows the server state', async () => {
+      const d = deferred([A(), B()]);
+      await mount(d.adapter);
+      await d.flush([A(), B()]);
+      rowsTab();
+      await tick();
+      await d.flush([A(), B()]);
+      q('[data-sec-action="delete"][data-sec="a"]').click();
+      q('[data-sec-action="delete-yes"]').click();
+      await tick();
+      reopen();
+      await tick();
+      await d.flush(d.store);
+      expect(names()).toEqual(['Beta']);
+    });
+  });
+
+  it('ids lose control characters', () => {
+    expect(sanitizeSection({ id: 'a\u0000b\u001fc', name: 'x', rows: twoRows() })!.id).toBe('abc');
+  });
+
   it('a failing list shows an error with Retry', async () => {
     let fail = true;
     const adapter: SectionsAdapter = { list: async () => { if (fail) throw new Error('x'); return { items: [] }; }, save: async () => { throw new Error(); } };

@@ -298,6 +298,7 @@ sequenceDiagram
 | 許可リスト | Frame → Host: `media:list` `media:upload` `media:delete` `media:update` `media:abort`、Host → Frame (evt): `media:progress` のみ。アダプタが無ければ `media:*` はエラー応答 |
 | 能力 | `init` で `{ delete, update }` を通知。無い操作はフレーム側に出さない(削除ボタンなし) |
 | 上限 | `query` 200 文字、`cursor` 2,048 文字、`limit` 1〜100、`id` 200 文字、`alt` 1,000 文字、`opId` は `[A-Za-z0-9_-]{1,64}`。1 ページ最大 200 件 |
+| 同時アップロード | ホスト側でアダプタの `upload` を同時に 4 件まで実行し、16 件まで待たせる。それを超える要求は `rate_limited` で断る(フレームを信用しない)。エディタ自身も 4 件ずつしか送らないので、通常の操作でこの上限に当たることはない |
 | ファイル | `File` は構造化複製で渡る(コピーは 1 回)。ホスト側で PNG / JPEG / GIF / WebP・`maxImageBytes` を再確認し、満たさなければアダプタを呼ばない |
 | 戻り値 | ホスト側 **とフレーム側の両方** で `sanitizeAsset` を通す(URL は `safeImgSrc` 相当、名前は制御 / bidi 文字を除去)。エラーは **コードだけ** が渡り、サーバーのメッセージは渡らない |
 | キャンセル | フレームの `AbortSignal` → `media:abort {opId}` → ホストの `AbortController.abort()`。`destroy()` でも進行中の操作を中断 |

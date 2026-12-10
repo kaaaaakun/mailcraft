@@ -19,6 +19,9 @@ export const editableId = (el: HTMLElement): string | null => el.dataset.editabl
  * In-canvas text editing: making text / heading blocks editable, syncing them back to the design, placeholders for empty
  * blocks and safe paste.
  */
+// Whitespace runs that contain a line break become one space: the old `\s*[\r\n]+\s*` → " " replace, but linear.
+export const oneLine = (ws: string) => (/[\r\n]/.test(ws) ? ' ' : ws);
+
 export function createTextEditing(ctx: EditorCtx, deps: {
   syncHistory(): void;
   /** Called for every live (editable) text / heading element, after text-edit's own listeners: the `/` slash command hooks in here. */
@@ -125,7 +128,7 @@ export function createTextEditing(ctx: EditorCtx, deps: {
   /** Heading paste: plain text only, on one line. */
   function onPastePlain(e: ClipboardEvent, editable: HTMLElement) {
     e.preventDefault();
-    const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/\s*[\r\n]+\s*/g, ' ');
+    const text = (e.clipboardData?.getData('text/plain') ?? '').replace(/\s+/g, oneLine);
     if (text) insertHtmlAtCaret(editable, escapeText(text));
   }
 

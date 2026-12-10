@@ -12,6 +12,12 @@
 //   list({cursor, query}) ── GET /?cursor=&q=&limit= ──▶ {items, nextCursor}
 //   delete(id) ── DELETE /{id} ──▶ 204 (soft delete by default: sent emails keep working)
 //
+// Storage housekeeping: an upload that is aborted (or whose tab closes) after the bytes reached S3 but before /complete
+// leaves an object under incoming/. Add a bucket lifecycle rule that expires that prefix, e.g. (S3 / R2 / MinIO):
+//   { "Rules": [{ "ID": "expire-incoming", "Status": "Enabled", "Filter": { "Prefix": "incoming/" },
+//                 "Expiration": { "Days": 1 }, "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 } }] }
+// /complete copies the verified object to public/ and deletes the incoming/ one, so nothing users rely on expires.
+//
 // Usage:
 //   import { createEditor, MediaError } from 'mailcraft';
 //   import { createPresignedMediaAdapter } from './media-s3-presigned.js';
@@ -37,7 +43,10 @@ export function createPresignedMediaAdapter(opts) {
   async function api(path, init = {}, retried = false) {
     let res;
     try {
-      res = await fetch(base + path, { ...init, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...(await opts.headers?.()), ...(init.headers ?? {}) } });
+      // Content-Type only when there is a JSON body (not on GET / DELETE: no body, and it would make the request
+      // "non-simple", i.e. an extra CORS preflight when the API is on another origin).
+      const json = init.body !== undefined ? { 'Content-Type': 'application/json' } : {};
+      res = await fetch(base + path, { ...init, credentials: 'same-origin', headers: { ...json, ...(await opts.headers?.()), ...(init.headers ?? {}) } });
     } catch (e) {
       throw new MediaError(init.signal?.aborted ? 'aborted' : 'network');
     }

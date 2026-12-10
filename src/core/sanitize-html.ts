@@ -109,7 +109,10 @@ const DISPLAY_OK = new Set(['block', 'inline', 'inline-block', 'none', 'table', 
 const CSS_FUNCS = new Set(['rgb', 'rgba', 'hsl', 'hsla', 'calc', 'min', 'max', 'clamp', '']);
 
 function cssValueOk(prop: string, raw: string): boolean {
-  const v = raw.replace(/\s*!important\s*$/i, '').trim();
+  // = raw.replace(/\s*!important\s*$/i, '').trim(), without the regex (quadratic on a long whitespace run, PR #72 review)
+  let v = raw.trimEnd();
+  if (v.slice(-10).toLowerCase() === '!important') v = v.slice(0, -10);
+  v = v.trim();
   if (!v || v.length > 200) return false;
   if (/\\|\/\*|\*\/|[<>{};@]|&/.test(v)) return false;
   if (prop === 'font-family') return isSafeFontFamily(v) && (v.match(/'/g)?.length ?? 0) % 2 === 0 && (v.match(/"/g)?.length ?? 0) % 2 === 0;

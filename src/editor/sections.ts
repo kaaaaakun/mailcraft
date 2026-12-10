@@ -99,7 +99,8 @@ export function sanitizeSectionRows(rows: unknown): Row[] | null {
 export function sanitizeSection(v: unknown): SavedSection | null {
   if (typeof v !== 'object' || v === null) return null;
   const o = v as Record<string, unknown>;
-  const id = str(o.id, SECTION_LIMITS.id);
+  // eslint-disable-next-line no-control-regex
+  const id = str(o.id, SECTION_LIMITS.id).replace(/[\u0000-\u001f\u007f]/g, '');
   const name = cleanSectionText(o.name, SECTION_LIMITS.name);
   const rows = sanitizeSectionRows(o.rows);
   if (!id || !name || !rows) return null;
