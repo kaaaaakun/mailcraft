@@ -29,84 +29,62 @@ const LEAD_TAGS = new RegExp(String.raw`^(?:${TAG})+`);
 const TAG_ONLY = new RegExp(String.raw`^${TAG}$`);
 const TAGS = new RegExp(TAG, 'g');
 /**
- * Block-helper tags. Handlebars / Mustache: open `{{#if x}}` / `{{#each l}}` / `{{^x}}`, `{{else}}` / `{{else if y}}` /
- * `{{^}}`, close `{{/if}}` (`~` trims allowed). Mailchimp: `*|IF:X|*` / `*|IFNOT:X|*` / `*|INTERESTED:…|*`,
- * `*|ELSE:|*` / `*|ELSEIF:X|*`, `*|END:IF|*` / `*|END:INTERESTED|*`.
+ * Block-helper tags. Handlebars / Mustache: open `{{#if x}}` / `{{#each l}}` / `{{^x}}` (1 `#`/`^`/`/`, 2 the name), else
+ * `{{else}}` / `{{else if y}}` / `{{^}}`, close `{{/if}}` (`~` trims allowed). Mailchimp: open `*|IF:X|*` / `*|IFNOT:X|*` /
+ * `*|INTERESTED:…|*` (3), close `*|END:IF|*` (4), else `*|ELSE:|*` / `*|ELSEIF:X|*`.
  */
-const HB_HELPER = /\{\{~?\s*(?:([#^/])\s*([\w.-]*)|(else)\b)([^{}<>\n\r]{0,200}?)~?\}\}/g;
-const MC_HELPER = /\*\|(?:(IF|IFNOT|INTERESTED):[^|*]{0,200}|(ELSE):|(ELSEIF):[^|*]{0,200}|END:(IF|INTERESTED))\|\*/gi;
-interface Helper { at: number; end: number; kind: 'open' | 'else' | 'close'; name: string; plainElse?: boolean; loop?: boolean }
+const HELPER = /\{\{~?\s*(?:([#^/])\s*([\w.-]*)|else\b)[^{}<>\n\r]{0,200}?~?\}\}|\*\|(?:(IF|IFNOT|INTERESTED):|END:(IF|INTERESTED)|ELSE(?:IF:)?)[^|*]{0,200}\|\*/gi;
+const PLAIN_ELSE = /^(?:\{\{~?\s*(?:else|\^)\s*~?\}\}|\*\|ELSE:\|\*)$/i;
 const CTRL_OR_SPACE = new RegExp(URL_NOISE.source); // (same set as URL_NOISE, without the g flag)
-/** Most block helpers / rendered variants a URL may have (each block is checked branch by branch). */
-const MAX_HELPERS = 4;
-const MAX_VARIANTS = 16;
-
-function helpersOf(v: string): Helper[] {
-  const out: Helper[] = [];
-  for (const m of v.matchAll(HB_HELPER)) {
-    if (v[m.index + 2] === '{') continue; // (`{{{x}}}` is a tag, not a helper)
-    const at = m.index;
-    const end = at + m[0].length;
-    if (m[3] || (m[1] === '^' && !m[2])) out.push({ at, end, kind: 'else', name: '', plainElse: !m[3] || !m[4].trim() });
-    else if (m[1] === '/') out.push({ at, end, kind: 'close', name: m[2] });
-    // (a loop / Mustache section may render many times; if / unless / with once at most)
-    else out.push({ at, end, kind: 'open', name: m[2], loop: m[1] === '#' && !/^(?:if|unless|with)$/.test(m[2]) });
-  }
-  for (const m of v.matchAll(MC_HELPER)) {
-    const at = m.index;
-    const end = at + m[0].length;
-    if (m[1]) out.push({ at, end, kind: 'open', name: m[1].toUpperCase() === 'INTERESTED' ? 'INTERESTED' : 'IF' });
-    else if (m[4]) out.push({ at, end, kind: 'close', name: m[4].toUpperCase() });
-    else out.push({ at, end, kind: 'else', name: '', plainElse: !!m[2] });
-  }
-  return out.sort((x, y) => x.at - y.at);
-}
 
 /**
  * Every way an ESP can render the block helpers of a URL (#89 review N1): the ESP renders ONE branch, so each one must be
- * safe on its own, not their concatenation. A block is a choice of one of its sections (split by the else tags), or
- * nothing when there is no plain else; a loop may also repeat (twice covers every boundary). null when the helpers are
- * unbalanced or there are too many (the URL is rejected).
+ * safe on its own, not their concatenation. A block is one of its sections (split by the else tags), or nothing without a
+ * plain else; a loop may also repeat (twice covers every boundary). null when the helpers are unbalanced or there are
+ * more than 4 blocks / 16 variants (the URL is rejected).
  */
+const STOP = new Error('rejected');
+/** A HELPER match (unmatched groups are undefined). */
+interface Tok { 0: string; 1?: string; 2?: string; 3?: string; 4?: string; index: number }
+
 function helperVariants(v: string): string[] | null {
-  const toks = v.includes('{{') || v.includes('*|') ? helpersOf(v) : [];
-  if (!toks.length) return [v];
-  if (toks.length > MAX_HELPERS * 3) return null;
+  const toks = [...v.matchAll(HELPER)].filter((m) => v[m.index + 2] !== '{') as unknown as Tok[]; // (`{{{x}}}` is a tag, not a helper)
   let t = 0;
   let blocks = 0;
-  const cross = (xs: string[], ys: string[]): string[] => {
+  const cross = (xs: string[], ys: string[]) => {
     const out = xs.flatMap((x) => ys.map((y) => x + y));
-    if (out.length > MAX_VARIANTS) throw new Error('too many');
+    if (out.length > 16) throw STOP;
     return out;
   };
-  // a run of text and blocks, up to the next else / close of the enclosing block (or the end)
-  const run = (from: number): { vars: string[]; at: number; stop?: Helper } => {
+  // text and blocks up to the next else / close (returned) or the end
+  const run = (at: number): [string[], number, (Tok)?] => {
     let vars = [''];
-    let at = from;
     while (t < toks.length) {
-      const h = toks[t++];
-      vars = cross(vars, [v.slice(at, h.at)]);
-      at = h.end;
-      if (h.kind !== 'open') return { vars, at, stop: h };
-      if (++blocks > MAX_HELPERS) throw new Error('too many');
-      const sections: string[][] = [];
-      let plainElse = false;
-      for (;;) {
-        const r = run(at);
-        sections.push(r.vars);
-        at = r.at;
-        if (!r.stop) throw new Error('unclosed');
-        if (r.stop.kind === 'close') { if (r.stop.name !== h.name) throw new Error('mismatched'); break; }
-        plainElse ||= !!r.stop.plainElse;
+      const m = toks[t++];
+      vars = cross(vars, [v.slice(at, m.index)]);
+      at = m.index + m[0].length;
+      const name = (m[2] ?? m[3] ?? m[4] ?? '').toLowerCase().replace(/not$/, '');
+      if (!(m[3] || (m[1] && m[1] !== '/' && m[2]))) return [vars, at, m]; // else / close
+      if (++blocks > 4) throw STOP;
+      let opts: string[] = [];
+      let plain = false;
+      for (let end: (Tok) | undefined; ; ) {
+        const [sec, next, stop] = run(at);
+        if (!opts.length && m[1] === '#' && !/^(?:if|unless|with)$/.test(name)) opts = sec.map((x) => x + x); // (a loop)
+        opts.push(...sec);
+        at = next;
+        end = stop;
+        if (!end) throw STOP;
+        if (end[1] === '/' || end[4]) { if ((end[2] ?? end[4] ?? '').toLowerCase() !== name) throw STOP; break; }
+        plain ||= PLAIN_ELSE.test(end[0]);
       }
-      const opts = [...sections.flat(), ...(plainElse ? [] : ['']), ...(h.loop ? sections[0].map((x) => x + x) : [])];
-      vars = cross(vars, [...new Set(opts)]);
+      vars = cross(vars, [...new Set(plain ? opts : [...opts, ''])]);
     }
-    return { vars: cross(vars, [v.slice(at)]), at: v.length };
+    return [cross(vars, [v.slice(at)]), at];
   };
   try {
-    const r = run(0);
-    return r.stop ? null : r.vars; // (an else / close with no open block)
+    const [vars, , stop] = run(0);
+    return stop ? null : vars; // (an else / close with no open block)
   } catch {
     return null;
   }

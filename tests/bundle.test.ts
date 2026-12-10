@@ -70,7 +70,11 @@ describe('bundle size: starter templates tree-shake', () => {
   // 14,291 B + #82's ImageBlock.assetId reader and the control / bidi check (+130 B gzip).
   // #94 / #96 (PR #95): merge tags atomic in wrap.ts (presets, `{{{x}}}`, `{{{{raw}}}}`, custom delimiters via
   // `mergeTagSyntax`, found with indexOf), no unbounded regex loops: main bd9605e 38,047 B / 14,421 B gzip -> 39,061 B / 14,781 B (+360 B gzip).
-  const RENDER_ONLY_GZIP_BASELINE = 14_781;
+  // PR #89 (merge tags 2): URL safety for merge-tag-led URLs moved from "starts with {{" to a real rule in safe.ts (the
+  // tags, `{{{x}}}`, what may follow them, "any tag may render empty"), and block helpers (Handlebars / Mustache /
+  // Mailchimp if / else / each) are checked branch by branch (#89 review N1, a security fix that also covers main's hole).
+  // Measured on main f3b0d50 + this PR: 40,769 B minified / 15,496 B gzip (main alone: 39,061 B / 14,781 B, so +715 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 15_496;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
