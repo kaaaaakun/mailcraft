@@ -171,7 +171,7 @@ export const ja: Messages = {
   insTabBlocks: 'ブロック',
   insTabRows: '行レイアウト',
   insTabPatterns: 'パターン',
-  insPatternsSoon: 'パターン(行を組み合わせた部品)は今後追加予定です。',
+  insPatternsSoon: 'このエディタにはまだパターンがありません。',
   insNoResults: '「{q}」に一致するものはありません。「画像」「ボタン」「2列」などで検索できます。',
   insResults: '{n}件',
   insKeysHint: '↑↓で選択・Enterで追加・Escで閉じる',

@@ -201,7 +201,7 @@ describe('patterns in the editor', () => {
     ed.destroy();
     ed = createEditor(el, { locale: 'en', design: createSampleDesign('en') });
     openPatterns();
-    expect(q('.mc-ins-empty').textContent).toContain('coming soon');
+    expect(q('.mc-ins-empty').textContent).toContain('No patterns');
   });
 
   it('slash: "/testimonial" lists the pattern with its category and Enter inserts it', async () => {

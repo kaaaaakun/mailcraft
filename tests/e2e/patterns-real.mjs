@@ -128,12 +128,12 @@ section = '390';
   await ctx.close();
 }
 
-// ---------------------------------------------------------------- 4. without patterns (and sections): "coming soon"
+// ---------------------------------------------------------------- 4. without patterns (and sections): "no patterns"
 section = 'off';
 {
   const { p, ctx, errors } = await fresh({ q: '?lang=en&sections=0&patterns=0' });
   await openPatterns(p);
-  check('no pattern tiles, the tab says coming soon', (await tiles(p)).length === 0 && /coming soon/.test(await p.textContent('.mc-ins-empty')));
+  check('no pattern tiles, the tab says there are none', (await tiles(p)).length === 0 && /No patterns/.test(await p.textContent('.mc-ins-empty')));
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }

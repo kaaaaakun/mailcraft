@@ -173,7 +173,7 @@ export const en = {
   insTabBlocks: 'Blocks',
   insTabRows: 'Row layouts',
   insTabPatterns: 'Patterns',
-  insPatternsSoon: 'Patterns (ready-made groups of rows) are coming soon.',
+  insPatternsSoon: 'No patterns in this editor yet.',
   insNoResults: 'Nothing matches “{q}”. Try “image”, “button” or “2 columns”.',
   insResults: '{n} results',
   insKeysHint: '↑↓ choose · Enter add · Esc close',
