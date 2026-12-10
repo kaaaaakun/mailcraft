@@ -36,10 +36,11 @@ export function normalizeBlock(raw: unknown, c: Ctx = newCtx(), path = 'block'):
   if (!def && typeof type === 'string' && CUSTOM_TYPE_RE.test(type)) {
     // a plugin block: kept as it is (attrs are JSON-cleaned; the plugin's definition validates them when it renders),
     // so a design never loses blocks of a plugin that is not loaded here
-    const v = raw.v;
-    let attrs: CustomBlock['attrs'] = {};
-    try { if (isObj(raw.attrs)) attrs = JSON.parse(JSON.stringify(raw.attrs)); } catch { /* cycles / BigInt: dropped */ } // plain JSON copy
-    return { id: fId(c, raw, path, 'blk'), type: type as CustomBlock['type'], padding: fPadding(c, raw.padding, `${path}.padding`, pad(10, 20, 10, 20)), ...(Number.isInteger(v) && (v as number) > 0 ? { v: v as number } : {}), attrs };
+    // a plain JSON copy (other top-level keys included, e.g. a newer plugin's), then the validated core fields
+    let o: Record<string, unknown> = {};
+    try { o = JSON.parse(JSON.stringify(raw)); } catch { /* cycles / BigInt: nothing kept but the core fields */ }
+    const { v, attrs, ...rest } = o;
+    return { ...rest, id: fId(c, raw, path, 'blk'), type: type as CustomBlock['type'], padding: fPadding(c, raw.padding, `${path}.padding`, pad(10, 20, 10, 20)), ...(Number.isInteger(v) && (v as number) > 0 ? { v: v as number } : {}), attrs: (isObj(attrs) ? attrs : {}) as CustomBlock['attrs'] };
   }
   if (!def) {
     err(c, `${path}.type`, `unknown block type ${JSON.stringify(typeof type === 'string' ? type.slice(0, 40) : type)}; skipped`);

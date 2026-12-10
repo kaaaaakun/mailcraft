@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { auditDesign, createDesign, createRow, defineBlocks, normalizeDesign, renderHtml, renderPlainText, validateDesign, type CustomBlock, type CustomBlockDefinition, type Design } from '../src';
 import { productCard } from '../examples/plugins/acme-product-card';
 import { parseIcon } from '../src/core/blocks/custom';
+import { renderBlockContent } from '../src/core/render';
 
 const blocks = defineBlocks([productCard]);
 function withBlock(b: Partial<CustomBlock> & { type: string }): Design {
@@ -145,5 +146,82 @@ describe('custom blocks: dark-mode defaults follow inheritsColor (issue #59)', (
     const color = (html: string) => /\.mc-dk\d+\{color:/.test(html);
     expect(color(renderHtml(d(), { blocks: mk() }))).toBe(true);
     expect(color(renderHtml(d(), { blocks: mk(() => ({})) }))).toBe(false);
+  });
+});
+
+// PR #62 review (blocker 1 / major 1): the reviewer's payloads, export (renderHtml) and canvas (renderBlockContent -> DOM).
+describe('custom blocks: island content is sanitized (review attacks)', () => {
+  type C = Parameters<CustomBlockDefinition['render']>[1];
+  const reg = (render: (a: Record<string, string>, c: C) => unknown, trusted = false) => defineBlocks([{
+    type: 'evil/x', title: 'X', attributes: { alt: { type: 'string', default: '' }, t: { type: 'string', default: 'T' } }, render: render as never,
+  }], trusted ? { trustedBlocks: ['evil/x'] } : {});
+  const design = (attrs: Record<string, unknown> = {}) => withBlock({ type: 'evil/x', attrs } as never);
+  const canvas = (blocks: ReturnType<typeof reg>, attrs: Record<string, unknown> = {}) => {
+    const blk = design(attrs).rows[0].columns[0].blocks[0];
+    const el = document.createElement('div');
+    el.innerHTML = renderBlockContent(blk, { blocks });
+    return el;
+  };
+  const evil = (html: string) => /onerror|onmouseover|<script/i.test(html);
+  const cases: [string, (a: Record<string, string>, c: C) => unknown, Record<string, unknown>?][] = [
+    ['A1 notMso raw img onerror + script', (_a, c) => c.notMso(c.html`<img src=x onerror=alert(1)><script>alert(2)</script><p>ok</p>`)],
+    ['A1b mso raw', (_a, c) => c.mso(c.html`<img src=x onerror=alert(1)>`)],
+    ['A3 data-driven unquoted attr in notMso', (a, c) => c.notMso(c.html`<img src="https://a.example/i.png" alt=${a.alt}>`), { alt: 'x onmouseover=alert(1)' }],
+    ['A6c open comment in notMso (rejected)', (_a, c) => c.html`<p>before</p>${c.notMso(c.html`<p>x</p><!--`)}`],
+  ];
+  for (const [name, render, attrs] of cases) {
+    it(`${name}: no script in the export or on the canvas`, () => {
+      const blocks = reg(render);
+      const html = renderHtml(design(attrs), { blocks });
+      expect(evil(html), html.slice(-600)).toBe(false);
+      const el = canvas(blocks, attrs);
+      expect(el.querySelector('[onerror], [onmouseover], script')).toBeNull();
+    });
+  }
+  it('A2 mso() content cannot open or close comments (escape from the condition)', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const payload of ['--><img src=x onerror=alert(1)><!--', '<![endif]--><b>x</b>']) {
+      const blocks = reg((_a, c) => c.mso(c.html([payload] as unknown as TemplateStringsArray)));
+      const html = renderHtml(design(), { blocks });
+      expect(html).not.toContain('onerror');
+      expect(html.match(/<!--\[if mso\]>/g)?.length ?? 0).toBe(html.match(/<!\[endif\]-->/g)?.length ?? 0);
+    }
+    err.mockRestore();
+  });
+  it('A4 arrays cannot smuggle SafeHtml / islands into a tag', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const blocks = reg((_a, c) => c.html`<a title="${[c.mso(c.html`<img src=x onerror=alert(1)>`)]}">x</a>`);
+    expect(renderHtml(design(), { blocks })).not.toContain('onerror');
+    expect(err).toHaveBeenCalled(); // render threw: the block is empty
+    err.mockRestore();
+  });
+  it('A5 nested islands resolve: mso(button), notMso(box(...)), no tokens left', () => {
+    const blocks = reg((_a, c) => c.html`${c.mso(c.button({ text: 'Outlook', href: 'https://a.example' }))}${c.notMso(c.box({ backgroundColor: '#eeeeee', padding: 8 }, c.html`<p>Others</p>`))}`);
+    const html = renderHtml(design(), { blocks });
+    expect(html).not.toMatch(/mcisl[a-z0-9]+x\d+_/);
+    expect(html).toMatch(/<!--\[if mso\]>[\s\S]*v:roundrect[\s\S]*<!\[endif\]-->/);
+    expect(html).toMatch(/<!--\[if !mso\]><!-->[\s\S]*bgcolor="#eeeeee"[\s\S]*<p>Others<\/p>[\s\S]*<!--<!\[endif\]-->/);
+    const el = canvas(blocks);
+    expect(el.innerHTML).not.toMatch(/mcisl[a-z0-9]+x\d+_/);
+  });
+  it('a pair broken by the sanitizer is dropped whole (no comment left open)', () => {
+    // the content swallows the closing token (<textarea> is removed with its content)
+    const blocks = reg((_a, c) => c.html`<p>a</p>${c.mso(c.html`<textarea>`)}<p>after</p>`);
+    const html = renderHtml(design(), { blocks });
+    expect(html).not.toContain('<!--[if mso]><![endif]');
+    expect((html.match(/<!--\[if mso\]>/g) ?? []).length).toBe((html.match(/<!\[endif\]-->/g) ?? []).length);
+  });
+  it('trusted types keep their mso markup unsanitized (host decision)', () => {
+    const blocks = reg((_a, c) => c.mso(c.html`<table><tr><td style="mso-line-height-rule:exactly">x</td></tr></table>`), true);
+    expect(renderHtml(design(), { blocks })).toContain('mso-line-height-rule:exactly');
+  });
+});
+
+describe('custom blocks: unknown top-level keys of plugin blocks are kept (JSON)', () => {
+  it('normalize keeps extra keys and attrs, validates id / padding / v', () => {
+    const d = normalizeDesign({ rows: [{ ratios: [1], columns: [{ blocks: [{ id: 'k1', type: 'other/thing', v: 'x', extra: { a: [1, 'b'] }, attrs: { n: 1 } }] }] }] } as never);
+    const b = d.rows[0].columns[0].blocks[0] as unknown as Record<string, unknown>;
+    expect(b).toMatchObject({ id: 'k1', type: 'other/thing', extra: { a: [1, 'b'] }, attrs: { n: 1 } });
+    expect('v' in b).toBe(false);
   });
 });

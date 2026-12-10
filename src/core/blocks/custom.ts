@@ -16,7 +16,6 @@
  */
 import { pad } from '../ids.js';
 import { classAttr } from '../render/dark.js';
-import { msoOnly, notMso } from '../render/mso.js';
 import { paddingCss, type ExportCtx } from '../render/shared.js';
 import { esc, isSafeColor, safeImgSrc, safeUrl } from '../safe.js';
 import { sanitizeHtml } from '../sanitize-html.js';
@@ -249,9 +248,24 @@ function normAttr(c: Ctx, raw: Obj, key: string, s: AttributeSpec, path: string)
 // ---- SafeHtml ---------------------------------------------------------------------------------------------------
 
 /** Built per render call: owns the island table and the random token so attr values cannot forge islands. */
+/** Random token part (crypto when available: not guessable from the outside; a same-realm plugin is trusted code anyway). */
+const rnd = (): string => {
+  const c = (globalThis as { crypto?: { getRandomValues?(a: Uint32Array): Uint32Array } }).crypto;
+  const a = new Uint32Array(3);
+  if (c?.getRandomValues) c.getRandomValues(a); else for (let i = 0; i < 3; i++) a[i] = Math.floor(Math.random() * 2 ** 32);
+  return Array.from(a, (n) => n.toString(36)).join('');
+};
+
+/**
+ * One render's markup builder. Helper output that the sanitizer would remove (VML / conditional comments / dark classes)
+ * is kept aside as "islands": an island is a pair of tokens (open, close) in the markup, replaced by the stored strings
+ * AFTER sanitizing. Only fixed helper markup is stored; the content between the two tokens (box / mso / notMso content)
+ * stays in the main string, so it is sanitized like everything else and nested islands resolve in one pass. A pair the
+ * sanitizer broke (one token dropped, or out of order) is removed entirely, so a comment opener can never be left open.
+ */
 class Builder {
   readonly islands: string[] = [];
-  readonly token = `mcisl${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}x`;
+  readonly token = `mcisl${rnd()}x`;
   readonly made = new WeakMap<object, string>();
   safe(s: string): SafeHtml { const o = Object.freeze({ __mcSafe: true as const }); this.made.set(o, s); return o; }
   str(v: unknown): string {
@@ -260,17 +274,26 @@ class Builder {
     if (typeof v === 'object' && this.made.has(v)) return this.made.get(v)!;
     return esc(v);
   }
-  /** Trusted markup: replaced after sanitizing. */
+  /** Trusted helper markup `open` + `close` around (sanitized) `content`. */
   island(open: string, content?: SafeHtml, close = ''): SafeHtml {
     const i = this.islands.push(open, close) - 2;
     return this.safe(`${this.token}${i}_${content ? this.str(content) : ''}${this.token}${i + 1}_`);
   }
   finish(s: string): string {
-    return s.replace(new RegExp(`${this.token}(\\d+)_`, 'g'), (_, n: string) => this.islands[+n] ?? '');
+    const re = new RegExp(`${this.token}(\\d+)_`, 'g');
+    const at = new Map<number, number>();
+    for (const m of s.matchAll(re)) if (!at.has(+m[1])) at.set(+m[1], m.index!);
+    const ok = (n: number) => { const o = n - (n % 2); return at.has(o) && at.has(o + 1) && at.get(o)! < at.get(o + 1)!; };
+    return s.replace(re, (_, n: string) => (ok(+n) ? this.islands[+n] ?? '' : ''));
   }
 }
 
 const isInsideTag = (s: string) => s.lastIndexOf('<') > s.lastIndexOf('>');
+/** Conditional-comment content must not open / close comments itself (it would escape the condition). */
+const noComment = (bd: Builder, c: SafeHtml): SafeHtml => {
+  if (/<!--|-->|<!\[endif\]/i.test(bd.str(c))) throw new TypeError('mailcraft: mso() / notMso() content cannot contain comments');
+  return c;
+};
 
 function renderCtx(bd: Builder, x: ExportCtx | undefined, width: number): CustomRenderCtx {
   const box = (o: BoxOptions, content: SafeHtml) => {
@@ -288,9 +311,10 @@ function renderCtx(bd: Builder, x: ExportCtx | undefined, width: number): Custom
     html: (strings, ...values) => {
       let s = strings[0];
       values.forEach((v, i) => {
-        // SafeHtml (islands) only in text position: inside a tag it would break out of the attribute
-        if (v && typeof v === 'object' && bd.made.has(v) && isInsideTag(s)) throw new TypeError('mailcraft: SafeHtml cannot be used inside a tag or attribute');
-        s += bd.str(v) + strings[i + 1];
+        // SafeHtml (islands) only in text position: inside a tag it would break out of the attribute (arrays included)
+        const out = bd.str(v);
+        if (isInsideTag(s) && ((v && typeof v === 'object' && bd.made.has(v)) || out.includes(bd.token))) throw new TypeError('mailcraft: SafeHtml cannot be used inside a tag or attribute');
+        s += out + strings[i + 1];
       });
       return bd.safe(s);
     },
@@ -311,8 +335,9 @@ function renderCtx(bd: Builder, x: ExportCtx | undefined, width: number): Custom
       return bd.island(imageBlock.render(b, x, false));
     },
     box,
-    mso: (content) => bd.island(msoOnly(bd.str(content))),
-    notMso: (content) => bd.island(notMso(bd.str(content))),
+    // only the comment markers are islands: the content is sanitized with the rest (unless the host trusts the type)
+    mso: (content) => bd.island('<!--[if mso]>', noComment(bd, content), '<![endif]-->'),
+    notMso: (content) => bd.island('<!--[if !mso]><!-->', noComment(bd, content), '<!--<![endif]-->'),
     export: !!x,
     width,
     fontFamily: x?.fontFamily ?? '',
@@ -355,7 +380,9 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
     if (from < version && typeof def.migrate === 'function') {
       try { const m = def.migrate(structuredClone(raw), from); if (isObj(m)) raw = m; } catch { err(c, `${path}.attrs`, 'migrate failed; attrs used as stored'); }
     }
-    return Object.fromEntries(specs.map(([k, s]) => [k, normAttr(c, raw, k, s, `${path}.attrs`)]));
+    const norm = (o: Obj) => Object.fromEntries(specs.map(([k, s]) => [k, normAttr(c, o, k, s, `${path}.attrs`)]));
+    // a migrate result with throwing getters (or similar) must not break the panel / render: the defaults then
+    try { return norm(raw); } catch { err(c, `${path}.attrs`, 'invalid attrs; defaults used'); return norm({}); }
   };
 
   const html = (b: CustomBlock, x: ExportCtx | undefined, canvasWidth = 600): string => {

@@ -278,8 +278,10 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     const loc = findBlock(d, b.id);
     if (!loc || !('attrs' in loc.block)) return;
     const blk = loc.block as CustomBlock;
-    blk.attrs = { ...blk.attrs, [key]: v as string };
-    if (def.version > 1) blk.v = def.version; // attrs are written in the current shape from now on
+    // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
+    // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
+    blk.attrs = { ...def.attrs(blk), [key]: v as string };
+    if (def.version > 1) blk.v = def.version;
   }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
   const control = (f: CustomPanelField): Node | null => {
     if (f.kind === 'hint') return h('p', { class: 'mc-hint' }, txt(f.text));

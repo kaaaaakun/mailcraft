@@ -58,4 +58,38 @@ describe('custom blocks in the editor', () => {
     expect(types).toContain('acme/product-card');
     expect(types.some((t) => t?.includes('\\/'))).toBe(true);
   });
+
+  it('editing an old-version block in the panel keeps what migrate produced (PR #62 review blocker 2)', () => {
+    const renamed = defineBlocks([{
+      type: 'acme/hdr', title: 'Hdr', version: 2,
+      migrate: (a: Record<string, unknown>, from: number) => (from < 2 ? { heading: a.title, note: a.note } : a),
+      attributes: { heading: { type: 'string', default: 'DEFAULT' }, note: { type: 'string', default: '' } },
+      panel: [{ id: 'c', title: 'C', fields: [{ kind: 'text', key: 'heading', label: 'H' }, { kind: 'text', key: 'note', label: 'N' }] }],
+      render: (a: { heading: string; note: string }, c: { html: (s: TemplateStringsArray, ...v: unknown[]) => never }) => c.html`<p>H=${a.heading} N=${a.note}</p>`,
+    }] as never);
+    const el = mount({ design: design('acme/hdr', { title: 'Saved heading', note: 'n1' }) as never, blocks: renamed });
+    (el.querySelector('.mc-block[data-id="b1"]') as HTMLElement).click();
+    const d0 = ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { v?: number };
+    expect(d0.v).toBeUndefined();
+    const note = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="note"]')!;
+    note.value = 'n2';
+    note.dispatchEvent(new Event('input', { bubbles: true }));
+    const saved = ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { v: number; attrs: Record<string, unknown> };
+    expect(saved.v).toBe(2);
+    expect(saved.attrs).toEqual({ heading: 'Saved heading', note: 'n2' });
+    expect(ed!.exportHtml()).toContain('H=Saved heading N=n2');
+  });
+
+  it('a throwing migrate result does not break the panel (defaults are shown)', () => {
+    const bad = defineBlocks([{
+      type: 'acme/bad', title: 'Bad', version: 2,
+      migrate: () => Object.defineProperty({}, 'x', { get() { throw new Error('boom'); }, enumerable: true }),
+      attributes: { x: { type: 'string', default: 'dflt' } },
+      panel: [{ id: 'c', title: 'C', fields: [{ kind: 'text', key: 'x', label: 'X' }] }],
+      render: (a: { x: string }, c: { html: (s: TemplateStringsArray, ...v: unknown[]) => never }) => c.html`<p>${a.x}</p>`,
+    }] as never);
+    const el = mount({ design: design('acme/bad', { x: 'stored' }) as never, blocks: bad });
+    (el.querySelector('.mc-block[data-id="b1"]') as HTMLElement).click();
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="x"]')?.value).toBe('dflt');
+  });
 });
