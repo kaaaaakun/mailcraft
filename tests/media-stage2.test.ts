@@ -74,12 +74,11 @@ describe('ImageBlock.assetId (F12)', () => {
       expect(validateDesign(design({ assetId: id })).errors).not.toEqual([]);
     }
   });
-  it('cleanAssetId (adapter / picker ids → assetId): control and bidi characters stripped, > 200 dropped (review m3)', () => {
-    expect(cleanAssetId('id\u0001x')).toBe('idx');
-    expect(cleanAssetId('a\u202eb\u2066c')).toBe('abc');
+  it('cleanAssetId (adapter / picker ids → assetId): ids with control / bidi characters or > 200 are not stored, never rewritten (review m3)', () => {
+    expect(cleanAssetId('ok-1')).toBe('ok-1');
     expect(cleanAssetId('x'.repeat(200))).toBe('x'.repeat(200));
-    expect(cleanAssetId('x'.repeat(201))).toBeUndefined();
-    for (const v of ['', '\u0000\u202e', 7, null, undefined]) expect(cleanAssetId(v)).toBeUndefined();
+    // 'idx' and 'id\u0001x' must not end up as the same assetId
+    for (const v of ['id\u0001x', 'a\u202eb', 'a\u2066c', 'a\u007f', 'x'.repeat(201), '', 7, null, undefined]) expect(cleanAssetId(v)).toBeUndefined();
     // whatever it returns, the normalizer keeps
     for (const raw of ['id\u0001x', 'a\u202eb', 'ok-1']) expect(validateDesign(design({ assetId: cleanAssetId(raw) })).errors).toEqual([]);
   });
@@ -201,15 +200,16 @@ describe('editor: assetId, onSelectImage and the library leftovers', () => {
     expect(ctx.signal.aborted).toBe(true);
   });
 
-  it('an adapter id with control / bidi characters is stored cleaned, and the saved design reloads without errors (review m3)', async () => {
+  it('an adapter id with control / bidi characters is not stored as assetId, and the saved design reloads without errors (review m3)', async () => {
     mount({ media: createMemoryMediaAdapter({ initial: [asset(1, { id: 'id\u0001\u202ex' })], measure: false }) });
     choose();
     await tick();
     qa('.mc-ml-item')[0].click();
     q('[data-ml="use"]')!.click();
-    expect(img().assetId).toBe('idx');
+    expect(img().src).toBe('https://cdn.example/1.png');
+    expect('assetId' in img()).toBe(false);
     expect(validateDesign(JSON.parse(JSON.stringify(ed!.getDesign()))).errors).toEqual([]);
-    // still counted as "in use" by the library (same cleaning on both sides), even after the URL moved
+    // still counted as "in use" by the library (by URL)
     choose();
     await tick();
     qa('.mc-ml-item')[0].click();
@@ -217,12 +217,10 @@ describe('editor: assetId, onSelectImage and the library leftovers', () => {
     expect(q('.mc-ml-confirm')!.textContent).toContain('used in this email');
   });
 
-  it('focus returns after the host picker closes (pick, cancel, failure) when it was left on body or outside the editor (review m2)', async () => {
-    const outside = document.createElement('button');
-    document.body.append(outside);
+  it('focus returns to the trigger when the host picker left it on body (pick, cancel, failure); focus moved elsewhere on purpose stays (review m2)', async () => {
     const answers: unknown[] = [{ src: 'https://x.example/a.png' }, null, { src: 'javascript:1' }];
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    mount({ onSelectImage: async () => { outside.focus(); return answers.shift() as never; } });
+    mount({ onSelectImage: async () => { (document.activeElement as HTMLElement | null)?.blur(); return answers.shift() as never; } });
     for (let i = 0; i < 3; i++) {
       const btn = q<HTMLButtonElement>('.mc-panel [data-media-open]')!;
       btn.focus();
@@ -232,12 +230,15 @@ describe('editor: assetId, onSelectImage and the library leftovers', () => {
       expect(el.contains(active)).toBe(true);
       expect(active.matches('.mc-panel [data-media-open]')).toBe(true); // the (possibly re-rendered) trigger
     }
-    // the picker removed itself and focus fell to body: same
-    mount({ onSelectImage: async () => { (document.activeElement as HTMLElement | null)?.blur(); return null; } });
+    // the host moved focus to one of its own fields: not stolen back
+    const field = document.createElement('input');
+    document.body.append(field);
+    mount({ onSelectImage: async () => { field.focus(); return { src: 'https://x.example/b.png' }; } });
     q<HTMLButtonElement>('.mc-panel [data-media-open]')!.focus();
     q<HTMLButtonElement>('.mc-panel [data-media-open]')!.click();
     await tick();
-    expect(document.activeElement!.matches('.mc-panel [data-media-open]')).toBe(true);
+    expect(img().src).toBe('https://x.example/b.png');
+    expect(document.activeElement).toBe(field);
     // a picker that moved focus somewhere inside the editor on purpose is left alone
     mount({ onSelectImage: async () => { q<HTMLElement>('.mc-canvas .mc-block[data-id="img"]')!.focus(); return null; } });
     q<HTMLButtonElement>('.mc-panel [data-media-open]')!.click();
@@ -252,7 +253,7 @@ describe('editor: assetId, onSelectImage and the library leftovers', () => {
     for (const bad of [{}, { src: '' }, { src: 'data:text/html,x' }, { src: 7 }, 'https://x/a.png', [1]]) expect(() => sanitizeSelection(bad)).toThrow(TypeError);
     expect(sanitizeSelection({ src: ' {{hero_url}} ', alt: 'a'.repeat(2000), width: -3, assetId: 'x'.repeat(201), extra: 1 })).toEqual({ src: '{{hero_url}}', alt: 'a'.repeat(1000) });
     expect(sanitizeSelection({ src: '/img/a.png', width: 320.6, assetId: 'id-1' })).toEqual({ src: '/img/a.png', width: 321, assetId: 'id-1' });
-    expect(sanitizeSelection({ src: '/a.png', assetId: 'cms\u202e-1\u0000' })).toEqual({ src: '/a.png', assetId: 'cms-1' });
+    expect(sanitizeSelection({ src: '/a.png', assetId: 'cms\u202e-1' })).toEqual({ src: '/a.png' });
   });
 
   // ---- PR #79 leftovers
@@ -356,11 +357,23 @@ describe('onSelectImage over postMessage', () => {
     await expect(wire(async () => { throw new Error('secret host detail'); }).hook(ctx())).rejects.toThrow('image picker failed');
     err.mockRestore();
   });
-  it('the frame takes the focus back from the host page when the picker answers (review m2)', async () => {
+  it('the frame takes the focus back only when the host left it on body or the iframe, not from a host field (review m2)', async () => {
     const focus = vi.spyOn(window, 'focus').mockImplementation(() => {});
+    (document.activeElement as HTMLElement | null)?.blur();
     await wire(async () => null).hook(ctx());
     await wire(async () => ({ src: 'https://cms/p.png' })).hook(ctx());
     expect(focus).toHaveBeenCalledTimes(2);
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const host = createSelectHost(async () => { frame.focus(); return null; }, () => frame);
+    expect(await host.handle('image:select', { opId: 'a1' })).toEqual({ selection: null, refocus: document.activeElement === frame });
+    const field = document.createElement('input');
+    document.body.append(field);
+    const w = wire(async () => { field.focus(); return { src: 'https://cms/p.png' }; });
+    await w.hook(ctx());
+    expect(document.activeElement).toBe(field);
+    expect(focus).toHaveBeenCalledTimes(2); // not again
+    frame.remove(); field.remove();
     focus.mockRestore();
   });
   it('a hostile frame cannot inject oversized values; the frame aborting reaches the host picker', async () => {

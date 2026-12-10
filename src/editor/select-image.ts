@@ -98,14 +98,14 @@ export function createImagePicker(ctx: EditorCtx, deps: ImagePickerDeps, hook: (
 
   /**
    * After the host's picker closes (pick, cancel or failure), give the keyboard user their place back when the picker
-   * left focus nowhere (body) or outside the editor: the trigger, or the same "choose" button after a re-render, else
-   * the image block. Focus the host page's picker deliberately moved inside the editor is left alone.
+   * left focus nowhere (body): the trigger, or the same "choose" button after a re-render, else the image block.
+   * Focus deliberately moved elsewhere (a host field, or somewhere in the editor) is left alone. Checked at answer time.
    */
   function returnFocus(id: string, opener: Element | null) {
     const root = ctx.dom.root;
     if (!root.isConnected) return;
     const active = document.activeElement;
-    if (active && active !== document.body && root.contains(active)) return;
+    if (active && active !== document.body) return;
     const esc = (s: string) => s.replace(/["\\]/g, '\\$&');
     const back = (opener instanceof HTMLElement && opener.isConnected && root.contains(opener) ? opener : null)
       ?? root.querySelector<HTMLElement>(`[data-media-open="${esc(id)}"]:not([tabindex="-1"])`)

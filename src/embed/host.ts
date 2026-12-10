@@ -114,7 +114,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
 
   const mediaHost = hooks.media ? createMediaHost(hooks.media, { maxImageBytes: () => resolveMaxBytes(init.maxImageBytes), emit: (event, data) => peer.emit(event, data) }) : null;
   const sectionsHost = hooks.sections ? createSectionsHost(hooks.sections) : null;
-  const selectHost = hooks.onSelectImage ? createSelectHost(hooks.onSelectImage) : null;
+  const selectHost = hooks.onSelectImage ? createSelectHost(hooks.onSelectImage, () => iframe) : null;
   const peer: Peer = new Peer({
     channel,
     target: () => iframe.contentWindow,
