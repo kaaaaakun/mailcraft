@@ -106,7 +106,8 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     const w = root.clientWidth || window.innerWidth || 0;
     return (w > 0 && w <= bp) || (window.innerWidth > 0 && window.innerWidth <= bp);
   };
-  const usedCount = (url: string) => store.design.rows.reduce((n, r) => n + r.columns.reduce((m, c) => m + c.blocks.filter((b) => b.type === 'image' && b.src === url).length, 0), 0);
+  /** Image blocks showing asset `a`: by `assetId` (F12), or by URL for blocks from before assetId / typed URLs. */
+  const usedCount = (a: MediaAsset) => store.design.rows.reduce((n, r) => n + r.columns.reduce((m, c) => m + c.blocks.filter((b) => b.type === 'image' && (b.assetId === a.id || b.src === a.url)).length, 0), 0);
   const optId = (i: number) => `${uid}-o${i}`;
 
   // ---------------------------------------------------------------- loading
@@ -196,7 +197,7 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
       actions,
     ];
     if (confirming) {
-      const n = usedCount(a.url);
+      const n = usedCount(a);
       parts.push(h('div', { class: 'mc-ml-confirm', role: 'group', 'aria-label': t('mediaDelete') },
         h('p', {}, t('mediaDeleteConfirm', { name: a.name })),
         n ? h('p', { class: 'mc-ml-muted' }, t('mediaDeleteInUse')) : '',
@@ -243,6 +244,7 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
       if (!loc || loc.block.type !== 'image') return;
       loc.block.src = a.url;
       loc.block.alt = alt;
+      loc.block.assetId = a.id;
       if (a.width) loc.block.widthPercent = width;
     }, { label: { key: 'histChooseImage' } });
     const up = adapter()?.update;

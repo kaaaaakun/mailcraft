@@ -4,6 +4,7 @@
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
 import type { MediaAdapter } from '../editor/media.js';
+import type { SelectImageHook } from '../editor/select-image.js';
 import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
 import type { ValidationError } from '../core/validate.js';
@@ -63,6 +64,11 @@ export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
    * cancellation). Takes precedence over `imageUploader` / `registerCallback('image')` for uploads.
    */
   media?: MediaAdapter;
+  /**
+   * Your own image picker for "Choose from library" (see `EditorOptions.onSelectImage`). It always runs in the host page:
+   * with `isolation: 'iframe'` the frame asks for it over postMessage and only the validated answer crosses back.
+   */
+  onSelectImage?: SelectImageHook;
 }
 
 export interface MailcraftInlineOptions extends MailcraftInitOptionsBase {

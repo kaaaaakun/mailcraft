@@ -25,7 +25,7 @@ import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
   AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
-  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, Messages, PreviewDevice, RenderOptions, ResolvedLayout,
+  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, Messages, SelectImageHook, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
 
 /**
@@ -75,6 +75,11 @@ export interface MailcraftReactOptions {
    * editor (the design is carried over). In `mode="iframe"` the adapter stays in this page (postMessage proxy).
    */
   media?: MediaAdapter;
+  /**
+   * Your own image picker (`EditorOptions.onSelectImage`): always the latest function is called; adding / removing it
+   * recreates the editor (the design is carried over). In `mode="iframe"` it runs in this page.
+   */
+  onSelectImage?: SelectImageHook;
   /**
    * Saved sections adapter (README "Saved sections"; needs a mailcraft core with saved sections, ignored otherwise).
    * Same rules as `media`: always the latest adapter; adding / removing it or its optional `delete` / `rename` recreates.
@@ -233,7 +238,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
   // A change of these recreates the editor (design carried over).
   const iframe = options.mode === 'iframe';
   const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null,
-    capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL), rev]);
+    capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL), !!options.onSelectImage, rev]);
 
   const current = useCallback((): Promise<MailcraftInstance> => {
     const i = instRef.current;
@@ -301,6 +306,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates,
         // Always the latest prop; the SDK default (data URL) when none is given.
         imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
+        onSelectImage: o.onSelectImage ? ((c) => (opts.current.onSelectImage ?? o.onSelectImage!)(c)) as SelectImageHook : undefined,
         media: o.media ? latestAdapter(() => opts.current.media, ['list', 'upload'], MEDIA_OPTIONAL, o.media) : undefined,
         sections: o.sections ? latestAdapter(() => opts.current.sections, ['list', 'save'], SECTIONS_OPTIONAL, o.sections) : undefined,
       };

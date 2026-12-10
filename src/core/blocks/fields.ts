@@ -113,6 +113,16 @@ export function fDark<K extends string>(c: Ctx, o: Obj, path: string, keys: read
 }
 
 
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f]/;
+export function fOptStr(c: Ctx, o: Obj, key: string, path: string, max: number): string | undefined {
+  const v = o[key];
+  if (v === undefined || v === null || v === '') return undefined;
+  if (typeof v === 'string' && v.length <= max && !CONTROL.test(v)) return v;
+  err(c, `${path}.${key}`, `expected a string of at most ${max} characters without control characters; removed`);
+  return undefined;
+}
+
 /** The readers bound to one raw block object: what a block definition's `normalize` receives. */
 export interface FieldReader {
   /** Number in `range` (integer unless `int` is false); `def` when missing / invalid. */
@@ -120,6 +130,11 @@ export interface FieldReader {
   str(key: string, def: string): string;
   color(key: string, def: string, allowEmpty?: boolean): string;
   enum<T extends string>(key: string, allowed: readonly T[], def: T): T;
+  /**
+   * Optional string of at most `max` characters without control characters: `undefined` when missing, empty or invalid
+   * (invalid values are reported), so a design without the field normalizes to the same JSON.
+   */
+  optStr(key: string, max: number): string | undefined;
   /** Optional dark-mode colors: spread the result (`...f.dark(['color'])`), it is `{}` when nothing valid is set. */
   dark<K extends string>(keys: readonly K[]): { dark?: Partial<Record<K, string>> };
 }
@@ -131,5 +146,6 @@ export function fieldReader(c: Ctx, o: Obj, path: string): FieldReader {
     color: (key, def, allowEmpty = false) => fColor(c, o, key, path, def, allowEmpty),
     enum: (key, allowed, def) => fEnum(c, o, key, path, allowed, def),
     dark: (keys) => fDark(c, o, path, keys),
+    optStr: (key, max) => fOptStr(c, o, key, path, max),
   };
 }

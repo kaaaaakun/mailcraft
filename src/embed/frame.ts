@@ -7,13 +7,14 @@ import { BACKEND_METHODS, createBackend, type Backend, type BackendMethod } from
 import { isChannelId, Peer } from './protocol.js';
 import { MailcraftError } from './errors.js';
 import { createMediaProxy, MEDIA_FRAME_EVENTS, MEDIA_HOST_METHODS } from './media-proxy.js';
+import { createSelectProxy, SELECT_HOST_METHODS } from './select-proxy.js';
 import type { MailcraftSerializableOptions } from './types.js';
 
 export const FRAME_NAME_PREFIX = 'mailcraft:';
 /** Requests the host may send to the frame. */
 export const FRAME_METHODS = ['init', 'destroy', ...BACKEND_METHODS] as const;
 /** Requests the frame may send to the host. */
-export const HOST_METHODS = ['callback:image', ...MEDIA_HOST_METHODS] as const;
+export const HOST_METHODS = ['callback:image', ...MEDIA_HOST_METHODS, ...SELECT_HOST_METHODS] as const;
 /** Events the frame may send to the host. */
 export const FRAME_EVENTS = ['design:loaded', 'design:updated', 'layout:changed', 'history:changed'] as const;
 
@@ -79,6 +80,8 @@ export function startFrame(opts: StartFrameOptions): FrameHandle {
         backend = createBackend(container!, options, {
           emit: (event, data) => peer.emit(event, data),
           media: media?.adapter,
+          // the host has an onSelectImage picker: ask it over postMessage
+          ...(params.selectImage === true ? { onSelectImage: createSelectProxy(peer) } : {}),
           uploadImage: async (file) => {
             const res = await peer.request<{ url?: unknown }>('callback:image', { file });
             if (!res || typeof res.url !== 'string') throw new Error('image callback returned no url');

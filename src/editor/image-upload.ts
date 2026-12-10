@@ -69,7 +69,11 @@ export function createImageUpload(ctx: EditorCtx, deps: { rerenderCanvas(): void
       uploading.delete(blocks[i].id);
       if (res.ok) store.change((d) => {
         const loc = findBlock(d, blocks[i].id);
-        if (loc && loc.block.type === 'image') { loc.block.src = res.src; loc.block.alt = f.name.replace(/\.[^.]+$/, ''); }
+        if (loc && loc.block.type === 'image') {
+          loc.block.src = res.src;
+          loc.block.alt = f.name.replace(/\.[^.]+$/, '');
+          if (res.asset) loc.block.assetId = res.asset.id; else delete loc.block.assetId;
+        }
       }, { label: { key: 'histUploadImage' } });
       else errors.push(res.message);
     })).then(() => { if (errors.length) { deps.rerenderCanvas(); deps.showNotice(errors); } });
