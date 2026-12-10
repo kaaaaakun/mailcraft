@@ -2,6 +2,7 @@ import { createEditor, defineBlocks, type LayoutMode, createSampleDesign, normal
 import { productCard } from '../examples/plugins/acme-product-card';
 import { createIndexedDbMediaAdapter } from './media-idb';
 import { createLocalStorageSectionsAdapter } from './sections-local';
+import { starterPatterns } from '../src/templates/patterns';
 
 const KEY = 'mailcraft-demo-design';
 let saved = null;
@@ -56,6 +57,8 @@ const editor = createEditor($('editor'), {
   // Media Library backed by IndexedDB (demo/media-idb.ts); `?media=0` shows the plain upload path instead.
   ...(params.get('media') !== '0' && typeof indexedDB !== 'undefined' ? { media: createIndexedDbMediaAdapter() } : {}),
   ...(params.get('sections') !== '0' ? { sections: createLocalStorageSectionsAdapter() } : {}),
+  // Built-in patterns for the inserter's Patterns tab and the slash menu (`?patterns=0` turns them off).
+  ...(params.get('patterns') !== '0' ? { patterns: starterPatterns } : {}),
   onLayoutChange: () => syncDemoUi(),
   // The template gallery's templates are loaded on first open (a separate chunk: the editor bundle carries no template copy).
   templates: () => import('../src/templates').then((m) => m.starterTemplates),

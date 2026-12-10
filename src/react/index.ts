@@ -23,7 +23,7 @@ import { createElement, forwardRef, useCallback, useEffect, useImperativeHandle,
 import type { CSSProperties, ForwardedRef, ReactElement, RefAttributes } from 'react';
 import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
-  AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
+  AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   BlockRegistry, MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
   MailcraftLayoutInput, MailcraftTheme, MediaAdapter, Messages, SectionsAdapter, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
@@ -61,6 +61,8 @@ export interface MailcraftReactOptions {
    * new id (or remount the component, e.g. with a React `key`) to apply new content.
    */
   templates?: readonly EditorTemplate[];
+  /** Patterns for the inserter / slash menu, e.g. `starterPatterns` from `mailcraft/templates`. Like `templates`: read at creation, a change of the ids recreates the editor. */
+  patterns?: readonly EditorPattern[];
   /**
    * Custom blocks (`defineBlocks([...], { trustedBlocks })`, docs/PLUGINS.md). **Inline mode only**: plugin code cannot
    * cross postMessage, so with `mode="iframe"` register them in the frame page (`startFrame({ blocks })`); the prop is
@@ -249,7 +251,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
 
   // A change of these recreates the editor (design carried over).
   const iframe = options.mode === 'iframe';
-  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null,
+  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null,
     iframe ? null : registryKey(options.blocks),
     capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL), rev]);
 
@@ -317,7 +319,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       propPending.current = false;
       const base = {
         design, locale: o.locale, messages: o.messages, theme: o.theme, appearance: o.appearance, layout: o.layout,
-        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates,
+        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns,
         // Always the latest prop; the SDK default (data URL) when none is given.
         imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
         media: o.media ? latestAdapter(() => opts.current.media, ['list', 'upload'], MEDIA_OPTIONAL, o.media) : undefined,

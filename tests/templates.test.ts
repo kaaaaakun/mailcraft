@@ -4,7 +4,7 @@
  * clean pre-send audit (`auditDesign`: no errors, no warnings, no infos).
  */
 import { describe, expect, it } from 'vitest';
-import { createFromTemplate, createSampleDesign, getStarterTemplate, starterTemplates, TEMPLATE_MERGE_TAGS, type StarterTemplateId } from '../src/templates';
+import { createFromTemplate, createSampleDesign, getStarterTemplate, starterPatterns, starterTemplates, TEMPLATE_MERGE_TAGS, type StarterTemplateId } from '../src/templates';
 import { renderHtml } from '../src/core/render';
 import { validateDesign } from '../src/core/validate';
 import { contrastRatio, parseColor } from '../src/core/color';
@@ -125,8 +125,8 @@ function checkContrast(d: Design, r: Row, b: Block, mode: 'light' | 'dark') {
 }
 
 describe('merge tags and the sample', () => {
-  it('every documented merge tag is used by some template, with en / ja descriptions and an example', () => {
-    const used = new Set(starterTemplates.flatMap((t) => [...t.mergeTags]));
+  it('every documented merge tag is used by some template or starter pattern, with en / ja descriptions and an example', () => {
+    const used = new Set([...starterTemplates.flatMap((t) => [...t.mergeTags]), ...starterPatterns.flatMap((p) => [...p.mergeTags])]);
     for (const [k, v] of Object.entries(TEMPLATE_MERGE_TAGS)) {
       expect(used.has(k as never), k).toBe(true);
       expect(v.description.en && v.description.ja && v.example).toBeTruthy();

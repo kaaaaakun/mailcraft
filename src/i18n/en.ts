@@ -175,7 +175,7 @@ export const en = {
   insTabBlocks: 'Blocks',
   insTabRows: 'Row layouts',
   insTabPatterns: 'Patterns',
-  insPatternsSoon: 'Patterns (ready-made groups of rows) are coming soon.',
+  insPatternsSoon: 'No patterns in this editor yet.',
   insNoResults: 'Nothing matches “{q}”. Try “image”, “button” or “2 columns”.',
   insResults: '{n} results',
   insKeysHint: '↑↓ choose · Enter add · Esc close',
@@ -444,6 +444,15 @@ export const en = {
   histInsertSection: 'Insert section: {name}',
   secClose: 'Close',
   // --- end saved sections ---
+  // --- patterns ---
+  patHint: 'Pattern',
+  patCatHeader: 'Header',
+  patCatContent: 'Content',
+  patCatPromotion: 'Promotion',
+  patCatCommerce: 'Commerce',
+  patCatLayout: 'Layout',
+  patCatFooter: 'Footer',
+  histInsertPattern: 'Insert pattern: {name}',
   // defaults for new blocks
   /** Initial content of new text blocks. Empty by default: the block shows the `phText` placeholder instead (never exported). */
   defaultText: '',

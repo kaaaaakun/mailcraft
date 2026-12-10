@@ -42,7 +42,8 @@ async function fresh({ vp = { width: 1400, height: 900 }, q = '?lang=en', touch 
   const p = await c.newPage(); p.setDefaultTimeout(6000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  await p.goto(`${BASE}/dist-demo/index.html${q}`);
+  // built-in patterns off: they are covered by patterns-real.mjs (a pattern named "Hero" would rank before the section)
+  await p.goto(`${BASE}/dist-demo/index.html${q}${q.includes('?') ? '&' : '?'}patterns=0`);
   await p.waitForSelector('.mc-root');
   await p.waitForTimeout(250);
   return { p, ctx: c, errors };

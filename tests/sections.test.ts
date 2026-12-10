@@ -466,6 +466,20 @@ describe('saved sections UI', () => {
       expect(names()).toEqual(['Alpha', 'Beta 2']);
     });
 
+    it('save during the very first load: the loaded list gets the new section merged in', async () => {
+      const d = deferred([A(), B()]);
+      await mount(d.adapter);
+      selectRow(0);
+      q('[data-sec-save]').click();
+      q<HTMLInputElement>('.mc-sec-dialog input[type=text]').value = 'Fresh';
+      q('.mc-sec-dialog').dispatchEvent(new Event('submit', { cancelable: true }));
+      await tick();
+      await d.flush([A(), B()]); // the first list answers late, without "Fresh"
+      rowsTab();
+      await tick();
+      expect(names()).toEqual(['Fresh', 'Alpha', 'Beta']);
+    });
+
     it('other order: a refresh started after the delete shows the server state', async () => {
       const d = deferred([A(), B()]);
       await mount(d.adapter);

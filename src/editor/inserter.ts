@@ -18,7 +18,7 @@ import { SHEET_BREAKPOINT } from './layout.js';
  */
 
 export type InserterTab = 'blocks' | 'rows' | 'patterns';
-export type InserterGroup = 'blocks' | 'rows' | 'sections';
+export type InserterGroup = 'blocks' | 'rows' | 'patterns' | 'sections';
 
 /** One insertable thing. `keywords` are matched in every language regardless of the UI locale (EN + JA incl. kana readings). */
 export interface InserterItem {
@@ -33,6 +33,8 @@ export interface InserterItem {
   ratios?: number[];
   /** Saved section (group `sections`): fresh copies of its rows for each insertion (sections-ui.ts). */
   rows?(): Row[];
+  /** Undo label of the insertion (rows items); default "Insert section: {label}". */
+  insertLabel?: string;
   /** Visual for the grid tile (a thumbnail); default the block icon / layout preview. */
   visual?(): Node;
 }
@@ -169,7 +171,7 @@ export function inserterItems(t: EditorCtx['t'], custom?: Pick<EditorBlocks, 'ty
 // ---------- popover ----------
 
 const NARROW = SHEET_BREAKPOINT; // default sheet breakpoint when the editor does not pass the host's `layout.breakpoints.sheet`
-const COLS: Record<InserterGroup, number> = { blocks: 3, rows: 2, sections: 2 }; // grid columns (must match inserter.css)
+const COLS: Record<InserterGroup, number> = { blocks: 3, rows: 2, patterns: 2, sections: 2 }; // grid columns (must match inserter.css)
 /** One-line hints shown in the inline (slash) list. Block types without one (e.g. registered later) show the label only. */
 const HINTS: Partial<Record<BlockType, MessageKey>> = {
   text: 'slashHintText', heading: 'slashHintHeading', image: 'slashHintImage', button: 'slashHintButton',
@@ -256,7 +258,7 @@ export function createInserter(ctx: EditorCtx, deps: {
     const all = [...inserterItems(t, blocks), ...(deps.extraItems?.() ?? [])];
     if (query.trim().replace(/^\/+/, '')) return searchItems(all, query);
     if (opts.inline) return all;
-    if (tab === 'patterns') return all.filter((i) => i.group === 'sections');
+    if (tab === 'patterns') return all.filter((i) => i.group === 'patterns' || i.group === 'sections');
     return all.filter((i) => i.group === tab);
   }
 
@@ -307,18 +309,20 @@ export function createInserter(ctx: EditorCtx, deps: {
       body.replaceChildren(h('div', { class: 'mc-ins-empty' }, h('p', {}, t('insNoResults', { q: query.trim() }))), list);
     } else {
       let i = 0;
-      const groupLabel = (g: InserterGroup) => (g === 'sections' ? deps.extraLabel?.() ?? t('insTabPatterns') : t(g === 'rows' ? 'insTabRows' : 'insTabBlocks'));
-      for (const g of ['blocks', 'rows', 'sections'] as InserterGroup[]) {
+      const groupLabel = (g: InserterGroup) => (g === 'sections' ? deps.extraLabel?.() ?? t('insTabPatterns') : g === 'patterns' ? t('insTabPatterns') : t(g === 'rows' ? 'insTabRows' : 'insTabBlocks'));
+      // the Patterns tab shows its two groups (built-in patterns, My sections) with headings when both are there
+      const both = tab === 'patterns' && results.some((r) => r.group === 'patterns') && results.some((r) => r.group === 'sections');
+      for (const g of ['blocks', 'rows', 'patterns', 'sections'] as InserterGroup[]) {
         const items = results.filter((r) => r.group === g);
         if (!items.length) continue;
         const grid = h('div', { class: opts.inline ? 'mc-ins-list1' : `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': groupLabel(g) });
-        if (searching) list.append(h('div', { class: 'mc-ins-group', 'aria-hidden': 'true' }, groupLabel(g)));
+        if (searching || both) list.append(h('div', { class: 'mc-ins-group', 'aria-hidden': 'true' }, groupLabel(g)));
         for (const item of items) grid.append(optionEl(item, i++));
         list.append(grid);
       }
       body.replaceChildren(list);
     }
-    body.setAttribute('aria-label', searching ? t('insResults', { n: results.length }) : tab === 'patterns' ? (deps.extraLabel?.() ?? t('insTabPatterns')) : t(tab === 'rows' ? 'insTabRows' : 'insTabBlocks'));
+    body.setAttribute('aria-label', searching ? t('insResults', { n: results.length }) : tab === 'patterns' ? t('insTabPatterns') : t(tab === 'rows' ? 'insTabRows' : 'insTabBlocks'));
     countEl.textContent = searching ? t('insResults', { n: results.length }) : '';
     srEl.textContent = !searching ? '' : results.length ? t('insResults', { n: results.length }) : t('insNoResults', { q: query.trim() });
     input.setAttribute('aria-expanded', String(results.length > 0));
@@ -436,7 +440,7 @@ export function createInserter(ctx: EditorCtx, deps: {
     if (opts.insert) opts.insert(item);
     else if (item.blockType) deps.actions.insertBlockAt(item.blockType, where, { focus: true });
     else if (item.ratios) deps.actions.insertRowAt(item.ratios, where, { focus: true });
-    else if (item.rows) deps.actions.insertRowsAt(item.rows(), where, { focus: true, name: item.label, label: t('histInsertSection', { name: item.label }) });
+    else if (item.rows) deps.actions.insertRowsAt(item.rows(), where, { focus: true, name: item.label, label: item.insertLabel ?? t('histInsertSection', { name: item.label }) });
     done?.(item);
   }
 
