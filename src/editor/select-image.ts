@@ -85,11 +85,13 @@ export function applyImage(store: EditorCtx['store'], id: string, sel: ImageSele
 }
 
 /**
- * True when `active` holds no usable focus: nothing / body, an element that was removed, or one that is not rendered
- * (pickers usually hide their overlay with `display: none`, and the hidden button stays `document.activeElement`).
+ * True when `active` holds no usable focus: nothing / body, an element that was removed, one inside an `inert`
+ * subtree, or one that is not rendered (pickers usually hide their overlay with `display: none`, and the hidden button
+ * stays `document.activeElement`). Transparent or off-screen elements still count as focused (skip links, sr-only).
  */
 export function focusLost(active: Element | null): boolean {
   if (!active || active === active.ownerDocument.body || !active.isConnected) return true;
+  if (active.closest('[inert]')) return true;
   const el = active as Element & { checkVisibility?: (o?: { visibilityProperty?: boolean }) => boolean };
   if (typeof el.checkVisibility === 'function') return !el.checkVisibility({ visibilityProperty: true });
   const win = active.ownerDocument.defaultView;
@@ -100,6 +102,38 @@ export function focusLost(active: Element | null): boolean {
   }
   return false;
 }
+
+/** How long a closing picker may take to give its focus up (a fade-out, a transition to `display: none`). */
+export const FOCUS_SETTLE_MS = 300;
+
+/**
+ * Resolves as soon as `ok()` holds (checked now, on the active element's focusout, on the next frame), or after
+ * FOCUS_SETTLE_MS at the latest: pickers that fade out or become inert release their focus a moment after answering.
+ */
+export function whenFocusSettles(ok: () => boolean, ms = FOCUS_SETTLE_MS): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof document === 'undefined' || ok()) { resolve(); return; }
+    const seen = document.activeElement;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      seen?.removeEventListener('focusout', onOut);
+      clearTimeout(timer);
+      resolve();
+    };
+    const onOut = () => { setTimeout(() => { if (ok()) finish(); }, 0); };
+    seen?.addEventListener('focusout', onOut);
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (ok()) finish(); });
+    const timer = setTimeout(finish, ms);
+  });
+}
+
+/**
+ * Picks (by their signal) whose host answered `refocus: false`: the host page moved its focus on purpose (isolation
+ * 'iframe'), so the frame must not take it back. Set by the select proxy, read by `returnFocus`.
+ */
+export const hostKeptFocus = new WeakSet<AbortSignal>();
 
 export interface ImagePickerDeps {
   /** The built-in Media Library dialog. */
@@ -117,14 +151,15 @@ export function createImagePicker(ctx: EditorCtx, deps: ImagePickerDeps, hook: (
    * After the host's picker closes (pick, cancel or failure), give the keyboard user their place back when the picker
    * left focus nowhere (body, a removed element, or a hidden one, see `focusLost`): the trigger, or the same "choose"
    * button after a re-render, else the image block. Focus deliberately moved to a visible element (a host field, or
-   * somewhere in the editor) is left alone. Checked at answer time.
+   * somewhere in the editor) is left alone. Checked at answer time and again while the picker closes (`whenFocusSettles`).
+   * In a frame, the host's own decision wins: `refocus: false` (it moved focus to its page) leaves it there.
    */
-  function returnFocus(id: string, opener: Element | null) {
+  async function returnFocus(id: string, opener: Element | null, ac: AbortController) {
+    if (hostKeptFocus.has(ac.signal)) return;
+    await whenFocusSettles(() => focusLost(document.activeElement));
     const root = ctx.dom.root;
-    if (!root.isConnected) return;
+    if (!root.isConnected || ac.signal.aborted || (current !== null && current !== ac)) return; // a newer pick owns it
     if (!focusLost(document.activeElement)) return;
-    // in a frame (isolation 'iframe') that did not get the focus back, the host kept it on purpose: never steal it
-    if (window.parent !== window && !document.hasFocus()) return;
     const esc = (s: string) => s.replace(/["\\]/g, '\\$&');
     const back = (opener instanceof HTMLElement && opener.isConnected && root.contains(opener) ? opener : null)
       ?? root.querySelector<HTMLElement>(`[data-media-open="${esc(id)}"]:not([tabindex="-1"])`)
@@ -148,14 +183,14 @@ export function createImagePicker(ctx: EditorCtx, deps: ImagePickerDeps, hook: (
       // eslint-disable-next-line no-console -- the host's own bug: its developer needs the error, the user gets a generic notice
       console.error(e); // the host's bug or a rejected picker: say so in the console, keep the user's message generic
       deps.showNotice([ctx.t('mediaSelectFailed')]);
-      returnFocus(id, opener);
+      void returnFocus(id, opener, ac);
       return;
     } finally {
       if (current === ac) current = null;
     }
     if (ac.signal.aborted) return; // superseded by another pick or the editor went away: that one owns the focus
     if (sel && applyImage(store, id, sel)) deps.announce(ctx.t('mediaImageSet'));
-    returnFocus(id, opener);
+    void returnFocus(id, opener, ac);
   }
 
   return {

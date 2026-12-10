@@ -415,7 +415,6 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       });
     };
     // `initKey` stands for the options that need a new editor; everything else is applied below or read through `opts`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [el, initKey, api]);
 
   // Unmount: pending calls reject. Deferred: StrictMode's simulated unmount is followed by a re-mount right away, and
