@@ -9,6 +9,7 @@ import { sanitizeHtml } from '../core/sanitize-html.js';
 import { validateDesign, type ValidationError } from '../core/validate.js';
 import { AUDIT_CODES, countAuditIssues, type AuditCode, type AuditOptions } from '../core/audit.js';
 import type { Design } from '../core/types.js';
+import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { MailcraftLayoutInput } from '../editor/layout.js';
 import type { EditorTemplate, LocalizedString } from '../editor/gallery.js';
 import { MAX_PATTERNS, type EditorPattern } from '../editor/patterns.js';
@@ -27,7 +28,7 @@ export const MAX_UPDATE_DEBOUNCE_MS = 10_000;
 export const statusBarOff = (v: unknown): boolean => v === false || v === 'false' || v === 0;
 
 /** Request methods understood by the editor side. Anything else is rejected (also used to validate postMessage input). */
-export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit', 'setOptions', 'openTemplateGallery'] as const;
+export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit', 'setOptions', 'setMergeTags', 'openTemplateGallery'] as const;
 export type BackendMethod = (typeof BACKEND_METHODS)[number];
 
 export interface BackendHooks {
@@ -177,6 +178,8 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     layout: options.layout,
     ...(statusBarOff(options.statusBar) ? { statusBar: false } : {}),
     ...(typeof options.maxImageBytes === 'number' ? { maxImageBytes: options.maxImageBytes } : {}),
+    ...(options.mergeTags !== undefined ? { mergeTags: options.mergeTags } : {}),
+    ...(options.mergeTagSyntax !== undefined ? { mergeTagSyntax: options.mergeTagSyntax } : {}),
     ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
     ...(Array.isArray(options.patterns) ? { patterns: sanitizePatterns(options.patterns) } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
@@ -262,6 +265,8 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     getLayout: () => ({ layout: editor.getLayout(), resolved: editor.getResolvedLayout() }),
     audit: (p) => audit(isObj(p.opts) ? p.opts : {}),
     getHistory: () => editor.getHistory(),
+    // (any shape is accepted: resolveMergeTags keeps only valid string fields, with length / count limits)
+    setMergeTags: (p) => { editor.setMergeTags(p.mergeTags as MergeTagsInput, p.syntax as MergeTagSyntax | undefined); },
     setOptions: (p) => { setOptions(p); },
     openTemplateGallery: () => { editor.openTemplateGallery(); },
     goToHistory: (p) => { if (typeof p.index !== 'number' || !Number.isFinite(p.index)) throw new TypeError('index must be a number'); editor.goToHistory(p.index); },

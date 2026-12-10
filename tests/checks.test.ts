@@ -151,6 +151,23 @@ describe('editor checks', () => {
     expect(seen).toHaveLength(3); // the debounced run finds nothing new
   });
 
+  it('after destroy(): a pending debounced run never fires, audit() returns the last result without re-auditing', async () => {
+    vi.useFakeTimers();
+    const seen: AuditIssue[][] = [];
+    const e = createEditor(el, { design: flawed(), locale: 'en', onAudit: (i) => seen.push(i) });
+    await Promise.resolve();
+    expect(seen).toHaveLength(1);
+    const last = e.audit();
+    const d = e.getDesign();
+    d.body.preheader = 'Fresh arrivals';
+    e.loadDesign(d); // schedules the debounced run
+    e.destroy();
+    vi.advanceTimersByTime(AUDIT_DEBOUNCE_MS * 3);
+    expect(seen).toHaveLength(1);
+    expect(e.audit()).toEqual(last); // (the pending change is not audited any more)
+    expect(seen).toHaveLength(1);
+  });
+
   it('onAudit that changes the design and calls audit() still ends with the final result delivered', async () => {
     vi.useFakeTimers();
     const seen: AuditIssue[][] = [];

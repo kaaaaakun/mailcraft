@@ -113,6 +113,7 @@ describe('editor: assetId, onSelectImage and the library leftovers', () => {
   beforeEach(() => { document.body.replaceChildren(); el = document.createElement('div'); document.body.append(el); });
   afterEach(() => { ed?.destroy(); ed = null; });
   function mount(opts: Record<string, unknown> = {}, d = design()) {
+    ed?.destroy();
     ed = createEditor(el, { design: d, locale: 'en', ...opts });
     q('.mc-canvas .mc-block[data-id="img"]')!.click();
   }

@@ -430,7 +430,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 6-1 🔄 #68 | `feat/merge-tags`(実際は `feat/merge-tags-ui`) | `mergeTags`(入れ子・サンプル値付き)オプション。書式バーの挿入メニュー、キャンバスでは **チップ表示**、プレビューではサンプル値で置換。出力構文は設定可能(`{{name}}` / `*|FNAME|*` / Liquid) | `src/core/merge-tags.ts`(新), `src/editor/text-toolbar.ts`(メニュー追加), `sanitize-html.ts`(チップの保存形式を allow-list) | 1-4 | ボタンのラベル・リンク URL・件名/プリヘッダーにも挿入できる。`*|UNSUB|*` 形式が URL として通る設定 | G6-A |
+| 6-1 🔄 #68 | `feat/merge-tags-ui` | `mergeTags`(入れ子・サンプル値付き)オプション。書式バーの挿入メニュー、キャンバスでは **チップ表示**、プレビューではサンプル値で置換。出力構文は設定可能(`{{name}}` / `*|FNAME|*` / Liquid) | `src/core/merge-tags.ts`(新), `src/editor/text-toolbar.ts`(メニュー追加), `sanitize-html.ts`(チップの保存形式を allow-list) | 1-4 | ボタンのラベル・リンク URL・件名/プリヘッダーにも挿入できる。`*|UNSUB|*` 形式が URL として通る設定 | G6-A |
 | 6-2 | `feat/special-links` | 配信停止・ブラウザで表示などの **特殊リンク** をリンクポップオーバーの候補に出す(ホスト定義) | `src/editor/link-popover.ts` | 1-4 | 未定義なら表示しない | G6-A(6-1 と別ファイル) |
 | 6-3 | `feat/display-conditions` | 行に **表示条件**(`{ label, before, after }` = 例 `{% if vip %}` / `{% endif %}`)。ホストが条件一覧を提供。キャンバスにバッジ、プレビューで ON/OFF | `src/core/types.ts`(`row.condition`), `render/row.ts`, `validate.ts`, `src/editor/controls/condition.ts`(新) | 3-2 | 条件文字列は **ホスト提供のものだけ** を出力(エディタ利用者が任意の文字列を書けない設定が既定) | G6-B |
 | 6-4 | `feat/send-test-hook` | ツールバーに「テスト送信」: `onSendTest({ html, text, subject })` をホストが実装 | `src/editor/toolbar.ts` | 2-3 | 未指定ならボタンを出さない | G6-B |
