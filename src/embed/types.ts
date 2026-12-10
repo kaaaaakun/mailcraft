@@ -37,6 +37,8 @@ export interface MailcraftSerializableOptions {
   statusBar?: boolean;
   /** Largest image the editor accepts (bytes, default 5 MB, PNG/JPEG/GIF/WebP). In iframe mode the host re-checks it. */
   maxImageBytes?: number;
+  /** Image editing lite (crop / rotate / focal point / width). Default on; `false` hides it; `{ webp: true }` adds WebP output. */
+  imageEditor?: boolean | { webp?: boolean };
   /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */

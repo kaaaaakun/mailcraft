@@ -50,6 +50,8 @@ export interface MailcraftReactOptions {
   layout?: MailcraftLayoutInput;
   statusBar?: boolean;
   maxImageBytes?: number;
+  /** Image editing lite (`EditorOptions.imageEditor`): `false` hides "Edit image", `{ webp: true }` adds WebP output. Changing it re-creates the editor. */
+  imageEditor?: boolean | { webp?: boolean };
   /** Debounce of `onChange` in ms (SDK `updateDebounceMs`, default 300). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (`{ }` buttons, typing `{{`); a change is applied in place with `setMergeTags`. */
@@ -238,7 +240,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
 
   // A change of these recreates the editor (design carried over).
   const iframe = options.mode === 'iframe';
-  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null,
+  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null, options.imageEditor ?? null,
     capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL), !!options.onSelectImage, rev]);
 
   const current = useCallback((): Promise<MailcraftInstance> => {
@@ -305,7 +307,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       propPending.current = false;
       const base = {
         design, locale: o.locale, messages: o.messages, theme: o.theme, appearance: o.appearance, layout: o.layout,
-        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns,
+        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns, imageEditor: o.imageEditor,
         mergeTags: o.mergeTags, mergeTagSyntax: o.mergeTagSyntax,
         // Always the latest prop; the SDK default (data URL) when none is given.
         imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
