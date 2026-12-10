@@ -86,6 +86,7 @@ Design
 | `src/embed/select-proxy.ts` | iframe モードの `onSelectImage` 中継: ホスト側 `createSelectHost`(値の上限・中断・1 件ずつ)とフレーム側 `createSelectProxy`(`image:select` / `image:select-abort`、タイムアウト 1 時間) |
 | `src/embed/media-proxy.ts` | iframe モードのメディア中継: ホスト側 `createMediaHost`(入力の上限・ファイル再確認・opId ごとの中断・進捗イベント)とフレーム側 `createMediaProxy`(`MediaAdapter` の形でホストへ `media:*` を送る) |
 | `src/editor/sections.ts` | 保存セクション(4-2)の型(`SavedSection` / `SectionsAdapter`)、エラーコード、上限(`SECTION_LIMITS`)、検証・無害化(`sanitizeSection` / `sanitizeDraft`)、新しい id での複製、メモリ実装 `createMemorySectionsAdapter` |
+| `src/editor/patterns.ts` | パターン(4-2 第 2 段): `EditorPattern` 型、`cleanPatterns`、インサーター / スラッシュ用の項目(カテゴリ名、サムネイル、新しい id での複製) |
 | `src/editor/sections-ui.ts` | 保存セクションの UI: 行パネルの「セクションとして保存」ダイアログ(モーダル / 390px はボトムシート)、パレットの Rows タブ「マイセクション」(挿入・名前変更・削除の確認)、インサーター / スラッシュ用の項目(`rows()` フック) |
 | `src/editor/thumbs.ts` | ギャラリーと保存セクションで共有するサムネイル部品: `sandbox=""` の iframe(`thumbFrame`)と、画面の近くだけ作って数を上限で抑えるプール(`createThumbPool`) |
 | `src/embed/sections-proxy.ts` | iframe モードの保存セクション中継: ホスト側 `createSectionsHost`(下書きの再検証・opId ごとの中断)とフレーム側 `createSectionsProxy` |
@@ -99,7 +100,7 @@ Design
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
 | `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` / `inserter` / `gallery` / … / `media-library` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
-| `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
+| `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート、`patterns.ts` がスターターパターン 8 種(`starterPatterns`)。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
 ## エディタのモジュール構成
@@ -288,6 +289,23 @@ adapter.list ─▶ sanitizeSectionList ─┬▶ インサーター「パター
 - アダプタとの間を通るものはすべて信用しない入力として扱います: 行は `validateDesign` で正規化し、テキスト / HTML ブロックは `sanitizeRichText`、名前は制御 / bidi 文字を除いたプレーンテキスト(表示は textContent)。件数・行数・サイズは `SECTION_LIMITS` で上限。エラーはコードだけを見て翻訳した文言を出します。
 - サムネイルはセクションの行をメールの body 設定のまま `renderHtml` し、`buildPreviewDoc` を `sandbox=""` の iframe に入れたもの(thumbs.ts、ギャラリーと共通)。600KB を超えるものはアイコン。パレットは `IntersectionObserver` で近くのものだけ作り、同時に 24 個まで。
 - スラッシュへの差し込みは最小限のフック: `InserterItem` に `rows?()` を足し、slash.ts はそれがあれば行レイアウトと同じ位置に複数行を入れます。
+
+## パターン (`patterns.ts`, ROADMAP 4-2 第 2 段)
+
+```
+EditorOptions.patterns(配列、エディタごと。グローバル登録なし)
+   │  cleanPatterns(id 必須・重複除去・200 件まで)
+   ▼
+ rowsOf(p) = sanitizeSectionRows(p.rows ?? p.create({ locale })) … id + 言語ごとにキャッシュ
+   ▼
+ InserterItem { group: 'patterns', hint: カテゴリ名, insertLabel: 「パターンを挿入: 名前」, rows(): 新しい id で複製, visual: サムネイル }
+   ├▶ インサーター「パターン」タブ(パターン → マイセクションの順。両方あれば見出し付き)
+   └▶ スラッシュ(slash.ts は item.rows() があれば複数行を 1 回の store.change で挿入)
+```
+
+- 組み込みの 8 種は `src/templates/patterns.ts`(`starterPatterns`、別入口 `mailcraft/templates`)。テンプレートと同じ `kit.ts` の部品・配色で、行ごとにライト / ダークの背景を持つのでどこに挿入しても読めます。
+- サムネイルは保存セクションと同じ thumbs.ts(`sandbox=""` の iframe、メールの body 設定でキャッシュ、64 件 LRU)。
+- 埋め込み SDK はテンプレートと同じく `patternsToData`(ホスト側で `create()` を呼んで素のデータに)→ フレーム側 `sanitizePatterns`。
 
 ## テンプレートギャラリー (`gallery.ts`, ROADMAP 4-4)
 

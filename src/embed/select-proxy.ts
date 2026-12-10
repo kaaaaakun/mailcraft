@@ -56,6 +56,9 @@ export function createSelectProxy(peer: Pick<Peer, 'request'>): SelectImageHook 
     ctx.signal.addEventListener('abort', onAbort, { once: true });
     try {
       const r = await peer.request<Record<string, unknown>>('image:select', { opId, blockId: ctx.blockId, src: ctx.src, alt: ctx.alt, assetId: ctx.assetId, columnWidth: ctx.columnWidth }, SELECT_TIMEOUT_MS);
+      // the picker ran in the host page, which holds the focus now: take it back so the editor can restore the
+      // keyboard position (the frame's own focus() calls are ignored while another document is focused)
+      if (!ctx.signal.aborted) { try { window.focus(); } catch { /* not allowed: the host keeps the focus */ } }
       if (!r || typeof r !== 'object' || 'error' in r) throw new Error('image picker failed');
       return sanitizeSelection(r.selection);
     } finally {

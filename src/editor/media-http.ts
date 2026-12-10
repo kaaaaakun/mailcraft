@@ -33,6 +33,12 @@ export interface HttpMediaOptions {
   credentials?: RequestCredentials;
   /** Creates the XHR for the storage upload (upload progress). Default: `new XMLHttpRequest()` when available, else `fetch` without progress. */
   xhr?: () => XMLHttpRequest;
+  /**
+   * Accept `http:` upload URLs on an `https:` page (default `false`: such a presign fails early with a clear message,
+   * since the browser would block the mixed-content upload anyway). Loopback hosts (`localhost`, `127.0.0.1`, `[::1]`)
+   * are always allowed, so local MinIO works without this.
+   */
+  allowInsecure?: boolean;
 }
 
 const KNOWN: Record<string, MediaErrorCode> = {
@@ -77,13 +83,17 @@ export function createHttpMediaAdapter(opts: HttpMediaOptions): MediaAdapter {
   const doFetch: typeof fetch = (...a) => (opts.fetch ?? globalThis.fetch)(...a);
   const pageUrl = () => (typeof location !== 'undefined' ? location.href : undefined);
 
-  /** Resolve a URL from the server and allow only http(s). */
+  /** Resolve an upload URL from the server: http(s) only, and no `http:` on an `https:` page (except loopback / `allowInsecure`). */
   function httpUrl(u: string): string {
-    try {
-      const url = new URL(u, pageUrl() ?? new URL(base, 'http://invalid/').href);
-      if (url.protocol === 'https:' || url.protocol === 'http:') return url.href;
-    } catch { /* fall through */ }
-    throw new MediaError('failed');
+    let url: URL;
+    try { url = new URL(u, pageUrl() ?? new URL(base, 'http://invalid/').href); } catch { throw new MediaError('failed'); }
+    if (url.protocol === 'https:') return url.href;
+    if (url.protocol !== 'http:') throw new MediaError('failed');
+    const page = pageUrl();
+    if (page && new URL(page).protocol === 'https:' && !opts.allowInsecure && !/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(url.hostname)) {
+      throw new MediaError('failed', 'mailcraft media: the presign answered an http: upload URL on an https: page (mixed content); use https storage, or allowInsecure for development');
+    }
+    return url.href;
   }
 
   async function api<T>(path: string, init: { method: string; body?: unknown; signal?: AbortSignal }, retried = false): Promise<T | null> {
@@ -91,10 +101,14 @@ export function createHttpMediaAdapter(opts: HttpMediaOptions): MediaAdapter {
     if (init.body !== undefined) headers['Content-Type'] = 'application/json'; // GET / DELETE stay simple requests (no preflight for this)
     let res: Response;
     try {
-      res = await doFetch(base + path, { method: init.method, headers, credentials: opts.credentials ?? 'same-origin', signal: init.signal, ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}) });
+      // redirect: 'error': a protocol-v1 endpoint never redirects, and following one would re-send custom auth headers
+      // (X-Api-Key …; browsers only drop Authorization) to another origin and trust its answer as the presign.
+      res = await doFetch(base + path, { method: init.method, headers, credentials: opts.credentials ?? 'same-origin', redirect: 'error', signal: init.signal, ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}) });
     } catch (e) {
       throw new MediaError(isAbort(e, init.signal) ? 'aborted' : 'network');
     }
+    // a custom `fetch` that followed a redirect anyway: do not trust the answer
+    if (res.redirected || res.type === 'opaqueredirect') throw new MediaError('failed', 'mailcraft media: the media API redirected; redirects are refused');
     if (res.status === 401 && !retried && opts.onUnauthorized) {
       try { await opts.onUnauthorized(); } catch { throw new MediaError('unauthorized'); }
       if (init.signal?.aborted) throw new MediaError('aborted');

@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, createMemoryMediaAdapter, designJsonSchema, MediaError, normalizeDesign, renderHtml, renderPlainText, sanitizeAsset, validateDesign, type EditorInstance, type MediaAdapter, type MediaAsset } from '../src';
-import { hasMergeTag } from '../src/editor/media';
+import { cleanAssetId, hasMergeTag } from '../src/editor/media';
 import { sanitizeSelection, type SelectImageContext } from '../src/editor/select-image';
 import { createSelectHost, createSelectProxy, SELECT_HOST_METHODS } from '../src/embed/select-proxy';
 import { HOST_METHODS } from '../src/embed/frame';
@@ -36,7 +36,7 @@ describe('ImageBlock.assetId (F12)', () => {
     expect(validateDesign(withId).errors).toEqual([]);
   });
   it('invalid values are removed with a warning (type, length, control characters); empty is dropped silently', () => {
-    for (const bad of [7, { x: 1 }, 'x'.repeat(201), 'a\nb', 'a\u0000']) {
+    for (const bad of [7, { x: 1 }, 'x'.repeat(201), 'a\nb', 'a\u0000', 'a\u202eb', 'a\u2066b']) {
       const r = validateDesign(design({ assetId: bad as never }));
       expect('assetId' in r.design!.rows[0].columns[0].blocks[0]).toBe(false);
       expect(r.errors.map((e) => e.path)).toContain('rows[0].columns[0].blocks[0].assetId');
@@ -52,8 +52,36 @@ describe('ImageBlock.assetId (F12)', () => {
     expect(renderHtml(b)).not.toContain('secret-id-123');
     expect(renderPlainText(b)).toBe(renderPlainText(a));
   });
-  it('in the JSON Schema of the image block', () => {
+  it('in the JSON Schema of the image block, with a pattern matching the normalizer (no control / bidi characters)', () => {
     expect(JSON.stringify(designJsonSchema)).toContain('"assetId":{"type":"string","minLength":1,"maxLength":200');
+    const find = (o: unknown): string | undefined => {
+      if (!o || typeof o !== 'object') return undefined;
+      const r = o as Record<string, unknown>;
+      const a = (r.properties as Record<string, { pattern?: string }> | undefined)?.assetId;
+      if (a?.pattern) return a.pattern;
+      for (const v of Object.values(r)) { const f = find(v); if (f) return f; }
+      return undefined;
+    };
+    const pattern = find(designJsonSchema);
+    expect(pattern).toBeTruthy();
+    const re = new RegExp(pattern as string, 'u');
+    for (const id of ['1765000000000-AbC_d-123', 'cms/42', '写真-1']) {
+      expect(re.test(id)).toBe(true);
+      expect(validateDesign(design({ assetId: id })).errors).toEqual([]);
+    }
+    for (const id of ['a\nb', 'a\u0000', 'a\u007f', 'a\u202eb', 'a\u2069b']) {
+      expect(re.test(id)).toBe(false);
+      expect(validateDesign(design({ assetId: id })).errors).not.toEqual([]);
+    }
+  });
+  it('cleanAssetId (adapter / picker ids → assetId): control and bidi characters stripped, > 200 dropped (review m3)', () => {
+    expect(cleanAssetId('id\u0001x')).toBe('idx');
+    expect(cleanAssetId('a\u202eb\u2066c')).toBe('abc');
+    expect(cleanAssetId('x'.repeat(200))).toBe('x'.repeat(200));
+    expect(cleanAssetId('x'.repeat(201))).toBeUndefined();
+    for (const v of ['', '\u0000\u202e', 7, null, undefined]) expect(cleanAssetId(v)).toBeUndefined();
+    // whatever it returns, the normalizer keeps
+    for (const raw of ['id\u0001x', 'a\u202eb', 'ok-1']) expect(validateDesign(design({ assetId: cleanAssetId(raw) })).errors).toEqual([]);
   });
 });
 
@@ -172,12 +200,58 @@ describe('editor: assetId, onSelectImage and the library leftovers', () => {
     expect(ctx.signal.aborted).toBe(true);
   });
 
+  it('an adapter id with control / bidi characters is stored cleaned, and the saved design reloads without errors (review m3)', async () => {
+    mount({ media: createMemoryMediaAdapter({ initial: [asset(1, { id: 'id\u0001\u202ex' })], measure: false }) });
+    choose();
+    await tick();
+    qa('.mc-ml-item')[0].click();
+    q('[data-ml="use"]')!.click();
+    expect(img().assetId).toBe('idx');
+    expect(validateDesign(JSON.parse(JSON.stringify(ed!.getDesign()))).errors).toEqual([]);
+    // still counted as "in use" by the library (same cleaning on both sides), even after the URL moved
+    choose();
+    await tick();
+    qa('.mc-ml-item')[0].click();
+    q('[data-ml="delete"]')!.click();
+    expect(q('.mc-ml-confirm')!.textContent).toContain('used in this email');
+  });
+
+  it('focus returns after the host picker closes (pick, cancel, failure) when it was left on body or outside the editor (review m2)', async () => {
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    const answers: unknown[] = [{ src: 'https://x.example/a.png' }, null, { src: 'javascript:1' }];
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mount({ onSelectImage: async () => { outside.focus(); return answers.shift() as never; } });
+    for (let i = 0; i < 3; i++) {
+      const btn = q<HTMLButtonElement>('.mc-panel [data-media-open]')!;
+      btn.focus();
+      btn.click();
+      await tick();
+      const active = document.activeElement as HTMLElement;
+      expect(el.contains(active)).toBe(true);
+      expect(active.matches('.mc-panel [data-media-open]')).toBe(true); // the (possibly re-rendered) trigger
+    }
+    // the picker removed itself and focus fell to body: same
+    mount({ onSelectImage: async () => { (document.activeElement as HTMLElement | null)?.blur(); return null; } });
+    q<HTMLButtonElement>('.mc-panel [data-media-open]')!.focus();
+    q<HTMLButtonElement>('.mc-panel [data-media-open]')!.click();
+    await tick();
+    expect(document.activeElement!.matches('.mc-panel [data-media-open]')).toBe(true);
+    // a picker that moved focus somewhere inside the editor on purpose is left alone
+    mount({ onSelectImage: async () => { q<HTMLElement>('.mc-canvas .mc-block[data-id="img"]')!.focus(); return null; } });
+    q<HTMLButtonElement>('.mc-panel [data-media-open]')!.click();
+    await tick();
+    expect(document.activeElement!.matches('.mc-canvas .mc-block[data-id="img"]')).toBe(true);
+    err.mockRestore();
+  });
+
   it('sanitizeSelection: src required and safe, alt capped, width positive, assetId bounded', () => {
     expect(sanitizeSelection(null)).toBeNull();
     expect(sanitizeSelection(undefined)).toBeNull();
     for (const bad of [{}, { src: '' }, { src: 'data:text/html,x' }, { src: 7 }, 'https://x/a.png', [1]]) expect(() => sanitizeSelection(bad)).toThrow(TypeError);
     expect(sanitizeSelection({ src: ' {{hero_url}} ', alt: 'a'.repeat(2000), width: -3, assetId: 'x'.repeat(201), extra: 1 })).toEqual({ src: '{{hero_url}}', alt: 'a'.repeat(1000) });
     expect(sanitizeSelection({ src: '/img/a.png', width: 320.6, assetId: 'id-1' })).toEqual({ src: '/img/a.png', width: 321, assetId: 'id-1' });
+    expect(sanitizeSelection({ src: '/a.png', assetId: 'cms\u202e-1\u0000' })).toEqual({ src: '/a.png', assetId: 'cms-1' });
   });
 
   // ---- PR #79 leftovers
@@ -280,6 +354,13 @@ describe('onSelectImage over postMessage', () => {
     await expect(wire(async () => ({ src: 'javascript:1' })).hook(ctx())).rejects.toThrow();
     await expect(wire(async () => { throw new Error('secret host detail'); }).hook(ctx())).rejects.toThrow('image picker failed');
     err.mockRestore();
+  });
+  it('the frame takes the focus back from the host page when the picker answers (review m2)', async () => {
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {});
+    await wire(async () => null).hook(ctx());
+    await wire(async () => ({ src: 'https://cms/p.png' })).hook(ctx());
+    expect(focus).toHaveBeenCalledTimes(2);
+    focus.mockRestore();
   });
   it('a hostile frame cannot inject oversized values; the frame aborting reaches the host picker', async () => {
     let got!: SelectImageContext;

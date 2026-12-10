@@ -20,7 +20,7 @@ import type { Design } from '../core/types.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { formatBytes } from './upload.js';
-import { mediaErrorCode, sanitizeList, type MediaAsset, type MediaErrorCode } from './media.js';
+import { cleanAssetId, mediaErrorCode, sanitizeList, type MediaAsset, type MediaErrorCode } from './media.js';
 import type { ImageUpload } from './image-upload.js';
 import type { EditorCtx } from './context.js';
 
@@ -112,7 +112,7 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     return (w > 0 && w <= bp) || (window.innerWidth > 0 && window.innerWidth <= bp);
   };
   /** Image blocks showing asset `a`: by `assetId` (F12), or by URL for blocks from before assetId / typed URLs. */
-  const usedCount = (a: MediaAsset) => store.design.rows.reduce((n, r) => n + r.columns.reduce((m, c) => m + c.blocks.filter((b) => b.type === 'image' && (b.assetId === a.id || b.src === a.url)).length, 0), 0);
+  const usedCount = (a: MediaAsset) => store.design.rows.reduce((n, r) => n + r.columns.reduce((m, c) => m + c.blocks.filter((b) => b.type === 'image' && ((!!b.assetId && b.assetId === cleanAssetId(a.id)) || b.src === a.url)).length, 0), 0);
   const optId = (i: number) => `${uid}-o${i}`;
 
   // ---------------------------------------------------------------- loading
@@ -249,7 +249,8 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
       if (!loc || loc.block.type !== 'image') return;
       loc.block.src = a.url;
       loc.block.alt = alt;
-      loc.block.assetId = a.id;
+      const aid = cleanAssetId(a.id);
+      if (aid) loc.block.assetId = aid; else delete loc.block.assetId;
       if (a.width) loc.block.widthPercent = width;
     }, { label: { key: 'histChooseImage' } });
     const up = adapter()?.update;

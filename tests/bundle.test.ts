@@ -49,7 +49,13 @@ describe('bundle size: starter templates tree-shake', () => {
   // Baseline = main 9370a5b: 35,450 B minified / 13,313 B gzip (after #54, which brought in core/color.ts for the
   // painted-luminance dark defaults). Issue #59 (`inherits` + per-block `inheritsColor`) adds ~250 B gzip, within the
   // tolerance (13,559 B at 2c8dd82 + #60).
-  const RENDER_ONLY_GZIP_BASELINE = 13_313;
+  //
+  // Re-baselined at #82 (the 3 % tolerance was used up: 2 B left): main 847a7b6 measures 13,597 B gzip; #82 adds
+  // F12 `ImageBlock.assetId` (`optStr` reader + its message, +113 B) and the control / bidi-override check that keeps
+  // the normalizer, the JSON Schema `pattern` and the editor's `cleanAssetId` in agreement (+14 B) = 36,546 B minified /
+  // 13,724 B gzip. Since 13,313: #59 `inherits` ~+250 B, later render fixes to 13,597, #82 +127 B. The content checks
+  // below (no panel declarations / schema text) are unchanged and still pass.
+  const RENDER_ONLY_GZIP_BASELINE = 13_724;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

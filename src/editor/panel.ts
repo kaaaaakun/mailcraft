@@ -1,4 +1,4 @@
-import type { MediaAsset } from './media.js';
+import { cleanAssetId, type MediaAsset } from './media.js';
 import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
@@ -295,7 +295,7 @@ function uploadField(ctx: PanelContext, id: string, key: string, set: (id: strin
     const asset = res.asset;
     if (asset && key === 'src') {
       // uploaded to the media library: keep its id with the URL (F12), one undo step
-      ctx.store.change((d) => { const loc = findBlock(d, id); if (loc?.block.type === 'image') { loc.block.src = res.src; loc.block.assetId = asset.id; } }, { render: 'canvas' });
+      ctx.store.change((d) => { const loc = findBlock(d, id); if (loc?.block.type === 'image') { loc.block.src = res.src; const aid = cleanAssetId(asset.id); if (aid) loc.block.assetId = aid; else delete loc.block.assetId; } }, { render: 'canvas' });
     } else set(id, key, res.src);
     ctx.store.select(ctx.store.selection); // refresh panel
   });

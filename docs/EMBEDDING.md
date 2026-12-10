@@ -102,7 +102,7 @@ const { html } = await ref.current!.exportHtml();
  props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
  props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
  props: media / sections(アダプタ)─────▶ 毎回新しいオブジェクトでも作り直さない(呼び出しは常に最新のアダプタへ)
- props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates の id、media / sections の有無と任意メソッド(delete / update / rename)の有無、live prop を undefined に戻す
+ props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates / patterns の id、media / sections の有無と任意メソッド(delete / update / rename)の有無、live prop を undefined に戻す
         ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
             (作業内容は引き継ぐ。undo 履歴だけリセット)
             saveDesign は 2 秒(timeoutMs が小さければそれ)でタイムアウト。応答がなければ最後の onChange の
@@ -177,6 +177,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300、上限 10000。0 でも非同期に 1 回へまとめる) |
 | `maxImageBytes` | `number` | 受け付ける画像の最大サイズ(既定 5 MB。形式は PNG / JPEG / GIF / WebP)。iframe モードでは、ホスト側でも同じ条件で再チェックする |
 | `templates` | `EditorTemplate[]` | テンプレートギャラリーに出すテンプレート(`mailcraft/templates` の `starterTemplates` や独自のもの。README「Template gallery」)。指定すると空のキャンバスに「テンプレートから始める」が出る。**SDK 側で純粋なデータに変換してから渡す**(`create()` はここで `locale` を渡して 1 回だけ呼ぶ。関数は postMessage を越えられないため)。エディタ側は `id` / `name` / `description` / `category` / `tags`(文字列、長さ上限あり)と、`validateDesign` を通したデザインだけを受け取る(最大 200 件)。**データ化は初期化時の 1 回だけ**なので、あとで `setLocale` してもテンプレートの文面(`create({ locale })` で作った本文)は切り替わらない(名前・説明が `{ en, ja }` なら表示は切り替わる) |
+| `patterns` | `EditorPattern[]` | インサーターの「パターン」タブとスラッシュに出すパターン(`mailcraft/templates` の `starterPatterns` や独自のもの。README「Patterns」)。`templates` と同じく **SDK 側で純粋なデータに変換**(`create({ locale })` を 1 回だけ呼んで行にする)。エディタ側は `id` / `name` / `description` / `category` / `tags` と、検証・無害化した行だけを受け取る(最大 200 件)。React では `patterns` プロパティ(id が変わると作り直し) |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
 | `media` | `MediaAdapter` | メディアライブラリ(§3.5)。指定するとアップロードもこれを通る(`imageUploader` / `registerCallback('image')` より優先)。iframe モードでもアダプタは **ホスト側** で動く |
 | `displayMode` | `'email'` | Unlayer 互換。`'email'` 以外はエラー |
@@ -275,7 +276,7 @@ const editor = mailcraft.init({
 });
 ```
 
-- アダプタの型・エラーコード・セキュリティ上の扱いは README「Media Library」。自前の API(S3 / R2 / MinIO の署名付きアップロード)には組み込みの `mailcraft.createHttpMediaAdapter({ baseUrl, headers, onUnauthorized })` が使えます(HTTP プロトコル v1、README「Your own storage over HTTP」)。サーバー側の流れとバケットの lifecycle 設定は `examples/media-s3-presigned.js`(資格情報は含まない。署名は必ずサーバー側)。
+- アダプタの型・エラーコード・セキュリティ上の扱いは README「Media Library」。自前の API(S3 / R2 / MinIO の署名付きアップロード)には組み込みの `mailcraft.createHttpMediaAdapter({ baseUrl, headers, onUnauthorized })` が使えます(HTTP プロトコル v1、README「Your own storage over HTTP」)。API 呼び出しは **リダイレクトを追いません**(`redirect: 'error'`。`X-Api-Key` などの独自ヘッダーが別オリジンへ再送されるのを防ぐ)。`https:` のページで `http:` のアップロード URL が返ると、ブラウザの mixed content ブロックより先に分かりやすいエラーで失敗します(`localhost` / `127.0.0.1` / `[::1]` は許可。それ以外の開発用には `allowInsecure: true`)。サーバー側の流れとバケットの lifecycle 設定は `examples/media-s3-presigned.js`(資格情報は含まない。署名は必ずサーバー側)。
 - **アダプタは常にホストのページで動きます。** iframe モードでは、フレームのエディタが `media:*` リクエストでホストに頼みます(下図)。認証付きの API をホストのまま使え、資格情報がフレームに渡ることはありません。
 
 ```mermaid
@@ -333,9 +334,10 @@ sequenceDiagram
 | 項目 | 約束 |
 | --- | --- |
 | 許可リスト | Frame → Host: `image:select` `image:select-abort`。ホストに `onSelectImage` が無ければエラー応答(フレームは `selectImage` が届いたときだけ使う) |
-| 戻り値 | ホスト側とフレーム側の両方で `sanitizeSelection`(`src` は `safeImgSrc` を通るもの、`alt` 1,000 文字、`width` は正の整数、`assetId` は 200 文字・制御文字なし)。不正な答えやホストの関数の例外は、フレームには `failed` だけが渡り、利用者には汎用のメッセージを表示 |
+| 戻り値 | ホスト側とフレーム側の両方で `sanitizeSelection`(`src` は `safeImgSrc` を通るもの、`alt` 1,000 文字、`width` は正の整数、`assetId` は制御文字と双方向制御文字(U+202A–202E / U+2066–2069)を除いて 200 文字以内、超えたら捨てる)。不正な答えやホストの関数の例外は、フレームには `failed` だけが渡り、利用者には汎用のメッセージを表示 |
 | 同時実行 | 1 件ずつ。新しいピックが始まると前のものの `signal` を中断 |
 | タイムアウト | ピッカーは開いたままになりうるので 1 時間(`SELECT_TIMEOUT_MS`) |
+| フォーカス | **ホストのピッカーは閉じるとき(選択・キャンセルとも)フォーカスを元に戻すのがホストの責任です**(例: ダイアログを開く前の `document.activeElement` に `focus()`)。エディタ側の保険として、答えが返ったときフォーカスが `body` かエディタの外にあれば、エディタは「ライブラリから選ぶ」ボタン(再描画後は同じボタン、無ければ画像ブロック)へ戻します。エディタ内へ意図して移したフォーカスはそのまま。iframe モードではフレームが答えを受けた時点で `window.focus()` して自分にフォーカスを取り戻します |
 
 ---
 

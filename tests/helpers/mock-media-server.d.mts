@@ -15,6 +15,8 @@ export interface MockMediaServer {
   maxBytes: number;
   /** Answer the next request to `path` with this status / body instead (once). */
   failNext(path: string, status: number, body: unknown, contentType?: string): void;
+  /** Answer the next request to `path` with a redirect (default 307) to `location` (once). */
+  redirectNext(path: string, location: string, status?: number): void;
   close(): Promise<void>;
 }
 
