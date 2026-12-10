@@ -1,5 +1,5 @@
 /**
- * Every merge tag the starter templates use, with its meaning and an example value. Naming scheme:
+ * Every merge tag the starter templates and patterns use, with its meaning and an example value. Naming scheme:
  * - `*_url`: absolute URLs. `site_url` = your website / app (SaaS); `shop_url` = your online store (e-commerce);
  *   task-specific links are named after the task (`reset_url`, `rsvp_url`, `order_url`, ...).
  * - `company_*`: the sender; `first_name` / `email`: the recipient; `order_*` / `item_*` / `shipping_*`: the order;
@@ -18,6 +18,9 @@ export const TEMPLATE_MERGE_TAGS = {
   unsubscribe_url: { description: { en: 'One-click unsubscribe link', ja: 'ワンクリック配信停止リンク' }, example: 'https://northwind.test/unsubscribe/abc' },
   first_name: { description: { en: 'Recipient first name', ja: '受信者の名前' }, example: 'Alex' },
   email: { description: { en: 'Recipient email address', ja: '受信者のメールアドレス' }, example: 'alex@example.com' },
+  instagram_url: { description: { en: 'Your Instagram profile', ja: 'Instagram のプロフィール' }, example: 'https://instagram.com/northwind' },
+  x_url: { description: { en: 'Your X (Twitter) profile', ja: 'X(Twitter)のプロフィール' }, example: 'https://x.com/northwind' },
+  linkedin_url: { description: { en: 'Your LinkedIn page', ja: 'LinkedIn のページ' }, example: 'https://www.linkedin.com/company/northwind' },
   site_url: { description: { en: 'Website / app base URL (no trailing slash)', ja: 'サイト / アプリの URL(末尾の / なし)' }, example: 'https://northwind.test' },
   shop_url: { description: { en: 'Online store base URL (no trailing slash)', ja: 'オンラインストアの URL(末尾の / なし)' }, example: 'https://shop.northwind.test' },
   support_url: { description: { en: 'Help center / contact page', ja: 'ヘルプ・問い合わせページ' }, example: 'https://northwind.test/support' },

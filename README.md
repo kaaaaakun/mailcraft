@@ -379,11 +379,11 @@ export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: D
 }
 ```
 
-- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `mergeTags` / `mergeTagSyntax`, `media` (Media Library adapter), `sections` (saved sections adapter), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
+- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `mergeTags` / `mergeTagSyntax`, `media` (Media Library adapter), `sections` (saved sections adapter), `templates` / `patterns` (template gallery, inserter patterns), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
 - **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `setMergeTags`, `openTemplateGallery` (with the `templates` prop), `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
 - **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
 - **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
-- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` / `mergeTags` + `mergeTagSyntax` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), the ids of `templates` (templates are read at creation: to apply new content under the same id, change the id or remount, e.g. with a React `key`), adding / removing the `media` / `sections` adapter or one of its optional methods (a new adapter object per render does **not** recreate: calls always go to the latest one), and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: every edit since that `onChange` is lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`), and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (also on unmount, then up to 2 s after it). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
+- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` / `mergeTags` + `mergeTagSyntax` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), the ids of `templates` / `patterns` (both are read at creation: to apply new content under the same id, change the id or remount, e.g. with a React `key`), adding / removing the `media` / `sections` adapter or one of its optional methods (a new adapter object per render does **not** recreate: calls always go to the latest one), and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: every edit since that `onChange` is lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`), and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (also on unmount, then up to 2 s after it). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
 - **StrictMode / SSR / Next.js:** each mount creates and its cleanup destroys its own instance (StrictMode's double mount leaves one editor). Nothing touches `window` at import or during render; on the server the component renders its empty container (`npm run check:react-ssr` checks the built ESM + CJS in plain Node). The built files start with `'use client'` for the App Router.
 - **Example:** `examples/react` (Vite + React, `npm run build:examples`). Migration table from `react-email-editor`: [docs/EMBEDDING.md §5](docs/EMBEDDING.md#5-unlayer-からの移行).
 
@@ -616,6 +616,39 @@ createEditor(el, { sections });   // or createMemorySectionsAdapter({ initial, o
 
 ![Save as section](docs/images/sections/01-save-dialog.png)
 ![My sections in the inserter](docs/images/sections/02-inserter-my-sections.png)
+
+## Patterns
+
+Patterns are ready-made groups of rows (a hero, three features, a footer with social links and unsubscribe…) that users insert from the inserter's **Patterns** tab or the slash menu (`/hero`). Pass them per editor with the `patterns` option; there is no global registry. `mailcraft/templates` ships 8 starter patterns in English and Japanese:
+
+```ts
+import { createEditor, type EditorPattern } from 'mailcraft';
+import { starterPatterns } from 'mailcraft/templates';
+
+const mine: EditorPattern = { id: 'promo-strip', name: { en: 'Promo strip', ja: 'セール帯' }, category: 'promotion', tags: ['sale'], rows: [/* Row[] */] };
+createEditor(el, { patterns: [...starterPatterns, mine] });
+```
+
+| id | Category | Content |
+| --- | --- | --- |
+| `hero` | header | Eyebrow, h1, lead and a button |
+| `features-3` | content | Heading and three numbered features (stacks on mobile) |
+| `testimonial` | content | Quote with name and role, link to more stories |
+| `cta-band` | promotion | Colored band with heading, text and a button |
+| `product-grid` | commerce | Two products with price and button |
+| `section-break` | layout | Spacer / divider / spacer combo |
+| `order-summary` | commerce | Items, totals and a "view order" button (merge tags) |
+| `footer-social` | footer | Social links, address, unsubscribe / preferences |
+
+- A pattern has `id`, `name` and optional `description` (plain string or `{ en, ja, … }`), `category` (`header` `content` `promotion` `commerce` `layout` `footer` get translated labels), `tags` (search words), and either `rows` or `create({ locale }) => Row[]`.
+- Inserting gives fresh ids and is one undo step ("Insert pattern: Hero"). Rows are validated and their text / HTML sanitized like saved sections; names are rendered as text. At most 200 patterns; entries without rows are left out.
+- Every starter pattern sets its own light and dark backgrounds, uses 14px+ text and proper heading levels, and passes the pre-send audit and WCAG contrast checks in both modes (`tests/patterns.test.ts`); their exported HTML is pinned by golden files.
+- With saved sections, the Patterns tab shows both groups (**Patterns**, **My sections**). Without either it says there are no patterns yet.
+- Embed SDK: pass `patterns` like `templates`; each one is turned into plain data (`create()` called once with `locale`) before it crosses to the editor and checked again there. React: `patterns` prop (a change of the ids recreates the editor).
+- The demo passes `starterPatterns` (`?patterns=0` turns them off).
+
+![Patterns in the inserter](docs/images/patterns/01-inserter-patterns.png)
+![Slash menu: /cta](docs/images/patterns/03-slash-cta.png)
 
 ## Security notes
 

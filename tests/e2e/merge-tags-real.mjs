@@ -413,6 +413,21 @@ const caret = (p) => p.evaluate(() => { const s = getSelection(); const n = s.an
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- M12 the demo offers every tag the starter patterns use (social links from #81)
+{
+  const { p, ctx } = await fresh();
+  const values = await p.evaluate(() => window.mailcraftEditor && [...document.querySelectorAll('.mc-mt-pop [role="option"]')].length);
+  await editEnd(p, 't1');
+  await p.keyboard.type(' {{'); await tick(p);
+  const all = (await picker(p)).options;
+  await p.keyboard.type('insta'); await tick(p);
+  const f = await picker(p);
+  await p.keyboard.press('Enter'); await tick(p, 400);
+  const html = (await blockById(p, 't1')).html;
+  check('M12 social link tags are offered (instagram_url / x_url / linkedin_url) and insert as tag text', ['{{instagram_url}}', '{{x_url}}', '{{linkedin_url}}'].every((v) => all.includes(v)) && f.options[0] === '{{instagram_url}}' && html.includes('{{instagram_url}}'), { values, n: all.length, f: f.options.slice(0, 3), html });
+  await ctx.close();
+}
+
 await b.close();
 writeFileSync(`${OUT}/results.jsonl`, log.map((l) => JSON.stringify(l)).join('\n') + '\n');
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
