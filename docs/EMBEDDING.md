@@ -101,7 +101,9 @@ const { html } = await ref.current!.exportHtml();
  useEffect(mount) ─────────────────────▶ createMailcraft({ container, ... }) ─▶ createEditor / iframe
  props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
  props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
- props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates の id、live prop を undefined に戻す
+ props: mergeTags/mergeTagSyntax ────────▶ setMergeTags(作り直さない)
+ props: media / sections(アダプタ)─────▶ 毎回新しいオブジェクトでも作り直さない(呼び出しは常に最新のアダプタへ)
+ props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates / patterns の id、media / sections の有無と任意メソッド(delete / update / rename)の有無、live prop を undefined に戻す
         ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
             (作業内容は引き継ぐ。undo 履歴だけリセット)
             saveDesign は 2 秒(timeoutMs が小さければそれ)でタイムアウト。応答がなければ最後の onChange の
@@ -114,6 +116,8 @@ const { html } = await ref.current!.exportHtml();
 ```
 
 - **非制御を推奨**: `design` は初期値として渡し、保存は `onChange` で行う。`onChange` の値を state 経由で `design` に戻しても、エコーは検出されて再読み込みしない。外部から別のデザインを入れたときだけ `loadDesign`(undo 履歴はリセット)。1 秒に 5 回を超えて再読み込みが続くと、開発時に警告を出す。
+- **テンプレートの内容変更**: `templates` は作成時に 1 回だけ読む。作り直しの判定は id だけなので、同じ id のまま内容を変えても反映されない。新しい内容を出すには id を変えるか、再マウントする(React の `key` を変えるなど)。
+- **`media` / `sections`**: アダプタはホストのページ(React 側)で動き、iframe モードでもフレームへは postMessage の中継だけが渡る(§3.5 / §3.6)。描画ごとに新しいオブジェクトを渡しても作り直さず、呼び出しは常に最新のアダプタへ届く。
 - 詳細(props / ref メソッド / フック `useMailcraft`)は README の「React」を参照。サンプル: `examples/react`(`npm run build:examples`)。
 
 ### 2.3 iframe 分離
@@ -174,6 +178,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300、上限 10000。0 でも非同期に 1 回へまとめる) |
 | `maxImageBytes` | `number` | 受け付ける画像の最大サイズ(既定 5 MB。形式は PNG / JPEG / GIF / WebP)。iframe モードでは、ホスト側でも同じ条件で再チェックする |
 | `templates` | `EditorTemplate[]` | テンプレートギャラリーに出すテンプレート(`mailcraft/templates` の `starterTemplates` や独自のもの。README「Template gallery」)。指定すると空のキャンバスに「テンプレートから始める」が出る。**SDK 側で純粋なデータに変換してから渡す**(`create()` はここで `locale` を渡して 1 回だけ呼ぶ。関数は postMessage を越えられないため)。エディタ側は `id` / `name` / `description` / `category` / `tags`(文字列、長さ上限あり)と、`validateDesign` を通したデザインだけを受け取る(最大 200 件)。**データ化は初期化時の 1 回だけ**なので、あとで `setLocale` してもテンプレートの文面(`create({ locale })` で作った本文)は切り替わらない(名前・説明が `{ en, ja }` なら表示は切り替わる) |
+| `patterns` | `EditorPattern[]` | インサーターの「パターン」タブとスラッシュに出すパターン(`mailcraft/templates` の `starterPatterns` や独自のもの。README「Patterns」)。`templates` と同じく **SDK 側で純粋なデータに変換**(`create({ locale })` を 1 回だけ呼んで行にする)。エディタ側は `id` / `name` / `description` / `category` / `tags` と、検証・無害化した行だけを受け取る(最大 200 件)。React では `patterns` プロパティ(id が変わると作り直し) |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
 | `media` | `MediaAdapter` | メディアライブラリ(§3.5)。指定するとアップロードもこれを通る(`imageUploader` / `registerCallback('image')` より優先)。iframe モードでもアダプタは **ホスト側** で動く |
 | `displayMode` | `'email'` | Unlayer 互換。`'email'` 以外はエラー |
@@ -196,6 +201,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `undo()` / `redo()` | `Promise<void>` | |
 | `getHistory()` / `goToHistory(index)` | `Promise` | undo 履歴(翻訳済みラベル・時刻、古い順)と適用済みの数 / 指定位置へ移動(0 = 読み込んだ時点) |
 | `setLocale(code)` / `setTheme(partial)` / `setAppearance({ theme })` / `setLayout(partial)` / `getLayout()` | `Promise` | |
+| `setMergeTags(mergeTags, syntax?)` | `Promise` | 差し込みタグの一覧を差し替え(デザインは変えない)。初期値は `mergeTags` / `mergeTagSyntax` オプション |
 | `setOptions({ statusBar, messages, maxImageBytes, updateDebounceMs })` | `Promise` | 作成時オプションを作り直さずに変更(デザイン・選択・undo 履歴はそのまま)。指定したキーだけ変わり、`undefined` は既定値に戻す。`updateDebounceMs` を変えると保留中の `design:updated` は先に送られる |
 | `audit({ subject?, locale?, disable?, placeholders? })` | `Promise<{ issues, counts }>` | 送信前チェック(`auditDesign`)を現在のデザインに実行。`exportHtml` の前に呼んでエラーがあれば止める、などに使う。メッセージはプレーンテキスト(`textContent` で表示)。postMessage 越しでは上記 4 項目だけが通る。`createEditor().audit()` は `AuditIssue[]` を返すが、SDK は `exportHtml`(エディタは文字列、SDK は `{ html, design, warnings }`)と同じく結果をオブジェクト `{ issues, counts }` で返す |
 | `openTemplateGallery()` | `Promise<void>` | テンプレートギャラリーを開く(`templates` オプションがなければ何もしない)。適用は undo 1 回で戻せ、`design:updated` が発火する |
@@ -295,12 +301,52 @@ sequenceDiagram
 | 許可リスト | Frame → Host: `media:list` `media:upload` `media:delete` `media:update` `media:abort`、Host → Frame (evt): `media:progress` のみ。アダプタが無ければ `media:*` はエラー応答 |
 | 能力 | `init` で `{ delete, update }` を通知。無い操作はフレーム側に出さない(削除ボタンなし) |
 | 上限 | `query` 200 文字、`cursor` 2,048 文字、`limit` 1〜100、`id` 200 文字、`alt` 1,000 文字、`opId` は `[A-Za-z0-9_-]{1,64}`。1 ページ最大 200 件 |
+| 同時アップロード | ホスト側でアダプタの `upload` を同時に 4 件まで実行し、16 件まで待たせる。それを超える要求は `rate_limited` で断る(フレームを信用しない)。エディタ自身も 4 件ずつしか送らないので、通常の操作でこの上限に当たることはない |
 | ファイル | `File` は構造化複製で渡る(コピーは 1 回)。ホスト側で PNG / JPEG / GIF / WebP・`maxImageBytes` を再確認し、満たさなければアダプタを呼ばない |
 | 戻り値 | ホスト側 **とフレーム側の両方** で `sanitizeAsset` を通す(URL は `safeImgSrc` 相当、名前は制御 / bidi 文字を除去)。エラーは **コードだけ** が渡り、サーバーのメッセージは渡らない |
 | キャンセル | フレームの `AbortSignal` → `media:abort {opId}` → ホストの `AbortController.abort()`。`destroy()` でも進行中の操作を中断 |
 | タイムアウト | アップロードは 120 秒(`timeoutMs` 既定)。タイムアウトは `network` として表示 |
 
 ---
+
+### 3.6 保存セクション(`sections`)
+
+```js
+const editor = mailcraft.init({
+  id: 'editor-container',
+  isolation: 'iframe', frameUrl: 'https://editor.example.com/frame.html',
+  sections: {
+    list: ({ query, signal }) => myApi.listSections({ query }, signal), // { items: [{ id, name, category?, rows }] }
+    save: ({ name, category, rows }) => myApi.createSection({ name, category, rows }), // SavedSection
+    rename: (id, { name, category }) => myApi.renameSection(id, { name, category }), // 任意
+    delete: (id) => myApi.deleteSection(id), // 任意
+  },
+});
+```
+
+- 型・エラーコード・上限は README「Saved sections」。アダプタが無ければ「セクションとして保存」「マイセクション」は出ません。
+- React(`mailcraft/react`)では `sections` プロパティで渡します。一覧は「マイセクション」を開くたび(Rows タブ・インサーター)に取り直すので、別のアダプタ(ワークスペースの切り替えなど)に替えるとその内容が出ます。
+- メディアと同じく **アダプタは常にホストのページで動きます**。iframe モードではフレームが `sections:*` で頼みます。
+
+```mermaid
+sequenceDiagram
+    participant F as Frame (エディタ + createSectionsProxy)
+    participant H as Host (createSectionsHost + あなたのアダプタ)
+    H->>F: req init { options, sections: { delete, rename } }
+    F->>H: req sections:list { opId, query }
+    H-->>F: res { items } (sanitizeSectionList 済み)
+    F->>H: req sections:save { name, category, rows }
+    Note over H: sanitizeDraft: 行を検証・テキスト / HTML を無害化・上限を再確認
+    H-->>F: res { section } または { error: code }
+    F->>H: req sections:abort { opId } (一覧の中断)
+```
+
+| 項目 | 約束 |
+| --- | --- |
+| 許可リスト | Frame → Host: `sections:list` `sections:save` `sections:rename` `sections:delete` `sections:abort`。アダプタが無ければエラー応答 |
+| 能力 | `init` で `{ delete, rename }` を通知。無い操作はフレーム側に出さない |
+| 上限 | 200 件、1 セクション 20 行・JSON 2 MB、名前 120 文字、カテゴリ 60 文字、`query` 200 文字、`id` 200 文字、`opId` は `[A-Za-z0-9_-]{1,64}` |
+| 戻り値・保存内容 | ホスト側 **とフレーム側の両方** で検証・無害化(フレームが乗っ取られても、ホストのアダプタには検証済みの行しか届かない)。エラーは **コードだけ** |
 
 ## 4. postMessage プロトコル(iframe モード)
 
@@ -352,7 +398,7 @@ ASCII 版:
 
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
-| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setOptions` `openTemplateGallery` |
+| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setOptions` `setMergeTags` `openTemplateGallery` |
 | Frame → Host (req) | `callback:image` `media:list` `media:upload` `media:delete` `media:update` `media:abort` |
 | Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` `history:changed` |
 | Host → Frame (evt) | `media:progress` |
@@ -388,9 +434,9 @@ ASCII 版:
 | `editor.addEventListener('editor:ready', fn)` | 同じ | |
 | `editor.addEventListener('design:loaded', fn)` | 同じ | `{ design, warnings }` |
 | `editor.registerCallback('image', (file, done) => …)` | 同じ | `file.attachments[0]` も同じ。Promise 返しも可 |
+| `editor.setMergeTags([...])` / `mergeTags` | 同じ(`setMergeTags(tags, syntax?)` / `mergeTags` + `mergeTagSyntax`) | Unlayer のオブジェクト形式(入れ子の `mergeTags`、`name` / `value` / `sample`)をそのまま渡せる。書式バーの `{ }`・`{{` 入力・パネルの `{ }` で挿入、キャンバスではチップ表示、プレビューでサンプル値。書き出しはタグ文字列のまま。リンク URL は `{{…}}` 形式のみ(`*\|X\|*` は書き出しで除去) |
 | `registerCallback('selectImage')` / File Manager / S3 | `media: MediaAdapter`(§3.5) | 画像の選択 UI はエディタ内蔵のメディアライブラリ。保存先はアダプタで差し替え(S3 例: `examples/media-s3-presigned.js`)。独自 UI を出す `selectImage` 相当のフックは未対応 |
 | `registerCallback('linkClick')` 等 | 未対応 | 要望があれば追加 |
-| `editor.setMergeTags([...])` / `mergeTags` | 未対応 | `{{merge_tag}}` は本文・URL で使用可。挿入 UI は今後 |
 | `editor.setAppearance({ theme })` | 同じ | |
 | `editor.setLocale(code)` | 同じ | |
 | `editor.showPreview(device)` / `hidePreview()` | 同じ | |

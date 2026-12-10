@@ -49,7 +49,7 @@ Design
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式)。各ステップにラベル(`HistoryLabel`)と時刻、`goTo(index)`(連続 undo/redo を 1 回の通知で)、`subscribeHistory`、ラベル推定のフック `labeler` |
 | `src/editor/history.ts` | undo ステップのラベル推定 `inferLabel(before, after, selection)`(差分から「ボタンを追加」「行を削除」「色を変更」…。呼び出し側は何も渡さなくてよい)、表示用の翻訳 `formatLabel`、ツールバーの履歴ボタンとポップオーバー(listbox) |
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
-| `src/react/index.ts` | `mailcraft/react`(React バインディング、`MailcraftEditor` / `useMailcraft`)。埋め込み SDK の上に載せ、コアは **パッケージ `mailcraft` から import**(ビルドモード `lib-react` で `mailcraft` / `react` を external)するので、コアの複製もメインバンドルへの影響もない(`tests/bundle-react.test.ts`)。エディタはエフェクトで作るので SSR では空のコンテナだけ。ソースでは tsconfig の `paths` と vitest の `alias` で `mailcraft` → `src/index.ts` |
+| `src/react/index.ts` | `mailcraft/react`(React バインディング、`MailcraftEditor` / `useMailcraft`)。埋め込み SDK の上に載せ、コアは **パッケージ `mailcraft` から import**(ビルドモード `lib-react` で `mailcraft` / `react` を external)するので、コアの複製もメインバンドルへの影響もない(`tests/bundle-react.test.ts`)。エディタはエフェクトで作るので SSR では空のコンテナだけ。`media` / `sections` アダプタは作成ごとに 1 つの安定したラッパー(`latestAdapter`。呼び出しは常に最新の props のアダプタへ)にして渡し、作り直しの判定には任意メソッドの有無だけを使う。ソースでは tsconfig の `paths` と vitest の `alias` で `mailcraft` → `src/index.ts` |
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
 | `src/core/sanitize-html.ts` | DOM 非依存の allow-list HTML サニタイザ `sanitizeHtml(html, 'rich' \| 'html')`。トークナイズして allow-list のタグ・属性・CSS だけを再シリアライズする。属性値の文字参照は HTML 仕様どおりに decode してから検証する(`&num=20` のような `;` なしの参照は decode しない)。`rich` は text ブロック用、`html` は Custom HTML ブロック用(table 等も保持)。html ブロックで除去されるもの(MSO 条件コメント、`<style>`、`class`/`id`、`cid:` や相対 URL、`*\|UNSUB\|*` 形式のマージタグ等)は README の Security notes を参照 |
 | `src/core/sanitize.ts` | `sanitizeRichText`(エディタ canvas 用の公開名)。中身は `sanitizeHtml` への委譲で DOM 非依存。canvas と export は同じ実装を通る |
@@ -77,11 +77,17 @@ Design
 | `src/editor/inserter.ts` | ブロックインサーター(1-1): キャンバスの `+` から開く検索付きポップオーバー(ブロック / 行レイアウト / パターン(予定)タブ、`layout.breakpoints.sheet` 以下の幅ではボトムシート)。検索の純関数 `searchItems` / `foldSearch` / `inserterItems`(英日ラベル・かな読み・別名・ASCII のタイプミス許容)。スラッシュコマンド(1-2)向けの `open(at, { inline, anchor: () => DOMRect, onActive, insert })` / `setQuery` / `handleKey` / `close` / `controlsId` |
 | `src/editor/slash.ts` | `/` スラッシュコマンド(1-2): テキストブロックの行頭(または空のブロック)の `/` でインサーターを **インライン一覧**(キャレット位置、検索欄・タブなし、シートにしない)で開き、`/` 以降の入力で絞り込む。挿入は空のブロックなら置き換え、それ以外は直後へ(履歴ラベル付きの undo 1 段)。行頭判定の純関数 `atLineStart`。`text-edit.ts` の `onLiveEditable` フックから接続 |
 | `src/editor/text-edit.ts` | テキスト / 見出しブロックの編集化(`attachEditable`。キャンバスから 1 行で呼ぶ)、contenteditable → design への同期、空ブロックのプレースホルダ(`data-empty` / `data-placeholder`)、安全な貼り付け(見出しはプレーンテキスト) |
-| `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。将来のマージタグ用)。IME 変換中は状態を凍結 |
+| `src/editor/merge-tags.ts` | 差し込みタグ(6-1): キャンバスのチップ化(`decorate`。`contenteditable=false` の `span[data-merge-tag]` を DOM API だけで生成)と同期時の逆変換(`serialize`。デザインには常にタグ文字列)、貼り付け HTML のチップ化、ピッカー(`{{` 入力の typed モード = フォーカスはテキストのまま / 書式バー・パネルの `{ }` の search モード)、プレビュー用サンプル置換。`text-edit.ts` の `mergeTags` フック、`text-toolbar.ts` の `addItem`、`panel.ts` の `mergeTagButton` から接続。純粋部分は `src/core/merge-tags.ts`(`resolveMergeTags` / `mergeTagPattern` / `applyMergeTagSamples`) |
+| `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。差し込みタグの `{ }` が使う)。IME 変換中は状態を凍結 |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`media` アダプタ → `imageUploader` → data URL の順、アップロード中の表示、`AbortSignal` / `destroy` での中断、`MediaError` コード → 翻訳済みメッセージ)。検証の純関数は `upload.ts` |
-| `src/editor/media.ts` | メディアライブラリの型(`MediaAdapter` / `MediaAsset` / `MediaError`)、アダプタの戻り値の検査(`sanitizeAsset` / `sanitizeList`: URL は `safeImgSrc`、名前の制御 / bidi 文字除去、長さ・件数の上限)、参考実装 `createMemoryMediaAdapter` |
-| `src/editor/media-library.ts` | メディアライブラリのダイアログ(5-1): グリッド(listbox + ロービング tabindex、遅延読み込み、カーソルで追加読み込み)、検索、アップロード(ボタン / ドロップ、進捗・キャンセル)、詳細(alt 編集・削除の確認)、狭い幅ではボトムシート。選択でブロックの src / alt / 幅(拡大しない)を undo 1 段で設定。入口はパネルの「ライブラリから選ぶ」と空の画像プレースホルダ |
+| `src/editor/media.ts` | メディアライブラリの型(`MediaAdapter` / `MediaAsset` / `MediaError`)、アダプタの戻り値の検査(`sanitizeAsset` / `sanitizeList`: URL は `safeImgSrc`、名前の制御 / bidi 文字除去、長さ・件数の上限)、マージタグ(`{{…}}`)を含む URL の拒否、同時実行数の制限 `createLimiter`(エディタは 4 件ずつ、ホスト側は 4 件 + 待ち 16 件で超過は `rate_limited`)、参考実装 `createMemoryMediaAdapter` |
+| `src/editor/media-library.ts` | メディアライブラリのダイアログ(5-1): グリッド(listbox + ロービング tabindex、遅延読み込み、カーソルで追加読み込み)、検索、アップロード(ボタン / ドロップ、進捗・キャンセル。閉じても止めずにバックグラウンドで続け、再オープンでタイルを再表示し、完了・失敗は通知)、詳細(alt 編集・削除の確認)、狭い幅ではボトムシート。選択でブロックの src / alt / 幅(拡大しない)を undo 1 段で設定。入口はパネルの「ライブラリから選ぶ」と空の画像プレースホルダ |
 | `src/embed/media-proxy.ts` | iframe モードのメディア中継: ホスト側 `createMediaHost`(入力の上限・ファイル再確認・opId ごとの中断・進捗イベント)とフレーム側 `createMediaProxy`(`MediaAdapter` の形でホストへ `media:*` を送る) |
+| `src/editor/sections.ts` | 保存セクション(4-2)の型(`SavedSection` / `SectionsAdapter`)、エラーコード、上限(`SECTION_LIMITS`)、検証・無害化(`sanitizeSection` / `sanitizeDraft`)、新しい id での複製、メモリ実装 `createMemorySectionsAdapter` |
+| `src/editor/patterns.ts` | パターン(4-2 第 2 段): `EditorPattern` 型、`cleanPatterns`、インサーター / スラッシュ用の項目(カテゴリ名、サムネイル、新しい id での複製) |
+| `src/editor/sections-ui.ts` | 保存セクションの UI: 行パネルの「セクションとして保存」ダイアログ(モーダル / 390px はボトムシート)、パレットの Rows タブ「マイセクション」(挿入・名前変更・削除の確認)、インサーター / スラッシュ用の項目(`rows()` フック) |
+| `src/editor/thumbs.ts` | ギャラリーと保存セクションで共有するサムネイル部品: `sandbox=""` の iframe(`thumbFrame`)と、画面の近くだけ作って数を上限で抑えるプール(`createThumbPool`) |
+| `src/embed/sections-proxy.ts` | iframe モードの保存セクション中継: ホスト側 `createSectionsHost`(下書きの再検証・opId ごとの中断)とフレーム側 `createSectionsProxy` |
 | `src/editor/notices.ts` | スクリーンリーダー向けの読み上げ(`.mc-live`)とエラー通知 |
 | `src/editor/layout-controller.ts` | コンテナ幅によるペイン配置の適用(ResizeObserver)、ボトムシートの有効化、compact のパレット・フライアウト。判定の純関数は `layout.ts` |
 | `src/editor/bottom-sheet.ts` | 狭い stacked での右パネルのボトムシート(peek / half / full のスナップ、ハンドルのドラッグ・フリック・キーボード、選択への追従、full での inert) |
@@ -92,7 +98,7 @@ Design
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
 | `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` / `inserter` / `gallery` / … / `media-library` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
-| `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
+| `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート、`patterns.ts` がスターターパターン 8 種(`starterPatterns`)。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
 ## エディタのモジュール構成
@@ -267,6 +273,38 @@ Design
 - **タブ**: HTML / プレーンテキスト / チェック(WAI-ARIA tabs、←→ Home End で移動)。プレーンテキストは `renderPlainText(design, { width })` を `textContent` で表示し、1 行の幅(折り返さない / 60 / 72 / 78。既定 78)とコピー(Clipboard API、使えなければテキストを選択して `execCommand('copy')`)。幅と最後のタブは記憶する。チェックのタブは次節。
 - 既知の制限: iframe の中にフォーカスがあると Esc は届かない(sandbox で script 不可のため)。外部 `<link>` の Web フォントは読み込まない(代替フォントで表示)。プレビューは常に安全側(`trustedHtml` なし)の書き出しを表示する。埋め込み SDK の `showPreview()`(`src/embed/preview.ts`)は別実装のままで、上記の純関数への寄せは今後の課題。
 
+## 保存セクション (`sections.ts` / `sections-ui.ts`, ROADMAP 4-2)
+
+```
+行パネル「セクションとして保存…」 ─▶ ダイアログ(名前・カテゴリ・含める行) ─▶ sanitizeDraft ─▶ adapter.save
+adapter.list ─▶ sanitizeSectionList ─┬▶ インサーター「パターン」タブ / 検索(InserterItem.rows())
+                                     ├▶ スラッシュ「/名前」(slash.ts は item.rows() があれば複数行を挿入)
+                                     └▶ パレット Rows タブ「マイセクション」(挿入・名前変更・削除)
+挿入 = cloneSectionRows(新しい id)→ actions.insertRowsAt を 1 回の store.change(ラベル「セクションを挿入: 名前」)
+```
+
+- アダプタが無いと `enabled()` が false で、パネルのボタン・パレットの群・インサーターの項目はどれも作られません。
+- アダプタとの間を通るものはすべて信用しない入力として扱います: 行は `validateDesign` で正規化し、テキスト / HTML ブロックは `sanitizeRichText`、名前は制御 / bidi 文字を除いたプレーンテキスト(表示は textContent)。件数・行数・サイズは `SECTION_LIMITS` で上限。エラーはコードだけを見て翻訳した文言を出します。
+- サムネイルはセクションの行をメールの body 設定のまま `renderHtml` し、`buildPreviewDoc` を `sandbox=""` の iframe に入れたもの(thumbs.ts、ギャラリーと共通)。600KB を超えるものはアイコン。パレットは `IntersectionObserver` で近くのものだけ作り、同時に 24 個まで。
+- スラッシュへの差し込みは最小限のフック: `InserterItem` に `rows?()` を足し、slash.ts はそれがあれば行レイアウトと同じ位置に複数行を入れます。
+
+## パターン (`patterns.ts`, ROADMAP 4-2 第 2 段)
+
+```
+EditorOptions.patterns(配列、エディタごと。グローバル登録なし)
+   │  cleanPatterns(id 必須・重複除去・200 件まで)
+   ▼
+ rowsOf(p) = sanitizeSectionRows(p.rows ?? p.create({ locale })) … id + 言語ごとにキャッシュ
+   ▼
+ InserterItem { group: 'patterns', hint: カテゴリ名, insertLabel: 「パターンを挿入: 名前」, rows(): 新しい id で複製, visual: サムネイル }
+   ├▶ インサーター「パターン」タブ(パターン → マイセクションの順。両方あれば見出し付き)
+   └▶ スラッシュ(slash.ts は item.rows() があれば複数行を 1 回の store.change で挿入)
+```
+
+- 組み込みの 8 種は `src/templates/patterns.ts`(`starterPatterns`、別入口 `mailcraft/templates`)。テンプレートと同じ `kit.ts` の部品・配色で、行ごとにライト / ダークの背景を持つのでどこに挿入しても読めます。
+- サムネイルは保存セクションと同じ thumbs.ts(`sandbox=""` の iframe、メールの body 設定でキャッシュ、64 件 LRU)。
+- 埋め込み SDK はテンプレートと同じく `patternsToData`(ホスト側で `create()` を呼んで素のデータに)→ フレーム側 `sanitizePatterns`。
+
 ## テンプレートギャラリー (`gallery.ts`, ROADMAP 4-4)
 
 ```
@@ -388,18 +426,20 @@ Design
 ```
  brand.normal ──► 無彩色寄りの階調 (OKLCH: 色相は保持 / 彩度は上限付き / 明度だけ再配置)
                     └─► --mc-bg / --mc-panel / --mc-border / --mc-text / --mc-muted
- brand.primary ─► --mc-accent (+ contrast / soft / line / hover / active / ink / focus-ring)
+ brand.primary ─► --mc-accent (+ contrast / soft / line / hover / active / ink / focus-ring / outline)
  brand.secondary► --mc-secondary-* (行 chrome・タイルの hover 面・アイコン色 --mc-icon)
         mode 'light' | 'dark' ─ 同じ 3 色から明度だけ変えて再導出
 ```
 
 - **色空間**: 明度のずらし・混色は OKLab / OKLCH(知覚的に均等)。sRGB に収まらない場合は彩度を下げて収めます(色相・明度は保持)。
-- **コントラスト**: `onPrimary` / `onSecondary` は白か黒のうち AA(4.5:1)を満たす方(どちらも満たせない場合は高い方)。hover/active は文字色から遠ざける向きにずらすので、文字とのコントラストは下がりません。ダークでは primary/secondary をパネル上で 4.5:1 になるまで明るくします。ライトでは指定色をそのまま使い、パネル上で見えにくい(< 3:1)場合は `warnings` に出します。
+- **コントラスト**: `onPrimary` / `onSecondary` は白か黒のうち AA(4.5:1)を満たす方(どちらも満たせない場合は高い方)。hover/active は文字色から遠ざける向きにずらすので、文字とのコントラストは下がりません。ダークでは primary/secondary をパネル上で 4.5:1 になるまで明るくします。ライトでは指定色をそのまま使い、パネル上で見えにくい(< 3:1)場合は `warnings` に出します。ただし **選択枠とフォーカスリング** は `--mc-accent-outline` / `--mc-secondary-outline`(パネル上で 3:1 になるまで暗く / 明るくした色。WCAG 1.4.11)を使うので、黄色などの明るい primary でも選択中のブロックが見えます(#12)。アクセント(`accent`、brand なし)だけを指定したときも両方を導出します(行の色はアクセントと同じなので、`--mc-secondary-outline` はアクセントの補正色)。補正はパネル基準ですが、選択枠はメール本文の上に描かれる(ダークのエディタでも本文は明るいことが多い)ので、枠の内側に 1px のハロー(`--mc-outline-halo`、既定はパネル色)を重ねた 2 色リングにしています。背景が明るくても暗くても、枠かハローのどちらかが見えます。
 - **優先順位**: 明示キー(`background` / `panel` / `text` ...)> brand からの導出 > light/dark プリセット。`brand` も `accent` も無いときは従来どおりプリセットそのままで、`--mc-*` の追加変数は書きません(CSS 側のフォールバックが `--mc-secondary: var(--mc-accent)` なので見た目は従来と同じ)。
 - **`accent` エイリアス**: `accent` は `brand.primary` の別名で、`mergeThemeInput` が「後の呼び出しで指定した方が勝つ」よう累積します。1 回の patch に両方ある場合は記述順に関係なく `brand.primary` が勝ちます。
 - **`accent` の後方互換**: `brand` 未使用時の `accent` は従来どおり `--mc-accent` にそのまま書きます(ダークでも明るくしない)。`steelblue` / `oklch()` / `var(--x)` / `#rrggbbaa`(アルファ付きのまま)も従来どおり効きます。`parseColor` で読める形式なら派生トークン(hover / active / focus-ring / AA の accentContrast)も作り、読めない形式なら派生だけ省いて CSS の `color-mix()` フォールバックに任せ、`warnings` に `accentNotDerived` を出します。
 - **入力の検証**: `brand.*` は `parseColor` で検証し、不正値は無視して前の値を保持します(例外は投げません)。素通しする `accent` は `isSafeCssColor`(`;` `{` `}` `<` `>` バックスラッシュ・制御文字を拒否し、ブラウザでは `CSS.supports('color', v)` も要求)を通ったものだけで、書き込みは常に `style.setProperty` 経由です。拒否した値は `deriveTheme` が `invalidColor` として報告し、`mergeThemeInput` は前の値を保持します。`setTheme` / `createEditor` は `mergeThemeInput` を通ります。`{ mode: undefined }` は mode を消して light プリセットに戻します。
-- 既知の未対応: hover/active/disabled のトークンは用意しましたが、コンポーネントの CSS はまだ多くが参照していません(CSS は別作業の担当範囲のため)。
+- **状態トークン**: `--mc-accent-hover` / `-active`、`--mc-secondary-hover` / `-active`、`--mc-disabled-bg` / `-text`、`--mc-accent-outline` / `--mc-secondary-outline` は `base.css` に `color-mix()` のフォールバックがあり、ブランド指定時は `deriveTheme` の値で上書きされます。使っている所: 塗りのボタン(ツールバーの「プレビュー終了」、書式バーの適用)の hover / active、行ガターの hover、パネルの無効な入力欄、選択枠と全フォーカスリング(行の選択・フォーカス、インサーターの行ボタン、ギャラリー、ショートカット一覧を含め、生の `--mc-accent` / `--mc-secondary` で outline を描く規則はありません。テストで検査)。パレットのタイルの hover 影は secondary 系です。
+- **往復**: `setTheme(getTheme())` は何も変えません。解決済みテーマは元の入力を `input`(素のオブジェクト)として持ち、`mergeThemeInput` は解決済みテーマ(`vars` と `palette` を持つ)を見分けると `input` を使ってマージします。`input` は `structuredClone` / JSON / `postMessage` を経ても残るので、保存したテーマを後で戻しても、導出色(secondary やダークで明るくした primary)が入力に変わることはありません(値は通常どおり検証します)。`input` を持たない古い解決済みテーマだけは、見えている値(mode / radius / font と、brand モードなら brand 3 色・それ以外は accent)から復元します。
+- **既存キーの検証**: `background` / `panel` / `border` / `text` / `muted` / `accentContrast` / `accentSoft` も `parseColor` か `isSafeCssColor` を通った値だけを使います。`mergeThemeInput` は前の値を保持し、`deriveTheme` は `invalidColor` 警告を出して導出値に戻します。
 
 ## 送信前チェック (`auditDesign`) ✅
 
@@ -611,6 +651,15 @@ npm run typecheck   # 型
 npm test            # core / editor smoke / D&D / theme / i18n / layout(jsdom)+ 書き出しのゴールデンテスト
 npm run build       # デモのビルド
 ```
+
+### テストでのエディタの後始末
+
+`createEditor` で作ったエディタは、作ったテストファイルの中で必ず `destroy()` する。生きたままのエディタは、検査のデバウンス(`AUDIT_DEBOUNCE_MS`)などのタイマーやリスナーを持ち続ける。それが jsdom の破棄後に発火すると、たまたまその時に走っていた別のファイルで `document is not defined` として失敗する。
+
+- `tests/setup/editor-registry.ts`(vitest の `setupFiles`)が `createEditor` を包み、生きているエディタを作成箇所付きで記録する。ファイルの最後に残っていれば、それらを破棄したうえでそのファイルを失敗させる。
+- 直し方は 2 通り。各テストで `afterEach(() => ed?.destroy())` とするか、同じモジュールの `afterEach(destroyLiveEditors)` を使う。
+- 埋め込み(iframe)のテストでは、ループバックのフレームが同じ window で動く。実際のフレームならエディタは iframe ごと消えるが、テストでは消えないので、後始末で `backend.destroy()` を呼ぶ。
+- `checks.ts` も防御として、`destroy()` 後は `run()` / `schedule()` が何もしない(最後の結果を返すだけ)。
 
 ### 書き出し HTML のゴールデンテスト
 

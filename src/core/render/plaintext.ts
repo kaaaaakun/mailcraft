@@ -171,7 +171,8 @@ function formatPara(p: Para, width: number): string[] {
     const firstPrefix = hi === 0 ? p.first : p.rest;
     const line = p.pre ? h : h.replace(/[ \t ]+/g, ' ').trim();
     const wrapped = p.pre ? [line] : wrapLine(line, width, Math.max(10, width - displayWidth(firstPrefix)), Math.max(10, width - displayWidth(p.rest)));
-    wrapped.forEach((l, i) => out.push(((hi === 0 && i === 0 ? firstPrefix : p.rest) + l).replace(/\s+$/, '')));
+    wrapped.forEach((l, i) => out.push(((hi === 0 && i === 0 ? firstPrefix : p.rest) + l)
+      .trimEnd())); // = replace(/\s+$/, '') (same whitespace set), without its quadratic retries on long runs
   });
   return out;
 }
@@ -197,12 +198,41 @@ const sameText = (text: string, href: string) => {
 };
 
 const VOID_TAGS = new Set(['br', 'img', 'hr', 'wbr']);
+/** `s` without leading / trailing characters from `set` (index loops: linear on any run). */
+export function stripChars(s: string, set: string): string {
+  let a = 0;
+  let b = s.length;
+  while (a < b && set.includes(s[a])) a++;
+  while (b > a && set.includes(s[b - 1])) b--;
+  return s.slice(a, b);
+}
 /**
  * Inline styles that hide content in the HTML version: `display:none`, `opacity:0`, `max-height:0` / `max-width:0`
  * (the usual preheader / "mobile only" tricks). `hidden`, `aria-hidden` and `mso-hide` never get here: the sanitizer
  * removes them before conversion.
+ *
+ * Evaluated per declaration (issue #63) without a regex that has two adjacent whitespace runs: the style is split on
+ * `;`, each declaration on its first `:`, name and value are trimmed, a trailing `!important` is cut with `endsWith`,
+ * and only then small regexes anchored at both ends (and free of `\s`) check the value. So no input can backtrack:
+ * an unanchored `(?:^|;)\s*…` restarted at every position of a long whitespace run, and even an anchored
+ * `:\s*0*…(?:\s*!important)?$` is quadratic on `opacity:` + spaces + `x`.
  */
-const HIDDEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|opacity\s*:\s*0*(?:\.0*)?(?:%)?|max-(?:height|width)\s*:\s*0+(?:\.0*)?(?:px|em|rem|%)?)\s*(?:!important\s*)?(?:;|$)/i;
+const ZERO_OPACITY = /^0*(?:\.0*)?%?$/;
+const ZERO_LENGTH = /^0+(?:\.0*)?(?:px|em|rem|%)?$/i;
+/** Whether an inline style hides its element: `display:none`, `opacity:0`, `max-height:0` / `max-width:0`. */
+export function isHiddenStyle(style: string): boolean {
+  for (const decl of style.split(';')) {
+    const c = decl.indexOf(':');
+    if (c < 0) continue;
+    const name = decl.slice(0, c).trim().toLowerCase();
+    let v = decl.slice(c + 1).trim();
+    if (v.toLowerCase().endsWith('!important')) v = v.slice(0, -10).trimEnd();
+    if (name === 'display' ? v.toLowerCase() === 'none'
+      : name === 'opacity' ? ZERO_OPACITY.test(v)
+      : (name === 'max-height' || name === 'max-width') && ZERO_LENGTH.test(v)) return true;
+  }
+  return false;
+}
 /** Invisible filler (ZWNJ, ZWSP, word joiner, BOM, CGJ, soft hyphen), e.g. `&zwnj;&nbsp;` preheader padding. ZWJ is kept (emoji). */
 const FILLER = /[​‌⁠﻿͏­]/g;
 
@@ -257,7 +287,9 @@ function htmlToParas(html: string, links: LinkSink): Para[] {
   const quotePrefix = () => '> '.repeat(quote);
   const listIndent = () => '   '.repeat(Math.max(0, lists.length - 1));
   const flush = () => {
-    const text = pre ? cur.replace(/^\n+|\n+$/g, '') : cur.replace(/[ \t ]*\n[ \t ]*/g, '\n').trim();
+    // Index loops instead of `replace(/^\n+|\n+$/g)` / `replace(/[ \t]*\n[ \t]*/g, '\n')`: those retry from every
+    // position of a long run without a match (quadratic on e.g. 40k spaces in a paragraph, PR #72 review).
+    const text = pre ? stripChars(cur, '\n') : cur.split('\n').map((l) => stripChars(l, ' \t')).join('\n').trim();
     if (text.replace(/\n/g, '').trim()) {
       const base = quotePrefix() + listIndent();
       const pad = lists.length ? lists[lists.length - 1].pad : '';
@@ -289,7 +321,7 @@ function htmlToParas(html: string, links: LinkSink): Para[] {
       }
       continue;
     }
-    if (!close && HIDDEN_STYLE.test(attr(attrs, 'style') ?? '')) {
+    if (!close && isHiddenStyle(attr(attrs, 'style') ?? '')) {
       // hidden in the HTML version (preheader filler, desktop/mobile duplicates): skip the whole element
       if (!VOID_TAGS.has(tag)) hidden = { tag, depth: 0 };
       continue;
@@ -385,7 +417,8 @@ function headingLines(text: string, level: number, style: PlainTextOptions['head
   if (style === 'uppercase') return formatPara({ text: t.toUpperCase(), first: '', rest: '' }, width);
   const lines = formatPara({ text: t, first: '', rest: '' }, width);
   if (style === 'plain') return lines;
-  const w = Math.max(...lines.map(displayWidth));
+  let w = 0; // (no Math.max(...spread): a call spread overflows the stack at ~10^5 arguments)
+  for (const l of lines) w = Math.max(w, displayWidth(l));
   return [...lines, (level === 1 ? '=' : '-').repeat(width > 0 ? Math.min(w, width) : w)];
 }
 
@@ -395,7 +428,7 @@ function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline'>>, li
     ps.forEach((p, i) => {
       // separate paragraphs with a blank line, but keep list items / table rows together
       if (i > 0 && !(p.group !== undefined && p.group === ps[i - 1].group)) out.push('');
-      out.push(...formatPara(p, o.width));
+      for (const l of formatPara(p, o.width)) out.push(l); // not push(...): RangeError past ~10^5 lines (PR #72 review)
     });
     return out;
   };

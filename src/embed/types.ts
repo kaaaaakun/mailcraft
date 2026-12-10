@@ -3,7 +3,9 @@
  * The instance API is the same for `isolation: 'none'` (editor mounted in the host page) and `isolation: 'iframe'`
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
+import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { MediaAdapter } from '../editor/media.js';
+import type { SectionsAdapter } from '../editor/sections.js';
 import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
 import type { ValidationError } from '../core/validate.js';
@@ -12,6 +14,7 @@ import type { Messages } from '../i18n/index.js';
 import type { MailcraftLayout, MailcraftLayoutInput, ResolvedLayout } from '../editor/layout.js';
 import type { MailcraftTheme } from '../editor/theme.js';
 import type { EditorTemplate } from '../editor/gallery.js';
+import type { EditorPattern } from '../editor/patterns.js';
 
 export type { ValidationError };
 
@@ -35,6 +38,10 @@ export interface MailcraftSerializableOptions {
   maxImageBytes?: number;
   /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
+  /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */
+  mergeTags?: MergeTagsInput;
+  /** `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%` or `{ open, close }`. */
+  mergeTagSyntax?: MergeTagSyntax;
   /**
    * Templates for the template gallery ("Start from a template" on an empty canvas, `openTemplateGallery()`), e.g.
    * `starterTemplates` from `mailcraft/templates` or your own. Before crossing to the editor each one is reduced to plain
@@ -42,6 +49,12 @@ export interface MailcraftSerializableOptions {
    * tags (strings) and a validated design. Without it the gallery is not shown.
    */
   templates?: readonly EditorTemplate[];
+  /**
+   * Patterns for the inserter's Patterns tab and the slash menu, e.g. `starterPatterns` from `mailcraft/templates`. Like
+   * `templates`, each one is reduced to plain data before crossing (`create()` called once with `locale`); the editor side
+   * keeps id / name / description / category / tags and validated, sanitized rows (at most 200 patterns).
+   */
+  patterns?: readonly EditorPattern[];
 }
 
 /**
@@ -63,6 +76,12 @@ export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
    * cancellation). Takes precedence over `imageUploader` / `registerCallback('image')` for uploads.
    */
   media?: MediaAdapter;
+  /**
+   * Saved sections adapter (see `SectionsAdapter`): "Save as section" and "My sections" in the inserter / palette / slash
+   * menu. Runs in the host page; with `isolation: 'iframe'` the frame reaches it over allow-listed `sections:*` requests,
+   * and saved rows are validated and sanitized again on the host. Without it the feature is hidden.
+   */
+  sections?: SectionsAdapter;
 }
 
 export interface MailcraftInlineOptions extends MailcraftInitOptionsBase {
@@ -205,6 +224,8 @@ export interface MailcraftInstance {
   /** Change `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` without re-creating the editor. */
   setOptions(opts: MailcraftLiveOptions): Promise<void>;
   getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
+  /** Replace the merge tags offered in the editor (Unlayer's `setMergeTags`). Optionally switch the syntax. */
+  setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): Promise<void>;
   /** Run the pre-send checks (`auditDesign`) on the current design, e.g. before `exportHtml`. Messages are plain text. */
   audit(opts?: AuditCallOptions): Promise<AuditResult>;
   /** Open the template gallery (needs the `templates` option; otherwise nothing happens). Applying a template is one undo step. */

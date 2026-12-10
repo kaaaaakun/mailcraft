@@ -2,7 +2,8 @@
  * Unlayer-style embed SDK: `mailcraft.init({ id | container, ... })` / `createMailcraft(...)`.
  * A thin adapter over `createEditor` (inline) or over the postMessage protocol (iframe). See docs/EMBEDDING.md.
  */
-import type { Design } from '../core/types.js';
+import type { Design, Row } from '../core/types.js';
+import type { EditorPattern } from '../editor/patterns.js';
 import type { EditorTemplate } from '../editor/gallery.js';
 import { createBackend, type BackendMethod } from './backend.js';
 import { Emitter } from './emitter.js';
@@ -19,10 +20,25 @@ const readAsDataUrl = (f: File) =>
 
 function pickSerializable(o: MailcraftSerializableOptions): MailcraftSerializableOptions {
   const out: MailcraftSerializableOptions = {};
-  for (const k of ['design', 'locale', 'messages', 'theme', 'appearance', 'layout', 'updateDebounceMs', 'maxImageBytes', 'statusBar'] as const) {
+  for (const k of ['design', 'locale', 'messages', 'theme', 'appearance', 'layout', 'updateDebounceMs', 'maxImageBytes', 'statusBar', 'mergeTags', 'mergeTagSyntax'] as const) {
     if (o[k] !== undefined) (out as Record<string, unknown>)[k] = o[k];
   }
   if (Array.isArray(o.templates)) out.templates = templatesToData(o.templates, o.locale);
+  if (Array.isArray(o.patterns)) out.patterns = patternsToData(o.patterns, o.locale);
+  return out;
+}
+
+/** Patterns as plain data (`create()` called once with `locale`), so they cross postMessage; failing ones are left out. */
+export function patternsToData(list: readonly EditorPattern[], locale = typeof navigator !== 'undefined' ? navigator.language : 'en'): EditorPattern[] {
+  const out: EditorPattern[] = [];
+  for (const p of list) {
+    if (!p || typeof p !== 'object') continue;
+    let rows: Row[] | undefined;
+    try { rows = typeof p.create === 'function' ? p.create({ locale }) : p.rows; } catch { continue; }
+    if (!Array.isArray(rows)) continue;
+    const pick = (v: unknown) => (typeof v === 'string' ? v : v && typeof v === 'object' ? { ...(v as Record<string, string>) } : undefined);
+    out.push({ id: p.id, name: pick(p.name)!, description: pick(p.description), category: p.category, tags: Array.isArray(p.tags) ? [...p.tags] : undefined, rows });
+  }
   return out;
 }
 
@@ -86,7 +102,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   let iframe: HTMLIFrameElement | null = null;
   let ready: Promise<void>;
   if (opts.isolation === 'iframe') {
-    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media });
+    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections });
     transport = t;
     iframe = t.iframe;
     ready = t.ready.then((r) => {
@@ -96,7 +112,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if (initial) emit('design:loaded', initial);
     });
   } else {
-    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media });
+    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections });
     transport = {
       request: async (method, params = {}) => {
         if (destroyed) throw new MailcraftError('destroyed', 'mailcraft: instance destroyed');
@@ -156,6 +172,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if ('maxImageBytes' in params) init.maxImageBytes = o.maxImageBytes;
     },
     getLayout: () => call('getLayout'),
+    setMergeTags: (mergeTags, syntax) => call<void>('setMergeTags', { mergeTags, ...(syntax !== undefined ? { syntax } : {}) }),
     openTemplateGallery: () => call<void>('openTemplateGallery'),
     audit: (o) => call<AuditResult>('audit', { opts: o ? { subject: o.subject, locale: o.locale, disable: o.disable, placeholders: o.placeholders } : {} }),
 

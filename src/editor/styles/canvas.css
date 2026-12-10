@@ -7,13 +7,13 @@
 .mc-empty-ico{width:52px;height:52px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#eef3ff;color:var(--mc-accent);margin-bottom:6px}
 .mc-row{position:relative;outline:1px dashed transparent;outline-offset:-1px}
 .mc-row:hover{outline-color:var(--mc-secondary-line)}
-.mc-row.selected{outline:2px solid var(--mc-secondary);outline-offset:-2px}
+.mc-row.selected{outline:2px solid var(--mc-secondary-outline);outline-offset:-2px}
 .mc-row-inner{display:flex}
 .mc-col{min-width:0}
 .mc-mobile .mc-row-inner.stack{flex-direction:column}
 .mc-block{position:relative;outline:1px solid transparent;outline-offset:-1px;cursor:pointer}
 .mc-block:hover{outline-color:var(--mc-accent-line)}
-.mc-block.selected{outline:2px solid var(--mc-accent);outline-offset:-2px}
+.mc-block.selected{outline:2px solid var(--mc-accent-outline);outline-offset:-2px}
 .mc-block-content img{max-width:100%}
 /* long URLs / words wrap like in the export (issue #70). `anywhere` (not break-word) because a block's own tables (button,
    Custom HTML) must shrink too; canvas columns have fixed widths, so the min-content change cannot resize a column here
@@ -38,14 +38,18 @@
 /* row selection strip in the left margin (rows without padding have no clickable area of their own) */
 .mc-row-gutter{position:absolute;left:-12px;top:0;bottom:0;width:8px;border-radius:4px;cursor:pointer;background:var(--mc-secondary-line);opacity:0;transition:opacity .12s;z-index:4}
 .mc-row:hover>.mc-row-gutter,.mc-row.selected>.mc-row-gutter,.mc-row:focus-visible>.mc-row-gutter{opacity:.55}
-.mc-row>.mc-row-gutter:hover{opacity:1;background:var(--mc-secondary)}
+.mc-row>.mc-row-gutter:hover{opacity:1;background:var(--mc-secondary-hover)}
 .mc-row.selected>.mc-row-gutter{background:var(--mc-secondary);opacity:1}
 .mc-preview .mc-row-gutter{display:none}
-.mc-block:focus-visible{outline:2px solid var(--mc-accent);outline-offset:-2px}
-.mc-row:focus-visible{outline:2px solid var(--mc-secondary);outline-offset:-2px}
+.mc-block:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:-2px}
+.mc-row:focus-visible{outline:2px solid var(--mc-secondary-outline);outline-offset:-2px}
 .mc-row:focus:not(:focus-visible),.mc-block:focus:not(:focus-visible){outline-color:transparent}
-.mc-block.selected:focus:not(:focus-visible){outline-color:var(--mc-accent)}
-.mc-row.selected:focus:not(:focus-visible){outline-color:var(--mc-secondary)}
+.mc-block.selected:focus:not(:focus-visible){outline-color:var(--mc-accent-outline)}
+.mc-row.selected:focus:not(:focus-visible){outline-color:var(--mc-secondary-outline)}
+/* Two-tone ring: a 1px halo in the panel color just inside the selection / focus outline, so the ring stays visible on any email
+   backdrop (light body in a dark editor, dark hero in a light one); the outline itself is >= 3:1 against the panel (#12). */
+.mc-block.selected::after,.mc-block:focus-visible::after,.mc-row.selected::after,.mc-row:focus-visible::after{content:"";position:absolute;inset:2px;border:1px solid var(--mc-outline-halo);pointer-events:none;z-index:3}
+.mc-preview .mc-block::after,.mc-preview .mc-row::after{content:none}
 .mc-chrome button:focus-visible,.mc-chrome .mc-handle:focus-visible{outline:2px solid var(--mc-accent-contrast);outline-offset:-2px}
 .mc-chrome-row button:focus-visible,.mc-chrome-row .mc-handle:focus-visible{outline-color:var(--mc-secondary-contrast)}
 .mc-empty-col{display:flex;align-items:center;justify-content:center;gap:6px;margin:8px;padding:22px 8px;border:1.5px dashed color-mix(in srgb,var(--mc-accent) 40%,#cfd4dc);color:var(--mc-accent);background:color-mix(in srgb,var(--mc-accent) 4%,#fff);text-align:center;font-size:12px;border-radius:6px;font-family:var(--mc-font)}

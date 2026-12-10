@@ -1,6 +1,7 @@
 export { createEditor } from './editor/editor.js';
 export type { EditorOptions, EditorInstance, EditorLiveOptions } from './editor/editor.js';
 export type { EditorTemplate, EditorTemplatesOption, LocalizedString } from './editor/gallery.js';
+export type { EditorPattern } from './editor/patterns.js';
 export type { EditorHistory } from './editor/history.js';
 export type { HistoryLabel } from './core/store.js';
 export { defaultTheme, darkTheme } from './editor/theme.js';
@@ -30,9 +31,13 @@ export type { ContrastResult } from './editor/color.js';
 export { mailcraft, createMailcraft, init, startFrame, MailcraftError } from './embed/index.js';
 export type * from './embed/index.js';
 /** Pre-send checklist (roadmap 2-4). */
+export { resolveMergeTags, mergeTagPattern, applyMergeTagSamples } from './core/merge-tags.js';
+export type { MergeTag, MergeTagsInput, MergeTagSyntax, ResolvedMergeTag } from './core/merge-tags.js';
 export { auditDesign, countAuditIssues, AUDIT_CODES, AUDIT_LIMITS } from './core/audit.js';
 export type { AuditIssue, AuditOptions, AuditSeverity, AuditCode } from './core/audit.js';
 export type { EditorAuditOptions } from './editor/checks.js';
 /** Media Library (image storage adapter, roadmap 5-1). */
 export { createMemoryMediaAdapter, MediaError, MEDIA_ERROR_CODES, sanitizeAsset } from './editor/media.js';
 export type { MediaAdapter, MediaAsset, MediaListParams, MediaListResult, MediaUploadOptions, MediaErrorCode, MemoryMediaOptions } from './editor/media.js';
+export { createMemorySectionsAdapter, SectionError, SECTION_ERROR_CODES, SECTION_LIMITS, sanitizeSection, cloneSectionRows } from './editor/sections.js';
+export type { SectionsAdapter, SavedSection, SectionDraft, SectionsListParams, SectionsListResult, SectionErrorCode, MemorySectionsOptions } from './editor/sections.js';

@@ -12,7 +12,7 @@
 .mc-pv-btn:hover:not(:disabled){background:color-mix(in srgb,var(--mc-text) 6%,var(--mc-panel))}
 .mc-pv-btn:disabled{opacity:.35;cursor:default}
 .mc-pv-btn[aria-pressed="true"]{background:var(--mc-accent-soft);border-color:var(--mc-accent-line);color:var(--mc-accent-ink)}
-.mc-pv-btn:focus-visible,.mc-pv-tab:focus-visible,.mc-pv-text:focus-visible{outline:2px solid var(--mc-accent);outline-offset:1px}
+.mc-pv-btn:focus-visible,.mc-pv-tab:focus-visible,.mc-pv-text:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
 .mc-pv-icon{padding:0}
 .mc-pv-seg{display:inline-flex;gap:2px;padding:3px;background:var(--mc-input);border:1px solid var(--mc-border);border-radius:calc(var(--mc-radius) + 2px)}
 .mc-pv-seg .mc-pv-btn{border-color:transparent;height:28px;background:transparent}
@@ -76,7 +76,7 @@
 .mc-pv-texttools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .mc-pv-wraplabel{display:inline-flex;align-items:center;gap:6px;color:var(--mc-muted);font-size:12px}
 .mc-pv-wrap{height:32px;padding:0 8px;border:1px solid var(--mc-border);border-radius:var(--mc-radius);background:var(--mc-panel);color:var(--mc-text);font:inherit}
-.mc-pv-wrap:focus-visible{outline:2px solid var(--mc-accent);outline-offset:1px}
+.mc-pv-wrap:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
 .mc-pv-copystate{font-size:12px;color:var(--mc-muted)}
 .mc-pv-copystate[data-ok="false"]{color:var(--mc-danger-ink)}
 .mc-pv-textnote{margin:0;text-align:left;max-width:none}

@@ -18,8 +18,12 @@ export interface PanelContext {
   announce?: (message: string) => void;
   /** Titles of accordion sections the user collapsed (kept across re-renders). */
   collapsed: Set<string>;
+  /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
+  mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
   /** Opens the Media Library for an image block (only when the host passed `media`). */
   openMedia?: (blockId: string) => void;
+  /** Opens the "Save as section" dialog for a row (only when the host passed `sections`). */
+  saveSection?: (rowId: string) => void;
 }
 
 export const LAYOUTS: { ratios: number[] }[] = [
@@ -56,11 +60,12 @@ function section(ctx: PanelContext, id: string, title: string, ...kids: (Node | 
   return det;
 }
 
-function textField(label: string, value: string, onInput: (v: string) => void, multiline = false, attrs: Record<string, string> = {}) {
+function textField(label: string, value: string, onInput: (v: string) => void, multiline = false, attrs: Record<string, string> = {}, tagButton?: PanelContext['mergeTagButton']) {
   const el = multiline
     ? h('textarea', { rows: 6, value, spellcheck: 'false', ...attrs, 'on:input': (e: Event) => onInput((e.target as HTMLTextAreaElement).value) })
     : h('input', { type: 'text', value, ...attrs, 'on:input': (e: Event) => onInput((e.target as HTMLInputElement).value) });
-  return field(label, el);
+  const btn = tagButton?.(el);
+  return field(label, btn ? h('span', { class: 'mc-input-tag' }, el, btn) : el);
 }
 
 const decimalsOf = (step: number) => (String(step).split('.')[1] ?? '').length;
@@ -195,6 +200,7 @@ export function renderPanel(ctx: PanelContext, view: 'props' | 'body'): HTMLElem
     const stack = h('input', { type: 'checkbox', checked: row.stackOnMobile, 'on:change': (e: Event) => setRow('stackOnMobile', (e.target as HTMLInputElement).checked) });
     root.append(
       panelTitle('rows', t('rowName')),
+      ...(ctx.saveSection ? [h('button', { type: 'button', class: 'mc-sec-btn mc-sec-save', 'data-sec-save': row.id, 'on:click': () => ctx.saveSection!(row.id) }, icon('plus', 14), h('span', {}, t('secSave')))] : []),
       section(ctx, 'layout', t('secLayout'), field(t('fColumnLayout'), layouts), field(t('fStackOnMobile'), h('span', { class: 'mc-check' }, stack), true)),
       section(ctx, 'style', t('secStyle'), colorField(ctx, t('fBackground'), row.backgroundColor, (v) => setRow('backgroundColor', v), true)),
       section(ctx, 'spacing', t('secSpacing'),
@@ -215,7 +221,7 @@ export function renderPanel(ctx: PanelContext, view: 'props' | 'body'): HTMLElem
       colorField(ctx, t('fContentBackground'), body.contentBackgroundColor, (v) => setBody('contentBackgroundColor', v))),
     section(ctx, 'text', t('secText'),
       selectField(t('fFont'), fonts, body.fontFamily, (v) => setBody('fontFamily', v)),
-      textField(t('fPreheader'), body.preheader, (v) => setBody('preheader', v), false, { 'data-field': 'body.preheader' })),
+      textField(t('fPreheader'), body.preheader, (v) => setBody('preheader', v), false, { 'data-field': 'body.preheader' }, ctx.mergeTagButton)),
   );
   return root;
 }
@@ -240,7 +246,7 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
   switch (f.kind) {
     case 'text': {
       const v = String(values[f.key] ?? '');
-      return textField(t(f.label), f.display ? f.display(v, t) : v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {});
+      return textField(t(f.label), f.display ? f.display(v, t) : v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
     }
     case 'number':
       return numberField(t(f.label), values[f.key] as number, f.min, f.max, s(f.key), f.step);

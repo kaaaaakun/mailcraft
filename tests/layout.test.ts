@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, defaultLayout } from '../src';
 import { mergeLayout, resolveLayout } from '../src/editor/layout';
+import { destroyLiveEditors } from './setup/editor-registry';
+
+afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
 
 type RO = { cb: ResizeObserverCallback; targets: Element[]; disconnected: boolean };
 let observers: RO[] = [];
