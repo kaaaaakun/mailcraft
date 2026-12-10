@@ -403,6 +403,21 @@ EditorOptions.patterns(配列、エディタごと。グローバル登録なし
   フォーカスが iframe に入った場合は、親ウィンドウの `blur` で検知して「このテンプレートを使う」へ戻す(iframe の中では keydown が
   ダイアログに届かず、Esc や Tab の閉じ込めが効かなくなるため)。
 
+## テスト送信 (`send-test.ts` / `send-test-ui.ts`, ROADMAP 6-4)
+
+```
+ツールバー「テスト送信」 ─▶ ダイアログ(.mc-sec-* の枠を流用。390px では下からのシート)
+  宛先 ─▶ parseRecipients(形式・重複・上限)─▶ 許可ドメイン
+  件名 / サンプル値の切替(既定 ON)─▶ renderHtml + renderPlainText(差し込みタグをサンプル値に)
+  監査 ─▶ エラーがあるときだけ確認 ─▶ options.send(req) ─▶ 10 秒のクールダウン
+```
+
+- 送るのはホストです。エディタは組み立てとチェックだけを行います。
+- 宛先は個人情報なので、エディタは localStorage に書きません。直前の宛先はセッション中のメモリにだけ持ちます。覚えるかどうかはホストのフック(`defaultRecipients` / `rememberRecipients`)が決めます。
+- 再試行は同じ `idempotencyKey` で出ます。送信中と送信直後(10 秒)はボタンを無効にします。
+- エラーはコード(`SendTestError`)から訳した文だけを出します。サーバーの文言は出しません。
+- iframe モードでは `send-test-proxy.ts` が要求を中継し、ホスト側で宛先・サイズをもう一度チェックします。
+
 ## 送信前チェックの UI (`checks.ts`)
 
 `auditDesign`(core)の結果をエディタに出す部分です。

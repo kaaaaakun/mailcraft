@@ -9,7 +9,7 @@ import { isMacLike, shortcutText } from './shortcuts.js';
  * Top bar: undo / redo, desktop / mobile switch of the *editing* canvas, and Preview, which opens the iframe preview dialog
  * of the exported HTML (preview.ts). Re-rendered with the canvas.
  */
-export function createToolbar(ctx: EditorCtx, deps: { renderAll: () => void; openPreview: () => void; history: Pick<History, 'button' | 'canOpen'>; openHelp?: () => void; openPalette?: () => void }) {
+export function createToolbar(ctx: EditorCtx, deps: { renderAll: () => void; openPreview: () => void; history: Pick<History, 'button' | 'canOpen'>; openHelp?: () => void; openPalette?: () => void; openSendTest?: () => void }) {
   const { store, state, t } = ctx;
   const { toolbar } = ctx.dom;
   let undoBtn: HTMLButtonElement;
@@ -35,6 +35,9 @@ export function createToolbar(ctx: EditorCtx, deps: { renderAll: () => void; ope
     const previewBtn = tbBtn('eye', t('preview'), () => deps.openPreview(), t('preview'));
     previewBtn.dataset.action = 'preview';
     previewBtn.setAttribute('aria-haspopup', 'dialog');
+    // "Send test" (the `sendTest` option; send-test-ui.ts)
+    const sendBtn = deps.openSendTest ? tbBtn('send', t('stOpen'), deps.openSendTest, t('stOpen')) : null;
+    if (sendBtn) { sendBtn.dataset.action = 'send-test'; sendBtn.setAttribute('aria-haspopup', 'dialog'); }
     const mac = isMacLike();
     const keyed = (ic: IconName, label: string, id: string, action: string, run?: () => void) => {
       if (!run) return null;
@@ -48,7 +51,7 @@ export function createToolbar(ctx: EditorCtx, deps: { renderAll: () => void; ope
     toolbar.replaceChildren(
       h('div', { class: 'mc-tb-group' }, undoBtn, redoBtn, historyBtn),
       h('div', { class: 'mc-tb-group mc-seg-tb' }, dev('desktop'), dev('mobile')),
-      h('div', { class: 'mc-tb-group' }, keyed('command', t('cpOpen'), 'palette', 'palette', deps.openPalette), keyed('keyboard', t('scTitle'), 'help', 'shortcuts', deps.openHelp), previewBtn),
+      h('div', { class: 'mc-tb-group' }, keyed('command', t('cpOpen'), 'palette', 'palette', deps.openPalette), keyed('keyboard', t('scTitle'), 'help', 'shortcuts', deps.openHelp), previewBtn, sendBtn),
     );
   }
 

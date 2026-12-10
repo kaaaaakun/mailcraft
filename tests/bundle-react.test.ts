@@ -39,7 +39,7 @@ describe('bundle: mailcraft/react', () => {
     // core / editor code would bring these along
     for (const s of ['mc-root', 'mso-line-height-rule', 'prefers-color-scheme', 'data-block-type']) expect(c, s).not.toContain(s);
     const gz = await gzipSize(c.replace(/^\/\/ .*\n/gm, ''));
-    // a guard against the core leaking in (that would be tens of KB), not a tight budget: 3,550 B with the `blocks` prop (PR #62); about 3.9 KB with the autosave / revisions props (1-9)
-    expect(gz, `react entry: ${gz} B gzip`).toBeLessThan(4000);
+    // a guard against the core leaking in (that would be tens of KB), not a tight budget: 3,550 B with the `blocks` prop (PR #62); about 3.9 KB with the autosave / revisions props (1-9); about 4.05 KB with the `sendTest` prop (6-4)
+    expect(gz, `react entry: ${gz} B gzip`).toBeLessThan(4500);
   }, 60_000);
 });

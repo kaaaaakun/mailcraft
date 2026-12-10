@@ -76,6 +76,15 @@ section = 'desktop';
   const added = after.filter((id) => !before.includes(id));
   check('insert: the pattern rows with fresh ids at the end', added.length === 4 && new Set(after).size === after.length, { added: added.length });
   check('one undo step "Insert pattern: Product grid"', (await p.getAttribute('[data-action=undo]', 'aria-label')) === 'Undo: Insert pattern: Product grid');
+  // the 2 x 2 grid with its image slots (#84): two columns side by side, an empty image placeholder per product
+  const grid = await p.evaluate((id) => {
+    const row = document.querySelector(`.mc-canvas .mc-row[data-id="${id}"]`);
+    row.scrollIntoView({ block: 'start' });
+    const cols = [...row.querySelectorAll('.mc-col')].map((c) => c.getBoundingClientRect());
+    return { slots: row.querySelectorAll('.mc-img-ph').length, sideBySide: cols.length >= 2 && Math.abs(cols[0].top - cols[1].top) < 2 && cols[1].left > cols[0].right - 1 };
+  }, added[1]);
+  check('product grid: two columns side by side with an image slot each (#84)', grid.slots === 2 && grid.sideBySide, grid);
+  await p.mouse.move(5, 5);
   await shot(p, '02-inserted-product-grid');
   await p.click('[data-action=undo]');
   await p.waitForTimeout(200);
@@ -108,7 +117,7 @@ section = 'ja-dark';
   const { p, errors } = await fresh({ ctx, q: '?lang=ja&mode=dark' });
   await openPatterns(p);
   const groups = await p.$$eval('.mc-ins-group', (g) => g.map((x) => x.textContent));
-  check('both groups with headings (パターン / マイセクション)', groups.join() === 'パターン,マイセクション', groups);
+  check('both groups with headings, My sections first (マイセクション / パターン, #84)', groups.join() === 'マイセクション,パターン', groups);
   const t = await tiles(p);
   check('Japanese names', t.some((x) => x.label === 'フッター(SNS リンクつき)'), t.map((x) => x.label));
   await shot(p, '04-ja-dark-patterns');
@@ -127,6 +136,68 @@ section = '390';
   await shot(p, '05-390-sheet');
   check('no h-scroll, no page errors', !(await p.evaluate(() => document.documentElement.scrollWidth > 390)) && errors.length === 0, errors);
   await ctx.close();
+}
+
+// ---------------------------------------------------------------- 5. demo defaults (patterns ON) + a saved section named like a pattern (#84)
+section = 'tie-break';
+{
+  const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, locale: 'en-US' });
+  await ctx.addInitScript(() => {
+    try {
+      if (window !== window.top) return;
+      localStorage.clear();
+      const rows = [{ id: 'r_tb', ratios: [1], columns: [{ id: 'c_tb', blocks: [{ id: 'b_tb', type: 'text', html: '<p>MY OWN HERO SECTION</p>' }] }] }];
+      localStorage.setItem('mailcraft-demo-sections', JSON.stringify([{ id: 'my-hero', name: 'Hero', category: 'Headers', rows }]));
+    } catch { /* sandboxed frame */ }
+  });
+  const { p, errors } = await fresh({ ctx, q: '?lang=en' });
+  // "+" search: the section before the pattern
+  await openPatterns(p);
+  await p.fill('.mc-ins-pop input', 'hero');
+  await p.waitForTimeout(250);
+  const plus = await p.$$eval('.mc-ins-pop .mc-ins-opt', (o) => o.map((x) => x.dataset.insItem));
+  check('"+" search "hero" (patterns on): saved section "Hero" before the built-in Hero pattern', plus.indexOf('section:my-hero') >= 0 && plus.indexOf('section:my-hero') < plus.indexOf('pattern:hero'), plus);
+  await p.keyboard.press('Escape');
+  await p.waitForTimeout(200);
+  // slash: first option and Enter = the saved section
+  await p.locator('.mc-canvas .mc-block:has([data-editable])').first().click();
+  await p.waitForTimeout(200);
+  await p.keyboard.press('Control+End');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('/hero');
+  await p.waitForTimeout(300);
+  const sl = await p.$$eval('.mc-ins-inline .mc-ins-opt', (o) => o.map((x) => ({ id: x.dataset.insItem, on: x.classList.contains('on') })));
+  check('slash "/hero" (patterns on): the saved section is listed first and highlighted', sl[0]?.id === 'section:my-hero' && sl[0]?.on && sl.some((x) => x.id === 'pattern:hero'), sl);
+  await shot(p, '06-tie-break-slash');
+  await p.keyboard.press('Enter');
+  await p.waitForTimeout(300);
+  const txt = await p.textContent('.mc-canvas');
+  check('Enter inserts the saved section (not the pattern)', txt.includes('MY OWN HERO SECTION') && /Insert section: Hero/.test(await p.getAttribute('[data-action=undo]', 'aria-label')), await p.getAttribute('[data-action=undo]', 'aria-label'));
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- 6. exported JA patterns at 375 / 320: headings on one line (#84)
+section = 'ja-lines';
+{
+  const golden = readFileSync(join(ROOT, 'tests/golden/__output__/patterns-ja.html'), 'utf8');
+  for (const width of [375, 320]) {
+    for (const scheme of ['light', 'dark']) {
+      const ctx = await b.newContext({ viewport: { width, height: 900 }, colorScheme: scheme });
+      const p = await ctx.newPage();
+      await p.setContent(golden, { waitUntil: 'load' });
+      const hs = await p.$$eval('h1, h2, h3', (els) => els.map((e) => {
+        const r = document.createRange(); r.selectNodeContents(e);
+        const tops = new Set(Array.from(r.getClientRects()).map((x) => Math.round(x.top)));
+        return { text: e.textContent, lines: tops.size };
+      }));
+      const multi = hs.filter((h) => h.lines > 1);
+      check(`${width}px ${scheme}: every JA heading on one line`, hs.length > 5 && multi.length === 0, multi);
+      check(`${width}px ${scheme}: no horizontal overflow`, !(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)));
+      if (width === 375) await p.screenshot({ path: `${OUT}/07-ja-${width}-${scheme}.png`, fullPage: true });
+      await ctx.close();
+    }
+  }
 }
 
 // ---------------------------------------------------------------- 4. without patterns (and sections): "no patterns"

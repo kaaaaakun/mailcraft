@@ -9,7 +9,6 @@ const OUT = process.env.OUT ?? '/tmp/mailcraft-interactions';
 mkdirSync(OUT, { recursive: true });
 const exe = process.env.CHROME ?? process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell';
 const b = await chromium.launch({ executablePath: exe });
-const KEY = 'mailcraft-demo-design';
 let fails = 0;
 const check = (name, ok, info = '') => { console.log(ok ? 'PASS' : 'FAIL', name, info === '' ? '' : JSON.stringify(info)); if (!ok) fails++; };
 
@@ -24,7 +23,9 @@ async function fresh(q = '', vp = { width: 1400, height: 1000 }, locale = 'en-US
 const inRoot = (p) => p.evaluate(() => !!document.activeElement && !!document.activeElement.closest('.mc-root'));
 const active = (p) => p.evaluate(() => { const a = document.activeElement; return a ? `${a.tagName}.${a.className}` : 'none'; });
 const counts = (p) => p.evaluate(() => ({ rows: document.querySelectorAll('.mc-row').length, blocks: document.querySelectorAll('.mc-block').length }));
-const stored = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), KEY);
+// The editor's current design (window.mailcraftEditor, set by the demo). Not the demo's localStorage copy: since autosave
+// (#92) the demo writes it only after a quiet time / on page hide, so it lags behind an edit.
+const stored = (p) => p.evaluate(() => window.mailcraftEditor.getDesign());
 const view = (p) => p.evaluate(() => document.querySelector('.mc-panel').dataset.view);
 const shot = (p, n) => p.screenshot({ path: `${OUT}/${n}.png` });
 const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; });
