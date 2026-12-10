@@ -142,9 +142,10 @@ function checkContrast(r: Row, b: Block, mode: 'light' | 'dark') {
 
 // ---------------------------------------------------------------- in the editor
 import { afterEach, beforeEach, vi } from 'vitest';
-import { createEditor, createSampleDesign, createMemorySectionsAdapter, type EditorInstance, type EditorPattern } from '../src';
+import { createEditor, createI18n, createSampleDesign, createMemorySectionsAdapter, type EditorInstance, type EditorPattern } from '../src';
 import { cleanPatterns } from '../src/editor/patterns';
-import { searchItems, type InserterItem } from '../src/editor/inserter';
+import { foldSearch, searchItems, type InserterItem } from '../src/editor/inserter';
+import { editorCommands, scoreCommand } from '../src/editor/command-palette';
 import { patternsToData } from '../src/embed/sdk';
 import { sanitizePatterns } from '../src/embed/backend';
 
@@ -200,6 +201,32 @@ describe('patterns in the editor', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     const ids = qa('.mc-ins-opt').map((o) => o.dataset.insItem);
     expect(ids.indexOf('section:h')).toBeLessThan(ids.indexOf('pattern:hero'));
+  });
+
+  // PR #100 review M1: a section that only partly matches must not jump ahead of an exact pattern (inserter, slash, palette)
+  it('weak-match section vs exact pattern: "+" search, slash and the palette all put the exact pattern first', async () => {
+    const mem = createMemorySectionsAdapter({ initial: [{ id: 'sh', name: 'Superhero sale', rows: structuredClone(createSampleDesign('en').rows.slice(0, 1)) }] });
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: starterPatterns, sections: mem });
+    await tick();
+    // "+" search
+    openPatterns();
+    const input = q<HTMLInputElement>('.mc-ins-search input, .mc-ins-pop input');
+    input.value = 'hero';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    let ids = qa('.mc-ins-opt').map((o) => o.dataset.insItem);
+    expect(ids.indexOf('pattern:hero')).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf('pattern:hero')).toBeLessThan(ids.indexOf('section:sh'));
+    expect(q('.mc-ins-opt.on').dataset.insItem).toBe(ids[0]);
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    // slash: see tests/slash.test.ts (same list inline, Enter inserts the exact pattern)
+    // palette (⌘K): "Insert Hero" ranks above "Insert Superhero sale"
+    const cmds = editorCommands(createI18n('en').t, {
+      insertBlock: () => {}, insertRow: () => {}, undo: () => {}, redo: () => {}, canUndo: () => false, canRedo: () => false,
+      openHelp: () => {}, openPreview: () => {}, openPreviewDark: () => {}, copyHtml: async () => true, announce: () => {}, sheetBreakpoint: () => 0,
+      rowItems: () => [{ id: 'section:sh', label: 'Superhero sale', keywords: [], insert: () => {} }, { id: 'pattern:hero', label: 'Hero', keywords: [], insert: () => {} }],
+    });
+    const rank = (id: string) => scoreCommand(cmds.find((c) => c.id === `rows:${id}`)!, foldSearch('hero'));
+    expect(rank('pattern:hero')).toBeGreaterThan(rank('section:sh'));
   });
 
   it('Japanese UI: Japanese names and copy; search finds patterns by any language and category', () => {

@@ -98,7 +98,7 @@ export const ja: Messages = {
   'ckFix-size-near-clip': 'サイズに注意: 画像は埋め込まずホストされた URL にします。',
   'ckFix-unsubscribe-missing': 'フッターに配信停止リンク(または配信サービスの配信停止用マージタグ)を入れます。',
   'ckFix-all-images': '画像のほかに本文のテキスト(見出し・要点・行動の呼びかけ)を入れます。',
-  'ckFix-image-src-missing': '画像を選択し、プロパティでファイルか URL を指定します。',
+  'ckFix-image-src-missing': '画像を選択し、プロパティでファイルか URL を指定するか、ブロックを削除します。',
   'ckFix-image-alt-missing': '画像を選択し、プロパティ › 代替テキストに内容を書きます。',
   'ckFix-image-link-alt-missing': '画像を選択し、プロパティ › 代替テキストにリンク先の説明を書きます。',
   'ckFix-image-data-url': '画像をサーバーや配信サービスにアップロードし、その URL を使います。',

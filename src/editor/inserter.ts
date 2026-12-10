@@ -117,13 +117,18 @@ export function scoreItem(item: InserterItem, q: string): number {
   return best;
 }
 
-/**
- * Filter + rank items for a free-text query. A leading `/` is ignored (slash command). Multi-word queries ("2 columns", "画像 写真")
- * also match when every word matches on its own. Ties keep the original order.
- */
 /** Display order of the groups (the user's own sections before the built-in patterns, issue #84). */
 export const GROUP_ORDER: readonly InserterGroup[] = ['blocks', 'rows', 'sections', 'patterns'];
+/**
+ * Group an item is shown in. While searching, saved sections and built-in patterns share one group ranked by score (a
+ * section that only partly matches does not jump ahead of an exact pattern; on equal scores the section comes first).
+ */
+const shownGroup = (g: InserterGroup, searching: boolean): InserterGroup => (searching && g === 'sections' ? 'patterns' : g);
 
+/**
+ * Filter + rank items for a free-text query. A leading `/` is ignored (slash command). Multi-word queries ("2 columns", "画像 写真")
+ * also match when every word matches on its own. Equal scores: saved sections before built-in patterns, then list order.
+ */
 export function searchItems(items: InserterItem[], query: string): InserterItem[] {
   const raw = query.trim().replace(/^\/+/, '');
   const q = foldSearch(raw);
@@ -296,12 +301,12 @@ export function createInserter(ctx: EditorCtx, deps: {
 
   function renderBody() {
     if (!pop || !body || !input || !tabsEl || !countEl || !srEl) return;
-    // in display order (GROUP_ORDER: blocks, rows, sections, patterns; ranked within a group), so the active index, the
-    // option ids and Enter all point at the same item
-    const vis = visibleItems();
-    results = GROUP_ORDER.flatMap((g) => vis.filter((r) => r.group === g));
-    if (active >= results.length) active = results.length - 1;
     const searching = !!query.trim().replace(/^\/+/, '') || !!opts.inline;
+    // in display order (GROUP_ORDER; while searching sections and patterns form one group in score order), so the active
+    // index, the option ids and Enter all point at the same item
+    const vis = visibleItems();
+    results = GROUP_ORDER.flatMap((g) => vis.filter((r) => shownGroup(r.group, searching) === g));
+    if (active >= results.length) active = results.length - 1;
     tabsEl.hidden = searching;
     for (const b of Array.from(tabsEl.children) as HTMLElement[]) {
       const on = b.dataset.insTab === tab;
@@ -322,7 +327,7 @@ export function createInserter(ctx: EditorCtx, deps: {
       // the Patterns tab shows its two groups (My sections, built-in patterns) with headings when both are there
       const both = tab === 'patterns' && results.some((r) => r.group === 'patterns') && results.some((r) => r.group === 'sections');
       for (const g of GROUP_ORDER) {
-        const items = results.filter((r) => r.group === g);
+        const items = results.filter((r) => shownGroup(r.group, searching) === g);
         if (!items.length) continue;
         const grid = h('div', { class: opts.inline ? 'mc-ins-list1' : `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': groupLabel(g) });
         if (searching || both) list.append(h('div', { class: 'mc-ins-group', 'aria-hidden': 'true' }, groupLabel(g)));

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEditor, createSampleDesign, type EditorInstance } from '../src';
+import { createEditor, createMemorySectionsAdapter, createSampleDesign, type EditorInstance } from '../src';
+import { getStarterPattern, starterPatterns } from '../src/templates';
 import { atLineStart, dropEmptyLine } from '../src/editor/slash';
 import { visibleViewport } from '../src/editor/inserter';
 
@@ -532,5 +533,31 @@ describe('visibleViewport', () => {
     key(el, 'Escape');
     expect(rem.mock.calls.map((c) => c[0]).sort()).toEqual(['resize', 'scroll']);
     expect(rem.mock.calls.map((c) => c[1])).toEqual(add.mock.calls.map((c) => c[1]));
+  });
+});
+
+// PR #100 review M1: sections and patterns are ranked together while searching, so a saved section that only partly
+// matches ("Superhero sale") does not take Enter from the exact pattern ("Hero")
+describe('slash: weak-match section vs exact pattern', () => {
+  it('"/hero" highlights the Hero pattern and Enter inserts it', async () => {
+    const sections = createMemorySectionsAdapter({ initial: [{ id: 'sh', name: 'Superhero sale', rows: structuredClone(createSampleDesign().rows.slice(0, 1)) }] });
+    mount({ patterns: starterPatterns, sections });
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    const rows0 = ed.getDesign().rows.length;
+    const el = await editText();
+    caretToEnd(el);
+    typeText(el, '/hero');
+    const ids = opts();
+    expect(ids).toContain('section:sh');
+    expect(ids.indexOf('pattern:hero')).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf('pattern:hero')).toBeLessThan(ids.indexOf('section:sh'));
+    expect(q('.mc-ins-opt.on').getAttribute('data-ins-item')).toBe('pattern:hero');
+    key(el, 'Enter');
+    // the Hero pattern's own heading is in the design (a section would have added copies of the sample rows instead)
+    const heading = getStarterPattern('hero')!.create().flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((b) => b.type === 'heading') as { text: string } | undefined;
+    expect(heading).toBeDefined();
+    expect(JSON.stringify(ed.getDesign())).toContain(JSON.stringify(heading!.text).slice(1, -1));
+    expect(ed.getDesign().rows.length).toBeGreaterThanOrEqual(rows0);
   });
 });
