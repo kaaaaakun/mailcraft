@@ -36,6 +36,7 @@ import { createSlash } from './slash.js';
 import { createKeyboard } from './keyboard.js';
 import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
+import { createCommandPalette } from './command-palette.js';
 import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
 import { createGallery, type EditorTemplatesOption } from './gallery.js';
@@ -170,7 +171,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   const history = createHistory(ctx, { announce: notice.announce });
-  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history });
+  const help = createShortcutsHelp(ctx);
+  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history, openHelp: () => help.open(), openPalette: () => palette.open() });
   const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
   const chrome = createChrome(ctx, { actions });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
@@ -229,7 +231,22 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   });
 
   const clipboard = createClipboard(ctx, { announce: notice.announce, showNotice: notice.showNotice, itemName: actions.itemName, deleteItem: actions.deleteItem });
-  const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable, clipboard, help: createShortcutsHelp(ctx) });
+  // ⌘K / Ctrl+K: every command here, with the shortcuts of the same registry as the keys and the help (shortcuts.ts)
+  const palette = createCommandPalette(ctx, {
+    insertBlock: (type) => actions.addBlockByClick(type),
+    insertRow: (ratios) => actions.addRowByClick(ratios),
+    undo: () => store.undo(), redo: () => store.redo(), canUndo: () => store.canUndo, canRedo: () => store.canRedo,
+    openHelp: () => help.open(),
+    openPreview: () => preview.open('html'),
+    openPreviewDark: () => preview.openDark(),
+    openChecks: checks.enabled ? () => { checks.run(); preview.open('checks'); } : undefined,
+    openHistory: () => { if (store.getHistory().entries.length) history.open(); },
+    openGallery: gallery.available ? () => gallery.open() : undefined,
+    copyHtml: async () => { try { await navigator.clipboard.writeText(renderHtml(store.design)); return true; } catch { return false; } },
+    announce: notice.announce,
+    sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
+  });
+  const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable, clipboard, help, palette });
 
   renderAll();
 
@@ -265,6 +282,6 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     // without overrides: the editor's own check run (refreshes the badge and calls onAudit); with overrides: a one-off result
     audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run()),
     openTemplateGallery: () => { if (gallery.available) gallery.open(); },
-    destroy: () => { gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { palette.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }

@@ -1,62 +1,21 @@
 import { h } from './dom.js';
 import type { MessageKey } from '../i18n/index.js';
 import type { EditorCtx } from './context.js';
+import { locales } from '../i18n/index.js';
+import { foldSearch } from './inserter.js';
+import { isMacLike, keyLabels, shortcutGroups, type KeyToken } from './shortcuts.js';
 
-/** Apple platforms show ⌘ / ⌥ / ⇧ / ⌫; everything else Ctrl / Alt / Shift / Delete. */
-export function isMacLike(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const p = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || navigator.userAgent || '';
-  return /mac|iphone|ipad|ipod/i.test(p);
-}
+export { isMacLike, keyLabels } from './shortcuts.js';
 
-/** Key tokens: `Mod` = ⌘ on Apple, Ctrl elsewhere. Each combo is a list of tokens; a shortcut may have alternative combos. */
-type Token = 'Mod' | 'Alt' | 'Shift' | 'Del' | 'Esc' | 'Enter' | 'Up' | 'Down' | 'Left' | 'Right' | 'Home' | 'End' | string;
-const MAC: Record<string, string> = { Mod: '⌘', Alt: '⌥', Shift: '⇧', Del: '⌫', Esc: 'Esc', Enter: '↩', Up: '↑', Down: '↓', Left: '←', Right: '→', Home: 'Home', End: 'End' };
-const PC: Record<string, string> = { Mod: 'Ctrl', Alt: 'Alt', Shift: 'Shift', Del: 'Delete', Esc: 'Esc', Enter: 'Enter', Up: '↑', Down: '↓', Left: '←', Right: '→', Home: 'Home', End: 'End' };
-
-/** Display labels for one combo, e.g. `['Mod','C']` -> `['⌘','C']` (mac) / `['Ctrl','C']`. */
-export const keyLabels = (combo: Token[], mac: boolean): string[] => combo.map((k) => (mac ? MAC : PC)[k] ?? k);
-
-interface Shortcut { label: MessageKey; combos: Token[][] }
-/** The single source of truth for the help dialog (keep in sync with keyboard.ts). */
-export const SHORTCUT_GROUPS: { title: MessageKey; items: Shortcut[] }[] = [
-  { title: 'scGroupGeneral', items: [
-    { label: 'undo', combos: [['Mod', 'Z']] },
-    { label: 'redo', combos: [['Mod', 'Shift', 'Z'], ['Mod', 'Y']] },
-    { label: 'scShowHelp', combos: [['?']] },
-  ] },
-  { title: 'scGroupSelection', items: [
-    { label: 'scSelectNextPrev', combos: [['Down'], ['Up']] },
-    { label: 'scSelectFirstLast', combos: [['Home'], ['End']] },
-    { label: 'selectParentRow', combos: [['Shift', 'Up']] },
-    { label: 'scEditText', combos: [['Enter']] },
-    { label: 'scEscape', combos: [['Esc']] },
-  ] },
-  // text editing (1-4, text-toolbar.ts)
-  { title: 'scGroupText', items: [
-    { label: 'bold', combos: [['Mod', 'B']] },
-    { label: 'italic', combos: [['Mod', 'I']] },
-    { label: 'underline', combos: [['Mod', 'U']] },
-    { label: 'link', combos: [['Mod', 'K']] },
-    { label: 'scTextToolbar', combos: [['Alt', 'F10']] },
-    { label: 'scLinkApplyCancel', combos: [['Enter'], ['Esc']] },
-  ] },
-  { title: 'scGroupBlocks', items: [
-    { label: 'scCopy', combos: [['Mod', 'C']] },
-    { label: 'scCut', combos: [['Mod', 'X']] },
-    { label: 'scPaste', combos: [['Mod', 'V']] },
-    { label: 'duplicate', combos: [['Mod', 'D']] },
-    { label: 'delete', combos: [['Del']] },
-    { label: 'scMoveUpDown', combos: [['Alt', 'Up'], ['Alt', 'Down']] },
-    { label: 'scListMove', combos: [['Alt', 'Shift', 'Up'], ['Alt', 'Shift', 'Down']] },
-  ] },
-];
+/** The help dialog's groups, built from the shortcut registry (shortcuts.ts): what the handlers match is what is listed. */
+export const SHORTCUT_GROUPS: { title: MessageKey; items: { label: MessageKey; combos: KeyToken[][] }[] }[] = shortcutGroups()
+  .map((g) => ({ title: g.title, items: g.items.map((s) => ({ label: s.label, combos: s.combos })) }));
 
 let seq = 0; // unique ids when several editors share a page
 const TABBABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * The keyboard shortcuts dialog (`?`). A modal `role="dialog"` inside the editor root (so it inherits the theme), with a focus
+ * The keyboard shortcuts dialog (`?`, ⌘/ / Ctrl+/), generated from the shortcut registry, with a search box. A modal `role="dialog"` inside the editor root (so it inherits the theme), with a focus
  * trap, Esc / backdrop / close button to dismiss, and focus returned to where it was.
  */
 export function createShortcutsHelp(ctx: EditorCtx, opts: { mac?: boolean } = {}) {
@@ -95,17 +54,44 @@ export function createShortcutsHelp(ctx: EditorCtx, opts: { mac?: boolean } = {}
     const uid = `mc-sc${++seq}`;
     const active = document.activeElement as HTMLElement | null;
     returnTo = active && root.contains(active) ? active : null;
-    const kbd = (combo: Token[]) => h('span', { class: 'mc-sc-combo' }, ...keyLabels(combo, mac).flatMap((k, i) => [i && !mac ? h('span', { class: 'mc-sc-plus', 'aria-hidden': 'true' }, '+') : null, h('kbd', {}, k)]));
+    const kbd = (combo: KeyToken[]) => h('span', { class: 'mc-sc-combo' }, ...keyLabels(combo, mac).flatMap((k, i) => [i && !mac ? h('span', { class: 'mc-sc-plus', 'aria-hidden': 'true' }, '+') : null, h('kbd', {}, k)]));
+    // one row (dt + dd in a div, valid in <dl>) per shortcut; searchable by its name in every language and by its keys
     const groups = SHORTCUT_GROUPS.map((g, gi) => h('section', { class: 'mc-sc-group', 'aria-labelledby': `${uid}-g${gi}` },
       h('h3', { id: `${uid}-g${gi}` }, t(g.title)),
-      h('dl', {}, ...g.items.flatMap((s) => [
+      h('dl', {}, ...g.items.map((s) => h('div', {
+        class: 'mc-sc-row',
+        'data-search': foldSearch([...Object.values(locales).map((m) => m[s.label]), t(s.label), ...s.combos.flatMap((c) => [...keyLabels(c, mac), ...keyLabels(c, !mac)])].join(' ')),
+      },
         h('dt', {}, t(s.label)),
         h('dd', {}, ...s.combos.flatMap((c, i) => [i ? h('span', { class: 'mc-sc-or' }, '/') : null, kbd(c)])),
-      ]))));
+      )))));
+    const empty = h('p', { class: 'mc-sc-empty', hidden: true });
+    const status = h('p', { class: 'mc-vh', role: 'status', 'aria-live': 'polite' });
+    const search = h('input', {
+      type: 'search', class: 'mc-sc-search', placeholder: t('scSearch'), 'aria-label': t('scSearch'), autocomplete: 'off', spellcheck: 'false',
+      'on:input': () => {
+        const q = foldSearch(search.value);
+        let n = 0;
+        for (const sec of groups) {
+          let any = false;
+          for (const row of Array.from(sec.querySelectorAll<HTMLElement>('.mc-sc-row'))) {
+            const on = !q || row.dataset.search!.includes(q);
+            row.hidden = !on;
+            if (on) { any = true; n++; }
+          }
+          sec.hidden = !any;
+        }
+        empty.hidden = n > 0;
+        empty.textContent = n ? '' : t('scNoMatch', { q: search.value.trim() });
+        status.textContent = q ? (n ? String(n) : empty.textContent) : '';
+      },
+    }) as HTMLInputElement;
     const closeBtn = h('button', { type: 'button', class: 'mc-sc-close', title: t('dismiss'), 'aria-label': t('dismiss'), 'on:click': close }, '×');
     const dialog = h('div', { class: 'mc-sc-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': `${uid}-title`, 'aria-describedby': `${uid}-note`, tabindex: '-1' },
       h('header', { class: 'mc-sc-head' }, h('h2', { id: `${uid}-title`, class: 'mc-sc-title' }, t('scTitle')), closeBtn),
-      h('div', { class: 'mc-sc-body' }, ...groups),
+      h('div', { class: 'mc-sc-searchbar' }, search),
+      h('div', { class: 'mc-sc-body' }, ...groups, empty),
+      status,
       h('p', { id: `${uid}-note`, class: 'mc-sc-note' }, t('scTextNote')));
     overlay = h('div', { class: 'mc-sc-overlay', 'data-mc-shortcuts': '', 'on:mousedown': (e: Event) => { if (e.target === overlay) close(); } }, dialog);
     overlay.addEventListener('keydown', (e) => {
@@ -123,7 +109,7 @@ export function createShortcutsHelp(ctx: EditorCtx, opts: { mac?: boolean } = {}
     });
     root.append(overlay);
     setBackgroundInert(true); // the rest of the editor is unreachable by pointer, Tab and assistive tech
-    closeBtn.focus();
+    search.focus();
   }
 
   return { open, close, isOpen, destroy: () => { overlay?.remove(); overlay = null; setBackgroundInert(false); returnTo = null; } };

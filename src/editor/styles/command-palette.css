@@ -1,0 +1,23 @@
+/* Command palette (⌘K / Ctrl+K, command-palette.ts): a modal combobox + listbox; a bottom sheet in narrow editors */
+.mc-cp-overlay{position:fixed;inset:0;z-index:1000;display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;background:color-mix(in srgb,#0b1020 40%,transparent)}
+.mc-cp-dialog{width:min(560px,100%);max-height:min(560px,76vh);display:flex;flex-direction:column;background:var(--mc-panel);color:var(--mc-text);border:1px solid var(--mc-border);border-radius:calc(var(--mc-radius) + 4px);box-shadow:0 18px 48px rgba(16,24,40,.28);overflow:hidden}
+.mc-cp-search{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--mc-border);color:var(--mc-muted)}
+.mc-cp-input{flex:1;min-width:0;border:0;background:transparent;color:var(--mc-text);font:15px/1.5 var(--mc-font);padding:4px 0}
+.mc-cp-input:focus{outline:none}
+.mc-cp-search:focus-within{box-shadow:inset 0 -2px 0 var(--mc-accent)}
+.mc-cp-list{overflow:auto;overscroll-behavior:contain;min-height:0;padding:4px 6px 6px}
+.mc-cp-gtitle{padding:8px 8px 4px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mc-muted)}
+.mc-cp-opt{display:flex;align-items:center;gap:10px;min-height:36px;padding:6px 8px;border-radius:var(--mc-radius);cursor:pointer;font-size:13.5px}
+.mc-cp-opt.on{background:var(--mc-accent-soft,var(--mc-hover));box-shadow:inset 2px 0 0 var(--mc-accent)}
+.mc-cp-ico{display:inline-flex;width:24px;justify-content:center;color:var(--mc-muted);flex:none}
+.mc-cp-ico .mc-layout-prev,.mc-cp-ico > div{transform:scale(.8)}
+.mc-cp-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-cp-keys{display:inline-flex;gap:2px;flex:none}
+.mc-cp-keys kbd{min-width:20px;padding:0 5px;border:1px solid var(--mc-border);border-bottom-width:2px;border-radius:5px;background:var(--mc-input);font:600 11px/1.6 var(--mc-font);text-align:center;color:var(--mc-muted)}
+.mc-cp-empty{margin:14px 16px;color:var(--mc-muted);font-size:13px}
+.mc-cp-empty[hidden]{display:none}
+.mc-cp-hint{margin:0;padding:8px 14px;border-top:1px solid var(--mc-border);font-size:11.5px;color:var(--mc-muted)}
+.mc-cp-sheet{align-items:flex-end;padding:0}
+.mc-cp-sheet .mc-cp-dialog{width:100%;max-height:78vh;max-height:78dvh;border-radius:14px 14px 0 0;border-bottom:0}
+.mc-cp-sheet .mc-cp-opt{min-height:44px}
+.mc-cp-sheet .mc-cp-input{font-size:16px}
