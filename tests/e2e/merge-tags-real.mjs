@@ -352,6 +352,67 @@ const caret = (p) => p.evaluate(() => { const s = getSelection(); const n = s.an
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- M11 review follow-ups: one list at a time, ARIA, chip clicks, preview URLs
+{
+  const { p, ctx, errors } = await fresh();
+  const aria = (id) => p.evaluate((id) => { const e = document.querySelector(`.mc-block[data-id="${id}"] [data-editable]`); return Object.fromEntries(['aria-autocomplete', 'aria-expanded', 'aria-controls', 'aria-activedescendant', 'role'].map((k) => [k, e.getAttribute(k)])); }, id);
+  const slashOpen = () => p.evaluate(() => [...document.querySelectorAll('[class*="mc-ins"][role="listbox"], .mc-ins-pop:not([hidden]) [role="listbox"]')].some((l) => l.offsetParent !== null));
+  // typed mode sets the textbox-with-autocomplete attributes, and Esc clears them all
+  await editEnd(p, 't1');
+  await p.keyboard.type(' {{'); await tick(p);
+  const a1 = await aria('t1');
+  check('M11 typed picker: aria-autocomplete=list, aria-expanded, aria-controls -> listbox, active option', a1['aria-autocomplete'] === 'list' && a1['aria-expanded'] === 'true' && !!a1['aria-controls'] && (await p.evaluate((id) => !!document.getElementById(id), a1['aria-controls'])) && !!a1['aria-activedescendant'] && a1.role === 'textbox', a1);
+  await p.keyboard.press('Escape'); await tick(p);
+  const a2 = await aria('t1');
+  check('M11 Esc: every attribute the picker set is removed', !a2['aria-autocomplete'] && !a2['aria-expanded'] && !a2['aria-controls'] && !a2['aria-activedescendant'], a2);
+  // `/` then `{{` on an empty line: the slash list stays the only list and keeps its ARIA
+  await p.keyboard.press('Enter'); await p.keyboard.type('/'); await tick(p, 250);
+  const s1 = await aria('t1');
+  await p.keyboard.type('{{'); await tick(p, 250);
+  const s2 = await aria('t1');
+  const pk = await picker(p);
+  check('M11 "/" then "{{": the merge picker does not open while the slash list is open', s1['aria-controls'] && !pk.open && s2['aria-controls'] === s1['aria-controls'] && s2['aria-expanded'] === 'true' && s2['aria-autocomplete'] === 'list', { s1, s2, pk });
+  await p.keyboard.press('Escape'); await tick(p);
+  // clicking a chip puts the caret after it (right half) / before it (left half); a double-click does not eat the next key
+  await editEnd(p, 't0');
+  const chipBox = await p.locator('.mc-block[data-id="t0"] .mc-mt').first().boundingBox();
+  await p.mouse.click(chipBox.x + chipBox.width - 3, chipBox.y + chipBox.height / 2); await tick(p);
+  await p.keyboard.type('X'); await tick(p, 400);
+  let html = (await blockById(p, 't0')).html;
+  check('M11 click on a chip (right half) + typing inserts right after the chip', html.includes('{{first_name}}X,'), html);
+  await p.keyboard.press('Control+z'); await tick(p, 300);
+  const box2 = await p.locator('.mc-block[data-id="t0"] .mc-mt').nth(1).boundingBox();
+  await p.mouse.click(box2.x + 3, box2.y + box2.height / 2); await tick(p);
+  await p.keyboard.type('Y'); await tick(p, 400);
+  html = (await blockById(p, 't0')).html;
+  check('M11 click on a chip (left half) + typing inserts right before the chip', html.includes('order Y{{order_number}}'), html);
+  await p.keyboard.press('Control+z'); await tick(p, 300);
+  await p.mouse.dblclick(chipBox.x + chipBox.width - 3, chipBox.y + chipBox.height / 2); await tick(p);
+  const inChip = await caret(p);
+  await p.keyboard.type('Z'); await tick(p, 400);
+  html = (await blockById(p, 't0')).html;
+  check('M11 double-click on a chip: no selection inside it, the next key is typed after it', !inChip.inChip && html.includes('{{first_name}}Z,'), { inChip, html });
+  const names = await p.evaluate(() => [...document.querySelectorAll('.mc-block[data-id="t0"] .mc-mt')].map((c) => [c.getAttribute('role'), c.getAttribute('aria-label')]));
+  check('M11 chip accessible name is the friendly label (role=img, aria-label "Merge tag: …")', names.length === 2 && names.every(([r, l]) => r === 'img' && /^Merge tag: \S/.test(l) && !/[{}]/.test(l)), names);
+  check('M11 no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+// preview: a sample like `javascript:` is never substituted into a URL
+{
+  const { p, ctx } = await fresh();
+  await p.evaluate(() => window.mailcraftEditor.setMergeTags([{ name: 'Evil', value: '{{evil}}', sample: 'javascript:window.__x=5' }, { name: 'Site', value: '{{site}}', sample: 'https://site.test' }, { name: 'Id', value: '{{id}}', sample: 'a b&c' }]));
+  await p.evaluate(() => window.mailcraftEditor.loadDesign({ ...window.mailcraftEditor.getDesign(), rows: [{ id: 'r', ratios: [1], backgroundColor: '', padding: { top: 0, right: 0, bottom: 0, left: 0 }, stackOnMobile: true, columns: [{ id: 'c', blocks: [
+    { id: 'b1', type: 'button', text: 'Evil', href: '{{evil}}', backgroundColor: '#4f46e5', color: '#ffffff', fontSize: 15, borderRadius: 6, innerPaddingY: 12, innerPaddingX: 24, align: 'left', padding: { top: 10, right: 20, bottom: 10, left: 20 } },
+    { id: 'b2', type: 'button', text: 'Site', href: '{{site}}', backgroundColor: '#4f46e5', color: '#ffffff', fontSize: 15, borderRadius: 6, innerPaddingY: 12, innerPaddingX: 24, align: 'left', padding: { top: 10, right: 20, bottom: 10, left: 20 } },
+    { id: 't', type: 'text', html: '<p><a href="https://x.test/?u={{id}}">link</a></p>', color: '#333333', fontSize: 15, lineHeight: 1.6, align: 'left', padding: { top: 10, right: 20, bottom: 10, left: 20 } }] }] }] }));
+  await tick(p, 300);
+  await p.click('.mc-toolbar [data-action="preview"]'); await tick(p, 500);
+  const doc = await p.evaluate(() => document.querySelector('.mc-pv-frame').srcdoc);
+  const hrefs = [...doc.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+  check('M11 preview samples: javascript: sample keeps the tag, a whole-URL sample is used, a sample inside a URL is encoded', hrefs.includes('{{evil}}') && hrefs.includes('https://site.test') && hrefs.includes('https://x.test/?u=a%20b%26c') && !doc.includes('javascript:'), hrefs);
+  await ctx.close();
+}
+
 await b.close();
 writeFileSync(`${OUT}/results.jsonl`, log.map((l) => JSON.stringify(l)).join('\n') + '\n');
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

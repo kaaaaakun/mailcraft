@@ -1,3 +1,5 @@
+import { safeImgSrc, safeUrl } from './safe.js';
+
 /**
  * Merge tags (personalization placeholders such as `{{first_name}}`, Mailchimp `*|FNAME|*`, `%%first_name%%`): the host's
  * list, normalized, and the patterns the editor uses to show them as chips. Pure (no DOM), so the preview / SDK can reuse it.
@@ -86,18 +88,41 @@ export function mergeTagPattern(tags: ResolvedMergeTag[], syntax?: MergeTagSynta
 
 const htmlEsc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-/**
- * Replace every tag that has a `sample` with it, in exported HTML (for previews only). Both the raw value and its
- * HTML-escaped form are replaced, and the sample is always inserted escaped, so it is safe in text and attribute values.
- */
-export function applyMergeTagSamples(html: string, tags: ResolvedMergeTag[]): string {
+/** Text / non-URL parts: every form a value can take (fully escaped, text-escaped, raw) becomes the escaped sample. */
+function samplesInText(html: string, list: ResolvedMergeTag[]): string {
   let out = html;
-  for (const t of [...tags].sort((a, b) => b.value.length - a.value.length)) {
-    if (t.sample === undefined) continue;
-    const safe = htmlEsc(t.sample);
-    // the forms a value can take in the export: fully escaped (attributes), text-escaped (`&` `<` `>` only), raw
+  for (const t of list) {
+    const safe = htmlEsc(t.sample!);
     const forms = [htmlEsc(t.value), t.value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), t.value];
     for (const f of new Set(forms)) out = out.split(f).join(safe);
   }
   return out;
+}
+
+const decodeAttr = (v: string) => v.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+/** `href` / `src` attributes (as the exporter writes them: double-quoted). */
+const URL_ATTR = /(\s(href|src)\s*=\s*")([^"]*)(")/gi;
+
+/**
+ * Replace every tag that has a `sample` with it, in exported HTML (for previews only). The sample is always inserted
+ * escaped. In `href` / `src` it is URL-encoded unless it is the whole URL, and the result must pass `safeUrl` /
+ * `safeImgSrc` again — a sample such as `javascript:…` leaves the tag in place instead.
+ */
+export function applyMergeTagSamples(html: string, tags: ResolvedMergeTag[]): string {
+  const list = [...tags].filter((t) => t.sample !== undefined).sort((a, b) => b.value.length - a.value.length);
+  if (!list.length) return html;
+  let out = '';
+  let last = 0;
+  for (const m of html.matchAll(URL_ATTR)) {
+    out += samplesInText(html.slice(last, m.index), list);
+    const raw = decodeAttr(m[3]);
+    let url = raw;
+    const whole = list.find((t) => t.value === raw.trim());
+    if (whole) url = whole.sample!;
+    else for (const t of list) url = url.split(t.value).join(encodeURIComponent(t.sample!));
+    const ok = m[2].toLowerCase() === 'src' ? safeImgSrc(url) : safeUrl(url);
+    out += m[1] + (ok && url !== raw ? htmlEsc(ok) : m[3]) + m[4];
+    last = m.index! + m[0].length;
+  }
+  return out + samplesInText(html.slice(last), list);
 }

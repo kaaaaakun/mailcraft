@@ -48,7 +48,11 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
     s.className = 'mc-mt';
     s.setAttribute('contenteditable', 'false');
     s.setAttribute('data-merge-tag', value); // (setAttribute / textContent only: a tag value never becomes markup)
-    s.setAttribute('title', tag ? t('mtChip', { name: tag.name }) : value);
+    const label = tag ? t('mtChip', { name: tag.name }) : value;
+    s.setAttribute('title', label);
+    // read as one unit with the friendly name ("Merge tag: First name"), not as the braces / pipes of the raw tag text
+    s.setAttribute('role', 'img');
+    s.setAttribute('aria-label', label);
     s.textContent = value;
     return s;
   }
@@ -123,6 +127,7 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
   const pop = h('div', { class: 'mc-mt-pop', hidden: true }, input, list, empty);
   root.append(pop);
   let cur: PickerOpts | null = null;
+  let ownedAutocomplete = false;
   let results: ResolvedMergeTag[] = [];
   let active = 0;
   /** Typed mode: where the opening delimiter starts. */
@@ -218,7 +223,13 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
     input.setAttribute('aria-label', t('mtSearch'));
     list.setAttribute('aria-label', t('mtList'));
     if (search) { pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', t('mtInsert')); }
-    else { pop.removeAttribute('role'); pop.removeAttribute('aria-label'); o.owner.setAttribute('aria-controls', listId); }
+    else {
+      pop.removeAttribute('role'); pop.removeAttribute('aria-label');
+      // textbox with autocomplete (same pattern as the slash list): remember what was there to put it back on close
+      ownedAutocomplete = !o.owner.hasAttribute('aria-autocomplete');
+      if (ownedAutocomplete) o.owner.setAttribute('aria-autocomplete', 'list');
+      o.owner.setAttribute('aria-controls', listId);
+    }
     o.owner.setAttribute('aria-expanded', 'true');
     renderList(q);
     pop.hidden = false;
@@ -233,9 +244,19 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
     typed = null;
     pop.hidden = true;
     pop.removeAttribute('role');
-    o.owner.setAttribute('aria-expanded', 'false');
-    o.owner.removeAttribute('aria-activedescendant');
-    if (o.mode === 'typed') { o.owner.removeAttribute('aria-controls'); o.owner.removeAttribute('aria-expanded'); }
+    if (o.mode === 'search') {
+      o.owner.setAttribute('aria-expanded', 'false');
+      o.owner.removeAttribute('aria-activedescendant');
+      return;
+    }
+    // Typed mode: the editable is shared with the slash list — only clear what still points at this picker.
+    if (o.owner.getAttribute('aria-controls') === listId) {
+      o.owner.removeAttribute('aria-controls');
+      o.owner.removeAttribute('aria-expanded');
+      if (o.owner.getAttribute('aria-activedescendant')?.startsWith(`${listId}-`)) o.owner.removeAttribute('aria-activedescendant');
+    }
+    if (ownedAutocomplete && o.owner.getAttribute('aria-controls') === null) o.owner.removeAttribute('aria-autocomplete');
+    ownedAutocomplete = false;
   }
   function cancel(refocus: boolean) { const o = cur; close(); o?.onCancel(refocus); }
   function pick(tag: ResolvedMergeTag) { const o = cur; if (!o) return; o.onPick(tag); close(); }
@@ -292,6 +313,7 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
     if (!tags.length) return;
     const c = caretContext();
     if (cur?.mode === 'typed' && typed) {
+      if (cur.owner.getAttribute('aria-controls') !== listId) { close(); return; } // the slash list took over
       const before = c && c.node === typed.node ? half(c.node.data.slice(0, c.offset)) : null;
       const q = before !== null && c!.offset >= typed.start + delims.open.length && before.slice(typed.start, typed.start + delims.open.length) === delims.open
         ? before.slice(typed.start + delims.open.length) : null;
@@ -301,6 +323,8 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
       return;
     }
     if (!justTyped || !c) return;
+    // Only one list at a time: while the slash list is open on this text (it owns aria-controls), `{{` is just text.
+    if (c.el.getAttribute('aria-expanded') === 'true' && c.el.hasAttribute('aria-controls')) return;
     const before = half(c.node.data.slice(0, c.offset));
     if (!before.endsWith(delims.open)) return;
     const start = c.offset - delims.open.length;
@@ -335,7 +359,33 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
   const onSelection = () => { if (cur?.mode === 'typed') checkTyped(false); };
   const onDocDown = (e: Event) => { if (cur && !pop.contains(e.target as Node) && e.target !== cur.owner && !(cur.mode === 'typed' && cur.owner.contains(e.target as Node))) cancel(false); };
   const onScroll = () => { if (cur) place(); };
+  /**
+   * A click on a chip in a live editable puts the caret right after it (or before it, on its left half), like Gutenberg /
+   * Lexical inline atoms: the browser alone would select inside it or put the caret at the start of the block, and a
+   * double-click would select the tag's text (the next key then did nothing).
+   */
+  const onChipDown = (e: MouseEvent) => {
+    const chip = (e.target as Element | null)?.closest?.<HTMLElement>(CHIP_SEL);
+    const el = chip?.parentElement?.closest<HTMLElement>(LIVE_EDITABLE_SEL);
+    if (!chip || !el || !canvas.contains(el) || e.button !== 0) return;
+    e.preventDefault();
+    const r = chip.getBoundingClientRect();
+    const before = r.width > 0 && e.clientX < r.left + r.width / 2;
+    let side = before ? chip.previousSibling : chip.nextSibling;
+    if (!side || side.nodeType !== 3) {
+      side = document.createTextNode('');
+      if (before) chip.before(side); else chip.after(side);
+    }
+    const range = document.createRange();
+    range.setStart(side, before ? (side as Text).length : 0);
+    range.collapse(true);
+    if (document.activeElement !== el) el.focus({ preventScroll: true });
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  };
   canvas.addEventListener('input', onInput);
+  canvas.addEventListener('mousedown', onChipDown);
   canvas.addEventListener('compositionend', onCompEnd);
   canvas.addEventListener('keydown', onKeydown, true); // before the text toolbar / editor shortcuts
   document.addEventListener('selectionchange', onSelection);
@@ -414,6 +464,7 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
   function destroy() {
     close();
     canvas.removeEventListener('input', onInput);
+    canvas.removeEventListener('mousedown', onChipDown);
     canvas.removeEventListener('compositionend', onCompEnd);
     canvas.removeEventListener('keydown', onKeydown, true);
     document.removeEventListener('selectionchange', onSelection);

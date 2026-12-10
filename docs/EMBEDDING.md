@@ -101,6 +101,7 @@ const { html } = await ref.current!.exportHtml();
  useEffect(mount) ─────────────────────▶ createMailcraft({ container, ... }) ─▶ createEditor / iframe
  props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
  props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
+ props: mergeTags/mergeTagSyntax ────────▶ setMergeTags(作り直さない)
  props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates の id、live prop を undefined に戻す
         ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
             (作業内容は引き継ぐ。undo 履歴だけリセット)

@@ -27,6 +27,6 @@
 .mc-input-tag>input,.mc-input-tag>textarea{flex:1;min-width:0}
 .mc-mt-ins{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;padding:0;border:1px solid var(--mc-border);border-radius:var(--mc-radius,6px);background:var(--mc-panel);color:var(--mc-icon,var(--mc-muted));cursor:pointer}
 .mc-mt-ins:hover{background:var(--mc-hover);color:var(--mc-accent)}
-.mc-mt-ins:focus-visible{outline:2px solid var(--mc-accent);outline-offset:1px}
+.mc-mt-ins:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
 .mc-mt-ins[aria-expanded="true"]{border-color:var(--mc-accent);color:var(--mc-accent)}
 @media (pointer:coarse){.mc-mt-ins{width:44px}}

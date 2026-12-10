@@ -75,10 +75,24 @@ describe('applyMergeTagSamples', () => {
   it('replaces in text and attributes, escaping the sample', () => {
     const html = '<p>Hi {{first_name}} {{n}}</p><a href="{{first_name}}">x</a><p>{{x"&gt;&lt;b&gt;}}</p><i title="{{x&quot;&gt;&lt;b&gt;}}"></i>';
     const out = applyMergeTagSamples(html, tags);
-    expect(out).toContain('<p>Hi Alex {{n}}</p><a href="Alex">');
+    expect(out).toContain('<p>Hi Alex {{n}}</p><a href="{{first_name}}">'); // "Alex" is not a safe URL: the tag stays
     expect(out).toContain('<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>');
     expect(out).toContain('title="&lt;script&gt;');
     expect(out).not.toContain('<script>');
+  });
+  it('URL attributes: a whole-URL sample must pass safeUrl / safeImgSrc, a sample inside a URL is encoded', () => {
+    const t = resolveMergeTags([
+      { name: 'Evil', value: '{{evil}}', sample: 'javascript:alert(1)' },
+      { name: 'Evil img', value: '{{img}}', sample: 'data:image/svg+xml,<svg onload=alert(1)>' },
+      { name: 'Site', value: '{{site}}', sample: 'https://site.test' },
+      { name: 'Id', value: '{{id}}', sample: 'a b&"c' },
+    ]);
+    const out = applyMergeTagSamples('<a href="{{evil}}">{{evil}}</a><img src="{{img}}"><a href="{{site}}">s</a><a href="https://x.test/?u={{id}}&amp;v=1">i</a>', t);
+    expect(out).toContain('<a href="{{evil}}">javascript:alert(1)</a>'); // text: the sample (escaped); href: the tag stays
+    expect(out).toContain('<img src="{{img}}">');
+    expect(out).toContain('<a href="https://site.test">');
+    expect(out).toContain('<a href="https://x.test/?u=a%20b%26%22c&amp;v=1">');
+    expect(out).not.toMatch(/href="javascript|src="data:image\/svg/);
   });
 });
 
