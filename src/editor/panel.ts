@@ -255,7 +255,7 @@ function fontOptions(ctx: PanelContext, fonts: [string, string][], current: stri
  */
 function stylesSection(ctx: PanelContext): HTMLElement {
   const { store } = ctx;
-  const { t } = ctx.i18n;
+  const t = ctx.i18n.t.bind(ctx.i18n);
   const st: DesignStyles = stylesOf(store.design) ?? {};
   /** Change the styles; empty groups / lists are removed so a design without styles keeps its JSON. */
   const change = (fn: (s: DesignStyles) => void, opts: { key?: string; all?: boolean } = {}) => store.change((d) => {
