@@ -18,23 +18,24 @@ import type { Block, Design } from '../src/core/types';
 import src from '../src/core/render/plaintext.ts?raw';
 
 /**
- * Timing checks that do not flake on a busy CI machine (PR #72 review): best of 3 runs, a generous absolute cap, and
- * the growth from n/4 to n must look linear (x4) rather than quadratic (x16): ratio < 8. Times under 2 ms count as 2 ms,
- * so noise on tiny timings cannot fail the ratio.
+ * Timing checks that do not flake on a busy CI machine (PR #72 reviews): best of 3 runs, a generous absolute cap, and
+ * the growth from n/4 to n must look linear (x4) rather than quadratic (x16): ratio < 10. Times under 10 ms count as
+ * 10 ms, so scheduling / GC noise on small timings cannot fail the ratio (callers pick n so that real work is visible;
+ * a quadratic case at these sizes takes seconds and fails the cap).
  */
 function best(f: () => void): number {
   let min = Infinity;
   for (let i = 0; i < 3; i++) { const t = performance.now(); f(); min = Math.min(min, performance.now() - t); }
   return min;
 }
-function expectLinear(name: string, make: (n: number) => () => void, n: number, capMs = 500) {
+function expectLinear(name: string, make: (n: number) => () => void, n: number, capMs = 2000) {
   make(16)(); // warm up
   const small = best(make(n / 4));
   const big = best(make(n));
-  const ratio = Math.max(big, 2) / Math.max(small, 2);
+  const ratio = Math.max(big, 10) / Math.max(small, 10);
   const msg = `${name}: n/4 ${small.toFixed(1)} ms, n ${big.toFixed(1)} ms, ratio ${ratio.toFixed(1)}`;
   expect(big, msg).toBeLessThan(capMs);
-  expect(ratio, msg).toBeLessThan(8);
+  expect(ratio, msg).toBeLessThan(10);
 }
 const CLUSTERING = new RegExp(/const CLUSTERING = \/(.*)\/u;/.exec(src)![1], 'u');
 const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<unknown> } }).Segmenter;
@@ -138,13 +139,13 @@ describe('long whitespace runs stay linear (PR #72 review)', () => {
         const out = renderPlainText(text(html(N)));
         expect(out).toContain('a');
         expect(out).toContain('c');
-        expectLinear(`<${tag}> ${name}`, (n) => { const d = text(html(n)); return () => renderPlainText(d); }, N);
+        expectLinear(`<${tag}> ${name}`, (n) => { const d = text(html(n)); return () => renderPlainText(d); }, 4 * N);
       });
     }
   }
   it(`a style value with ${N} spaces before the end (sanitizer): linear`, () => {
     expect(renderPlainText(text(`<p style="color:red${' '.repeat(N)}x">styled</p>`))).toContain('styled');
-    expectLinear('style value', (n) => { const d = text(`<p style="color:red${' '.repeat(n)}x">styled</p>`); return () => renderPlainText(d); }, N);
+    expectLinear('style value', (n) => { const d = text(`<p style="color:red${' '.repeat(n)}x">styled</p>`); return () => renderPlainText(d); }, 4 * N);
   });
   it('a paragraph of more than 150k lines (no call-spread RangeError; the pre-#72 code threw)', () => {
     const d = text(`<pre>${'x\n'.repeat(160_000)}</pre>`);

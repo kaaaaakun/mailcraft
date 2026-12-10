@@ -6,7 +6,7 @@
  * The results are compared with the real pre-#72 module (tests/fixtures/pre72/color.ts) on random input.
  */
 import { describe, expect, it } from 'vitest';
-import { MAX_COLOR_LENGTH, parseColor, parseColorAlpha } from '../src/core/color';
+import { MAX_COLOR_INPUT, MAX_COLOR_LENGTH, parseColor, parseColorAlpha } from '../src/core/color';
 import { checkContrast, normalizeColor } from '../src/editor/color';
 import { mergeThemeInput, deriveTheme } from '../src/editor/theme';
 import * as old from './fixtures/pre72/color';
@@ -14,7 +14,7 @@ import * as old from './fixtures/pre72/color';
 const time = (f: () => void) => { let min = Infinity; for (let i = 0; i < 3; i++) { const t = performance.now(); f(); min = Math.min(min, performance.now() - t); } return min; };
 
 describe('color parsing cannot be made to hang', () => {
-  const hostile = (n: number) => [`rgb(${' '.repeat(n)}x`, `rgb(${' '.repeat(n)}1,2,3)`, `hsla(${' ,'.repeat(n / 2)})`, `rgb(1${' '.repeat(n)}2 3 /${' '.repeat(n)})`, ` ${' '.repeat(n)}#fff`];
+  const hostile = (n: number) => [`rgb(${' '.repeat(n)}x`, `rgb(${' '.repeat(n)}1,2,3)`, `hsla(${' ,'.repeat(n / 2)})`, `rgb(1${' '.repeat(n)}2 3 /${' '.repeat(n)})`, `rgb(${'0'.repeat(n)}x`, `rgb(1 2 ${'1'.repeat(n)}.)`, ` ${' '.repeat(n)}#fff`];
   it('hostile inputs (4,000 and 100,000 characters) return quickly through every public entry point', () => {
     for (const n of [4000, 100_000]) {
       for (const s of hostile(n)) {
@@ -27,7 +27,9 @@ describe('color parsing cannot be made to hang', () => {
     }
   });
   it(`inputs longer than ${MAX_COLOR_LENGTH} characters are not colors; valid ones with spaces still parse`, () => {
-    expect(parseColor(`rgb(1,2,3)${' '.repeat(MAX_COLOR_LENGTH)}`)).toBeNull();
+    expect(parseColor(`rgb(1,2,3)${' '.repeat(MAX_COLOR_LENGTH)}`)).toEqual({ r: 1, g: 2, b: 3 }); // padding is trimmed first
+    expect(parseColor(`rgb(1,2,${'0'.repeat(MAX_COLOR_LENGTH)}3)`)).toBeNull();
+    expect(parseColor(`${' '.repeat(MAX_COLOR_INPUT)}#fff`)).toBeNull();
     expect(parseColor('  rgb( 10 , 20 , 30 )  ')).toEqual({ r: 10, g: 20, b: 30 });
     expect(parseColorAlpha('hsl(120deg 50% 50% / 25%)')).toMatchObject({ a: 0.25 });
     expect(normalizeColor('RGBA(255, 0, 0, .5)')).toBe('#ff0000');
