@@ -16,7 +16,7 @@
 | ✅ Phase 5 第 1 段 | 5-1(+ 5-3 の UI)メディアライブラリ: `MediaAdapter` / ダイアログ / iframe 中継 / S3 例(#64) |
 | ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21)/ 7-1 React ラッパー `mailcraft/react`(#66) |
 | ✅ 品質 | #40 #46 #56(テストの安定化・no-op の移動を履歴に残さない) |
-| 🔄 レビュー中 | 1-9 自動保存・下書き復元・版の履歴(feat/autosave-revisions)/ #62 カスタムブロック API 第 1 段(3-1)/ #68 マージタグ UI(6-1)/ #76 保存セクション(4-2 第 1 段)/ #78 React の `media` / `sections`(#75) |
+| 🔄 レビュー中 | 5-5 画像の簡易編集(feat/image-edit)/ 1-9 自動保存・下書き復元・版の履歴(feat/autosave-revisions)/ #62 カスタムブロック API 第 1 段(3-1)/ #68 マージタグ UI(6-1)/ #76 保存セクション(4-2 第 1 段)/ #78 React の `media` / `sections`(#75) |
 | ⏳ 未着手 | 0-1 eslint / 0-2 ts-stricter / 0-4 ci-lint-e2e / 3-2〜3-5 / 4-1〜4-3, 4-5, 4-6 / 5-2 参考サーバー / 5-4 MinIO E2E / 6-2〜6-5 / 7-2〜7-5 |
 
 > 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。レビュー中の PR が触るファイル(`core/blocks` #62、`merge-tags` 関連と `panel.ts` #68)は、そのマージまで大きく触らない。
