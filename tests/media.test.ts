@@ -7,6 +7,11 @@ import { HOST_METHODS } from '../src/embed/frame';
 import type { Design } from '../src/core/types';
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+/** Wait for a condition instead of a fixed delay (timing-independent under load). */
+async function until(cond: () => boolean, timeoutMs = 5000) {
+  const end = Date.now() + timeoutMs;
+  while (!cond()) { if (Date.now() > end) throw new Error('condition not met in time'); await tick(5); }
+}
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const asset = (i: number, extra: Partial<MediaAsset> = {}): MediaAsset => ({ id: `a${i}`, url: `https://cdn.example/${i}.png`, name: `photo-${i}.png`, width: 300, height: 200, size: 1234, ...extra });
 const png = (name = 'new.png', bytes = 10) => new File([new Uint8Array(bytes)], name, { type: 'image/png' });
@@ -319,7 +324,7 @@ describe('Media Library dialog', () => {
     expect(dlg.classList.contains('mc-ml-dragging')).toBe(true);
     expect(fire('dragover').defaultPrevented).toBe(true);
     fire('drop');
-    await tick(20);
+    await until(() => m.assets.length === 1);
     expect(m.assets.map((a) => a.name)).toEqual(['drop.png']);
     expect(ed!.getDesign().rows[0].columns[0].blocks.length).toBe(n);
   });
@@ -381,7 +386,7 @@ describe('Media Library dialog', () => {
     const input = q<HTMLInputElement>('.mc-panel input[type=file]')!;
     Object.defineProperty(input, 'files', { configurable: true, value: [png('p.png')] });
     input.dispatchEvent(new Event('change'));
-    await tick(20);
+    await until(() => m.assets.length === 1 && img().src === m.assets[0].url);
     expect(m.assets).toHaveLength(1);
     expect(img().src).toBe(m.assets[0].url);
   });
@@ -427,16 +432,17 @@ describe('Media Library dialog', () => {
 
   it('many files: at most 4 adapter uploads at once, the rest wait their turn', async () => {
     let active = 0;
+    let finished = 0;
     let peak = 0;
     const m: MediaAdapter = {
       list: async () => ({ items: [] }),
-      upload: async (file) => { active++; peak = Math.max(peak, active); await tick(5); active--; return asset(Number(file.name.replace(/\D/g, '')), { name: file.name }); },
+      upload: async (file) => { active++; peak = Math.max(peak, active); await tick(5); active--; finished++; return asset(Number(file.name.replace(/\D/g, '')), { name: file.name }); },
     };
     await openLib(m);
     const input = q<HTMLInputElement>('.mc-ml input[type=file]')!;
     Object.defineProperty(input, 'files', { configurable: true, value: Array.from({ length: 10 }, (_, i) => png(`f${i + 200}.png`)) });
     input.dispatchEvent(new Event('change'));
-    await tick(100);
+    await until(() => finished === 10 && qa('.mc-ml-item').length === 10);
     expect(peak).toBe(4);
     expect(qa('.mc-ml-item')).toHaveLength(10);
   });

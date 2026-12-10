@@ -6,6 +6,7 @@
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
+import type { SelectImageHook } from '../editor/select-image.js';
 import type { AutosaveOptions, RevisionsAdapter, SaveState } from '../editor/revisions.js';
 import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
@@ -84,6 +85,11 @@ export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
    * and saved rows are validated and sanitized again on the host. Without it the feature is hidden.
    */
   sections?: SectionsAdapter;
+  /**
+   * Your own image picker for "Choose from library" (see `EditorOptions.onSelectImage`). It always runs in the host page:
+   * with `isolation: 'iframe'` the frame asks for it over postMessage and only the validated answer crosses back.
+   */
+  onSelectImage?: SelectImageHook;
   /**
    * Autosave + draft recovery (see `AutosaveOptions`): `save` is called after a quiet time, when the page is hidden and on
    * `saveNow()`; `recover` offers the stored draft on start when it differs from the canvas. The functions run in the host page; with

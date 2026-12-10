@@ -4,6 +4,9 @@ import type { ImageBlock } from '../types.js';
 import { ALIGNS, LIMITS } from './fields.js';
 import { defineBlock, type BlockSchema } from './types.js';
 
+/** Longest `ImageBlock.assetId` kept (= `MEDIA_LIMITS.id`). */
+export const ASSET_ID_MAX = 200;
+
 /**
  * Image. With an export context the `<img>` gets a pixel `width` attribute computed from the column width
  * (Outlook ignores percentage widths and would show the image at its natural size), `border="0"`, `display:block`
@@ -14,7 +17,10 @@ export const imageBlock = defineBlock<ImageBlock>({
   label: 'blockImage',
   icon: 'image',
   create: (id) => ({ id, type: 'image', src: '', alt: '', href: '', widthPercent: 100, align: 'center', padding: pad(0, 0, 0, 0) }),
-  normalize: (f, base, d) => ({ ...base, src: f.str('src', ''), alt: f.str('alt', ''), href: f.str('href', ''), widthPercent: f.num('widthPercent', LIMITS.widthPercent, d.widthPercent), align: f.enum('align', ALIGNS, d.align) }),
+  normalize: (f, base, d) => {
+    const assetId = f.optStr('assetId', ASSET_ID_MAX);
+    return { ...base, src: f.str('src', ''), alt: f.str('alt', ''), href: f.str('href', ''), widthPercent: f.num('widthPercent', LIMITS.widthPercent, d.widthPercent), align: f.enum('align', ALIGNS, d.align), ...(assetId !== undefined ? { assetId } : {}) };
+  },
   render(b, x) {
     const src = safeImgSrc(b.src);
     if (!src) return '';
@@ -44,6 +50,6 @@ export const imageBlock = defineBlock<ImageBlock>({
 
 /** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */
 export const imageSchema: BlockSchema = (s) => ({
-    properties: { src: { type: 'string' }, alt: { type: 'string' }, href: { type: 'string' }, widthPercent: s.range(LIMITS.widthPercent), align: s.align },
+    properties: { src: { type: 'string' }, alt: { type: 'string' }, href: { type: 'string' }, widthPercent: s.range(LIMITS.widthPercent), align: s.align, assetId: { type: 'string', minLength: 1, maxLength: ASSET_ID_MAX, pattern: '^[^\\u0000-\\u001f\\u007f\\u202a-\\u202e\\u2066-\\u2069]+$', description: 'Media library asset id of src (optional, not rendered).' } },
     description: 'Image; src must be http(s), root-relative, a {{merge_tag}} or a base64 png/jpeg/gif/webp data URL.',
   });
