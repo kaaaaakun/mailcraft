@@ -213,7 +213,7 @@ describe('patterns in the editor', () => {
     const input = q<HTMLInputElement>('.mc-ins-search input, .mc-ins-pop input');
     input.value = 'hero';
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    let ids = qa('.mc-ins-opt').map((o) => o.dataset.insItem);
+    const ids = qa('.mc-ins-opt').map((o) => o.dataset.insItem);
     expect(ids.indexOf('pattern:hero')).toBeGreaterThanOrEqual(0);
     expect(ids.indexOf('pattern:hero')).toBeLessThan(ids.indexOf('section:sh'));
     expect(q('.mc-ins-opt.on').dataset.insItem).toBe(ids[0]);

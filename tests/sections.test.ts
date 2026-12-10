@@ -438,7 +438,7 @@ describe('saved sections UI', () => {
       const calls: { res: (v: { items: SavedSection[] }) => void; rej: (e: Error) => void }[] = [];
       const adapter: SectionsAdapter = {
         list: () => new Promise((res, rej) => calls.push({ res, rej })),
-        save: async (x) => ({ id: 'n', ...x }) as SavedSection,
+        save: async (x) => ({ id: 'n', ...x }),
         delete: async () => {},
       };
       await mount(adapter);
