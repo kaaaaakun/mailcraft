@@ -10,7 +10,7 @@ import type { IconName } from './icons.js';
 
 /** One control in the properties panel. `key` is the block field it edits. */
 export type PanelField =
-  | { kind: 'text'; key: string; label: MessageKey; multiline?: boolean; /** attribute set to the block id */ idAttr?: string; /** value shown in the input */ display?: (value: string, t: (k: MessageKey) => string) => string }
+  | { kind: 'text'; key: string; label: MessageKey; multiline?: boolean; /** offer the merge tag `{ }` button */ mergeTags?: boolean; /** attribute set to the block id */ idAttr?: string; /** value shown in the input */ display?: (value: string, t: (k: MessageKey) => string) => string }
   | { kind: 'number'; key: string; label: MessageKey; min: number; max: number; step?: number }
   | { kind: 'color'; key: string; label: MessageKey }
   | { kind: 'align'; key: string }
@@ -39,7 +39,7 @@ export const BLOCK_PANELS: Record<BlockType, PanelSection[]> = {
 ],
   heading: [
   { id: 'content', title: 'secContent', fields: [
-    { kind: 'text', key: 'text', label: 'fText', idAttr: 'data-heading-text' },
+    { kind: 'text', key: 'text', label: 'fText', idAttr: 'data-heading-text', mergeTags: true },
     { kind: 'select', key: 'level', label: 'fHeadingLevel', options: [['1', 'H1'], ['2', 'H2'], ['3', 'H3']], numeric: true },
   ] },
   { id: 'style', title: 'secStyle', fields: [
@@ -52,8 +52,8 @@ export const BLOCK_PANELS: Record<BlockType, PanelSection[]> = {
   { id: 'image', title: 'secImage', fields: [
     { kind: 'text', key: 'src', label: 'fImageUrl', display: (v, t) => (v.startsWith('data:') ? t('uploadedImage') : v) },
     { kind: 'upload', key: 'src' },
-    { kind: 'text', key: 'alt', label: 'fAltText' },
-    { kind: 'text', key: 'href', label: 'fLinkUrl' },
+    { kind: 'text', key: 'alt', label: 'fAltText', mergeTags: true },
+    { kind: 'text', key: 'href', label: 'fLinkUrl', mergeTags: true },
   ] },
   { id: 'style', title: 'secStyle', fields: [
     { kind: 'number', key: 'widthPercent', label: 'fWidthPercent', min: 5, max: 100 },
@@ -62,8 +62,8 @@ export const BLOCK_PANELS: Record<BlockType, PanelSection[]> = {
 ],
   button: [
   { id: 'content', title: 'secContent', fields: [
-    { kind: 'text', key: 'text', label: 'fLabel' },
-    { kind: 'text', key: 'href', label: 'fLinkUrl' },
+    { kind: 'text', key: 'text', label: 'fLabel', mergeTags: true },
+    { kind: 'text', key: 'href', label: 'fLinkUrl', mergeTags: true },
   ] },
   { id: 'style', title: 'secStyle', fields: [
     { kind: 'color', key: 'backgroundColor', label: 'fBackground' },

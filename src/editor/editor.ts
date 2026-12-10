@@ -39,8 +39,11 @@ import { createSlash } from './slash.js';
 import { createKeyboard } from './keyboard.js';
 import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
+import { createCommandPalette } from './command-palette.js';
 import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
+import { createMergeTags } from './merge-tags.js';
+import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import { createGallery, type EditorTemplatesOption } from './gallery.js';
 import './styles/index.css';
 
@@ -95,6 +98,15 @@ export interface EditorOptions {
   /** Called when the undo history changes (new step, undo, redo, jump, `loadDesign`); not for keystrokes merged into one step. */
   onHistoryChange?: (history: EditorHistory) => void;
   /**
+   * Merge tags (personalization) offered by the text toolbar's `{ }` button, by typing the opening delimiter (`{{`) in a text
+   * or heading, and next to the button label / link URL / preheader fields. A list or an Unlayer-style object, nested groups
+   * allowed: `[{ name: 'First name', value: '{{first_name}}', sample: 'Alex' }, { name: 'Order', mergeTags: [...] }]`.
+   * The design and the export contain the tag text (`value`) as is; the canvas shows it as a chip, the preview can show `sample`.
+   */
+  mergeTags?: MergeTagsInput;
+  /** Delimiters for tags without a `value` and for the typed trigger: `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%`, or `{ open, close }`. */
+  mergeTagSyntax?: MergeTagSyntax;
+  /**
    * Templates for the template gallery ("Start from a template", `openTemplateGallery()`): a list, or a loader called the
    * first time the gallery opens, e.g. `() => import('mailcraft/templates').then((m) => m.starterTemplates)`. Without it the
    * gallery and its entry points are not shown. The editor itself bundles no templates.
@@ -131,6 +143,8 @@ export interface EditorInstance {
    * `opts` overrides them for this call (e.g. `{ subject: 'Autumn sale' }`). Messages are plain text: render with textContent.
    */
   audit(opts?: Partial<AuditOptions>): AuditIssue[];
+  /** Replace the merge tags offered in the editor (and optionally the syntax). Does not touch the design. */
+  setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): void;
   /**
    * Change creation options in place (no re-creation, the design / selection / undo history stay): `statusBar` shows or
    * hides the status bar, `messages` replaces the custom dictionaries (re-renders in the current locale),
@@ -183,17 +197,20 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const notice = createNotices(ctx);
   const sheet = createBottomSheet(ctx, { announce: notice.announce });
   const layout = createLayoutController(ctx, { onResize: () => { chrome.schedulePlace(); sheet.refresh(); }, onSheet: (on) => sheet.setActive(on) });
-  const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory(), onLiveEditable: (el, b) => slash.attach(el, b) });
+  const mergeTags = createMergeTags(ctx, { getEditable: (id) => text.getEditable(id), announce: (m) => notice.announce(m) });
+  let mergeSyntax = options.mergeTagSyntax;
+  const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory(), mergeTags, onLiveEditable: (el, b) => slash.attach(el, b) });
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
   const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
-  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined });
+  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples() });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   const history = createHistory(ctx, { announce: notice.announce });
-  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history });
+  const help = createShortcutsHelp(ctx);
+  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history, openHelp: () => help.open(), openPalette: () => palette.open() });
   const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
   const chrome = createChrome(ctx, { actions, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
@@ -215,6 +232,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
   const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
+  textToolbar.addItem(mergeTags.toolbarItem);
 
   /** Text color swatches: the host's brand colors as given (not the dark-mode-adapted chrome tones), else the resolved palette. */
   function brandColors() {
@@ -226,7 +244,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -261,7 +279,26 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   });
 
   const clipboard = createClipboard(ctx, { announce: notice.announce, showNotice: notice.showNotice, itemName: actions.itemName, deleteItem: actions.deleteItem });
-  const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable, clipboard, help: createShortcutsHelp(ctx) });
+  // ⌘K / Ctrl+K: every command here, with the shortcuts of the same registry as the keys and the help (shortcuts.ts)
+  const palette = createCommandPalette(ctx, {
+    insertBlock: (type) => actions.addBlockByClick(type),
+    insertRow: (ratios) => actions.addRowByClick(ratios),
+    undo: () => store.undo(), redo: () => store.redo(), canUndo: () => store.canUndo, canRedo: () => store.canRedo,
+    openHelp: () => help.open(),
+    openPreview: () => preview.open('html'),
+    openPreviewDark: () => preview.openDark(),
+    openChecks: checks.enabled ? () => { checks.run(); preview.open('checks'); } : undefined,
+    openHistory: () => { if (store.getHistory().entries.length) history.open(); },
+    openGallery: gallery.available ? () => gallery.open() : undefined,
+    rowItems: sections.enabled() || patterns.enabled() ? () => [...patterns.inserterItems(), ...sections.inserterItems()].filter((i) => i.rows).map((i) => ({
+      id: i.id, label: i.label, keywords: i.keywords, hint: i.hint,
+      insert: () => { actions.insertRowsAt(i.rows!(), actions.clickAt(), { focus: true, name: i.label, label: i.insertLabel ?? t('histInsertSection', { name: i.label }) }); },
+    })) : undefined,
+    copyHtml: async () => { try { await navigator.clipboard.writeText(renderHtml(store.design)); return true; } catch { return false; } },
+    announce: notice.announce,
+    sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
+  });
+  const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable, clipboard, help, palette });
 
   renderAll();
   void sections.load(); // no-op without `sections`
@@ -300,6 +337,11 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     getResolvedLayout: () => layout.getResolvedLayout(),
     // without overrides: the editor's own check run (refreshes the badge and calls onAudit); with overrides: a one-off result
     audit: (opts) => (opts && Object.values(opts).some((v) => v !== undefined) ? checks.audit(opts) : checks.run()),
+    setMergeTags: (list, syntax) => {
+      if (syntax !== undefined) mergeSyntax = syntax;
+      mergeTags.configure(list, mergeSyntax);
+      renderAll(); // re-decorate the canvas, show / hide the panel buttons
+    },
     setOptions: (o) => {
       if ('maxImageBytes' in o) options.maxImageBytes = o.maxImageBytes; // read at each upload (image-upload.ts / dnd.ts)
       if ('statusBar' in o && (o.statusBar !== false) !== (options.statusBar !== false)) {
@@ -313,7 +355,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       }
     },
     openTemplateGallery: () => { if (gallery.available) gallery.open(); },
-    destroy: () => { sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
 }

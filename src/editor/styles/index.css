@@ -19,7 +19,9 @@
 @import './history.css';
 @import './bottom-sheet.css';
 @import './inserter.css';
+@import './merge-tags.css';
 @import './chrome-overflow.css';
 @import './gallery.css';
 @import './media-library.css';
 @import './sections.css';
+@import './command-palette.css';

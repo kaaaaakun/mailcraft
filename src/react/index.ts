@@ -13,7 +13,7 @@
  *   rendering (Next.js, `renderToString`) only outputs the empty container `<div>`.
  * - StrictMode: effects mount → unmount → mount; every mount creates its own SDK instance and its cleanup destroys
  *   exactly that one, so the double mount leaves one live editor and no leaked listeners.
- * - Props after mount: `locale` / `theme` / `appearance` / `layout` (SDK setters) and `statusBar` / `messages` /
+ * - Props after mount: `locale` / `theme` / `appearance` / `layout` / `mergeTags` (SDK setters) and `statusBar` / `messages` /
  *   `maxImageBytes` / `updateDebounceMs` (`setOptions`) are applied in place; callbacks (`onChange`, `imageUploader`, ...)
  *   and the `media` / `sections` adapters are read through refs (always the latest). Only `mode`, the iframe URLs / origin / attributes, and a live prop going
  *   back to `undefined` (= default) recreate the editor; the current design is carried over (see RECREATE_KEYS).
@@ -25,7 +25,7 @@ import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
   AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
-  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, Messages, SectionsAdapter, PreviewDevice, RenderOptions, ResolvedLayout,
+  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
 
 /** Saved-sections adapter of the `sections` prop: the core's `SectionsAdapter` (kept as an alias for compatibility). */
@@ -52,6 +52,10 @@ export interface MailcraftReactOptions {
   maxImageBytes?: number;
   /** Debounce of `onChange` in ms (SDK `updateDebounceMs`, default 300). */
   updateDebounceMs?: number;
+  /** Merge tags offered in the editor (`{ }` buttons, typing `{{`); a change is applied in place with `setMergeTags`. */
+  mergeTags?: MergeTagsInput;
+  /** Merge-tag syntax: `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%` or `{ open, close }`. */
+  mergeTagSyntax?: MergeTagSyntax;
   /** Promise-style image upload (default: base64 data URL). For Unlayer's `done()` form use `registerCallback('image', ...)`. */
   imageUploader?: (file: File) => Promise<string>;
   /**
@@ -136,6 +140,8 @@ export interface MailcraftEditorApi {
   openTemplateGallery(): Promise<void>;
   /** SDK `setOptions` (in place). Props of the same names win at their next change. */
   setOptions(opts: MailcraftLiveOptions): Promise<void>;
+  /** Replace the merge tags (and optionally the syntax); the `mergeTags` prop wins at its next change. */
+  setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): Promise<void>;
   getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
   showPreview(device?: PreviewDevice | { device?: PreviewDevice }): Promise<void>;
   hidePreview(): void;
@@ -161,7 +167,7 @@ export interface UseMailcraftResult {
  */
 const RECREATE_KEYS = ['frameUrl', 'scriptUrl', 'styleUrl', 'frameOrigin'] as const; // + `mode`, `iframeAttributes`
 /** Applied in place (SDK setters / `setOptions`). A live prop going back to `undefined` recreates instead (= its default). */
-const LIVE_KEYS = ['locale', 'theme', 'appearance', 'layout', 'statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs'] as const;
+const LIVE_KEYS = ['locale', 'theme', 'appearance', 'layout', 'statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs', 'mergeTags', 'mergeTagSyntax'] as const;
 /**
  * How long the design capture before a re-creation / unmount may take (an iframe round-trip; `timeoutMs` if smaller).
  * On timeout or failure the last design reported through `onChange` is used, so every edit since that `onChange` is
@@ -258,6 +264,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       setAppearance: (a) => via((i) => i.setAppearance(a)),
       setLayout: (l) => via((i) => i.setLayout(l)),
       setOptions: (o) => via((i) => i.setOptions(o)),
+      setMergeTags: (m, syn) => via((i) => i.setMergeTags(m, syn)),
       openTemplateGallery: () => via((i) => i.openTemplateGallery()),
       getLayout: () => via((i) => i.getLayout()),
       showPreview: (d) => via((i) => i.showPreview(d)),
@@ -294,6 +301,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       const base = {
         design, locale: o.locale, messages: o.messages, theme: o.theme, appearance: o.appearance, layout: o.layout,
         statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns,
+        mergeTags: o.mergeTags, mergeTagSyntax: o.mergeTagSyntax,
         // Always the latest prop; the SDK default (data URL) when none is given.
         imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
         media: o.media ? latestAdapter(() => opts.current.media, ['list', 'upload'], MEDIA_OPTIONAL, o.media) : undefined,
@@ -433,6 +441,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
     if (changed('theme')) inst.setTheme(o.theme!).catch(fail);
     if (changed('appearance')) inst.setAppearance(o.appearance!).catch(fail);
     if (changed('layout')) inst.setLayout(o.layout!).catch(fail);
+    if (changed('mergeTags') || changed('mergeTagSyntax')) inst.setMergeTags(o.mergeTags ?? [], o.mergeTagSyntax).catch(fail);
     const set: MailcraftLiveOptions = {};
     for (const k of ['statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs'] as const) if (changed(k)) (set as Record<string, unknown>)[k] = o[k];
     // A frame of an older version may not know `setOptions`: fall back to a re-creation (the design is carried over).

@@ -62,9 +62,11 @@ Design
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |
 | `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置)。ブロックより幅が広くなる狭い列では副次操作(親の行を選択・上下移動・複製・削除)を「…」メニュー(WAI-ARIA menu button、`data-act` はそのまま)へ畳む。配置は選択時にレイアウトを一切動かさない: ①他ブロックにも文字にも触れない場所(上 → 下 → 左端 → ブロック内の四隅)、②文字に触れない場所(隣の余白は可)、③どこも文字に囲まれているときだけ「…」に畳んで背景だけ半透明(アイコンは不透明でコントラスト 3:1 以上。ホバー / フォーカスで背景も不透明)で最も文字を隠さない位置。はみ出し判定は実際に見えている帯(`visibleArea()`: スマホの固定ツール帯とボトムシートを除く)で行い、帯の外に隠れるだけの空き場所なら広いツールバーを畳む代わりにキャンバスを少しスクロールする(選択・再描画時のみ。ユーザーのスクロール中はしない)。スマホで「…」メニューが収まらないときはボトムシートを peek に下げる(`deps.makeRoom`)、それでも足りなければキャンバスをスクロール(#43) |
 | `src/editor/dnd.ts` | D&D。マウスは HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、タッチ / ペンは Pointer Events(長押しで持ち上げ・ハンドルは即時・ゴースト・端での自動スクロール・Esc / キャンセル)。ドロップ位置の計算(`targetAt`)とインジケーターは両方で共通。内部ドラッグの開始 / 終了を入力に関係なく root の `mc:dragstart`(`{ payload, input: 'html5' \| 'pointer' }`)/ `mc:dragend` で通知する |
-| `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter、Ctrl/Cmd+C/X/V/D、`?`)。キー入力・`copy`/`cut`/`paste` イベントの「どのエディタの・どこからの操作か」の判定(`scopeOf`)もここ |
+| `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter、Ctrl/Cmd+C/X/V/D、`?` / Ctrl/Cmd+/、Ctrl/Cmd+K)。キーの判定は shortcuts.ts の `matchShortcut`。キー入力・`copy`/`cut`/`paste` イベントの「どのエディタの・どこからの操作か」の判定(`scopeOf`)もここ |
 | `src/editor/clipboard.ts` | ブロック / 行のコピー・切り取り・貼り付け。`text/plain` の JSON 封筒 `{"mailcraft":1,"kind","data"}` の生成と、信頼しない入力としての解析(`parseClip`: サイズ上限 → JSON → `validateDesign` → 再サニタイズ → ID 振り直し)、選択位置への挿入(`insertClip`)、Clipboard API が拒否されたときのメモリ内クリップボード |
-| `src/editor/shortcuts-help.ts` | `?` で開くショートカット一覧ダイアログ(`role="dialog"`・`aria-modal`・フォーカストラップ・Esc / 背景クリックで閉じてフォーカスを戻す)。一覧の定義 `SHORTCUT_GROUPS` と OS 別のキー表記(⌘ / Ctrl) |
+| `src/editor/shortcuts.ts` | **ショートカットの唯一の定義**(`SHORTCUTS`: id・グループ・ラベル・キーの組)。`matchShortcut(e, id)` で keyboard.ts が判定し、`shortcutText(id, mac)` でツールバーの tooltip / パレットのヒントを、`shortcutGroups()` で一覧ダイアログを作る。キー処理と一覧が食い違わない。text-toolbar.ts(B / I / U / K / Alt+F10)と list-view.ts(Alt+Shift+↑↓)も id で判定する。キャンバスの矢印 / Home / End / Enter / Esc とリンク入力の Enter / Esc は各ビューの文脈処理(一覧用の定義)。キーは `e.key`(入力される文字)だけで判定し `e.code` は使わない(独語配列などで物理 Slash キーは `-` = Ctrl+- のズームを奪わないため)。`tests/shortcuts.test.ts` が全 combo の一致・ハンドラの有無を列挙して確認する |
+| `src/editor/shortcuts-help.ts` | `?` / `Ctrl/⌘+/` で開くショートカット一覧ダイアログ(`role="dialog"`・`aria-modal`・フォーカストラップ・Esc / 背景クリックで閉じてフォーカスを戻す)。中身は `shortcutGroups()`、OS 別のキー表記(⌘ / Ctrl)。先頭の検索欄で全言語のラベルと両 OS のキー表記を対象に絞り込む(`foldSearch`: NFKC・小文字・かな) |
+| `src/editor/command-palette.ts` | `Ctrl/⌘+K` のコマンドパレット。WAI-ARIA combobox(入力)+ listbox(グループごとの option、`aria-activedescendant`)。コマンドは `editorCommands()` が組み立てる(ブロック / 行の挿入 → `actions.addBlockByClick` / `addRowByClick`、パターン・保存セクション → `actions.insertRowsAt`、テンプレート・プレビュー・ダークプレビュー・チェック・HTML コピー・undo / redo・履歴・ショートカット一覧)。モーダル(他の子要素は `inert`、読み上げ用の `.mc-live` は除く)、狭い幅ではボトムシート。開いている間は keyboard.ts のショートカットを止める |
 | `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
 | `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボード / インサーターで共用。挿入は `insertBlockAt(type, at)` / `insertRowAt(ratios, at)`(`InsertAt` = 列内の位置 or 行間)に集約し、選択・必要時だけスクロール(`reveal`)・位置付きの読み上げまで行う。パレットのクリック追加は「選択中ブロックの直後 → 選択中の行の後 → 末尾」 |
 | `src/editor/toolbar.ts` | 上部バー(undo/redo — tooltip と aria-label に「元に戻す: ボタンを追加」—、履歴ボタン、編集キャンバスのデスクトップ/モバイル幅の切替、プレビューを開くボタン) |
@@ -77,7 +79,8 @@ Design
 | `src/editor/inserter.ts` | ブロックインサーター(1-1): キャンバスの `+` から開く検索付きポップオーバー(ブロック / 行レイアウト / パターン(予定)タブ、`layout.breakpoints.sheet` 以下の幅ではボトムシート)。検索の純関数 `searchItems` / `foldSearch` / `inserterItems`(英日ラベル・かな読み・別名・ASCII のタイプミス許容)。スラッシュコマンド(1-2)向けの `open(at, { inline, anchor: () => DOMRect, onActive, insert })` / `setQuery` / `handleKey` / `close` / `controlsId` |
 | `src/editor/slash.ts` | `/` スラッシュコマンド(1-2): テキストブロックの行頭(または空のブロック)の `/` でインサーターを **インライン一覧**(キャレット位置、検索欄・タブなし、シートにしない)で開き、`/` 以降の入力で絞り込む。挿入は空のブロックなら置き換え、それ以外は直後へ(履歴ラベル付きの undo 1 段)。行頭判定の純関数 `atLineStart`。`text-edit.ts` の `onLiveEditable` フックから接続 |
 | `src/editor/text-edit.ts` | テキスト / 見出しブロックの編集化(`attachEditable`。キャンバスから 1 行で呼ぶ)、contenteditable → design への同期、空ブロックのプレースホルダ(`data-empty` / `data-placeholder`)、安全な貼り付け(見出しはプレーンテキスト) |
-| `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。将来のマージタグ用)。IME 変換中は状態を凍結 |
+| `src/editor/merge-tags.ts` | 差し込みタグ(6-1): キャンバスのチップ化(`decorate`。`contenteditable=false` の `span[data-merge-tag]` を DOM API だけで生成)と同期時の逆変換(`serialize`。デザインには常にタグ文字列)、貼り付け HTML のチップ化、ピッカー(`{{` 入力の typed モード = フォーカスはテキストのまま / 書式バー・パネルの `{ }` の search モード)、プレビュー用サンプル置換。`text-edit.ts` の `mergeTags` フック、`text-toolbar.ts` の `addItem`、`panel.ts` の `mergeTagButton` から接続。純粋部分は `src/core/merge-tags.ts`(`resolveMergeTags` / `mergeTagPattern` / `applyMergeTagSamples`) |
+| `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。差し込みタグの `{ }` が使う)。IME 変換中は状態を凍結 |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`media` アダプタ → `imageUploader` → data URL の順、アップロード中の表示、`AbortSignal` / `destroy` での中断、`MediaError` コード → 翻訳済みメッセージ)。検証の純関数は `upload.ts` |
 | `src/editor/media.ts` | メディアライブラリの型(`MediaAdapter` / `MediaAsset` / `MediaError`)、アダプタの戻り値の検査(`sanitizeAsset` / `sanitizeList`: URL は `safeImgSrc`、名前の制御 / bidi 文字除去、長さ・件数の上限)、マージタグ(`{{…}}`)を含む URL の拒否、同時実行数の制限 `createLimiter`(エディタは 4 件ずつ、ホスト側は 4 件 + 待ち 16 件で超過は `rate_limited`)、参考実装 `createMemoryMediaAdapter` |
 | `src/editor/media-library.ts` | メディアライブラリのダイアログ(5-1): グリッド(listbox + ロービング tabindex、遅延読み込み、カーソルで追加読み込み)、検索、アップロード(ボタン / ドロップ、進捗・キャンセル。閉じても止めずにバックグラウンドで続け、再オープンでタイルを再表示し、完了・失敗は通知)、詳細(alt 編集・削除の確認)、狭い幅ではボトムシート。選択でブロックの src / alt / 幅(拡大しない)を undo 1 段で設定。入口はパネルの「ライブラリから選ぶ」と空の画像プレースホルダ |
@@ -117,7 +120,9 @@ Design
                               ├ inserter.ts (`+` から開く挿入ポップオーバー → actions.insertBlockAt / insertRowAt)
                               └ slash.ts (テキスト内の `/` → inserter をインライン一覧で開く。text-edit.ts のフック経由)
         keyboard.ts (keydown に加え copy / cut / paste も受ける) ├ clipboard.ts (封筒の生成・検証・挿入)
-                                                          └ shortcuts-help.ts (`?` のダイアログ)
+                                                          ├ shortcuts.ts (定義の一元管理: 判定・表記・一覧)
+                                                          ├ shortcuts-help.ts (`?` / ⌘/ のダイアログ、検索)
+                                                          └ command-palette.ts (⌘K のコマンドパレット)
         media-library.ts (メディアライブラリのダイアログ。panel / canvas の data-media-open から開く → image-upload.ts / options.media)
         共通: actions.ts (追加 / 削除 / 複製 / 移動 / 選択)  focus.ts (再描画をまたぐフォーカス)  image-upload.ts
         純関数・部品: panel.ts  richtext.ts  upload.ts  layout.ts  theme.ts  color.ts  icons.ts  dom.ts

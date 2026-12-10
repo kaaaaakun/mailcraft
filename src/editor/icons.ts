@@ -27,6 +27,7 @@ const P = {
   underline: '<path d="M7 5v6a5 5 0 0 0 10 0V5M5 20h14"/>',
   ul: '<path d="M10 7h10M10 12h10M10 17h10"/><circle cx="5" cy="7" r=".8"/><circle cx="5" cy="12" r=".8"/><circle cx="5" cy="17" r=".8"/>',
   ol: '<path d="M11 7h9M11 12h9M11 17h9M4.5 5.5 6 5v4M4.5 14.5c.5-1 2-1 2 .2 0 1-2 1.8-2 2.8h2"/>',
+  braces: '<path d="M8 4.5H7a2 2 0 0 0-2 2V10a2 2 0 0 1-2 2 2 2 0 0 1 2 2v3.5a2 2 0 0 0 2 2h1M16 4.5h1a2 2 0 0 1 2 2V10a2 2 0 0 0 2 2 2 2 0 0 0-2 2v3.5a2 2 0 0 1-2 2h-1"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   clear: '<path d="M6 5h12M12 5l-2 14M5 19l14-14" opacity=".9"/>',
   alignLeft: '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>',
@@ -35,6 +36,8 @@ const P = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   sparkle: '<path d="M12 4v4M12 16v4M4 12h4M16 12h4M7 7l2 2M15 15l2 2M17 7l-2 2M9 15l-2 2"/>',
   warn: '<path d="M12 4 3 19.5h18zM12 10v4.5M12 17v.2"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.5 10h.01M13 10h.01M16.5 10h1M6.5 14h11"/>',
+  command: '<path d="M9 6.5A2.5 2.5 0 1 0 6.5 9H9V6.5ZM15 6.5A2.5 2.5 0 1 1 17.5 9H15V6.5ZM9 17.5A2.5 2.5 0 1 1 6.5 15H9v2.5ZM15 17.5a2.5 2.5 0 1 0 2.5-2.5H15v2.5ZM9 9h6v6H9z"/>',
   check: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
 } as const;
 
