@@ -4,6 +4,7 @@ import type { Design } from '../core/types.js';
 import { normalizeDesign } from '../core/validate.js';
 import type { MessageKey } from '../i18n/index.js';
 import type { EditorCtx } from './context.js';
+import { createThumbPool, thumbFrame } from './thumbs.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { foldSearch } from './inserter.js';
@@ -107,7 +108,6 @@ export function createGallery(ctx: EditorCtx, deps: {
   let backdrop: HTMLElement | null = null;
   let opener: HTMLElement | null = null;
   let inerted: HTMLElement[] = [];
-  let io: IntersectionObserver | null = null;
   let ro: ResizeObserver | null = null;
   let query = '';
   let cat = '';
@@ -143,9 +143,7 @@ export function createGallery(ctx: EditorCtx, deps: {
     }
     return doc;
   }
-  const frame = (doc: string, title: string, cls: string) => {
-    return h('iframe', { class: cls, sandbox: '', title, srcdoc: doc, loading: 'lazy', referrerpolicy: 'no-referrer', tabindex: '-1' });
-  };
+  const frame = (doc: string, title: string, cls: string) => thumbFrame(doc, cls, title);
   /**
    * A click inside the (script-less) preview frame moves focus into it, where keydowns never reach the dialog (Esc, Tab
    * trap, shortcut guard). The parent window then loses focus: take it back to the dialog's main button.
@@ -154,8 +152,8 @@ export function createGallery(ctx: EditorCtx, deps: {
     const a = document.activeElement;
     if (el && a instanceof HTMLIFrameElement && el.contains(a)) (paneEl.querySelector<HTMLElement>('[data-action="replace"], [data-action="use"]') ?? searchEl).focus({ preventScroll: true });
   }, 0);
-  /** Thumbnails with a live iframe, oldest first. */
-  const live = new Set<HTMLElement>();
+  /** Card thumbnails: filled near the viewport, at most MAX_LIVE_THUMBS live frames (thumbs.ts). */
+  const pool = createThumbPool({ max: MAX_LIVE_THUMBS, frameClass: 'mc-gl-thumb-frame', doc: (th) => { const tpl = byId(th.dataset.tpl!); return tpl ? docOf(tpl) : null; } });
 
   // ---------- parts ----------
   let gridEl: HTMLElement, countEl: HTMLElement, paneEl: HTMLElement, listView: HTMLElement, chipsEl: HTMLElement, searchEl: HTMLInputElement;
@@ -174,7 +172,7 @@ export function createGallery(ctx: EditorCtx, deps: {
   }
 
   function renderGrid(focusSelected = false) {
-    io?.disconnect();
+    pool.disconnect();
     if (status === 'loading' || status === 'idle') { gridEl.replaceChildren(h('p', { class: 'mc-gl-msg', role: 'status' }, t('glLoading'))); countEl.textContent = ''; return; }
     if (status === 'error') {
       gridEl.replaceChildren(h('div', { class: 'mc-gl-msg', role: 'alert' }, h('p', {}, t('glError')),
@@ -200,21 +198,7 @@ export function createGallery(ctx: EditorCtx, deps: {
     gridEl.replaceChildren(h('div', { class: 'mc-gl-cards', role: 'listbox', 'aria-label': t('glTitle'), 'aria-describedby': `${uid}-count` }, ...cards));
     // thumbnails: built when the card is about to scroll into view (all at once without IntersectionObserver)
     // and released again when they scroll away; never more than MAX_LIVE_THUMBS frames at once (oldest dropped first)
-    live.clear();
-    const release = (th: HTMLElement) => { th.replaceChildren(); live.delete(th); };
-    const fill = (th: HTMLElement) => {
-      if (th.firstChild) return;
-      const tpl = byId(th.dataset.tpl!);
-      if (!tpl) return;
-      th.append(frame(docOf(tpl), '', 'mc-gl-thumb-frame'));
-      live.add(th);
-      for (const old of live) { if (live.size <= MAX_LIVE_THUMBS) break; if (old !== th) release(old); }
-    };
-    const thumbs = Array.from(gridEl.querySelectorAll<HTMLElement>('.mc-gl-thumb'));
-    if (typeof IntersectionObserver === 'function') {
-      io = new IntersectionObserver((entries) => entries.forEach((en) => (en.isIntersecting ? fill : release)(en.target as HTMLElement)), { root: gridEl, rootMargin: '200px 0px' });
-      thumbs.forEach((th) => io!.observe(th));
-    } else thumbs.slice(0, MAX_LIVE_THUMBS).forEach(fill);
+    pool.observe(Array.from(gridEl.querySelectorAll<HTMLElement>('.mc-gl-thumb')), gridEl);
     fitThumbs();
     if (focusSelected) gridEl.querySelector<HTMLElement>('.mc-gl-card[tabindex="0"]')?.focus({ preventScroll: false });
     if (!sheet()) renderPane();
@@ -429,7 +413,7 @@ export function createGallery(ctx: EditorCtx, deps: {
 
   function close(restoreFocus = true) {
     if (!el) return;
-    io?.disconnect(); io = null;
+    pool.disconnect();
     ro?.disconnect(); ro = null;
     document.removeEventListener('focusin', onFocusIn, true);
     window.removeEventListener('blur', onWindowBlur);

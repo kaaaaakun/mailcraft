@@ -87,7 +87,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   let iframe: HTMLIFrameElement | null = null;
   let ready: Promise<void>;
   if (opts.isolation === 'iframe') {
-    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media });
+    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections });
     transport = t;
     iframe = t.iframe;
     ready = t.ready.then((r) => {
@@ -97,7 +97,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if (initial) emit('design:loaded', initial);
     });
   } else {
-    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, blocks: (opts as { blocks?: BlockRegistry }).blocks });
+    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections, blocks: (opts as { blocks?: BlockRegistry }).blocks });
     transport = {
       request: async (method, params = {}) => {
         if (destroyed) throw new MailcraftError('destroyed', 'mailcraft: instance destroyed');

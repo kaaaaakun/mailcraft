@@ -226,16 +226,17 @@ export function createSlash(ctx: EditorCtx, deps: {
         newBlock = block;
         newId = block.id;
         if (empty) { removeBlock(d, id); insertBlock(d, loc.column.id, loc.index, block); } else insertBlock(d, loc.column.id, loc.index + 1, block);
-      } else if (item.ratios) {
-        const row = createRow(item.ratios);
-        newId = row.id;
+      } else if (item.ratios || item.rows) {
+        // a row layout, or a saved section (inserter item hook `rows()`: fresh copies with new ids)
+        const rows = item.ratios ? [createRow(item.ratios)] : item.rows!();
+        if (!rows.length) return;
+        newId = rows[0].id;
         const alone = loc.row.columns.length === 1 && loc.column.blocks.length === 1;
-        if (empty && alone) { removeRow(d, loc.row.id); insertRow(d, rowIndex, row); } else {
-          if (empty) removeBlock(d, id);
-          insertRow(d, rowIndex + 1, row);
-        }
+        let at = rowIndex + 1;
+        if (empty && alone) { removeRow(d, loc.row.id); at = rowIndex; } else if (empty) removeBlock(d, id);
+        rows.forEach((row, i) => insertRow(d, at + i, row));
       }
-    }, { label: { key: 'histSlashInsert', name } });
+    }, { label: item.rows ? t('histInsertSection', { name: item.label }) : { key: 'histSlashInsert', name } });
     if (!newId) return;
     if (newBlock) {
       const b = newBlock as Block;
@@ -252,7 +253,7 @@ export function createSlash(ctx: EditorCtx, deps: {
       const rows = store.design.rows;
       return { n: rows.findIndex((x) => x.id === newId) + 1, total: rows.length };
     })();
-    deps.announce(t('annInserted', { name: item.blockType ? ctx.blocks.name(item.blockType) : t('rowName'), ...total }));
+    deps.announce(t('annInserted', { name: item.rows ? item.label : item.blockType ? ctx.blocks.name(item.blockType) : t('rowName'), ...total }));
   }
 
   /** Text blocks only (headings are one plain line; a `/` there is just a character). Called by text-edit for each live editable. */
