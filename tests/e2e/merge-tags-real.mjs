@@ -45,7 +45,7 @@ async function fresh(q = '', vp = { width: 1400, height: 1000 }, locale = 'en-US
   const errors = [];
   p.on('pageerror', (e) => errors.push(String(e)));
   await p.addInitScript((d) => { try { if (!sessionStorage.getItem('__kept')) localStorage.setItem('mailcraft-demo-design', JSON.stringify(d)); sessionStorage.setItem('__kept', '1'); } catch { /* sandboxed preview frame */ } }, DESIGN);
-  await p.goto(BASE + (q.includes('autosave=') ? q : (q ? q + '&' : '?') + 'autosave=0')); // (#92: the demo autosaves on its own schedule; the checks read the stored design)
+  await p.goto(BASE + q);
   await p.waitForSelector('.mc-root');
   await tick(p, 250);
   return { p, ctx, errors };
@@ -505,7 +505,7 @@ const caret = (p) => p.evaluate(() => { const s = getSelection(); const n = s.an
   await ctx.close();
 }
 
-// ---------------------------------------------------------------- M17 with the demo's autosave on (the default since #92)
+// ---------------------------------------------------------------- M17 with the demo's autosave on explicitly (the default since #92)
 {
   const { p, ctx, errors } = await fresh('?autosave=1');
   await editEnd(p, 't1');
