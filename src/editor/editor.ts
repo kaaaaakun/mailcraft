@@ -18,6 +18,9 @@ import { createActions } from './actions.js';
 import { createImageUpload } from './image-upload.js';
 import { createMediaLibrary } from './media-library.js';
 import type { MediaAdapter } from './media.js';
+import { createSections } from './sections-ui.js';
+import { createPatterns, type EditorPattern } from './patterns.js';
+import type { SectionsAdapter } from './sections.js';
 import { createToolbar } from './toolbar.js';
 import { createHistory, inferLabel, type EditorHistory } from './history.js';
 import { createPreview } from './preview.js';
@@ -53,6 +56,16 @@ export interface EditorOptions {
    * "Choose from library". Takes precedence over `imageUploader`. See `MediaAdapter` and docs/EMBEDDING.md.
    */
   media?: MediaAdapter;
+  /**
+   * Saved sections (WordPress-style patterns): with an adapter, rows can be saved ("Save as section" in the row properties)
+   * and inserted again from the inserter ("My sections"), the Rows palette and the slash command. See `SectionsAdapter`.
+   */
+  sections?: SectionsAdapter;
+  /**
+   * Patterns: ready-made groups of rows for the inserter's Patterns tab and the slash menu, e.g. `starterPatterns` from
+   * `mailcraft/templates`. Per editor (no global registry); inserting gives fresh copies as one undo step. See `EditorPattern`.
+   */
+  patterns?: readonly EditorPattern[];
   /** Largest accepted image file in bytes (checked before `imageUploader` / FileReader run). Default 5 MB. Allowed types: PNG, JPEG, GIF, WebP. */
   maxImageBytes?: number;
   /** Editor chrome theme (not the email content). Partial values are merged over the light or dark preset. */
@@ -101,7 +114,7 @@ export interface EditorInstance {
   goToHistory(index: number): void;
   /** Merge a partial theme into the current one and re-apply it. Does not touch the design. */
   setTheme(theme: Partial<MailcraftTheme>): void;
-  /** The resolved theme including derived tokens (`vars`, `palette`, `warnings`; these extra fields are @experimental, issue #4). Do not pass it back to `setTheme`: it contains all three brand colors and would switch on brand mode. */
+  /** The resolved theme including derived tokens (`vars`, `palette`, `warnings`; these extra fields are @experimental, issue #4). `setTheme(getTheme())` is a no-op: `setTheme` recognizes a resolved theme and uses the input it was derived from. */
   getTheme(): ResolvedTheme;
   /** @experimental (issue #4) The three resolved brand colors and their derived tints (for hosts and UI). */
   getBrandPalette(): BrandPalette;
@@ -174,7 +187,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
-  const media = createMediaLibrary(ctx, { upload, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
   const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
@@ -185,10 +198,19 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const chrome = createChrome(ctx, { actions, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
-  const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }), listView });
+  const sections = createSections(ctx, {
+    adapter: () => options.sections, actions, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
+    onChange: () => { if (ctx.dom.sidebar.dataset.activeTab === 'rows') focus.withFocus(() => sb.render()); inserter.refresh(); },
+  });
+  const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd, sections: sections.enabled() ? sections : undefined }), listView });
   const status = createStatusbar(ctx, { announce: notice.announce });
   if (options.statusBar !== false) center.append(status.el);
-  const inserter = createInserter(ctx, { actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  const patterns = createPatterns(ctx);
+  const inserter = createInserter(ctx, {
+    actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
+    ...(sections.enabled() || patterns.enabled() ? { extraItems: () => [...patterns.inserterItems(), ...sections.inserterItems()] } : {}),
+    ...(sections.enabled() ? { extraLabel: () => t('secMy'), extraEmpty: () => t('secEmpty'), onOpen: () => void sections.refresh() } : {}),
+  });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
   const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
@@ -204,7 +226,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -242,6 +264,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable, clipboard, help: createShortcutsHelp(ctx) });
 
   renderAll();
+  void sections.load(); // no-op without `sections`
 
   /** The locale last asked for (setOptions({ messages }) re-resolves it against the new dictionaries). */
   let localeCode = options.locale;
@@ -290,7 +313,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       }
     },
     openTemplateGallery: () => { if (gallery.available) gallery.open(); },
-    destroy: () => { gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
 }

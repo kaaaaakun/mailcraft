@@ -11,7 +11,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createSampleDesign } from '../src/templates/sample';
-import { createFromTemplate } from '../src/templates';
+import { createFromTemplate, starterPatterns } from '../src/templates';
+import { base } from '../src/templates/kit';
 import { renderHtml, type RenderOptions } from '../src/core/render';
 import type { Design } from '../src/core/types';
 import { byteLength, htmlProblems } from './helpers/htmlCheck';
@@ -23,12 +24,21 @@ interface Case { name: string; design: Design; opts?: RenderOptions }
 export const pretty = (html: string) => html.replace(/<tr|<!--\[if/g, (m) => `\n${m}`);
 const unpretty = (s: string) => s.replace(/\n(?=<tr|<!--\[if)/g, '');
 
+/** Every starter pattern stacked in one email (ROADMAP 4-2): their exported HTML is reviewed like the templates'. */
+const allPatterns = (lang: 'en' | 'ja'): Design => {
+  const d = base(lang, lang === 'ja' ? 'すべてのパターンを並べたプレビューです。' : 'Every starter pattern, one after the other.');
+  for (const p of starterPatterns) d.rows.push(...p.create({ locale: lang }));
+  return d;
+};
+
 const cases: Case[] = [
   { name: 'sample-en', design: createSampleDesign('en'), opts: { title: 'Maple & Co.' } },
   { name: 'sample-ja', design: createSampleDesign('ja'), opts: { title: 'Maple & Co.', lang: 'ja' } },
   // Starter templates (src/templates): one marketing email in English, one transactional email in Japanese.
   { name: 'template-welcome-en', design: createFromTemplate('welcome', { locale: 'en' })!, opts: { title: 'Welcome' } },
   { name: 'template-order-receipt-ja', design: createFromTemplate('order-receipt', { locale: 'ja' })!, opts: { title: 'ご注文の確認' } },
+  { name: 'patterns-en', design: allPatterns('en'), opts: { title: 'Patterns' } },
+  { name: 'patterns-ja', design: allPatterns('ja'), opts: { title: 'パターン' } },
   { name: 'sample-en-minified', design: createSampleDesign('en'), opts: { title: 'Maple & Co.', minify: true } },
   {
     name: 'options',

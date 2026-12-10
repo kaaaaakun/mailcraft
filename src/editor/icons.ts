@@ -35,6 +35,7 @@ const P = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   sparkle: '<path d="M12 4v4M12 16v4M4 12h4M16 12h4M7 7l2 2M15 15l2 2M17 7l-2 2M9 15l-2 2"/>',
   warn: '<path d="M12 4 3 19.5h18zM12 10v4.5M12 17v.2"/>',
+  check: '<circle cx="12" cy="12" r="8.5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
 } as const;
 
 export type IconName = keyof typeof P;

@@ -11,7 +11,10 @@ import { AUDIT_CODES, countAuditIssues, type AuditCode, type AuditOptions } from
 import type { Design } from '../core/types.js';
 import type { MailcraftLayoutInput } from '../editor/layout.js';
 import type { EditorTemplate, LocalizedString } from '../editor/gallery.js';
+import { MAX_PATTERNS, type EditorPattern } from '../editor/patterns.js';
+import { sanitizeSectionRows } from '../editor/sections.js';
 import type { MediaAdapter } from '../editor/media.js';
+import type { SectionsAdapter } from '../editor/sections.js';
 import { debounce } from './emitter.js';
 import { assertDesignInput } from './errors.js';
 import type { AuditResult, DesignUpdateType, ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
@@ -31,6 +34,8 @@ export interface BackendHooks {
   uploadImage(file: File): Promise<string>;
   /** Media Library adapter (the host's own in inline mode, a postMessage proxy in the frame). */
   media?: MediaAdapter;
+  /** Saved-sections adapter (the host's own in inline mode, a postMessage proxy in the frame). */
+  sections?: SectionsAdapter;
 }
 
 export interface Backend {
@@ -126,6 +131,27 @@ export function sanitizeTemplates(list: unknown): EditorTemplate[] {
   return out;
 }
 
+/** `patterns` arrive over postMessage: typed, capped fields and validated + sanitized rows (like saved sections). */
+export function sanitizePatterns(list: unknown): EditorPattern[] {
+  if (!Array.isArray(list)) return [];
+  const out: EditorPattern[] = [];
+  for (const p of list.slice(0, MAX_PATTERNS)) {
+    if (!isObj(p)) continue;
+    const id = text(p.id, 100);
+    const name = localized(p.name, 200);
+    const rows = sanitizeSectionRows(p.rows);
+    if (!id || !name || !rows) continue;
+    const pat: EditorPattern = { id, name, rows };
+    const description = localized(p.description, 500);
+    if (description) pat.description = description;
+    const category = text(p.category, 40);
+    if (category) pat.category = category;
+    if (Array.isArray(p.tags)) pat.tags = p.tags.slice(0, 30).filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 60));
+    out.push(pat);
+  }
+  return out;
+}
+
 export function createBackend(container: HTMLElement, options: MailcraftSerializableOptions, hooks: BackendHooks): Backend {
   let loading = false;
   if (options.design !== undefined) assertDesignInput(options.design);
@@ -149,8 +175,10 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     ...(statusBarOff(options.statusBar) ? { statusBar: false } : {}),
     ...(typeof options.maxImageBytes === 'number' ? { maxImageBytes: options.maxImageBytes } : {}),
     ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
+    ...(Array.isArray(options.patterns) ? { patterns: sanitizePatterns(options.patterns) } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
     ...(hooks.media ? { media: hooks.media } : {}),
+    ...(hooks.sections ? { sections: hooks.sections } : {}),
     onChange: (design) => { if (!loading) updated.call(design); },
     onLayoutChange: (layout) => hooks.emit('layout:changed', { layout }),
     onHistoryChange: (history) => hooks.emit('history:changed', { history }),

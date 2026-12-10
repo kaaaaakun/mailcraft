@@ -336,7 +336,7 @@ describe('popover keyboard', () => {
     expect(document.activeElement).toBe(q('.mc-ins-tab.on'));
     key(document.activeElement!, 'ArrowRight');
     expect(q('.mc-ins-tab.on').dataset.insTab).toBe('patterns');
-    expect(q('.mc-ins-empty').textContent).toContain('coming soon');
+    expect(q('.mc-ins-empty').textContent).toContain('No patterns');
     key(document.activeElement!, 'ArrowLeft');
     key(document.activeElement!, 'ArrowDown');
     expect(document.activeElement).toBe(input);

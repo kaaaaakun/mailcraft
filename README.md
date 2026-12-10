@@ -196,6 +196,8 @@ editor.getTheme().warnings;                         // contrast problems, never 
 - `secondary` defaults to `primary`; `normal` defaults to the built-in neutral preset.
 - Derived per color: `soft` (tint mixed into the panel), `line` (translucent), `hover`, `active`, `ink` (readable as text/icon on `soft`), `contrast` (white/black on top of it). Also `--mc-focus-ring` and `--mc-disabled-bg/-text`. They are CSS variables on the editor root (`--mc-accent-hover`, `--mc-secondary-soft`, ...) and are listed in `getTheme().vars`.
 - Dark mode keeps hue and chroma, re-maps lightness, and lifts `primary`/`secondary` until they reach 4.5:1 on the dark panel. In light mode your color is used as given; if it is hard to see on the panel (< 3:1) or the text on it cannot reach 4.5:1, `getTheme().warnings` says so.
+- Selection outlines and focus rings use `--mc-accent-outline` / `--mc-secondary-outline`: your color, darkened (light) or lifted (dark) only as far as needed to reach 3:1 on the panel, so a yellow or white primary still shows what is selected. A 1px halo in the panel color (`--mc-outline-halo`) sits inside the outline, so the ring stays visible on light and dark email content alike.
+- `getTheme().input` is the theme input as you gave it (a plain object). `setTheme(getTheme())` is a no-op, also after the resolved theme went through `JSON.stringify` / `structuredClone` / `postMessage`, so a saved `getTheme()` can be restored without derived colors turning into inputs.
 - **Precedence:** explicit keys (`background`, `panel`, `border`, `text`, `muted`, `accentContrast`, `accentSoft`) > brand-derived values > the light/dark preset.
 - **`accent` stays as an alias of `brand.primary`**: whichever you set in the later `setTheme` call wins. If one object contains both, `brand.primary` wins regardless of key order. Once a `brand` color is set, `accent` is adapted to the mode like `brand.primary`.
 - **`accent` without `brand` is backward compatible**: it is written verbatim to `--mc-accent` in both modes, as before, so any CSS color keeps working (`steelblue`, `oklch(60% 0.2 250)`, `var(--brand)`, `color-mix(...)`, `#rrggbbaa` with its alpha). For the formats below its `accentContrast` (AA) and hover/active/focus tokens are also computed (ignoring alpha). For other formats those derived tokens are skipped (the stylesheet's `color-mix()` fallbacks apply) and `getTheme().warnings` contains `accentNotDerived`. Values that are not a safe CSS color (containing `;`, `{`, `}`, `<`, `>`, a backslash or control characters, or rejected by `CSS.supports('color', v)` in the browser) are ignored and the previous value is kept; `deriveTheme` reports them as `invalidColor`. An unparseable `accent` is not used once `brand` colors are set (also `invalidColor`).
@@ -266,8 +268,10 @@ or small kana) and URLs / merge tags are never split.
 Content hidden in the HTML version (`display:none`, `opacity:0`, `max-height:0`, e.g. preheader padding or
 "mobile only" duplicates) and invisible filler characters (`&zwnj;`, `&#847;`, soft hyphens) are left out. List items
 keep their bullet / number (`<ol start>` / `type` are honored) even when they contain paragraphs, and table cells stay on
-one line. Conversion is linear in the input size (no backtracking-prone patterns; grapheme segmentation only for
-tokens that contain combining characters, emoji or flags), so large designs are safe to convert on a server.
+one line. Conversion is designed to stay roughly linear in the input size (patterns are anchored or evaluated per
+declaration, with perf tests for the known worst cases; grapheme segmentation only for tokens that contain combining
+characters, emoji or flags), and the sanitizer bounds the input first, so large designs are practical to convert on a
+server.
 
 ### Export options
 
@@ -371,11 +375,11 @@ export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: D
 }
 ```
 
-- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
+- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `media` (Media Library adapter), `sections` (saved sections adapter), `templates` / `patterns` (template gallery, inserter patterns), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
 - **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `openTemplateGallery` (with the `templates` prop), `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
 - **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
 - **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
-- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), the ids of `templates`, and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: every edit since that `onChange` is lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`), and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (also on unmount, then up to 2 s after it). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
+- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), the ids of `templates` / `patterns` (both are read at creation: to apply new content under the same id, change the id or remount, e.g. with a React `key`), adding / removing the `media` / `sections` adapter or one of its optional methods (a new adapter object per render does **not** recreate: calls always go to the latest one), and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: every edit since that `onChange` is lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`), and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (also on unmount, then up to 2 s after it). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
 - **StrictMode / SSR / Next.js:** each mount creates and its cleanup destroys its own instance (StrictMode's double mount leaves one editor). Nothing touches `window` at import or during render; on the server the component renders its empty container (`npm run check:react-ssr` checks the built ESM + CJS in plain Node). The built files start with `'use client'` for the App Router.
 - **Example:** `examples/react` (Vite + React, `npm run build:examples`). Migration table from `react-email-editor`: [docs/EMBEDDING.md §5](docs/EMBEDDING.md#5-unlayer-からの移行).
 
@@ -575,11 +579,72 @@ createEditor(el, { media });   // or createMemoryMediaAdapter() for a quick test
 ```
 
 - Throw `new MediaError(code)` (`unsupported_type`, `too_large`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) to get a translated message; server messages are never shown.
-- Everything an adapter returns is treated as untrusted: URLs must pass the same check as `image.src` (https/http or PNG/JPEG/GIF/WebP data URLs; anything else drops the item), names are rendered with `textContent` and stripped of control / bidi characters, and lengths and counts are capped. Files are checked (type, `maxImageBytes`) before `upload` runs.
+- Uploads: at most 4 `upload` calls run at once (more files wait their turn). Closing the dialog does not cancel them: they continue in the background, show up again when the library is reopened, and a notice tells when they finish ("… was added to the media library") or fail. Cancel with the × on an upload; destroying the editor aborts them.
+- Everything an adapter returns is treated as untrusted: URLs must pass the same check as `image.src` (https/http or PNG/JPEG/GIF/WebP data URLs; anything else drops the item) and may not contain merge tags (`{{…}}`: an asset is a fixed file, not a per-recipient URL); thumbnails load with `referrerpolicy="no-referrer"`; names are rendered with `textContent` and stripped of control / bidi characters, and lengths and counts are capped. Files are checked (type, `maxImageBytes`) before `upload` runs.
 - The demo uses an IndexedDB adapter (`demo/media-idb.ts`, `?media=0` turns it off). An S3 / R2 presigned-URL adapter (docs only, no credentials): [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js).
 - With the embed SDK the adapter always lives in the host page; with `isolation: 'iframe'` the editor frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.5).
 
 ![Media Library](docs/images/media/01-desktop-selected.png)
+
+## Saved sections
+
+Pass a `sections` adapter and users can keep their own building blocks, WordPress "patterns" style: select a row, choose **Save as section…** in its properties, give it a name (and optionally a category) and tick any other rows to include. Saved sections show up under **My sections** in the inserter's Patterns tab (and in its search), in the Rows palette (click to insert after the selection, rename, delete with a confirmation) and in the slash menu (`/footer`). Inserting makes fresh copies with new ids, as **one** undo step ("Insert section: Footer"); later edits never change the saved section. Thumbnails are the section's exported HTML in `sandbox=""` iframes (inert, built near the viewport, at most 24 live). Without `sections` the feature is hidden.
+
+```ts
+import { createEditor, createMemorySectionsAdapter, SectionError, type SectionsAdapter } from 'mailcraft';
+
+const sections: SectionsAdapter = {
+  list: ({ query, signal }) => api.listSections({ query }, signal),   // -> { items: SavedSection[] } ({ id, name, category?, rows })
+  save: ({ name, category, rows }) => api.createSection({ name, category, rows }), // -> SavedSection
+  rename: (id, { name, category }) => api.renameSection(id, { name, category }),   // optional
+  delete: (id) => api.deleteSection(id),                                            // optional
+};
+createEditor(el, { sections });   // or createMemorySectionsAdapter({ initial, onChange }) for a quick test
+```
+
+- Throw `new SectionError(code)` (`too_large`, `invalid`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) for a translated message; server messages are never shown.
+- Everything crossing the adapter is untrusted: rows are validated like a loaded design and their text / HTML blocks sanitized, names and categories are plain text (control / bidi characters removed, rendered with `textContent`), and sizes are capped (`SECTION_LIMITS`: 200 sections, 20 rows / 2 MB per section, name 120 and category 60 characters).
+- `rename` keeps the section's id (an answer with another id is ignored). Thumbnails are rebuilt when the section's rows or the email's body settings change (at most 64 kept).
+- Custom blocks (`vendor/name`) inside a saved section are currently dropped when the section is validated, like in a loaded design; with the custom block API (#62) they will be kept as data.
+- The list is fetched again each time **My sections** is shown (Rows tab, inserter), so a different adapter (e.g. another workspace) shows its own data.
+- React: pass the adapter with the `sections` prop of `<MailcraftEditor>` / `useMailcraft`; a new adapter object per render does not recreate the editor.
+- The demo keeps sections in `localStorage` (`demo/sections-local.ts`, `?sections=0` turns it off). With the embed SDK the adapter lives in the host page; with `isolation: 'iframe'` the frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.6).
+
+![Save as section](docs/images/sections/01-save-dialog.png)
+![My sections in the inserter](docs/images/sections/02-inserter-my-sections.png)
+
+## Patterns
+
+Patterns are ready-made groups of rows (a hero, three features, a footer with social links and unsubscribe…) that users insert from the inserter's **Patterns** tab or the slash menu (`/hero`). Pass them per editor with the `patterns` option; there is no global registry. `mailcraft/templates` ships 8 starter patterns in English and Japanese:
+
+```ts
+import { createEditor, type EditorPattern } from 'mailcraft';
+import { starterPatterns } from 'mailcraft/templates';
+
+const mine: EditorPattern = { id: 'promo-strip', name: { en: 'Promo strip', ja: 'セール帯' }, category: 'promotion', tags: ['sale'], rows: [/* Row[] */] };
+createEditor(el, { patterns: [...starterPatterns, mine] });
+```
+
+| id | Category | Content |
+| --- | --- | --- |
+| `hero` | header | Eyebrow, h1, lead and a button |
+| `features-3` | content | Heading and three numbered features (stacks on mobile) |
+| `testimonial` | content | Quote with name and role, link to more stories |
+| `cta-band` | promotion | Colored band with heading, text and a button |
+| `product-grid` | commerce | Two products with price and button |
+| `section-break` | layout | Spacer / divider / spacer combo |
+| `order-summary` | commerce | Items, totals and a "view order" button (merge tags) |
+| `footer-social` | footer | Social links, address, unsubscribe / preferences |
+
+- A pattern has `id`, `name` and optional `description` (plain string or `{ en, ja, … }`), `category` (`header` `content` `promotion` `commerce` `layout` `footer` get translated labels), `tags` (search words), and either `rows` or `create({ locale }) => Row[]`.
+- Inserting gives fresh ids and is one undo step ("Insert pattern: Hero"). Rows are validated and their text / HTML sanitized like saved sections; names are rendered as text. At most 200 patterns; entries without rows are left out.
+- Every starter pattern sets its own light and dark backgrounds, uses 14px+ text and proper heading levels, and passes the pre-send audit and WCAG contrast checks in both modes (`tests/patterns.test.ts`); their exported HTML is pinned by golden files.
+- With saved sections, the Patterns tab shows both groups (**Patterns**, **My sections**). Without either it says there are no patterns yet.
+- Embed SDK: pass `patterns` like `templates`; each one is turned into plain data (`create()` called once with `locale`) before it crosses to the editor and checked again there. React: `patterns` prop (a change of the ids recreates the editor).
+- The demo passes `starterPatterns` (`?patterns=0` turns them off).
+
+![Patterns in the inserter](docs/images/patterns/01-inserter-patterns.png)
+![Slash menu: /cta](docs/images/patterns/03-slash-cta.png)
 
 ## Security notes
 
