@@ -246,7 +246,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const picker = createImagePicker(ctx, { library: media, announce: notice.announce, showNotice: notice.showNotice }, () => options.onSelectImage);
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
-  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, { ...o, blocks: ctx.blocks.registry }), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples() });
+  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, { ...o, blocks: ctx.blocks.registry }), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples(), mergeTagSyntax: () => mergeSyntax });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   let revisionsUi: RevisionsUi | null = null;
@@ -339,7 +339,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       id: i.id, label: i.label, keywords: i.keywords, hint: i.hint,
       insert: () => { actions.insertRowsAt(rows(), actions.clickAt(), { focus: true, name: i.label, label: i.insertLabel ?? t('histInsertSection', { name: i.label }) }); },
     }] : [])) : undefined,
-    copyHtml: async () => { try { await navigator.clipboard.writeText(renderHtml(store.design)); return true; } catch { return false; } },
+    copyHtml: async () => { try { await navigator.clipboard.writeText(renderHtml(store.design, { blocks: ctx.blocks.registry, mergeTagSyntax: mergeSyntax })); return true; } catch { return false; } },
     announce: notice.announce,
     sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
   });
@@ -354,7 +354,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const api: EditorInstance = {
     getDesign: () => structuredClone(store.design),
     loadDesign: (d) => { store.replace(normalizeDesign(d)); autosave.markSaved(); rvUi.onLoaded(); },
-    exportHtml: (opts) => renderHtml(store.design, { ...opts, blocks: ctx.blocks.registry }),
+    exportHtml: (opts) => renderHtml(store.design, { mergeTagSyntax: mergeSyntax, ...opts, blocks: ctx.blocks.registry }),
     undo: () => store.undo(),
     redo: () => store.redo(),
     getHistory: () => history.history(),

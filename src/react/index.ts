@@ -313,7 +313,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       getDesign: () => via((i) => i.saveDesign()),
       loadDesign: (d) => via((i) => i.loadDesign(d)),
       // custom blocks render with the registry of the editor (inline mode; in iframe mode the host page has none)
-      renderHtml: (o) => via((i) => i.saveDesign()).then((d) => renderHtml(d, { ...(usedBlocks.current ? { blocks: usedBlocks.current } : {}), ...o })),
+      renderHtml: (o) => via((i) => i.saveDesign()).then((d) => renderHtml(d, { ...(usedBlocks.current ? { blocks: usedBlocks.current } : {}), mergeTagSyntax: opts.current.mergeTagSyntax, ...o })),
       audit: (o) => via((i) => i.audit(o)),
       undo: () => via((i) => i.undo()),
       redo: () => via((i) => i.redo()),

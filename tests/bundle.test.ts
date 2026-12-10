@@ -68,7 +68,9 @@ describe('bundle size: starter templates tree-shake', () => {
   //
   // Re-measured on the merged tree (main 88352ba with #74 + #62, plus #82): 38,047 B minified / 14,421 B gzip = main's
   // 14,291 B + #82's ImageBlock.assetId reader and the control / bidi check (+130 B gzip).
-  const RENDER_ONLY_GZIP_BASELINE = 14_421;
+  // #94 / #96 (PR #95): merge tags atomic in wrap.ts (presets, `{{{x}}}`, `{{{{raw}}}}`, custom delimiters via
+  // `mergeTagSyntax`, found with indexOf), no unbounded regex loops: main bd9605e 38,047 B / 14,421 B gzip -> 39,061 B / 14,781 B (+360 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 14_781;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
