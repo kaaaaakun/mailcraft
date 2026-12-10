@@ -54,7 +54,8 @@ export function createSendTestHost(o: SendTestOptions) {
         let run = inFlight.get(key);
         if (!run) {
           // the same cooldown as the dialog's, here too: a compromised frame cannot loop sends
-          if (Date.now() < cooldownUntil) throw new SendTestError('rate_limited');
+          // one email at a time: another key in flight, or within the cooldown, is refused (parallel requests included)
+          if (inFlight.size || Date.now() < cooldownUntil) throw new SendTestError('rate_limited');
           run = (async () => { await o.send(req); })();
           inFlight.set(key, run);
           try {

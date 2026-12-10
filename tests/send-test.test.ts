@@ -247,6 +247,8 @@ describe('send test over postMessage', () => {
     const req = { to: ['a@example.com'], subject: 'S', html: '<p>x</p>', text: 'x', sampleData: false, idempotencyKey: 'abcdefgh1' };
     const a = host.handle('sendTest:send', structuredClone(req));
     const b = host.handle('sendTest:send', structuredClone(req));
+    // a different email while one is in flight is refused (parallel requests cannot slip past the cooldown)
+    expect(await host.handle('sendTest:send', { ...req, idempotencyKey: 'abcdefgh3' })).toEqual({ error: 'rate_limited' });
     await tick();
     release();
     expect(await a).toEqual({ ok: true });
