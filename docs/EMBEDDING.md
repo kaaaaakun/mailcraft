@@ -236,6 +236,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `layout:changed` | `{ layout }` | ペイン配置(wide / compact / stacked)の切替時 |
 | `history:changed` | `{ history }` | undo 履歴の変化時(新しい手順・undo・redo・移動・読み込み)。`history` は `getHistory()` と同じ形。連続入力でまとめられた変更では発火しない |
 | `save:status` | `{ status, savedAt }` | 自動保存の状態の変化(`autosave` 指定時)。`status` は `idle` / `pending` / `saving` / `saved` / `error` |
+| `test:sent` | `{ to, subject, sampleData, idempotencyKey }` | テストメールを 1 通送ったとき(`sendTest.send` の完了後)。ホストが捨てた重複要求では発火しない |
 | `error` | `{ message }` | 起動失敗・不正メッセージの破棄など、呼び出し元に返せないエラー |
 
 `design:updated` の `type`(Unlayer と同じ名前)。デバウンス中に複数の変更があった場合は、上の行ほど優先して 1 つを報告します。
@@ -438,6 +439,24 @@ sequenceDiagram
 | 許可リスト | Frame → Host: `autosave:save` `autosave:recover` `autosave:discard` `revisions:list` `revisions:load` `revisions:save` `revisions:delete` `revisions:abort`。関数が無ければエラー応答。Frame → Host のイベントに `save:status`(ホストで既知の状態だけ通す) |
 | 上限 | 一覧 200 件、デザイン JSON 5 MB、ラベル 120 文字、作成者 80 文字、`id` 200 文字、`opId` は `[A-Za-z0-9_-]{1,64}` |
 | 戻り値・保存内容 | ホスト側 **とフレーム側の両方** で検証・無害化。エラーは **コードだけ** |
+
+### 3.8 テスト送信(`sendTest`)
+
+`sendTest`(README「Send test」)を渡すと、ツールバーに「テスト送信」が出ます。`send` / `defaultRecipients` / `rememberRecipients` / `subject` はいつもホストのページで動きます。`isolation: 'iframe'` のときは、エディタのフレームが postMessage で呼びます。
+
+```
+frame (エディタ)                       host page (SendTestOptions)
+defaultRecipients() / subject() ── sendTest:defaults ──▶ { to, subject }(無害化・上限付き)
+send(req)                       ── sendTest:send ──▶ checkSendTestRequest ─▶ send ─▶ rememberRecipients
+        ◀── { ok } | { error: code }(エラーはコードだけ)
+```
+
+| 項目 | 約束 |
+| --- | --- |
+| 許可リスト | Frame → Host: `sendTest:defaults` `sendTest:send`。`sendTest` が無ければエラー応答 |
+| 能力 | `init` で `{ allowedRecipients, maxRecipients }` だけを通知(ヒント表示と早めのチェック用) |
+| ホストでの再チェック | 宛先の形式・許可ドメイン・件数(既定 5、最大 20)・件名 250 文字・HTML 5 MB。フレームが乗っ取られても、許可された宛先にしか送れない |
+| 重複 | `idempotencyKey` は同じ試行の再送で同じ値(ダイアログを閉じて開き直しても、送れるまで同じ)。ホスト側でも、送信中の同じキーは 1 回にまとめ、送信済みのキーは送らずに成功を返す。別のメールは 10 秒あけないと送れない(`rate_limited`) |
 
 ## 4. postMessage プロトコル(iframe モード)
 

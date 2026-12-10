@@ -1,5 +1,6 @@
 import { createDesign } from '../core/defaults.js';
 import { renderHtml } from '../core/render.js';
+import type { RenderOptions } from '../core/render/shared.js';
 import { EditorStore } from '../core/store.js';
 import { normalizeDesign } from '../core/validate.js';
 import type { Design } from '../core/types.js';
@@ -27,7 +28,7 @@ import { createToolbar } from './toolbar.js';
 import { createHistory, inferLabel, type EditorHistory } from './history.js';
 import { createPreview } from './preview.js';
 import { createChecks, type EditorAuditOptions } from './checks.js';
-import { renderPlainText } from '../core/render/plaintext.js';
+import { renderPlainText, type PlainTextOptions } from '../core/render/plaintext.js';
 import type { AuditIssue, AuditOptions } from '../core/audit.js';
 import { createChrome } from './chrome.js';
 import { createDnd } from './dnd.js';
@@ -54,6 +55,8 @@ import type { BlockRegistry } from '../core/blocks/custom-types.js';
 const isRegistry = (b: unknown): b is BlockRegistry => typeof b === 'object' && b !== null && (b as { __mcRegistry?: unknown }).__mcRegistry === true;
 const toRegistry = (b: unknown): BlockRegistry | undefined => (Array.isArray(b) ? defineBlocks(b as CustomBlockDefinition[]) : isRegistry(b) ? b : undefined);
 import { createMergeTags } from './merge-tags.js';
+import { createSendTestUi } from './send-test-ui.js';
+import type { SendTestOptions } from './send-test.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import { createGallery, type EditorTemplatesOption } from './gallery.js';
 import './styles/index.css';
@@ -97,6 +100,12 @@ export interface EditorOptions {
   autosave?: AutosaveOptions;
   /** Saved versions ("Versions…" in the History popover, `openRevisions()`): list, preview, restore, save, delete. See `RevisionsAdapter`. */
   revisions?: RevisionsAdapter;
+  /**
+   * "Send test" (toolbar button + `openSendTest()`): the editor collects recipients and a subject, renders the email (merge
+   * tags replaced by their samples unless turned off) and calls `sendTest.send({ to, subject, html, text, ... })`; the host
+   * sends it. Recipients are kept only in memory; see `SendTestOptions` for defaults, remembering and allowed domains.
+   */
+  sendTest?: SendTestOptions;
   /**
    * Patterns: ready-made groups of rows for the inserter's Patterns tab and the slash menu, e.g. `starterPatterns` from
    * `mailcraft/templates`. Per editor (no global registry); inserting gives fresh copies as one undo step. See `EditorPattern`.
@@ -199,6 +208,8 @@ export interface EditorInstance {
   saveNow(): Promise<void>;
   /** The autosave status (`idle` without `autosave`). */
   getSaveState(): SaveState;
+  /** Open the "Send test" dialog (no-op without the `sendTest` option). */
+  openSendTest(): void;
   destroy(): void;
 }
 
@@ -247,6 +258,9 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const layout = createLayoutController(ctx, { onResize: () => { chrome.schedulePlace(); sheet.refresh(); }, onSheet: (on) => sheet.setActive(on) });
   const mergeTags = createMergeTags(ctx, { getEditable: (id) => text.getEditable(id), announce: (m) => notice.announce(m) });
   let mergeSyntax = options.mergeTagSyntax;
+  /** The options every export path uses (exportHtml, copyHtml, the test email), so they cannot drift apart. */
+  const exportOptions = (o: RenderOptions = {}): RenderOptions => ({ mergeTagSyntax: mergeSyntax, ...o, blocks: ctx.blocks.registry });
+  const plainTextOptions = (o: PlainTextOptions = {}): PlainTextOptions => ({ ...o, blocks: ctx.blocks.registry });
   const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory(), mergeTags, onLiveEditable: (el, b) => slash.attach(el, b) });
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
@@ -255,14 +269,19 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, editImage: (id, src, name) => imageEditor.open(id, src, name), canEditImage: (src) => imageEditor.enabled() && imageEditor.canEdit(src) });
   const picker = createImagePicker(ctx, { library: media, announce: notice.announce, showNotice: notice.showNotice }, () => options.onSelectImage);
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
-  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, { ...o, blocks: ctx.blocks.registry }), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples(), mergeTagSyntax: () => mergeSyntax });
+  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, plainTextOptions(o)), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples(), mergeTagSyntax: () => mergeSyntax });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   let revisionsUi: RevisionsUi | null = null;
   const autosave = createAutosave(store, options.autosave, (s) => { revisionsUi?.setState(s); try { options.autosave?.onStatus?.(s); } catch { /* host callback */ } });
   const history = createHistory(ctx, { announce: notice.announce, openVersions: options.revisions ? () => revisionsUi?.open() : undefined });
   const help = createShortcutsHelp(ctx);
-  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history, openHelp: () => help.open(), openPalette: () => palette.open() });
+  const sendTest = createSendTestUi(ctx, {
+    announce: (m) => notice.announce(m), sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
+    samples: () => mergeTags.samples(), audit: () => (checks.enabled ? checks.audit() : null),
+    render: () => ({ html: renderHtml(store.design, exportOptions()), text: renderPlainText(store.design, plainTextOptions()) }),
+  });
+  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history, openHelp: () => help.open(), openPalette: () => palette.open(), openSendTest: sendTest.available() ? () => { void sendTest.open(); } : undefined });
   const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
   const chrome = createChrome(ctx, { actions, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
@@ -349,7 +368,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       id: i.id, label: i.label, keywords: i.keywords, hint: i.hint,
       insert: () => { actions.insertRowsAt(rows(), actions.clickAt(), { focus: true, name: i.label, label: i.insertLabel ?? t('histInsertSection', { name: i.label }) }); },
     }] : [])) : undefined,
-    copyHtml: async () => { try { await navigator.clipboard.writeText(renderHtml(store.design, { blocks: ctx.blocks.registry, mergeTagSyntax: mergeSyntax })); return true; } catch { return false; } },
+    copyHtml: async () => { try { await navigator.clipboard.writeText(renderHtml(store.design, exportOptions())); return true; } catch { return false; } },
     announce: notice.announce,
     sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
   });
@@ -364,7 +383,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const api: EditorInstance = {
     getDesign: () => structuredClone(store.design),
     loadDesign: (d) => { store.replace(normalizeDesign(d)); autosave.markSaved(); rvUi.onLoaded(); },
-    exportHtml: (opts) => renderHtml(store.design, { mergeTagSyntax: mergeSyntax, ...opts, blocks: ctx.blocks.registry }),
+    exportHtml: (opts) => renderHtml(store.design, exportOptions(opts)),
     undo: () => store.undo(),
     redo: () => store.redo(),
     getHistory: () => history.history(),
@@ -412,10 +431,11 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       }
     },
     openTemplateGallery: () => { if (gallery.available) gallery.open(); },
+    openSendTest: () => { void sendTest.open(); },
     openRevisions: () => rvUi.open(),
     saveNow: () => autosave.saveNow(),
     getSaveState: () => { const id = autosave.pendingId(); return id ? { ...autosave.state(), id } : autosave.state(); },
-    destroy: () => { autosave.destroy(); rvUi.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); picker.destroy(); imageEditor.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { autosave.destroy(); rvUi.destroy(); sendTest.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); picker.destroy(); imageEditor.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
 }

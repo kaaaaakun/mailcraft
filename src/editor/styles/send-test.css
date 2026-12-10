@@ -1,0 +1,15 @@
+/* "Send test" dialog (send-test-ui.ts). The shell (.mc-sec-layer / .mc-sec-dialog, bottom sheet) comes from sections.css. */
+.mc-st-to{resize:vertical;min-height:52px;font-family:inherit}
+.mc-st-hint{margin:2px 0 0;font-size:12px;color:var(--mc-muted)}
+.mc-st-check{display:flex;align-items:flex-start;gap:8px;margin-top:10px;cursor:pointer}
+.mc-st-check input{margin:2px 0 0;accent-color:var(--mc-accent)}
+.mc-st-check input:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:2px}
+.mc-st-checks{margin-top:12px;padding:8px 10px;border-radius:8px;border:1px solid var(--mc-border);background:var(--mc-hover)}
+.mc-st-checks[data-level="error"]{border-color:color-mix(in srgb,var(--mc-danger-ink) 45%,var(--mc-border))}
+.mc-st-checks-msg{margin:0;font-weight:600}
+.mc-st-checks[data-level="error"] .mc-st-checks-msg{color:var(--mc-danger-ink)}
+.mc-st-checks .mc-st-check{margin-top:6px}
+.mc-st-status{margin:4px 0 0;color:var(--mc-accent-ink);font-weight:600}
+.mc-st-status:empty{display:none}
+.mc-sec-sheet .mc-st-check{min-height:44px;align-items:center}
+.mc-sec-sheet .mc-st-check input{margin:0;width:20px;height:20px}

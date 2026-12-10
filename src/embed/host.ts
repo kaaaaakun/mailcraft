@@ -17,6 +17,8 @@ import { createSelectHost } from './select-proxy.js';
 import type { SelectImageHook } from '../editor/select-image.js';
 import type { AutosaveOptions, RevisionsAdapter } from '../editor/revisions.js';
 import { autosaveCaps, createRevisionsHost, revisionsCaps } from './revisions-proxy.js';
+import type { SendTestOptions } from '../editor/send-test.js';
+import { createSendTestHost, sendTestCaps } from './send-test-proxy.js';
 
 export interface Transport {
   request(method: string, params?: Record<string, unknown>): Promise<unknown>;
@@ -42,6 +44,8 @@ export interface IframeHooks {
   autosave?: AutosaveOptions;
   /** The host's saved-versions adapter: the frame reaches it through `revisions:*` requests (revisions-proxy.ts). */
   revisions?: RevisionsAdapter;
+  /** The host's "Send test" hooks: the frame reaches them through `sendTest:*` requests (send-test-proxy.ts). */
+  sendTest?: SendTestOptions;
 }
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -122,6 +126,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
   const sectionsHost = hooks.sections ? createSectionsHost(hooks.sections) : null;
   const selectHost = hooks.onSelectImage ? createSelectHost(hooks.onSelectImage, () => iframe) : null;
   const revisionsHost = hooks.autosave || hooks.revisions ? createRevisionsHost(hooks.autosave, hooks.revisions) : null;
+  const sendTestHost = hooks.sendTest && typeof hooks.sendTest.send === 'function' ? createSendTestHost(hooks.sendTest) : null;
   const peer: Peer = new Peer({
     channel,
     target: () => iframe.contentWindow,
@@ -154,6 +159,10 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
         if (!revisionsHost) throw new Error('no autosave / revisions hooks');
         return revisionsHost.handle(method, params);
       }
+      if (method.startsWith('sendTest:')) {
+        if (!sendTestHost) throw new Error('no sendTest hooks');
+        return sendTestHost.handle(method, params);
+      }
       throw new Error(`unknown method ${method}`);
     },
     onInvalid: (reason) => {
@@ -165,7 +174,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   readyTimer = setTimeout(() => abort(new TimeoutError('ready', readyTimeoutMs)), readyTimeoutMs);
   const ready = Promise.race([
-    hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media), sections: sectionsCaps(hooks.sections), autosave: autosaveCaps(hooks.autosave), revisions: revisionsCaps(hooks.revisions), selectImage: !!hooks.onSelectImage }, timeoutMs)),
+    hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media), sections: sectionsCaps(hooks.sections), autosave: autosaveCaps(hooks.autosave), revisions: revisionsCaps(hooks.revisions), selectImage: !!hooks.onSelectImage, sendTest: sendTestCaps(hooks.sendTest) }, timeoutMs)),
     aborted,
   ]).finally(() => clearTimeout(readyTimer));
   // A failed start leaves nothing listening: stop handling messages (the iframe stays until destroy()).
