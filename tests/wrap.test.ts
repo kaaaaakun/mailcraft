@@ -138,3 +138,28 @@ describe('merge tags are never split', () => {
     }
   });
 });
+
+// #96: `{30,}` in the run regex overflowed V8's regex stack on a run of ~6M characters (RangeError from renderHtml)
+describe('huge input: no stack overflow, linear time (#96)', () => {
+  const N = 8_000_000;
+  const cases: [string, (n: number) => string][] = [
+    ['one unbroken run', (n) => `<p>${'a'.repeat(n)}</p>`],
+    ['a run of merge tags', (n) => `<p>${'{{x}}'.repeat(n / 5)}</p>`],
+    ['an unclosed merge tag', (n) => `<p>{{${'a'.repeat(n)}</p>`],
+    ['one huge tag', (n) => `<p><a title="${'t'.repeat(n)}">x</a>${'a'.repeat(40)}</p>`],
+    ['a tag that never closes', (n) => `<p>${'a'.repeat(40)}<a ${'b'.repeat(n)}`],
+  ];
+  for (const [name, make] of cases) {
+    it(`${name}: 8M characters`, () => {
+      const time = (n: number) => { const s = make(n); const t0 = performance.now(); const out = breakLongRuns(s); return { ms: performance.now() - t0, out }; };
+      const small = time(N / 16);
+      const big = time(N);
+      expect(big.out.length).toBeGreaterThanOrEqual(N);
+      expect(big.ms, `${big.ms.toFixed(0)} ms (1/16: ${small.ms.toFixed(0)} ms)`).toBeLessThan(Math.max(1500, small.ms * 16 * 4));
+    }, 30_000);
+  }
+  it('renderHtml does not throw on an 8M-character word', () => {
+    const d = { rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: `<p>${'w'.repeat(N)}</p>` }] }] }] } as never;
+    expect(() => renderHtml(d)).not.toThrow();
+  }, 60_000);
+});

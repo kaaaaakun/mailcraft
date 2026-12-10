@@ -20,12 +20,32 @@
  */
 export const LONG_RUN = 30;
 
-const RUN_RE = new RegExp(`[^\\s\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\uFF00-\\uFFEF]{${LONG_RUN},}`, 'g');
-const TAG_RE = /\{\{[^{}]*\}\}|\{%[^{}]*%\}|\*\|[^|]*\|\*|%%[^%\s]*%%/g;
+// `+`, not `{30,}`: V8 keeps a backtrack entry per character for a `{n,}` loop and overflows the stack on a run of a few
+// million characters (#96); the length is checked in the callback instead
+const WORD_RE = /[^\s\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+/g;
+// bounded: a merge tag is short, and a bounded loop needs no per-character stack whatever the input
+const TAG_RE = /\{\{[^{}]{0,500}\}\}|\{%[^{}]{0,500}%\}|\*\|[^|]{0,500}\|\*|%%[^%\s]{0,500}%%/g;
 const SPAN = (s: string) => (s ? `<span style="word-break:break-all;">${s}</span>` : '');
 const NBSP_RE = /(&nbsp;|&#160;|&#x0*a0;)/i;
-// one tag from a "<" (sticky): it cannot run past the next "<" outside quotes, so a failed attempt costs only its own length
-const TAG_AT = /<([a-zA-Z/!?][^\s/>"'<]*)(?:[^"'<>]|"[^"]*"|'[^']*')*>/y;
+
+/**
+ * End (exclusive) of the tag that starts at `lt`, honoring quoted attribute values, or -1 when it does not close before
+ * the next "<" outside quotes (then it is not a tag the sanitizer wrote). A plain loop: no regex stack on huge tags (#96),
+ * and a failed attempt costs only its own length.
+ */
+function tagEnd(html: string, lt: number): number {
+  for (let j = lt + 1; j < html.length; j++) {
+    const c = html.charCodeAt(j);
+    if (c === 62) return j + 1; // >
+    if (c === 60) return -1; // <
+    if (c === 34 || c === 39) { // " '
+      const q = html.indexOf(c === 34 ? '"' : "'", j + 1);
+      if (q < 0) return -1;
+      j = q;
+    }
+  }
+  return -1;
+}
 
 function wrapRun(run: string): string {
   let out = '';
@@ -37,7 +57,10 @@ function wrapRun(run: string): string {
   return out + SPAN(run.slice(last));
 }
 
-const wrapPlain = (text: string) => text.split(NBSP_RE).map((p, i) => (i % 2 ? p : p.replace(RUN_RE, wrapRun))).join('');
+const wrapWord = (w: string) => (w.length >= LONG_RUN ? wrapRun(w) : w);
+const wrapPlain = (text: string) => text.split(NBSP_RE).map((p, i) => (i % 2 ? p : p.replace(WORD_RE, wrapWord))).join('');
+/** Any run of at least LONG_RUN characters (the fast path: most emails have none). */
+const hasLongRun = (s: string) => { for (const m of s.matchAll(WORD_RE)) if (m[0].length >= LONG_RUN) return true; return false; };
 
 /**
  * Merge tags are atomic: a span must never land inside one, or the ESP (and the preview's samples) no longer find it.
@@ -59,8 +82,7 @@ function wrapText(text: string): string {
 
 /** `html` with every long unbroken run of text wrapped so it can break (see above). Fast path: returned as is when no run. */
 export function breakLongRuns(html: string): string {
-  RUN_RE.lastIndex = 0;
-  if (!RUN_RE.test(html)) return html;
+  if (!hasLongRun(html)) return html;
   let out = '';
   let text = ''; // pending text segment
   let lower = ''; // lower-cased copy, made once on the first raw-text element
@@ -72,14 +94,11 @@ export function breakLongRuns(html: string): string {
       end = html.indexOf('-->', lt + 4);
       if (end >= 0) end += 3;
     } else {
-      TAG_AT.lastIndex = lt;
-      const m = TAG_AT.exec(html);
-      if (!m) {
-        // a literal "<" in text (sanitized output escapes it); otherwise a tag that never closes
-        if (!/[a-zA-Z/!?]/.test(html[lt + 1] ?? '')) { text += '<'; i = lt + 1; continue; }
-      } else {
-        end = TAG_AT.lastIndex;
-        const raw = m[1].toLowerCase();
+      // a literal "<" in text (sanitized output escapes it)
+      if (!/[a-zA-Z/!?]/.test(html[lt + 1] ?? '')) { text += '<'; i = lt + 1; continue; }
+      end = tagEnd(html, lt);
+      if (end > 0) {
+        const raw = (/^<([a-zA-Z]+)/.exec(html.slice(lt, lt + 12))?.[1] ?? '').toLowerCase();
         if (/^(style|script|title|textarea)$/.test(raw)) {
           // its content is not text: skip to the closing tag (one search; none = cannot close)
           const close = (lower ||= html.toLowerCase()).indexOf(`</${raw}`, end);
