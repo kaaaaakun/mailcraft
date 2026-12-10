@@ -84,7 +84,7 @@ export function buildTree(d: Design): TreeNode[] {
 }
 
 type DropPos = 'before' | 'after' | 'inside';
-type TreeDrag = { kind: ItemKind; id: string };
+interface TreeDrag { kind: ItemKind; id: string }
 
 /**
  * List view (outline) of the email: a WAI-ARIA tree of rows -> columns -> blocks, shown in the left sidebar's "List view" tab.
@@ -438,7 +438,7 @@ export function createListView(ctx: EditorCtx, deps: {
   let pending = 0;
   function requestRender() {
     if (pending) return;
-    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16) as unknown as number;
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16);
     pending = raf(() => { pending = 0; render(); });
   }
   function cancelPending() {

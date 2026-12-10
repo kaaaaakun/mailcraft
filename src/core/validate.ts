@@ -38,7 +38,7 @@ export function normalizeBlock(raw: unknown, c: Ctx = newCtx(), path = 'block'):
     // so a design never loses blocks of a plugin that is not loaded here
     // a plain JSON copy (other top-level keys included, e.g. a newer plugin's), then the validated core fields
     let o: Record<string, unknown> = {};
-    try { o = JSON.parse(JSON.stringify(raw)); } catch { /* cycles / BigInt: nothing kept but the core fields */ }
+    try { o = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>; } catch { /* cycles / BigInt: nothing kept but the core fields */ }
     const { v, attrs, ...rest } = o;
     return { ...rest, id: fId(c, raw, path, 'blk'), type: type as CustomBlock['type'], padding: fPadding(c, raw.padding, `${path}.padding`, pad(10, 20, 10, 20)), ...(Number.isInteger(v) && (v as number) > 0 ? { v: v as number } : {}), attrs: (isObj(attrs) ? attrs : {}) as CustomBlock['attrs'] };
   }

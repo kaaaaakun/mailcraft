@@ -150,9 +150,9 @@ export function inserterItems(t: EditorCtx['t'], custom?: Pick<EditorBlocks, 'ty
   }));
   // this editor's custom blocks (EditorOptions.blocks), after the built-ins: title in every language, keywords, type id
   for (const type of custom?.types() ?? []) {
-    if (!custom!.isCustom(type)) continue;
-    blocks.push({ id: `block:${type}`, group: 'blocks', label: custom!.name(type), blockType: type, hint: custom!.description(type) || undefined,
-      keywords: [type, type.split('/')[1], ...custom!.names(type), ...custom!.keywords(type)] });
+    if (!custom?.isCustom(type)) continue;
+    blocks.push({ id: `block:${type}`, group: 'blocks', label: custom.name(type), blockType: type, hint: custom.description(type) || undefined,
+      keywords: [type, type.split('/')[1], ...custom.names(type), ...custom.keywords(type)] });
   }
   const rows: InserterItem[] = LAYOUTS.map(({ ratios }) => {
     const n = ratios.length;
@@ -221,7 +221,7 @@ export function createInserter(ctx: EditorCtx, deps: {
   onOpen?(): void;
 }) {
   // (unit tests build a partial ctx: the built-in block types then)
-  const blocks = ctx.blocks ?? createEditorBlocks(undefined, () => ctx.i18n);
+  const blocks = (ctx.blocks as EditorBlocks | undefined) ?? createEditorBlocks(undefined, () => ctx.i18n); // hand-built test contexts have none
   const { t } = ctx;
   const { root, canvasWrap } = ctx.dom;
   const uid = `mc-ins-${++seq}`;

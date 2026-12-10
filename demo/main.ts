@@ -181,7 +181,7 @@ $('btn-copy').onclick = async (e) => {
 };
 
 // Header popovers (Layout / Brand; demo-only controls) and ?layout= / ?left=0 / ?right=0 / ?width= URL params.
-const POPS: Array<[string, string]> = [['btn-layout', 'pop-layout'], ['btn-brand', 'pop-brand']];
+const POPS: [string, string][] = [['btn-layout', 'pop-layout'], ['btn-brand', 'pop-brand']];
 const closePops = (except?: string) => POPS.forEach(([b, m]) => { if (m !== except) { $(m).classList.remove('open'); $(b).setAttribute('aria-expanded', 'false'); } });
 for (const [b, m] of POPS) {
   $(b).onclick = (e) => {

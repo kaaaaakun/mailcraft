@@ -65,7 +65,7 @@ const charWidth = (g: string) => {
   if (!c) return 0;
   return WIDE.test(c) || EMOJI.test(c) || c.codePointAt(0)! > 0xffff ? 2 : 1;
 };
-type Segmenter = { segment(s: string): Iterable<{ segment: string }> };
+interface Segmenter { segment(s: string): Iterable<{ segment: string }> }
 const segmenter: Segmenter | null = (() => {
   try {
     const S = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => Segmenter }).Segmenter;
@@ -337,7 +337,7 @@ function htmlToParas(html: string, links: LinkSink): Para[] {
       if (!close) anchors.push({ href: safeUrl(attr(attrs, 'href') ?? ''), text: '', paras: paras.length });
       else {
         const a = anchors.pop();
-        if (a && a.href && a.href !== '#') {
+        if (a?.href && a.href !== '#') {
           const text = a.text.trim();
           if (!sameText(text, a.href)) {
             const ref = links.ref(a.href);
@@ -443,7 +443,7 @@ function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'bl
     link: (href) => links.ref(href),
     showUrl,
   };
-  return getBlockDef(b.type as string)?.plainText(b as never, env) ?? reg?.get(b.type)?.plainText(b as CustomBlock, env) ?? [];
+  return getBlockDef(b.type as string)?.plainText(b, env) ?? reg?.get(b.type)?.plainText(b as CustomBlock, env) ?? [];
 }
 
 /**

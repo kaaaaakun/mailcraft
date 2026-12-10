@@ -47,7 +47,8 @@ import { defineBlocks, type CustomBlockDefinition } from '../core/blocks/custom.
 import type { BlockRegistry } from '../core/blocks/custom-types.js';
 
 /** `blocks` option: a registry as it is, definitions compiled (invalid ones throw, like `defineBlocks`). */
-const toRegistry = (b: EditorOptions['blocks']): BlockRegistry | undefined => (!b ? undefined : Array.isArray(b) ? defineBlocks(b) : (b as BlockRegistry).__mcRegistry ? (b as BlockRegistry) : undefined);
+const isRegistry = (b: unknown): b is BlockRegistry => typeof b === 'object' && b !== null && (b as { __mcRegistry?: unknown }).__mcRegistry === true;
+const toRegistry = (b: unknown): BlockRegistry | undefined => (Array.isArray(b) ? defineBlocks(b as CustomBlockDefinition[]) : isRegistry(b) ? b : undefined);
 import { createMergeTags } from './merge-tags.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import { createGallery, type EditorTemplatesOption } from './gallery.js';
@@ -108,6 +109,7 @@ export interface EditorOptions {
    * list view and properties panel, and render on the canvas; pass the same registry to `renderHtml` / `renderPlainText` /
    * `auditDesign` on the server. Plugin blocks of a design without their definition here are kept (shown as "missing plugin").
    */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each definition has its own attrs type (see defineBlocks)
   blocks?: BlockRegistry | readonly CustomBlockDefinition<any>[];
   /**
    * Merge tags (personalization) offered by the text toolbar's `{ }` button, by typing the opening delimiter (`{{`) in a text

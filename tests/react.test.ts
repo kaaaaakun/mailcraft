@@ -128,7 +128,7 @@ describe('<MailcraftEditor>', () => {
   it('mergeTags / mergeTagSyntax props: chips at mount, a change applies in place (setMergeTags), also on the ref', async () => {
     const d = createDesign();
     d.rows.push({ id: 'r', ratios: [1], backgroundColor: '', padding: { top: 0, right: 0, bottom: 0, left: 0 }, stackOnMobile: true,
-      columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: '<p>Hi {{first_name}} *|FNAME|*</p>', color: '#333333', fontSize: 15, lineHeight: 1.6, align: 'left', padding: { top: 0, right: 0, bottom: 0, left: 0 } }] }] } as Design['rows'][number]);
+      columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: '<p>Hi {{first_name}} *|FNAME|*</p>', color: '#333333', fontSize: 15, lineHeight: 1.6, align: 'left', padding: { top: 0, right: 0, bottom: 0, left: 0 } }] }] });
     const chips = () => Array.from(document.querySelectorAll<HTMLElement>('.mc-canvas span[data-merge-tag]')).map((c) => c.dataset.mergeTag);
     const props: MailcraftEditorProps = { design: d, mergeTags: [{ name: 'First', value: '{{first_name}}' }] };
     const { ref, rerender } = mount(props);

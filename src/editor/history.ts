@@ -152,7 +152,7 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
 
   const history = (): EditorHistory => {
     const s = store.getHistory();
-    return { entries: s.entries.map((e) => ({ label: formatLabel(t, e.label, ctx.i18n.locale, ctx.blocks.name), time: e.time })), index: s.index };
+    return { entries: s.entries.map((e) => ({ label: formatLabel(t, e.label, ctx.i18n.locale, (ty) => ctx.blocks.name(ty)), time: e.time })), index: s.index };
   };
   const fmtTime = (ms: number) => {
     try { return new Intl.DateTimeFormat(ctx.i18n.locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(ms); } catch { return new Date(ms).toLocaleTimeString(); }

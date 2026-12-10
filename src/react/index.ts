@@ -274,7 +274,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       get editor() { return instRef.current; },
       ready: () => via(() => Promise.resolve()),
       exportHtml: ((a?: ((d: ExportHtmlResult) => void) | ExportHtmlOptions, b?: ExportHtmlOptions) =>
-        via((i) => (typeof a === 'function' ? i.exportHtml(a, b) : i.exportHtml(a)))) as MailcraftEditorApi['exportHtml'],
+        via((i) => (typeof a === 'function' ? i.exportHtml(a, b) : i.exportHtml(a)))),
       saveDesign: (cb) => via((i) => i.saveDesign(cb)),
       getDesign: () => via((i) => i.saveDesign()),
       loadDesign: (d) => via((i) => i.loadDesign(d)),
@@ -354,7 +354,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       if (first) propDesign.current = o.design ? json(o.design) : null;
       applied.current = { inst: i, key: liveKeyOf(o) };
       lastAudit.current = '';
-      for (const [name, fn] of Object.entries(callbacks.current)) i.registerCallback(name as MailcraftCallbackName, fn as MailcraftCallbackMap[MailcraftCallbackName]);
+      for (const [name, fn] of Object.entries(callbacks.current)) i.registerCallback(name as MailcraftCallbackName, fn);
       for (const w of waiters.current.splice(0)) w.resolve(i);
 
       const runAudit = () => {
@@ -434,7 +434,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       });
     };
     // `initKey` stands for the options that need a new editor; everything else is applied below or read through `opts`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [el, initKey, api]);
 
   // Unmount: pending calls reject. Deferred: StrictMode's simulated unmount is followed by a re-mount right away, and

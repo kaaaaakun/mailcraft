@@ -37,7 +37,7 @@ export function createEditorBlocks(registry: BlockRegistry | undefined, getI18n:
   const builtin = new Set<string>(blockDefs().map((d) => d.type));
   const isCustom = (type: string) => !builtin.has(type) && type.includes('/');
   const custom = (type: string) => registry?.get(type);
-  const label = (type: string) => getBlockDef(type)?.label as MessageKey | undefined;
+  const label = (type: string): MessageKey | undefined => getBlockDef(type)?.label;
   return {
     registry,
     types: () => [...builtin, ...(registry?.types() ?? [])],
@@ -48,7 +48,8 @@ export function createEditorBlocks(registry: BlockRegistry | undefined, getI18n:
       const k = label(type);
       if (k) return i18n.t(k);
       const c = custom(type);
-      return (c && pickText(c.title, i18n.locale)) || type;
+      const n = c ? pickText(c.title, i18n.locale) : '';
+      return n || type;
     },
     names(type) {
       const k = label(type);

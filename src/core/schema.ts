@@ -109,7 +109,8 @@ export function getDesignJsonSchema(blocks?: BlockRegistry): typeof designJsonSc
   const known = blocks?.types() ?? [];
   const v = { type: 'integer', minimum: 1, description: 'Version of the plugin definition the attrs were written with.' };
   for (const type of known) {
-    const def = blocks!.get(type)!;
+    const def = blocks?.get(type);
+    if (!def) continue;
     s.$defs.block.oneOf.push(block(type, { v, attrs: { type: 'object', properties: Object.fromEntries(Object.entries(def.attributes).map(([k, a]) => [k, attrSchema(a)])) } }, `Custom block (plugin): ${pickText(def.title, 'en') || type}.`));
   }
   s.$defs.block.oneOf.push({

@@ -112,7 +112,7 @@ export interface CustomBlock extends BlockBase {
   type: CustomBlockType;
   /** Version of the block definition the attrs were written with (see `CustomBlockDefinition.version` / `migrate`). */
   v?: number;
-  attrs: { [key: string]: AttrValue };
+  attrs: Record<string, AttrValue>;
 }
 
 export type Block = BuiltinBlock | CustomBlock;

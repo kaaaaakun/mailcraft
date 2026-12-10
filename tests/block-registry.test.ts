@@ -34,7 +34,7 @@ describe('block registry', () => {
   it.each(ALL)('%s: label, icon, create / normalize round trip, panel keys', (type) => {
     const def = getBlockDef(type);
     expect(def.type).toBe(type);
-    for (const m of Object.values(locales)) expect(typeof m[def.label], `${def.label}`).toBe('string');
+    for (const m of Object.values(locales)) expect(typeof m[def.label], def.label).toBe('string');
     expect(iconSvg(def.icon as IconName)).not.toContain('undefined');
     const b = createBlock(type);
     expect(b.type).toBe(type);

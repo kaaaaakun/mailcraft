@@ -274,8 +274,12 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
  * Values shown are the normalized attrs; edits write `attrs[key]` (one coalesced undo step per field, like built-ins).
  * A plugin block whose plugin is not loaded only gets an explanation (its data is kept as it is).
  */
+/** A panel field may name a key its definition does not declare (plugin code is untyped at runtime). */
+const isEmptyOk = (spec: { type: string; allowEmpty?: boolean } | undefined) => spec?.type === 'color' && !!spec.allowEmpty;
+
 function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: CustomBlock): Node[] {
-  const { t, locale } = ctx.i18n;
+  const { locale } = ctx.i18n;
+  const t = ctx.i18n.t.bind(ctx.i18n);
   const def = ctx.blocks.custom(b.type);
   if (!def) return [h('p', { class: 'mc-hint mc-cb-missing', role: 'note' }, icon('warn', 14), h('span', {}, t('cbMissingPanel', { type: b.type })))];
   const values = def.attrs(b);
@@ -283,7 +287,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const set = (key: string) => (v: unknown) => ctx.store.change((d) => {
     const loc = findBlock(d, b.id);
     if (!loc || !('attrs' in loc.block)) return;
-    const blk = loc.block as CustomBlock;
+    const blk = loc.block;
     // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
     // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
     blk.attrs = { ...def.attrs(blk), [key]: v as string };
@@ -301,7 +305,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         const lim: { min?: number; max?: number } = spec.type === 'number' ? spec : {};
         return numberField(txt(f.label), Number(v), f.min ?? lim.min ?? 0, f.max ?? lim.max ?? 1000, set(f.key), f.step ?? 1);
       }
-      case 'color': return colorField(ctx, txt(f.label), String(v), set(f.key), def.attributes[f.key]?.type === 'color' && !!(def.attributes[f.key] as { allowEmpty?: boolean }).allowEmpty);
+      case 'color': return colorField(ctx, txt(f.label), String(v), set(f.key), isEmptyOk(def.attributes[f.key]));
       case 'toggle': {
         const box = h('input', { type: 'checkbox', checked: v === true, 'data-attr': f.key, 'on:change': (e: Event) => set(f.key)((e.target as HTMLInputElement).checked) });
         return field(txt(f.label), h('span', { class: 'mc-check' }, box), true);

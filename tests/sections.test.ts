@@ -106,7 +106,7 @@ describe('createMemorySectionsAdapter', () => {
   });
 
   it('initial items are sanitized', async () => {
-    const a = createMemorySectionsAdapter({ initial: [{ id: 'x', name: 'Ok', rows: twoRows() }, { id: '', name: 'bad', rows: [] } as SavedSection] });
+    const a = createMemorySectionsAdapter({ initial: [{ id: 'x', name: 'Ok', rows: twoRows() }, { id: '', name: 'bad', rows: [] }] });
     expect((await a.list({})).items.map((s) => s.id)).toEqual(['x']);
   });
 });

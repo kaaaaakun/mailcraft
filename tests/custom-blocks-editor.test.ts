@@ -67,8 +67,8 @@ describe('custom blocks in the editor', () => {
       panel: [{ id: 'c', title: 'C', fields: [{ kind: 'text', key: 'heading', label: 'H' }, { kind: 'text', key: 'note', label: 'N' }] }],
       render: (a: { heading: string; note: string }, c: { html: (s: TemplateStringsArray, ...v: unknown[]) => never }) => c.html`<p>H=${a.heading} N=${a.note}</p>`,
     }] as never);
-    const el = mount({ design: design('acme/hdr', { title: 'Saved heading', note: 'n1' }) as never, blocks: renamed });
-    (el.querySelector('.mc-block[data-id="b1"]') as HTMLElement).click();
+    const el = mount({ design: design('acme/hdr', { title: 'Saved heading', note: 'n1' }), blocks: renamed });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')?.click();
     const d0 = ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { v?: number };
     expect(d0.v).toBeUndefined();
     const note = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="note"]')!;
@@ -88,8 +88,8 @@ describe('custom blocks in the editor', () => {
       panel: [{ id: 'c', title: 'C', fields: [{ kind: 'text', key: 'x', label: 'X' }] }],
       render: (a: { x: string }, c: { html: (s: TemplateStringsArray, ...v: unknown[]) => never }) => c.html`<p>${a.x}</p>`,
     }] as never);
-    const el = mount({ design: design('acme/bad', { x: 'stored' }) as never, blocks: bad });
-    (el.querySelector('.mc-block[data-id="b1"]') as HTMLElement).click();
+    const el = mount({ design: design('acme/bad', { x: 'stored' }), blocks: bad });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')?.click();
     expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="x"]')?.value).toBe('dflt');
   });
 });

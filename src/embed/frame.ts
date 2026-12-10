@@ -86,7 +86,7 @@ export function startFrame(opts: StartFrameOptions): FrameHandle {
         // Same for saved sections (sections-proxy.ts).
         const sc = typeof params.sections === 'object' && params.sections !== null ? params.sections as Record<string, unknown> : null;
         const sections = sc ? createSectionsProxy(peer, { delete: sc.delete === true, rename: sc.rename === true }) : undefined;
-        backend = createBackend(container!, options, {
+        backend = createBackend(container, options, {
           emit: (event, data) => peer.emit(event, data),
           blocks: opts.blocks,
           media: media?.adapter,

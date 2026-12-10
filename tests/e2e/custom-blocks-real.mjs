@@ -31,7 +31,7 @@ async function fresh({ q = '?lang=en', vp = { width: 1400, height: 1000 }, desig
   const p = await ctx.newPage(); p.setDefaultTimeout(5000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  await p.addInitScript(([k, d]) => { try { if (d) localStorage.setItem(k, d); else localStorage.removeItem(k); } catch {} }, [SAVED, design ? JSON.stringify(design) : '']);
+  await p.addInitScript(([k, d]) => { try { if (d) localStorage.setItem(k, d); else localStorage.removeItem(k); } catch { /* storage blocked */ } }, [SAVED, design ? JSON.stringify(design) : '']);
   await p.goto(BASE + q);
   await p.waitForSelector('.mc-root');
   await p.waitForTimeout(150);
@@ -50,7 +50,6 @@ const exportHtml = (p) => p.evaluate(async () => {
   document.querySelector('dialog[open]')?.close?.();
   return v;
 });
-const cards = (p) => p.locator(`.mc-canvas .mc-block`).filter({ has: p.locator('.mc-block-content') }).evaluateAll((els, T) => els.filter((e) => e.dataset.type === T || e.querySelector('[data-mc-type]')?.dataset.mcType === T).map((e) => e.dataset.id), TYPE);
 const savedDesign = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), SAVED);
 const customIn = (d) => (d?.rows ?? []).flatMap((r) => r.columns.flatMap((c) => c.blocks)).filter((x) => x.type === TYPE);
 const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('title');

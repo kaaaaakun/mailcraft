@@ -494,4 +494,4 @@ export const en = {
 
 export type MessageKey = keyof typeof en;
 /** A complete message dictionary. */
-export type Messages = { [K in MessageKey]: string };
+export type Messages = Record<MessageKey, string>;

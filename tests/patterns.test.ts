@@ -110,7 +110,7 @@ describe('starter patterns: every pattern and language', () => {
 
 function checkContrast(r: Row, b: Block, mode: 'light' | 'dark') {
   const dark = mode === 'dark';
-  const bg = ((dark && r.dark?.backgroundColor) || r.backgroundColor)!;
+  const bg = ((dark && r.dark?.backgroundColor) || r.backgroundColor);
   let fg: string | undefined;
   let back = bg;
   let large = false;

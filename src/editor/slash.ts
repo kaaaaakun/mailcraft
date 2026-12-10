@@ -124,7 +124,7 @@ export function createSlash(ctx: EditorCtx, deps: {
   function currentQuery(): string | null {
     if (!cur) return null;
     const sel = window.getSelection();
-    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+    if (!sel?.rangeCount || !sel.isCollapsed) return null;
     const caret = sel.getRangeAt(0);
     if (!cur.el.contains(caret.startContainer)) return null;
     const r = document.createRange();
@@ -134,7 +134,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     } catch { return null; }
     if (r.collapsed) return null; // the caret is at / before the slash
     const text = r.toString();
-    if (text[0] !== '/') return null;
+    if (!text.startsWith('/')) return null;
     const q = text.slice(1);
     if (q.length > MAX_QUERY || /[\r\n]/.test(q) || /^\s/.test(q) || /\s{2}/.test(q)) return null;
     if (r.cloneContents().querySelector?.('br')) return null; // a line break after the slash
@@ -271,7 +271,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     let armedAt: { node: Node | null; offset: number } | null = null;
     const onSelectionChange = () => {
       const s = window.getSelection();
-      if (!s || !s.rangeCount || !s.isCollapsed || s.anchorNode !== armedAt?.node || s.anchorOffset !== armedAt?.offset) disarm();
+      if (!s?.rangeCount || !s.isCollapsed || s.anchorNode !== armedAt?.node || s.anchorOffset !== armedAt?.offset) disarm();
     };
     const disarm = () => {
       skipComposedSlash = false;
@@ -281,7 +281,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     };
     el.addEventListener('compositionend', (e) => {
       disarm();
-      if (!/[/／]/.test((e as CompositionEvent).data ?? '')) return;
+      if (!/[/／]/.test((e).data ?? '')) return;
       skipComposedSlash = true;
       const s = window.getSelection();
       armedAt = s && s.rangeCount ? { node: s.anchorNode, offset: s.anchorOffset } : { node: null, offset: -1 };
@@ -292,7 +292,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     el.addEventListener('pointerdown', disarm);
     el.addEventListener('blur', disarm);
     el.addEventListener('input', (e) => {
-      const ie = e as InputEvent;
+      const ie = e;
       const composedSlash = skipComposedSlash && ie.inputType === 'insertText' && (ie.data === '/' || ie.data === '／');
       if (!ie.isComposing) disarm();
       if (cur && cur.el === el) {
@@ -302,7 +302,7 @@ export function createSlash(ctx: EditorCtx, deps: {
       }
       if (composedSlash || ie.isComposing || ie.inputType !== 'insertText' || ie.data !== '/') return;
       const sel = window.getSelection();
-      if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
+      if (!sel?.rangeCount || !sel.isCollapsed) return;
       const caret = sel.getRangeAt(0);
       const node = caret.startContainer;
       if (node.nodeType !== Node.TEXT_NODE || caret.startOffset < 1 || node.textContent?.[caret.startOffset - 1] !== '/') return;

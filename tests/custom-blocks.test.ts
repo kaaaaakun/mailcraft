@@ -8,7 +8,7 @@ const blocks = defineBlocks([productCard]);
 function withBlock(b: Partial<CustomBlock> & { type: string }): Design {
   const d = createDesign();
   const r = createRow([1]);
-  r.columns[0].blocks.push({ id: 'blk_1', padding: { top: 10, right: 20, bottom: 10, left: 20 }, attrs: {}, ...b } as CustomBlock);
+  r.columns[0].blocks.push({ id: 'blk_1', padding: { top: 10, right: 20, bottom: 10, left: 20 }, attrs: {}, ...b });
   d.rows.push(r);
   return d;
 }
@@ -141,7 +141,7 @@ describe('custom blocks: dark-mode defaults follow inheritsColor (issue #59)', (
     ...createDesign(),
     body: { ...createDesign().body, backgroundColor: '#ffffff', contentBackgroundColor: '#ffffff', dark: { backgroundColor: '#111111', contentBackgroundColor: '#111111' } },
     rows: [{ ...createRow([1]), columns: [{ id: 'c1', blocks: [{ id: 'n1', type: 'acme/note', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: {} } as never] }] }],
-  } as Design);
+  });
   it('default (text + link) emits the dark text default; {} emits none', () => {
     const color = (html: string) => /\.mc-dk\d+\{color:/.test(html);
     expect(color(renderHtml(d(), { blocks: mk() }))).toBe(true);
@@ -282,7 +282,7 @@ describe('custom blocks: island content is sanitized (review attacks)', () => {
 
 describe('custom blocks: unknown top-level keys of plugin blocks are kept (JSON)', () => {
   it('normalize keeps extra keys and attrs, validates id / padding / v', () => {
-    const d = normalizeDesign({ rows: [{ ratios: [1], columns: [{ blocks: [{ id: 'k1', type: 'other/thing', v: 'x', extra: { a: [1, 'b'] }, attrs: { n: 1 } }] }] }] } as never);
+    const d = normalizeDesign({ rows: [{ ratios: [1], columns: [{ blocks: [{ id: 'k1', type: 'other/thing', v: 'x', extra: { a: [1, 'b'] }, attrs: { n: 1 } }] }] }] });
     const b = d.rows[0].columns[0].blocks[0] as unknown as Record<string, unknown>;
     expect(b).toMatchObject({ id: 'k1', type: 'other/thing', extra: { a: [1, 'b'] }, attrs: { n: 1 } });
     expect('v' in b).toBe(false);

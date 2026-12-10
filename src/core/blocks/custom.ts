@@ -19,7 +19,7 @@ import { classAttr } from '../render/dark.js';
 import { paddingCss, type ExportCtx } from '../render/shared.js';
 import { esc, isSafeColor, safeImgSrc, safeUrl } from '../safe.js';
 import { sanitizeHtml } from '../sanitize-html.js';
-import type { Align, ButtonBlock, CustomBlock, ImageBlock, Padding } from '../types.js';
+import type { Align, CustomBlock, Padding } from '../types.js';
 import { buttonBlock } from './button.js';
 import { ALIGNS, err, fColor, fieldReader, fNum, fStr, isObj, newCtx, type Ctx, type Obj } from './fields.js';
 import { imageBlock } from './image.js';
@@ -271,7 +271,8 @@ class Builder {
   str(v: unknown): string {
     if (v === null || v === undefined || v === false) return '';
     if (Array.isArray(v)) return v.map((x) => this.str(x)).join('');
-    if (typeof v === 'object' && this.made.has(v)) return this.made.get(v)!;
+    const made = typeof v === 'object' ? this.made.get(v) : undefined;
+    if (made !== undefined) return made;
     return esc(v);
   }
   /** Conditional kind of each island (by its open index): only `mso` / `notMso` islands have one. */
@@ -295,10 +296,10 @@ class Builder {
     const open: (Cond | undefined)[] = [];
     const text: Record<Cond, string> = { mso: '', notMso: '' };
     let last = 0;
-    const add = (seg: string) => { for (let k = open.length - 1; k >= 0; k--) if (open[k]) { text[open[k]!] += seg; return; } };
+    const add = (seg: string) => { for (let k = open.length - 1; k >= 0; k--) { const c = open[k]; if (c) { text[c] += seg; return; } } };
     for (const m of s.matchAll(re)) {
       add(s.slice(last, m.index));
-      last = m.index! + m[0].length;
+      last = m.index + m[0].length;
       if (+m[1] % 2 === 0) open.push(this.kinds[+m[1]]); else open.pop();
     }
     for (const k of ['mso', 'notMso'] as const) {
@@ -310,11 +311,11 @@ class Builder {
     const at = new Map<number, number>();
     for (const m of s.matchAll(re)) {
       // a token inside a tag / attribute value (the sanitizer moved it there) never becomes markup: its pair is dropped
-      const i = m.index!;
+      const i = m.index;
       if (s.lastIndexOf('<', i) > s.lastIndexOf('>', i)) continue;
       if (!at.has(+m[1])) at.set(+m[1], i);
     }
-    const ok = (n: number) => { const o = n - (n % 2); return at.has(o) && at.has(o + 1) && at.get(o)! < at.get(o + 1)!; };
+    const ok = (n: number) => { const o = n - (n % 2); const a = at.get(o); const z = at.get(o + 1); return a !== undefined && z !== undefined && a < z; };
     // only the first text-position occurrence of a token is replaced; copies are removed
     return s.replace(re, (_, n: string, off: number) => (ok(+n) && at.get(+n) === off ? this.islands[+n] ?? '' : ''));
   }
@@ -351,8 +352,10 @@ function renderCtx(bd: Builder, x: ExportCtx | undefined, width: number): Custom
     const bg = isSafeColor(o.backgroundColor) ? o.backgroundColor.trim() : '';
     const color = isSafeColor(o.color) ? o.color.trim() : '';
     const p = typeof o.padding === 'number' ? pad(o.padding, o.padding, o.padding, o.padding) : { ...pad(0, 0, 0, 0), ...(o.padding ?? {}) };
+    // plugin code is plain JS at runtime: coerce whatever it passed
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-conversion -- typed number, untyped at runtime
     for (const k of ['top', 'right', 'bottom', 'left'] as const) p[k] = Math.max(0, Math.min(200, Math.round(Number(p[k]) || 0)));
-    const align = ALIGNS.includes(o.align as Align) ? o.align : 'left';
+    const align = (ALIGNS as readonly unknown[]).includes(o.align) ? o.align : 'left';
     const radius = Math.max(0, Math.min(100, Math.round(Number(o.borderRadius) || 0)));
     const dk = o.dark && x ? x.dark.add({ backgroundColor: isSafeColor(o.dark.backgroundColor) ? o.dark.backgroundColor : undefined, color: isSafeColor(o.dark.color) ? o.dark.color : undefined }) : undefined;
     const style = `${bg ? `background-color:${esc(bg)};` : ''}${color ? `color:${esc(color)};` : ''}padding:${paddingCss(p)};${radius ? `border-radius:${radius}px;` : ''}text-align:${align};`;
@@ -377,12 +380,12 @@ function renderCtx(bd: Builder, x: ExportCtx | undefined, width: number): Custom
       const raw: Obj = { text: o.text, href: o.href, backgroundColor: o.backgroundColor, color: o.color, borderRadius: o.borderRadius, fontSize: o.fontSize, innerPaddingX: o.paddingX, innerPaddingY: o.paddingY, align: o.align, dark: o.dark };
       const def = buttonBlock.create('b', {});
       const c = newCtx();
-      const b = buttonBlock.normalize(fieldReaderOf(c, raw), { id: 'b', type: 'button', padding: def.padding }, def) as ButtonBlock;
+      const b = buttonBlock.normalize(fieldReaderOf(c, raw), { id: 'b', type: 'button', padding: def.padding }, def);
       return bd.island(buttonBlock.render(b, x, false));
     },
     image: (o) => {
       const def = imageBlock.create('i', {});
-      const b = imageBlock.normalize(fieldReaderOf(newCtx(), { src: o.src, alt: o.alt, href: o.href ?? '', widthPercent: o.widthPercent, align: o.align }), { id: 'i', type: 'image', padding: def.padding }, def) as ImageBlock;
+      const b = imageBlock.normalize(fieldReaderOf(newCtx(), { src: o.src, alt: o.alt, href: o.href ?? '', widthPercent: o.widthPercent, align: o.align }), { id: 'i', type: 'image', padding: def.padding }, def);
       return bd.island(imageBlock.render(b, x, false));
     },
     box,
@@ -404,6 +407,8 @@ function fail(type: unknown, msg: string): never {
 }
 
 function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
+  // the definition comes from plugin code (plain JS at runtime): these checks are not redundant whatever the types say
+  /* eslint-disable @typescript-eslint/no-unnecessary-condition */
   if (!def || typeof def !== 'object') fail(undefined, 'a definition must be an object');
   const { type } = def;
   if (typeof type !== 'string' || !CUSTOM_TYPE_RE.test(type)) fail(type, 'type must be namespaced "vendor/name" (lowercase letters, digits, dashes)');
@@ -411,17 +416,19 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
   if (!def.title || (typeof def.title !== 'string' && typeof def.title !== 'object')) fail(type, 'title is required');
   if (!isObj(def.attributes)) fail(type, 'attributes must be an object');
   for (const [k, s] of Object.entries(def.attributes)) {
-    if (!isObj(s) || !['string', 'number', 'boolean', 'color', 'url', 'enum'].includes(s.type as string)) fail(type, `attribute "${k}": unknown type`);
+    if (!isObj(s) || !['string', 'number', 'boolean', 'color', 'url', 'enum'].includes(s.type)) fail(type, `attribute "${k}": unknown type`);
     if (s.type === 'enum' && (!Array.isArray(s.options) || !s.options.length)) fail(type, `attribute "${k}": enum needs options`);
   }
-  const version = Number.isInteger(def.version) && def.version! > 0 ? def.version! : 1;
+  const v0 = def.version;
+  const version = typeof v0 === 'number' && Number.isInteger(v0) && v0 > 0 ? v0 : 1;
+  /* eslint-enable @typescript-eslint/no-unnecessary-condition */
   let iconShapes: IconShape[] | null = null;
   let iconName = 'sparkle';
   if (typeof def.icon === 'string') {
     if (/^[a-zA-Z]+$/.test(def.icon)) iconName = def.icon;
     else if (!(iconShapes = parseIcon(def.icon))) fail(type, 'icon: only path / circle / rect / line / polyline / polygon / ellipse with geometry attributes are allowed');
   }
-  const specs = Object.entries(def.attributes) as [string, AttributeSpec][];
+  const specs = Object.entries<AttributeSpec>(def.attributes);
   const defaults = (): Attrs => Object.fromEntries(specs.map(([k, s]) => [k, specDefault(s)]));
 
   /** Migrate (older `v`) and normalize. Never throws: a failing migrate keeps the stored attrs. */
@@ -438,13 +445,15 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
 
   const html = (b: CustomBlock, x: ExportCtx | undefined, canvasWidth = 600): string => {
     const bd = new Builder();
-    let out = '';
+    let out: string | undefined;
     try {
-      const r = def.render(attrsOf(b) as never, renderCtx(bd, x, x?.width ?? canvasWidth));
-      if (!r || typeof r !== 'object' || !bd.made.has(r)) throw new TypeError('render must return ctx.html`...` (or a ctx helper result)');
-      out = bd.made.get(r)!;
+      const r: unknown = def.render(attrsOf(b), renderCtx(bd, x, x?.width ?? canvasWidth));
+      out = typeof r === 'object' && r ? bd.made.get(r) : undefined;
+      if (out === undefined) throw new TypeError('render must return ctx.html`...` (or a ctx helper result)');
       bd.checkConditionals(out);
     } catch (e) {
+      // a plugin bug is reported to the developer, the block renders empty
+      // eslint-disable-next-line no-console
       if (typeof console !== 'undefined') console.error(`mailcraft: render of "${type}" failed`, e);
       return '';
     }
@@ -463,8 +472,8 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
     plainText(b, env) {
       if (typeof def.plainText !== 'function') return [];
       try {
-        const r = def.plainText(attrsOf(b) as never, {
-          width: env.width, line: env.line, link: env.link,
+        const r = def.plainText(attrsOf(b), {
+          width: env.width, line: (t) => env.line(t), link: (u) => env.link(u),
           heading: (t, level = 2) => env.heading(t, level),
           paragraphs: (h) => env.paras(h, 'rich'),
         });
@@ -475,15 +484,15 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
     inheritsColor(b) {
       if (typeof def.inheritsColor !== 'function') return { text: true, link: true };
       try {
-        const r = def.inheritsColor(attrsOf(b) as never);
-        return { text: r?.text === true, link: r?.link === true };
+        const r: unknown = def.inheritsColor(attrsOf(b));
+        return isObj(r) ? { text: r.text === true, link: r.link === true } : { text: false, link: false };
       } catch { return { text: true, link: true }; }
     },
     audit(b, locale) {
       if (typeof def.audit !== 'function') return [];
       const out: CustomAuditFinding[] = [];
       try {
-        def.audit(attrsOf(b) as never, {
+        def.audit(attrsOf(b), {
           locale,
           report: (severity, message) => { if (['error', 'warning', 'info'].includes(severity)) out.push({ severity, message: pickText(message, locale).slice(0, 500) }); },
         });
@@ -498,11 +507,13 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
  * `renderPlainText(d, { blocks })` and `auditDesign(d, { blocks })`. Throws a TypeError for an invalid definition or a
  * duplicate type (a developer error: better at startup than a silently missing block).
  */
+// `any`: each definition has its own attrs type (a heterogeneous list); the definitions are validated at runtime
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function defineBlocks(defs: readonly CustomBlockDefinition<any>[], opts: DefineBlocksOptions = {}): BlockRegistry {
   if (!Array.isArray(defs)) throw new TypeError('mailcraft defineBlocks: expected an array of block definitions');
   const trusted = new Set(Array.isArray(opts.trustedBlocks) ? opts.trustedBlocks : []);
   const map = new Map<string, CompiledBlock>();
-  for (const d of defs) {
+  for (const d of defs as readonly CustomBlockDefinition[]) {
     const c = compile(d, false);
     if (map.has(c.type)) fail(c.type, 'defined twice');
     map.set(c.type, trusted.has(c.type) ? compile(d, true) : c);
