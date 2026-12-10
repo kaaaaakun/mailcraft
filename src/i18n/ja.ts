@@ -358,6 +358,16 @@ export const ja: Messages = {
   scTextToolbar: '書式ツールバーへ移動(←/→ で移動、Esc で本文へ)',
   scLinkApplyCancel: 'リンク入力: 適用 / キャンセル',
   // --- end text toolbar (1-4) ---
+  // --- merge tags (6-1) ---
+  mtInsert: '差し込みタグを挿入',
+  mtSearch: '差し込みタグを検索',
+  mtList: '差し込みタグ',
+  mtNone: '一致する差し込みタグはありません',
+  mtChip: '差し込みタグ: {name}',
+  mtSamples: 'サンプル値',
+  mtSamplesTitle: '差し込みタグをサンプル値で表示',
+  mtInserted: '{name}を挿入しました',
+  // --- end merge tags (6-1) ---
   // --- template gallery (4-4) ---
   glTitle: 'テンプレート',
   glOpen: 'テンプレートから始める',
