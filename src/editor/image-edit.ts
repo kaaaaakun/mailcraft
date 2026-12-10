@@ -122,6 +122,34 @@ export function headerSize(b: Uint8Array): Size | null {
   return null;
 }
 
+/** Most JPEG segments walked before the frame header (beyond this: give up, the pixel cap after decoding still applies). */
+const JPEG_MAX_SEGMENTS = 4096;
+
+/**
+ * `headerSize` for a whole Blob. A JPEG's frame header (SOFn) can come after any number of APPn segments (EXIF, ICC
+ * profiles, XMP: often several 64 KB APP2 segments), so the segment chain is walked across the Blob with small slice
+ * reads instead of looking at a fixed window (issue #106).
+ */
+export async function blobHeaderSize(blob: Blob): Promise<Size | null> {
+  const read = async (from: number, n: number) => new Uint8Array(await blob.slice(from, from + n).arrayBuffer());
+  const head = await read(0, 32);
+  if (!(head[0] === 0xff && head[1] === 0xd8)) return headerSize(head);
+  let i = 2;
+  for (let seg = 0; seg < JPEG_MAX_SEGMENTS && i + 9 <= blob.size; seg++) {
+    const b = await read(i, 9);
+    if (b[0] !== 0xff) return null;
+    const m = b[1];
+    if (m === 0xff) { i++; continue; } // fill byte
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; } // markers without a length
+    if (m === 0xd9 || m === 0xda) return null; // end / scan before a frame header
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: (b[7] << 8) | b[8], h: (b[5] << 8) | b[6] };
+    const len = (b[2] << 8) | b[3];
+    if (len < 2) return null;
+    i += 2 + len;
+  }
+  return null;
+}
+
 /** Read the response body, refusing more than `max` bytes (Content-Length first, then while streaming). */
 async function readCapped(res: Response, max: number, signal: AbortSignal): Promise<Blob> {
   const declared = Number(res.headers.get('content-length'));
@@ -160,7 +188,7 @@ async function defaultDecode(src: string, signal: AbortSignal): Promise<EditSour
   const type = blob.type.toLowerCase();
   if (!/^image\/(png|jpeg|gif|webp)$/.test(type)) throw new EditError('ieLoadFailed');
   // refuse oversized dimensions before decoding (the JPEG frame header may sit after a large EXIF / ICC segment)
-  const head = headerSize(new Uint8Array(await blob.slice(0, 256 * 1024).arrayBuffer()));
+  const head = await blobHeaderSize(blob);
   if (head && head.w * head.h > MAX_SOURCE_PIXELS) throw new EditError('ieTooBig');
   let image: CanvasImageSource, width: number, height: number, close: (() => void) | undefined;
   try {

@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, createMemoryMediaAdapter, type EditorInstance, type MediaAsset } from '../src';
-import { canEditSrc, editedName, headerSize, MAX_SOURCE_BYTES } from '../src/editor/image-edit';
+import { blobHeaderSize, canEditSrc, editedName, headerSize, MAX_SOURCE_BYTES } from '../src/editor/image-edit';
 import { ASPECTS, applyAspect, fitAspect, keyStep, moveRect, outputSize, resizeRect, rotateBy, rotatedSize, shrinkStep, MIN_CROP } from '../src/editor/image-edit-geometry';
 import type { Design, ImageBlock } from '../src/core/types';
 
@@ -86,6 +86,20 @@ describe('geometry', () => {
     const emoji = editedName('', 'image/png', 'x' + '😀'.repeat(100));
     expect(Array.from(emoji.replace('-edited.png', ''))).toHaveLength(80);
     expect(emoji).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
+
+  it('JPEG: the frame header is found after any amount of APPn data (5 × 64 KB APP2, issue #106)', async () => {
+    const app2 = (n: number) => { const seg = new Uint8Array(n + 4); seg.set([0xff, 0xe2, ((n + 2) >> 8) & 255, (n + 2) & 255]); return seg; };
+    const sof = new Uint8Array([0xff, 0xc0, 0, 17, 8, 0x3e, 0x80, 0x3e, 0x80, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const parts = [new Uint8Array([0xff, 0xd8]), ...Array.from({ length: 5 }, () => app2(65533)), sof, new Uint8Array([0xff, 0xda, 0, 2])];
+    const blob = new Blob(parts, { type: 'image/jpeg' });
+    expect(blob.size).toBeGreaterThan(256 * 1024);
+    expect(await blobHeaderSize(blob)).toEqual({ w: 16000, h: 16000 });
+    // the other formats still read their header; a chain without a frame header gives null
+    const png = new Uint8Array(32); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 10, 0, 0, 0, 20]);
+    expect(await blobHeaderSize(new Blob([png]))).toEqual({ w: 10, h: 20 });
+    expect(await blobHeaderSize(new Blob([new Uint8Array([0xff, 0xd8]), app2(100), new Uint8Array([0xff, 0xd9])]))).toBeNull();
+    expect(await blobHeaderSize(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 1])]))).toBeNull();
   });
 
   it('pixel size from the file header (PNG / GIF / JPEG / WebP), before any decoding', () => {

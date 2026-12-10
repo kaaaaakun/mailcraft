@@ -266,6 +266,18 @@ section = 'cancel-and-bomb';
   check('a decompression bomb is refused from its header, quickly', /too large/i.test(await bp.ed.locator('.mc-ie-err').textContent()) && Date.now() - t1 < 1500, { ms: Date.now() - t1 });
   check('no page errors', bp.errors.length === 0, bp.errors);
   await bp.ctx.close();
+
+  // issue #106: a JPEG whose frame header (16000 × 16000) comes after 5 × 64 KB of APP2 data
+  const app2 = Buffer.alloc(65537); app2.set([0xff, 0xe2, 0xff, 0xff]);
+  const jbomb = Buffer.concat([Buffer.from([0xff, 0xd8]), app2, app2, app2, app2, app2, Buffer.from([0xff, 0xc0, 0, 17, 8, 0x3e, 0x80, 0x3e, 0x80, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]), Buffer.alloc(4096)]);
+  srcs.set('jbomb', seed('jbomb.jpg', jbomb, 'image/jpeg').url);
+  const jp = await open({ src: 'jbomb' });
+  const t2 = Date.now();
+  await jp.ed.locator('.mc-panel [data-image-edit]').click();
+  await jp.ed.locator('.mc-ie-err p').waitFor();
+  check('a JPEG bomb behind 320 KB of APP2 segments is refused from its header, quickly', /too large/i.test(await jp.ed.locator('.mc-ie-err').textContent()) && Date.now() - t2 < 1500, { ms: Date.now() - t2, bytes: jbomb.length });
+  check('no page errors', jp.errors.length === 0, jp.errors);
+  await jp.ctx.close();
 }
 
 // ------------------------------------------------------------ 390 px, touch, Japanese
