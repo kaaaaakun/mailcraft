@@ -241,6 +241,24 @@ describe('editor: help (?, ⌘/ / Ctrl+/) and palette (⌘K / Ctrl+K)', () => {
     expect(ed.getDesign().rows.length).toBe(rows0);
   });
 
+  it('palette: saved sections (sections adapter) are insert commands too', async () => {
+    const rows = structuredClone(smallDesign().rows.slice(0, 1));
+    ed.destroy();
+    host.replaceChildren();
+    ed = createEditor(host, { locale: 'en', design: smallDesign(), sections: { list: async () => ({ items: [{ id: 'promo', name: 'My promo band', rows }] }), save: async () => { throw new Error('no'); } } });
+    for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    focusBlock(0);
+    const rows0 = ed.getDesign().rows.length;
+    key(q('.mc-block.selected'), 'k', { ctrlKey: true });
+    const input = q<HTMLInputElement>('.mc-cp-input');
+    input.value = 'promo band';
+    input.dispatchEvent(new Event('input'));
+    const act = document.getElementById(input.getAttribute('aria-activedescendant')!)!;
+    expect(act.textContent).toContain('Insert My promo band');
+    key(input, 'Enter');
+    expect(ed.getDesign().rows.length).toBe(rows0 + 1);
+  });
+
   it('while the palette is open, editor shortcuts do not fire behind it (Delete in the search box)', () => {
     const blk = focusBlock(0);
     const n0 = blockCount();

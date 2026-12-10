@@ -125,6 +125,23 @@ describe('<MailcraftEditor>', () => {
     await waitFor(() => expect(document.querySelector('.mc-root')!.getAttribute('lang')).toBe('en'));
   });
 
+  it('mergeTags / mergeTagSyntax props: chips at mount, a change applies in place (setMergeTags), also on the ref', async () => {
+    const d = createDesign();
+    d.rows.push({ id: 'r', ratios: [1], backgroundColor: '', padding: { top: 0, right: 0, bottom: 0, left: 0 }, stackOnMobile: true,
+      columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: '<p>Hi {{first_name}} *|FNAME|*</p>', color: '#333333', fontSize: 15, lineHeight: 1.6, align: 'left', padding: { top: 0, right: 0, bottom: 0, left: 0 } }] }] } as Design['rows'][number]);
+    const chips = () => Array.from(document.querySelectorAll<HTMLElement>('.mc-canvas span[data-merge-tag]')).map((c) => c.dataset.mergeTag);
+    const props: MailcraftEditorProps = { design: d, mergeTags: [{ name: 'First', value: '{{first_name}}' }] };
+    const { ref, rerender } = mount(props);
+    await ref.current!.ready();
+    expect(chips()).toEqual(['{{first_name}}']);
+    const root = document.querySelector('.mc-root');
+    rerender(createElement(MailcraftEditor, { ...props, mergeTags: { FNAME: { name: 'First' } }, mergeTagSyntax: 'mailchimp', ref }));
+    await waitFor(() => expect(chips()).toEqual(['*|FNAME|*']));
+    expect(document.querySelector('.mc-root')).toBe(root); // in place, no remount
+    await ref.current!.setMergeTags([{ name: 'First', value: '{{first_name}}' }], 'curly');
+    expect(chips()).toEqual(['{{first_name}}']);
+  });
+
   it('controlled design: echo of onChange is skipped, an external change is loaded, a reload loop warns', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     let setDesign!: (d: Design) => void;

@@ -1,0 +1,32 @@
+/* Merge tags (merge-tags.ts): chips on the canvas, the picker, and the { } buttons next to panel fields. */
+/* Chip: keeps the text's own color / size (it sits in the email's content), tinted with the accent so it reads as a token. */
+.mc-mt{display:inline;padding:0 .3em;margin:0 .05em;border-radius:.35em;background:color-mix(in srgb,var(--mc-accent) 13%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mc-accent) 42%,transparent);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86em;font-weight:500;letter-spacing:0;white-space:nowrap;cursor:default;-webkit-user-modify:read-only;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+[contenteditable="true"] .mc-mt:hover{background:color-mix(in srgb,var(--mc-accent) 22%,transparent)}
+.mc-mt::selection{background:color-mix(in srgb,var(--mc-accent) 40%,transparent)}
+
+.mc-mt-pop{position:fixed;z-index:60;display:flex;flex-direction:column;width:300px;max-width:calc(100vw - 16px);max-height:min(320px,60vh);background:var(--mc-panel);color:var(--mc-text);border:1px solid var(--mc-border);border-radius:10px;box-shadow:0 12px 32px rgba(16,24,40,.22),0 2px 6px rgba(16,24,40,.12);overflow:hidden;font:13px/1.4 var(--mc-font)}
+.mc-mt-pop[hidden]{display:none}
+.mc-mt-search{margin:8px 8px 4px;padding:7px 10px;border:1px solid var(--mc-border);border-radius:7px;background:var(--mc-input,var(--mc-panel));color:var(--mc-text);font:inherit;font-size:16px;outline:none}
+@media (pointer:fine){.mc-mt-search{font-size:13.5px}}
+.mc-mt-search:focus{border-color:var(--mc-accent);box-shadow:0 0 0 3px var(--mc-accent-soft)}
+.mc-mt-search[hidden]{display:none}
+.mc-mt-list{overflow-y:auto;overscroll-behavior:contain;padding:4px}
+.mc-mt-ghead{padding:8px 8px 3px;color:var(--mc-muted);font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.mc-mt-opt{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:2px 10px;padding:7px 9px;border-radius:6px;cursor:pointer;user-select:none;touch-action:manipulation}
+.mc-mt-opt[aria-selected="true"]{background:var(--mc-accent-soft);color:var(--mc-accent-ink)}
+.mc-mt-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-mt-val{font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mc-muted);white-space:nowrap}
+.mc-mt-opt[aria-selected="true"] .mc-mt-val{color:inherit;opacity:.8}
+.mc-mt-gpath{grid-column:1/-1;color:var(--mc-muted);font-size:11px}
+@media (pointer:coarse){.mc-mt-opt{min-height:44px;align-content:center}}
+.mc-mt-empty{margin:0;padding:12px;color:var(--mc-muted)}
+.mc-mt-empty[hidden]{display:none}
+
+/* panel: input + { } button */
+.mc-input-tag{display:flex;align-items:stretch;gap:4px}
+.mc-input-tag>input,.mc-input-tag>textarea{flex:1;min-width:0}
+.mc-mt-ins{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;padding:0;border:1px solid var(--mc-border);border-radius:var(--mc-radius,6px);background:var(--mc-panel);color:var(--mc-icon,var(--mc-muted));cursor:pointer}
+.mc-mt-ins:hover{background:var(--mc-hover);color:var(--mc-accent)}
+.mc-mt-ins:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
+.mc-mt-ins[aria-expanded="true"]{border-color:var(--mc-accent);color:var(--mc-accent)}
+@media (pointer:coarse){.mc-mt-ins{width:44px}}

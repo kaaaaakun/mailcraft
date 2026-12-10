@@ -380,6 +380,16 @@ export const ja: Messages = {
   cpCopied: '書き出した HTML をコピーしました。',
   cpCopyFailed: 'HTML をコピーできませんでした。',
   // --- end shortcuts registry / command palette ---
+  // --- merge tags (6-1) ---
+  mtInsert: '差し込みタグを挿入',
+  mtSearch: '差し込みタグを検索',
+  mtList: '差し込みタグ',
+  mtNone: '一致する差し込みタグはありません',
+  mtChip: '差し込みタグ: {name}',
+  mtSamples: 'サンプル値',
+  mtSamplesTitle: '差し込みタグをサンプル値で表示',
+  mtInserted: '{name}を挿入しました',
+  // --- end merge tags (6-1) ---
   // --- template gallery (4-4) ---
   glTitle: 'テンプレート',
   glOpen: 'テンプレートから始める',

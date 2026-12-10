@@ -389,6 +389,16 @@ export const en = {
   cpCopied: 'Exported HTML copied.',
   cpCopyFailed: 'The HTML could not be copied.',
   // --- end shortcuts registry / command palette ---
+  // --- merge tags (6-1) ---
+  mtInsert: 'Insert merge tag',
+  mtSearch: 'Search merge tags',
+  mtList: 'Merge tags',
+  mtNone: 'No matching merge tags',
+  mtChip: 'Merge tag: {name}',
+  mtSamples: 'Sample values',
+  mtSamplesTitle: 'Show merge tags with their sample values',
+  mtInserted: '{name} inserted',
+  // --- end merge tags (6-1) ---
   // --- template gallery (4-4) ---
   glTitle: 'Templates',
   glOpen: 'Start from a template',
