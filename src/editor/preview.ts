@@ -1,4 +1,4 @@
-import { renderHtml } from '../core/render.js';
+import { renderHtml, type RenderOptions } from '../core/render.js';
 import type { Design } from '../core/types.js';
 import { h } from './dom.js';
 import type { EditorCtx } from './context.js';
@@ -169,6 +169,8 @@ export interface PreviewDeps {
   checks?: { renderList(onPick: () => void): HTMLElement; counts(): { error: number; warning: number; info: number } };
   /** Merge tag sample values (merge-tags.ts). When it returns helpers, the HTML tab offers a "Sample values" toggle. */
   samples?: () => { html(s: string): string; text(s: string): string } | null;
+  /** The editor's merge-tag syntax (custom delimiters are kept whole by the exporter). */
+  mergeTagSyntax?: () => RenderOptions['mergeTagSyntax'];
 }
 
 /**
@@ -203,7 +205,7 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
 
   function build(): HTMLElement {
     const id = `mc-pv-${++seq}`;
-    const html = renderHtml(store.design, { blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry });
+    const html = renderHtml(store.design, { blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, mergeTagSyntax: deps.mergeTagSyntax?.() });
     const bytes = htmlBytes(html);
     const level = sizeLevel(bytes);
     const info = inboxInfo(store.design, html);

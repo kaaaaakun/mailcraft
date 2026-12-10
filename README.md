@@ -293,6 +293,7 @@ currently only lists `title` / `trustedHtml`; from TypeScript use `renderHtml(ed
 | `minify` | `false` | drop the renderer's own newlines / indentation (user content untouched) |
 | `headHtml` | none | extra markup appended to `<head>` verbatim (web-font `<link>`, ESP tags). **Trusted input only, not sanitized** |
 | `trustedHtml` | `false` | emit Custom HTML blocks verbatim (see Security notes) |
+| `mergeTagSyntax` | — | the editor's merge-tag syntax; with custom delimiters (`{ open, close }`) long-run wrapping keeps those tags whole. The editor's export / preview and the embed SDK pass it; pass it yourself when you call `renderHtml` with custom delimiters |
 
 `renderHtmlWithReport(design, options)` returns `{ html, bytes, warnings }`; `warnings` contains `{ code: 'gmail-clip' }`
 when the HTML is larger than `GMAIL_CLIP_BYTES` (102KB), above which Gmail clips the message.

@@ -24,7 +24,7 @@ export const LONG_RUN = 30;
 // million characters (#96); the length is checked in the callback instead
 const WORD_RE = /[^\s\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+/g;
 // bounded: a merge tag is short, and a bounded loop needs no per-character stack whatever the input
-const TAG_RE = /\{\{[^{}]{0,500}\}\}|\{%[^{}]{0,500}%\}|\*\|[^|]{0,500}\|\*|%%[^%\s]{0,500}%%/g;
+const TAG_RE = /\{\{\{[^{}]{0,500}\}\}\}|\{\{[^{}]{0,500}\}\}|\{%[^{}]{0,500}%\}|\*\|[^|]{0,500}\|\*|%%[^%\s]{0,500}%%/g;
 const SPAN = (s: string) => (s ? `<span style="word-break:break-all;">${s}</span>` : '');
 const NBSP_RE = /(&nbsp;|&#160;|&#x0*a0;)/i;
 
@@ -68,7 +68,7 @@ const hasLongRun = (s: string) => { for (const m of s.matchAll(WORD_RE)) if (m[0
  * with whitespace (`{{ name | default: "there" }}`, Liquid / Handlebars style) ends the run like a space does and is
  * copied as it is. One pass over the text (each tag match stops at the next delimiter character).
  */
-function wrapText(text: string): string {
+function wrapTags(text: string): string {
   let out = '';
   let chunk = '';
   let last = 0;
@@ -80,8 +80,46 @@ function wrapText(text: string): string {
   return out + wrapPlain(chunk + text.slice(last));
 }
 
+/** Custom merge-tag delimiters (`RenderOptions.mergeTagSyntax` as an object). */
+export interface Delims { open: string; close: string }
+
+/** Valid custom delimiters (the editor's rules: 1-8 characters, nothing that is markup or whitespace), else undefined. */
+export function customDelims(syntax: unknown): Delims | undefined {
+  if (!syntax || typeof syntax !== 'object') return undefined;
+  const { open, close } = syntax as Partial<Delims>;
+  if (typeof open !== 'string' || typeof close !== 'string') return undefined;
+  const o = open.slice(0, 8);
+  const c = close.slice(0, 8);
+  return o.trim() && c.trim() && !/[<>&"'\s]/.test(o + c) ? { open: o, close: c } : undefined;
+}
+
+/**
+ * Tags in custom delimiters are atomic too (they end the run like a space and are copied as they are). Found with
+ * indexOf (no regex built from host input); the close found for one opener is reused for the next ones, so the scan stays
+ * linear even with many openers and no close.
+ */
+function wrapCustom(text: string, d: Delims | undefined): string {
+  if (!d) return wrapTags(text);
+  let out = '';
+  let pos = 0;
+  let from = 0;
+  let close = -2; // first close at or after the current opener's content (-1 = none left)
+  for (let o; (o = text.indexOf(d.open, from)) >= 0;) {
+    const start = o + d.open.length;
+    if (close !== -1 && close < start) close = text.indexOf(d.close, start);
+    if (close < 0) break;
+    if (close - start > 500) { from = o + 1; continue; }
+    const end = close + d.close.length;
+    out += wrapTags(text.slice(pos, o)) + text.slice(o, end);
+    pos = from = end;
+    close = -2;
+  }
+  return out + wrapTags(text.slice(pos));
+}
+
 /** `html` with every long unbroken run of text wrapped so it can break (see above). Fast path: returned as is when no run. */
-export function breakLongRuns(html: string): string {
+export function breakLongRuns(html: string, delims?: Delims): string {
+  const wrapText = (t: string) => wrapCustom(t, delims);
   if (!hasLongRun(html)) return html;
   let out = '';
   let text = ''; // pending text segment
@@ -89,7 +127,7 @@ export function breakLongRuns(html: string): string {
   let i = 0;
   for (let lt; (lt = html.indexOf('<', i)) >= 0;) {
     text += html.slice(i, lt);
-    let end = -1;
+    let end: number;
     if (html.startsWith('<!--', lt)) {
       end = html.indexOf('-->', lt + 4);
       if (end >= 0) end += 3;

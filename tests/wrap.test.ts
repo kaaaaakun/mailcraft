@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { breakLongRuns, LONG_RUN } from '../src/core/render/wrap';
+import { breakLongRuns, customDelims, LONG_RUN } from '../src/core/render/wrap';
 import { renderHtml } from '../src/core/render';
 import { renderPlainText } from '../src/core/render/plaintext';
 import { applyMergeTagSamples, resolveMergeTags } from '../src/core/merge-tags';
@@ -91,6 +91,7 @@ describe('merge tags are never split', () => {
     `{{${long}}}`, `*|${long.toUpperCase()}|*`, `%%${long}%%`,
     `{{ ${long} | default: "there" }}`, `{% if ${long} %}`, `*|IF:${long.toUpperCase()}|*`,
     '{{x"><img src=x onerror=window.__pwned=2>}}',
+    `{{{ ${long} }}}`, `{{{${long}}}}`, // Handlebars triple-stash (PR #95 review)
   ];
   const design = (tag: string) => {
     const e = tag.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -162,4 +163,58 @@ describe('huge input: no stack overflow, linear time (#96)', () => {
     const d = { rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: `<p>${'w'.repeat(N)}</p>` }] }] }] } as never;
     expect(() => renderHtml(d)).not.toThrow();
   }, 60_000);
+});
+
+// PR #95 review: custom delimiters (mergeTagSyntax: { open, close }) are kept whole too, given the syntax
+describe('custom merge-tag delimiters', () => {
+  const long = 'customer_preferred_display_name_for_greetings';
+  const html = (tag: string) => `<p>Hi ${tag}, glued:${tag}${'g'.repeat(40)}</p>`;
+  for (const [open, close] of [['[[', ']]'], ['<%', '%>'], ['$', '$'], ['#{', '}'], ['@@', '@@']]) {
+    it(`${open} ... ${close}`, () => {
+      const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const d = { open, close };
+      if (/[<>&"'\s]/.test(open + close)) { expect(customDelims(d)).toBeUndefined(); return; }
+      for (const tag of [`${open}${long}${close}`, `${open} ${long} | upcase ${close}`]) {
+        const out = breakLongRuns(html(esc(tag)), customDelims(d));
+        expect(out.split(esc(tag)).length - 1, out).toBe(2);
+        expect(out).toContain(`${esc(tag)}<span style="word-break:break-all;">${'g'.repeat(40)}`);
+        // through renderHtml + the preview's samples
+        const design = { rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: html(esc(tag)) }] }] }] } as never;
+        const exported = renderHtml(design, { mergeTagSyntax: d });
+        expect(exported.split(esc(tag)).length - 1).toBe(2);
+        const pv = applyMergeTagSamples(exported, resolveMergeTags([{ name: 'T', value: tag, sample: 'SAMPLE' }], d));
+        expect(pv.split('SAMPLE').length - 1).toBe(2);
+      }
+    });
+  }
+  it('without the syntax the long custom tag would be wrapped (why the option exists)', () => {
+    const tag = `[[${long}]]`;
+    expect(breakLongRuns(html(tag))).toContain(`<span style="word-break:break-all;">[[${long}]]`);
+  });
+  it('linear with many openers and no close / a far close', () => {
+    const time = (s: string) => { const t0 = performance.now(); breakLongRuns(s, { open: '[[', close: ']]' }); return performance.now() - t0; };
+    for (const unit of ['[[a', '[[' + 'x'.repeat(31) + ' ']) {
+      const mk = (n: number) => '<p>' + unit.repeat(Math.ceil(n / unit.length)) + ']]</p>';
+      time(mk(10_000));
+      const ts = Math.max(time(mk(10_000)), 0.5);
+      const tb = time(mk(160_000));
+      expect(tb, `${unit}: ${tb.toFixed(1)} ms`).toBeLessThan(Math.max(200, ts * 16 * 4));
+    }
+  });
+});
+
+describe('editor / SDK pass their merge-tag syntax to the exporter', () => {
+  it('createEditor({ mergeTagSyntax: { open, close } }).exportHtml keeps the long tag whole; setMergeTags updates it', async () => {
+    const { createEditor } = await import('../src');
+    const tag = '[[customer_preferred_display_name_for_greetings]]';
+    const design = { rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: `<p>${tag}</p>` }] }] }] } as never;
+    const el = document.createElement('div');
+    document.body.append(el);
+    const ed = createEditor(el, { design, mergeTags: [{ name: 'N', value: tag }], mergeTagSyntax: { open: '[[', close: ']]' } });
+    expect(ed.exportHtml()).toContain(`<p>${tag}</p>`);
+    ed.setMergeTags([], 'curly');
+    expect(ed.exportHtml()).not.toContain(`<p>${tag}</p>`);
+    ed.destroy();
+    el.remove();
+  });
 });

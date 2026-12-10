@@ -58,8 +58,9 @@ describe('bundle size: starter templates tree-shake', () => {
   // normalizeDesign and hands them to `opts.blocks` in render / plain text / audit / `inherits`; the plugin machinery
   // itself (`defineBlocks`, ctx helpers, island builder, icon parser) is NOT in this bundle (checked below).
   // Measured on main 1a13180 + this PR: 37,709 B minified / 14,291 B gzip (main alone: 37,326 B / 14,127 B, so +164 B gzip).
-  // #94 / #96 (PR #95): merge tags atomic, no unbounded regex loops in wrap.ts: measured on main 88352ba + this PR 38,115 B minified / 14,411 B gzip (main 37,709 B / 14,291 B, +120 B gzip).
-  const RENDER_ONLY_GZIP_BASELINE = 14_411;
+  // #94 / #96 (PR #95): merge tags atomic in wrap.ts (presets, `{{{x}}}`, custom delimiters via `mergeTagSyntax`, found
+  // with indexOf), no unbounded regex loops: main 88352ba 37,709 B / 14,291 B gzip -> 38,694 B / 14,647 B (+356 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 14_647;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

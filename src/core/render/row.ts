@@ -6,7 +6,7 @@ import { backdrops, classAttr, darkDefaults, isDarkBg, rowBackdrop, type DarkSin
 import { inherits } from './inherits.js';
 import { MSO_FONT_CLASS, msoOnly } from './mso.js';
 import { paddingCss, pct } from './shared.js';
-import { breakLongRuns } from './wrap.js';
+import { breakLongRuns, type Delims } from './wrap.js';
 
 const TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
 
@@ -20,14 +20,14 @@ const TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
  *   fixed-width cells around the divs (`<!--[if mso]>`).
  * - `stackOnMobile: false`: a plain table with percentage cells (never stacks; works everywhere incl. Outlook).
  */
-export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkSink, reg?: BlockRegistry): string {
+export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkSink, reg?: BlockRegistry, delims?: Delims): string {
   const total = row.ratios.reduce((a, b) => a + b, 0) || 1;
   const inner = Math.max(1, d.body.contentWidth - row.padding.left - row.padding.right);
   const font = d.body.fontFamily;
   const colPx = row.ratios.map((r) => Math.max(1, Math.floor((inner * r) / total)));
 
   // trusted Custom HTML is emitted verbatim (RenderOptions.trustedHtml): no spans added there
-  const wrapLong = (b: Row['columns'][number]['blocks'][number], html: string) => (trustedHtml && b.type === 'html' ? html : breakLongRuns(html));
+  const wrapLong = (b: Row['columns'][number]['blocks'][number], html: string) => (trustedHtml && b.type === 'html' ? html : breakLongRuns(html, delims));
   const colTable = (ci: number) => {
     const blocks = row.columns[ci].blocks
       .map((b) => {
