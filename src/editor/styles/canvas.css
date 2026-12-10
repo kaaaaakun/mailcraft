@@ -15,6 +15,10 @@
 .mc-block:hover{outline-color:var(--mc-accent-line)}
 .mc-block.selected{outline:2px solid var(--mc-accent-outline);outline-offset:-2px}
 .mc-block-content img{max-width:100%}
+/* long URLs / words wrap like in the export (issue #70). `anywhere` (not break-word) because a block's own tables (button,
+   Custom HTML) must shrink too; canvas columns have fixed widths, so the min-content change cannot resize a column here
+   (unlike the exported table cells, see render/wrap.ts). */
+.mc-block-content{overflow-wrap:anywhere;word-break:break-word;min-width:0}
 .mc-block-content [contenteditable]{outline:none;cursor:text}
 .mc-chrome{display:none;position:absolute;top:-28px;right:-2px;z-index:5;align-items:center;gap:1px;background:var(--mc-accent);border-radius:6px 6px 0 0;padding:0 3px;height:28px;color:var(--mc-accent-contrast);font-family:var(--mc-font)}
 .mc-block.selected>.mc-chrome,.mc-row.selected>.mc-chrome{display:flex}

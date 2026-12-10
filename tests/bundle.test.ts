@@ -50,12 +50,15 @@ describe('bundle size: starter templates tree-shake', () => {
   // painted-luminance dark defaults). Issue #59 (`inherits` + per-block `inheritsColor`) adds ~250 B gzip, within the
   // tolerance (13,559 B at 2c8dd82 + #60).
   //
-  // Re-baselined on purpose (PR #62, Phase 3 custom blocks; the policy from #39: an intended renderer increase updates
-  // the baseline in the same PR, with the reason): main 1fae9a9 measures 13,597 B gzip (36,208 B minified); this PR 13,765 B (36,590 B, +168 B gzip). The
-  // render path now keeps plugin blocks ("vendor/name", with their other keys) in normalizeDesign and hands them to
-  // `opts.blocks` in render / plain text / audit / `inherits`. The plugin machinery itself (`defineBlocks`, ctx helpers,
-  // island builder, icon parser) is NOT in this bundle (checked below). New baseline = 13,765 B, so +3% headroom again.
-  const RENDER_ONLY_GZIP_BASELINE = 13_765;
+  // Re-baselined in PR #74 (issue #70, long URLs / words): render/wrap.ts scans each block's output and wraps only the long
+  // unbroken runs in a break-all span (a cell-wide `overflow-wrap:anywhere` would be smaller but broke amounts / merge tags
+  // in narrow two-column rows, see the PR review), with a linear scanner (no regex backtracking on unclosed markup).
+  // Measured on main 1fae9a9 + this PR: 37,326 B minified / 14,127 B gzip (main alone: 36,208 B / 13,597 B, so +530 B gzip).
+  // Re-baselined on purpose (PR #62, Phase 3 custom blocks): the render path keeps plugin blocks ("vendor/name") in
+  // normalizeDesign and hands them to `opts.blocks` in render / plain text / audit / `inherits`; the plugin machinery
+  // itself (`defineBlocks`, ctx helpers, island builder, icon parser) is NOT in this bundle (checked below).
+  // Measured on main 1a13180 + this PR: 37,709 B minified / 14,291 B gzip (main alone: 37,326 B / 14,127 B, so +164 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 14_291;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

@@ -375,6 +375,28 @@ export const en = {
   cbMissingPanel: 'This block ({type}) comes from a plugin that is not loaded here. Its content is kept unchanged and is left out of the export until the plugin is added.',
   cbCustom: 'Custom block',
   // --- end custom blocks (Phase 3) ---
+  // --- shortcuts registry / command palette ---
+  scGroupHistory: 'History',
+  scGroupNavigation: 'Navigation',
+  scSearch: 'Search shortcuts',
+  scNoMatch: 'No shortcuts match “{q}”.',
+  cpOpen: 'Command palette',
+  cpSearch: 'Type a command',
+  cpNoMatch: 'No commands match “{q}”.',
+  cpHint: '↑↓ to choose · Enter to run · Esc to close',
+  cpGroupInsert: 'Insert',
+  cpGroupActions: 'Actions',
+  cpInsert: 'Insert {name}',
+  cpInsertRow: 'Insert a {n}-column row',
+  cpGallery: 'Start from a template',
+  cpPreview: 'Open the preview',
+  cpPreviewDark: 'Preview in dark mode',
+  cpChecks: 'Run the pre-send checks',
+  cpHistory: 'Show the undo history',
+  cpCopyHtml: 'Copy the exported HTML',
+  cpCopied: 'Exported HTML copied.',
+  cpCopyFailed: 'The HTML could not be copied.',
+  // --- end shortcuts registry / command palette ---
   // --- merge tags (6-1) ---
   mtInsert: 'Insert merge tag',
   mtSearch: 'Search merge tags',

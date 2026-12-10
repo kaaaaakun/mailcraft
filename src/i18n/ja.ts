@@ -366,6 +366,28 @@ export const ja: Messages = {
   cbMissingPanel: 'このブロック({type})のプラグインはここでは読み込まれていません。内容は変更せずに残し、プラグインが追加されるまで書き出しには含めません。',
   cbCustom: 'カスタムブロック',
   // --- end custom blocks (Phase 3) ---
+  // --- shortcuts registry / command palette ---
+  scGroupHistory: '履歴',
+  scGroupNavigation: '移動と選択',
+  scSearch: 'ショートカットを検索',
+  scNoMatch: '「{q}」に一致するショートカットはありません。',
+  cpOpen: 'コマンドパレット',
+  cpSearch: 'コマンドを入力',
+  cpNoMatch: '「{q}」に一致するコマンドはありません。',
+  cpHint: '↑↓ で選択・Enter で実行・Esc で閉じる',
+  cpGroupInsert: '挿入',
+  cpGroupActions: '操作',
+  cpInsert: '{name}を挿入',
+  cpInsertRow: '{n} 列の行を挿入',
+  cpGallery: 'テンプレートから始める',
+  cpPreview: 'プレビューを開く',
+  cpPreviewDark: 'ダークモードでプレビュー',
+  cpChecks: '送信前チェックを実行',
+  cpHistory: '操作履歴を表示',
+  cpCopyHtml: '書き出した HTML をコピー',
+  cpCopied: '書き出した HTML をコピーしました。',
+  cpCopyFailed: 'HTML をコピーできませんでした。',
+  // --- end shortcuts registry / command palette ---
   // --- merge tags (6-1) ---
   mtInsert: '差し込みタグを挿入',
   mtSearch: '差し込みタグを検索',
