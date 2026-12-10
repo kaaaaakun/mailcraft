@@ -14,7 +14,7 @@ export const DESIGN_KEY = 'mailcraft-demo-design';
 const DRAFT_KEY = 'mailcraft-demo-draft';
 const VERSIONS_KEY = 'mailcraft-demo-versions';
 
-const read = <T>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) ?? 'null') as T | null; } catch { return null; } };
+const read = (k: string): unknown => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };
 const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* quota / private mode */ } };
 
 export function createLocalStorageAutosave(): AutosaveOptions {
@@ -23,12 +23,12 @@ export function createLocalStorageAutosave(): AutosaveOptions {
       if (meta.reason === 'idle') write(DRAFT_KEY, { design, savedAt: meta.time });
       else { write(DESIGN_KEY, design); localStorage.removeItem(DRAFT_KEY); }
     },
-    recover: () => read<{ design: Design; savedAt: number }>(DRAFT_KEY),
+    recover: () => read(DRAFT_KEY) as { design: Design; savedAt: number } | null, // validated by the editor
     discard: () => localStorage.removeItem(DRAFT_KEY),
   };
 }
 
 export function createLocalStorageRevisions(): RevisionsAdapter {
-  const a = createMemoryRevisionsAdapter({ initial: read<Revision[]>(VERSIONS_KEY) ?? [], max: 20, onChange: (items) => write(VERSIONS_KEY, items) });
-  return { list: a.list, load: a.load, save: a.save, delete: a.delete };
+  const a = createMemoryRevisionsAdapter({ initial: (read(VERSIONS_KEY) as Revision[] | null) ?? [], max: 20, onChange: (items) => write(VERSIONS_KEY, items) });
+  return a;
 }

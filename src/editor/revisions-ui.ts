@@ -32,7 +32,8 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
   announce(msg: string): void;
   sheetBreakpoint(): number;
 }) {
-  const { store, t } = ctx;
+  const store = ctx.store;
+  const t: EditorCtx['t'] = (k, p) => ctx.t(k, p);
   const { root } = ctx.dom;
   const adapter = (): RevisionsAdapter | undefined => ctx.options.revisions;
   const uid = `mc-rv-${Math.random().toString(36).slice(2, 8)}`;
@@ -49,7 +50,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
   function replaceDesign(next: Design, label: string) {
     store.selection = { kind: 'body' };
     store.change((cur) => {
-      for (const k of Object.keys(cur)) delete (cur as unknown as Record<string, unknown>)[k];
+      for (const k of Object.keys(cur)) Reflect.deleteProperty(cur, k);
       Object.assign(cur, structuredClone(next));
     }, { label });
   }
@@ -155,8 +156,10 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
   let listEl!: HTMLElement, paneEl!: HTMLElement, toolsEl!: HTMLElement;
   let ro: ResizeObserver | null = null;
 
+  /** (a function: TypeScript would otherwise narrow `el` across awaits) */
+  const isOpen = () => el !== null;
   const sheet = () => { const bp = deps.sheetBreakpoint(); const w = root.clientWidth || window.innerWidth || 0; return bp > 0 && w > 0 && w <= bp; };
-  const nameOf = (m: RevisionMeta) => m.label || when(Number(m.createdAt));
+  const nameOf = (m: RevisionMeta) => m.label ?? when(Number(m.createdAt));
 
   async function loadList() {
     const a = adapter();
@@ -288,7 +291,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
     renderPane();
     if (!designs.has(id) || typeof designs.get(id) === 'object' && 'error' in (designs.get(id) as object)) {
       await designFor(id);
-      if (el && selected === id) renderPane(sheet() ? '[data-action="restore"]' : undefined);
+      if (isOpen() && selected === id) renderPane(sheet() ? '[data-action="restore"]' : undefined);
     } else if (sheet()) paneEl.querySelector<HTMLElement>('[data-action="restore"], [data-action="back"]')?.focus();
   }
 
@@ -336,7 +339,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
   function fit(wrap: HTMLElement) {
     requestAnimationFrame(() => {
       const f = wrap.firstElementChild as HTMLElement | null;
-      if (!f || f.tagName !== 'IFRAME') return;
+      if (f?.tagName !== 'IFRAME') return;
       const box = wrap.clientWidth;
       const s = box ? Math.min(1, box / PREVIEW_W) : 1;
       f.style.width = `${PREVIEW_W}px`;
@@ -392,7 +395,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
 
   function onItemKey(e: KeyboardEvent, id: string) {
     const i = items.findIndex((x) => x.id === id);
-    let to = -1;
+    let to: number;
     if (e.key === 'ArrowDown') to = i + 1;
     else if (e.key === 'ArrowUp') to = i - 1;
     else if (e.key === 'Home') to = 0;
@@ -405,7 +408,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
     } else return;
     e.preventDefault();
     to = Math.max(0, Math.min(items.length - 1, to));
-    void select(items[to]!.id, false);
+    void select(items[to].id, false);
     listEl.querySelector<HTMLElement>('.mc-rv-item[tabindex="0"]')?.focus();
   }
 
@@ -426,8 +429,8 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
       const list = focusables();
       if (!list.length) return;
       const i = list.indexOf(document.activeElement as HTMLElement);
-      if (e.shiftKey && i <= 0) { e.preventDefault(); list[list.length - 1]!.focus(); }
-      else if (!e.shiftKey && (i === list.length - 1 || i === -1)) { e.preventDefault(); list[0]!.focus(); }
+      if (e.shiftKey && i <= 0) { e.preventDefault(); list[list.length - 1].focus(); }
+      else if (!e.shiftKey && (i === list.length - 1 || i === -1)) { e.preventDefault(); list[0].focus(); }
     }
   }
   const onFocusIn = (e: FocusEvent) => {
@@ -436,7 +439,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
   /** A click in the (script-less) preview frame moves focus into it: take it back to the dialog. */
   const onWindowBlur = () => setTimeout(() => {
     const a = document.activeElement;
-    if (el && a instanceof HTMLIFrameElement && el.contains(a)) (paneEl.querySelector<HTMLElement>('[data-action="restore"]') ?? focusables()[0])?.focus({ preventScroll: true });
+    if (el && a instanceof HTMLIFrameElement && el.contains(a)) (paneEl.querySelector<HTMLElement>('[data-action="restore"]') ?? focusables()[0]).focus({ preventScroll: true });
   }, 0);
 
   function build(): HTMLElement {

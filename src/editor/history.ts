@@ -252,8 +252,9 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
     const list = h('ul', { class: 'mc-history-list', role: 'listbox', 'aria-label': t('historyTitle'), 'on:keydown': onKeydown }, ...rows);
     const hint = h('p', { class: 'mc-history-hint' });
     hint.textContent = hs.entries.length ? t('historyHint') : t('historyEmpty');
-    const versions = deps.openVersions
-      ? h('button', { type: 'button', class: 'mc-history-versions', 'data-action': 'versions', 'on:click': () => { const go = deps.openVersions!; close(false); go(); } }, t('rvOpen'))
+    const openVersions = deps.openVersions;
+    const versions = openVersions
+      ? h('button', { type: 'button', class: 'mc-history-versions', 'data-action': 'versions', 'on:click': () => { close(false); openVersions(); } }, t('rvOpen'))
       : null;
     pop.replaceChildren(...([title, list, hint, versions] as (HTMLElement | null)[]).filter((x): x is HTMLElement => !!x));
     const opt = list.querySelector<HTMLElement>(`[data-index="${focusIndex}"]`) ?? list.querySelector<HTMLElement>('[aria-current=step]');

@@ -173,6 +173,8 @@ export function createAutosave(store: EditorStore, opts: AutosaveOptions | undef
   let again: AutosaveReason | null = null;
   let state: SaveState = { status: 'idle', savedAt: null };
   let destroyed = false;
+  /** (a function: TypeScript would otherwise narrow `destroyed` across the awaits below) */
+  const alive = () => !destroyed;
   const ms = clampMs(opts?.debounceMs);
 
   const set = (s: Partial<SaveState>) => { state = { ...state, ...s }; onState(state); };
@@ -187,20 +189,20 @@ export function createAutosave(store: EditorStore, opts: AutosaveOptions | undef
     set({ status: 'saving' });
     const time = Date.now();
     running = (async () => {
-      await null; // never settle synchronously: `running` must be assigned before the `finally` below clears it
+      await Promise.resolve(); // never settle synchronously: `running` must be assigned before the `finally` below clears it
       try {
         await opts.save(JSON.parse(json) as Design, { reason, time });
         last = json;
-        if (!destroyed) set({ status: dirty() ? 'pending' : 'saved', savedAt: time });
+        if (alive()) set({ status: dirty() ? 'pending' : 'saved', savedAt: time });
       } catch {
-        if (!destroyed) set({ status: 'error' });
+        if (alive()) set({ status: 'error' });
       } finally {
         running = null;
       }
       const next = again;
       again = null;
-      if (next && !destroyed && (state.status !== 'error' || next === 'manual')) await run(next); // a Retry / saveNow during a failing save still runs
-      else if (!destroyed && dirty() && state.status !== 'error') schedule();
+      if (next && alive() && (state.status !== 'error' || next === 'manual')) await run(next); // a Retry / saveNow during a failing save still runs
+      else if (alive() && dirty() && state.status !== 'error') schedule();
     })();
     return running;
   }
@@ -218,9 +220,10 @@ export function createAutosave(store: EditorStore, opts: AutosaveOptions | undef
   const onBeforeUnload = (e: BeforeUnloadEvent) => {
     if (!opts?.warnUnsaved || (!dirty() && !running)) return;
     e.preventDefault();
-    e.returnValue = ''; // older browsers need it set
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- still required by Safari < 17 and older Chromium to show the prompt
+    e.returnValue = '';
   };
-  const unsubscribe = opts ? store.subscribe(() => schedule()) : () => {};
+  const unsubscribe = opts ? store.subscribe(() => { schedule(); }) : () => undefined;
   if (opts && typeof window !== 'undefined') {
     document.addEventListener('visibilitychange', onHidden);
     window.addEventListener('pagehide', onPageHide);
@@ -274,32 +277,32 @@ export function createMemoryRevisionsAdapter(opts: MemoryRevisionsOptions = {}):
   const meta = (r: Revision): RevisionMeta => { const { design: _d, ...m } = r; return { ...m }; };
   return {
     items,
-    async list({ signal } = {}) {
-      if (signal?.aborted) throw new RevisionError('aborted');
-      return { items: items.map(meta) };
+    list({ signal } = {}) {
+      if (signal?.aborted) return Promise.reject(new RevisionError('aborted'));
+      return Promise.resolve({ items: items.map(meta) });
     },
-    async load(id, { signal } = {}) {
-      if (signal?.aborted) throw new RevisionError('aborted');
+    load(id, { signal } = {}) {
+      if (signal?.aborted) return Promise.reject(new RevisionError('aborted'));
       const r = items.find((x) => x.id === id);
-      if (!r) throw new RevisionError('not_found');
-      return structuredClone(r);
+      return r ? Promise.resolve(structuredClone(r)) : Promise.reject(new RevisionError('not_found'));
     },
-    async save(draft) {
+    save(draft) {
       const design = sanitizeStoredDesign(draft.design);
-      if (!design) throw new RevisionError('invalid');
+      if (!design) return Promise.reject(new RevisionError('invalid'));
       const r: Revision = { id: `v${Date.now().toString(36)}${(++n).toString(36)}`, createdAt: new Date().toISOString(), design };
       const label = cleanSectionText(draft.label, REVISION_LIMITS.label);
       if (label) r.label = label;
       items.unshift(r);
       items.splice(max);
       changed();
-      return meta(r);
+      return Promise.resolve(meta(r));
     },
-    async delete(id) {
+    delete(id) {
       const i = items.findIndex((x) => x.id === id);
-      if (i < 0) throw new RevisionError('not_found');
+      if (i < 0) return Promise.reject(new RevisionError('not_found'));
       items.splice(i, 1);
       changed();
+      return Promise.resolve();
     },
   };
 }

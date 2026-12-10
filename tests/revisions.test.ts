@@ -11,7 +11,7 @@ const flush = async (n = 4) => { for (let i = 0; i < n; i++) await Promise.resol
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const withText = (d: Design, text: string): Design => {
   const c = structuredClone(d);
-  const b = c.rows[1]!.columns[0]!.blocks.find((x) => x.type === 'text') as { html: string } | undefined;
+  const b = c.rows[1].columns[0].blocks.find((x) => x.type === 'text') as { html: string } | undefined;
   if (b) b.html = `<p>${text}</p>`;
   else c.body.preheader = text;
   return c;
@@ -32,16 +32,16 @@ describe('revisions: sanitize', () => {
       ],
     });
     expect(r.items.map((x) => x.id)).toEqual(['de', 'b', 'a']);
-    expect(r.items[2]!.label).toBe('Before sale x');
-    expect(r.items[2]!.author).toBe('Ann');
-    expect(r.items[0]!.label).toHaveLength(REVISION_LIMITS.label);
+    expect(r.items[2].label).toBe('Before sale x');
+    expect(r.items[2].author).toBe('Ann');
+    expect(r.items[0].label).toHaveLength(REVISION_LIMITS.label);
     expect(sanitizeRevisionList(null).items).toEqual([]);
     expect(sanitizeRevisionList({ items: Array.from({ length: 900 }, (_, i) => ({ id: `v${i}`, createdAt: i + 1 })) }).items).toHaveLength(REVISION_LIMITS.items);
   });
 
   it('stored designs are validated, sanitized and size-capped', () => {
     const d = sample();
-    (d.rows[1]!.columns[0]!.blocks.find((b) => b.type === 'text') as { html: string }).html = '<p>x<img src=x onerror="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)">y</a></p>';
+    (d.rows[1].columns[0].blocks.find((b) => b.type === 'text') as { html: string }).html = '<p>x<img src=x onerror="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)">y</a></p>';
     const out = JSON.stringify(sanitizeStoredDesign(d));
     expect(out).not.toMatch(/onerror|<script|javascript:/i);
     expect(sanitizeStoredDesign({ rows: 'nope' })!.rows).toEqual([]); // normalized like loadDesign
@@ -71,7 +71,7 @@ describe('autosave controller', () => {
 
   it('saves once after the quiet time; selection changes and unchanged designs do not save', async () => {
     const { store, saved, a, edit } = setup({ debounceMs: 1000 });
-    store.select({ kind: 'row', id: store.design.rows[0]!.id });
+    store.select({ kind: 'row', id: store.design.rows[0].id });
     vi.advanceTimersByTime(5000);
     expect(saved).toHaveLength(0);
     edit('a'); vi.advanceTimersByTime(500); edit('ab'); vi.advanceTimersByTime(999);
@@ -132,7 +132,7 @@ describe('autosave controller', () => {
 
   it('page hidden saves at once; warnUnsaved asks before leaving with unsaved changes only', async () => {
     const { saved, edit } = setup({ debounceMs: 60_000, warnUnsaved: true });
-    const ev = () => { const e = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent; window.dispatchEvent(e); return e.defaultPrevented; };
+    const ev = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
     expect(ev()).toBe(false);
     edit('x');
     expect(ev()).toBe(true);
@@ -256,12 +256,12 @@ describe('versions dialog', () => {
     expect(dlg.getAttribute('aria-modal')).toBe('true');
     const names = qa('.mc-rv-name').map((n) => n.textContent);
     expect(names[1]).toBe('First draft');
-    expect(qa('.mc-rv-item')[0]!.getAttribute('aria-selected')).toBe('true');
-    expect(qa('.mc-rv-meta')[1]!.textContent).toContain('Ann');
+    expect(qa('.mc-rv-item')[0].getAttribute('aria-selected')).toBe('true');
+    expect(qa('.mc-rv-meta')[1].textContent).toContain('Ann');
     await tick();
     expect(q('.mc-gl-pane iframe').getAttribute('sandbox')).toBe('');
     expect(q('.mc-gl-pane iframe').getAttribute('srcdoc')).toContain('Version two');
-    qa('.mc-rv-item')[1]!.click();
+    qa('.mc-rv-item')[1].click();
     await tick(); await tick();
     expect(q('.mc-gl-pane iframe').getAttribute('srcdoc')).toContain('Version one');
     q('[data-action="restore"]').click();
@@ -286,8 +286,8 @@ describe('versions dialog', () => {
     await tick(); await tick();
     expect(qa('.mc-rv-name').map((n) => n.textContent)[0]).toBe('Before <b>launch</b>');
     expect(el.querySelector('.mc-rv b')).toBeNull();
-    expect(a.items[0]!.label).toBe('Before <b>launch</b>');
-    expect(JSON.stringify(a.items[0]!.design)).toContain('Now');
+    expect(a.items[0].label).toBe('Before <b>launch</b>');
+    expect(JSON.stringify(a.items[0].design)).toContain('Now');
     q('[data-action="delete"]').click();
     expect(q('.mc-gl-confirm').textContent).toContain('cannot be undone');
     q('[data-action="delete-yes"]').click();
