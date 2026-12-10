@@ -100,8 +100,28 @@ export interface HtmlBlock extends BlockBase {
   html: string;
 }
 
-export type Block = TextBlock | HeadingBlock | ImageBlock | ButtonBlock | DividerBlock | SpacerBlock | HtmlBlock;
-export type BlockType = Block['type'];
+export type BuiltinBlock = TextBlock | HeadingBlock | ImageBlock | ButtonBlock | DividerBlock | SpacerBlock | HtmlBlock;
+/** Types of the built-in blocks (custom blocks use namespaced types such as "acme/countdown"). */
+export type BlockType = BuiltinBlock['type'];
+
+/** A namespaced block type: `vendor/name`, lowercase letters, digits and dashes (e.g. "acme/countdown"). */
+export type CustomBlockType = `${string}/${string}`;
+/** A JSON value stored in a custom block's `attrs`. */
+export type AttrValue = string | number | boolean | null | AttrValue[] | { [key: string]: AttrValue };
+
+/**
+ * A block from a plugin (`defineBlocks` / `EditorOptions.blocks`). Its own values live in `attrs`, so they never
+ * collide with the common fields. A design keeps custom blocks even where no definition is registered (they are
+ * preserved as they are, shown as "missing plugin" in the editor and left out of the export).
+ */
+export interface CustomBlock extends BlockBase {
+  type: CustomBlockType;
+  /** Version of the block definition the attrs were written with (see `CustomBlockDefinition.version` / `migrate`). */
+  v?: number;
+  attrs: Record<string, AttrValue>;
+}
+
+export type Block = BuiltinBlock | CustomBlock;
 
 export interface Column {
   id: string;
