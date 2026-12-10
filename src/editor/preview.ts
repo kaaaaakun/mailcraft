@@ -203,15 +203,15 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
 
   function build(): HTMLElement {
     const id = `mc-pv-${++seq}`;
-    const html = renderHtml(store.design);
+    const html = renderHtml(store.design, { blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry });
     const bytes = htmlBytes(html);
     const level = sizeLevel(bytes);
     const info = inboxInfo(store.design, html);
     // merge tags shown with their sample values (the export, its size and the other tabs keep the tags)
     const samples = deps.samples?.() ?? null;
     const useSamples = !!samples && prefs.samples;
-    const shownHtml = useSamples ? samples!.html(html) : html;
-    if (useSamples) { info.preheader = samples!.text(info.preheader); if (info.subject) info.subject = samples!.text(info.subject); }
+    const shownHtml = useSamples ? samples.html(html) : html;
+    if (useSamples) { info.preheader = samples.text(info.preheader); if (info.subject) info.subject = samples.text(info.subject); }
     const dark = prefs.dark;
     const darkMode = hasDarkStyles(html) ? 'media' : 'invert';
     const size = deviceSize();

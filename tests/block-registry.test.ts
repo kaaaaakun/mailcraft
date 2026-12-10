@@ -34,7 +34,7 @@ describe('block registry', () => {
   it.each(ALL)('%s: label, icon, create / normalize round trip, panel keys', (type) => {
     const def = getBlockDef(type);
     expect(def.type).toBe(type);
-    for (const m of Object.values(locales)) expect(typeof m[def.label], `${def.label}`).toBe('string');
+    for (const m of Object.values(locales)) expect(typeof m[def.label], def.label).toBe('string');
     expect(iconSvg(def.icon as IconName)).not.toContain('undefined');
     const b = createBlock(type);
     expect(b.type).toBe(type);
@@ -42,7 +42,7 @@ describe('block registry', () => {
     expect(normalizeBlock(b)).toEqual(b);
     expect(validateDesign({ rows: [{ ratios: [1], columns: [{ blocks: [b] }] }] }).ok).toBe(true);
     for (const sec of BLOCK_PANELS[type]) for (const f of sec.fields) if ('key' in f) expect(b, `${type}.${f.key}`).toHaveProperty(f.key);
-    expect(def.render(b, undefined, false)).toBeTypeOf('string');
+    expect(def.render(b as never, undefined, false)).toBeTypeOf('string');
   });
 
   it('section ids are shared across types (the collapsed state of "Style" follows the user from block to block)', () => {

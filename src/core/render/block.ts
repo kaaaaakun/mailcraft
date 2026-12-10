@@ -7,7 +7,7 @@ import type { RenderOptions } from './shared.js';
  * Inner HTML of a block (without the surrounding padding cell). Shared by the exporter and the editor canvas.
  * Every field is coerced / validated first (see `normalizeBlock`), `text` HTML and the `html` block are sanitized.
  */
-export function renderBlockContent(b: Block, opts: Pick<RenderOptions, 'trustedHtml'> = {}): string {
+export function renderBlockContent(b: Block, opts: Pick<RenderOptions, 'trustedHtml' | 'blocks'> = {}): string {
   const nb = normalizeBlock(b, newCtx());
-  return nb ? renderNormalizedBlock(nb, !!opts.trustedHtml) : '';
+  return nb ? renderNormalizedBlock(nb, !!opts.trustedHtml, undefined, opts.blocks) : '';
 }

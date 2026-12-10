@@ -128,7 +128,7 @@ describe('<MailcraftEditor>', () => {
   it('mergeTags / mergeTagSyntax props: chips at mount, a change applies in place (setMergeTags), also on the ref', async () => {
     const d = createDesign();
     d.rows.push({ id: 'r', ratios: [1], backgroundColor: '', padding: { top: 0, right: 0, bottom: 0, left: 0 }, stackOnMobile: true,
-      columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: '<p>Hi {{first_name}} *|FNAME|*</p>', color: '#333333', fontSize: 15, lineHeight: 1.6, align: 'left', padding: { top: 0, right: 0, bottom: 0, left: 0 } }] }] } as Design['rows'][number]);
+      columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: '<p>Hi {{first_name}} *|FNAME|*</p>', color: '#333333', fontSize: 15, lineHeight: 1.6, align: 'left', padding: { top: 0, right: 0, bottom: 0, left: 0 } }] }] });
     const chips = () => Array.from(document.querySelectorAll<HTMLElement>('.mc-canvas span[data-merge-tag]')).map((c) => c.dataset.mergeTag);
     const props: MailcraftEditorProps = { design: d, mergeTags: [{ name: 'First', value: '{{first_name}}' }] };
     const { ref, rerender } = mount(props);
@@ -205,6 +205,36 @@ describe('<MailcraftEditor>', () => {
     await waitFor(() => expect(ref.current!.editor).not.toBe(editor));
     await ref.current!.ready();
     expect(blocks(await ref.current!.getDesign()).map((b) => b.type)).toEqual(['button']);
+  });
+
+  it('blocks prop (inline): custom blocks on the palette, canvas and export; a new registry with the same types does not recreate', async () => {
+    const { defineBlocks } = await import('../src');
+    const { productCard } = await import('../examples/plugins/acme-product-card');
+    const d = createDesign();
+    d.rows = [{ id: 'r1', ratios: [1], padding: { top: 0, right: 0, bottom: 0, left: 0 }, columns: [{ id: 'c1', blocks: [{ id: 'b1', type: 'acme/product-card', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { name: 'Wool hat', price: '$20' } } as never] }] } as never];
+    const { ref, rerender, container } = mount({ design: d, blocks: defineBlocks([productCard]), updateDebounceMs: 0 });
+    await ref.current!.ready();
+    expect(container.querySelector('.mc-palette [data-block-type="acme/product-card"]')).not.toBeNull();
+    expect(container.querySelector('.mc-block[data-id="b1"]')?.textContent).toContain('Wool hat');
+    expect((await ref.current!.exportHtml()).html).toContain('Wool hat');
+    expect(await ref.current!.renderHtml()).toContain('Wool hat');
+    const editor = ref.current!.editor;
+    // identity churn (defineBlocks during render): same types / versions / trust -> same editor
+    for (let i = 0; i < 3; i++) rerender(createElement(MailcraftEditor, { blocks: defineBlocks([productCard]), updateDebounceMs: 0, ref }));
+    await tick(20);
+    expect(ref.current!.editor).toBe(editor);
+    // trusting the type changes the registry's shape -> recreated, design kept
+    rerender(createElement(MailcraftEditor, { blocks: defineBlocks([productCard], { trustedBlocks: ['acme/product-card'] }), updateDebounceMs: 0, ref }));
+    await waitFor(() => expect(ref.current!.editor).not.toBe(editor));
+    await ref.current!.ready();
+    expect(blocks(await ref.current!.getDesign()).map((b) => b.type)).toEqual(['acme/product-card']);
+    // removing the prop recreates without the plugin (the block is kept as data, not rendered as a product card)
+    const e2 = ref.current!.editor;
+    rerender(createElement(MailcraftEditor, { updateDebounceMs: 0, ref }));
+    await waitFor(() => expect(ref.current!.editor).not.toBe(e2));
+    await ref.current!.ready();
+    expect(container.querySelector('.mc-palette [data-block-type="acme/product-card"]')).toBeNull();
+    expect(blocks(await ref.current!.getDesign()).map((b) => b.type)).toEqual(['acme/product-card']);
   });
 
   it('iframe mode needs frameUrl / scriptUrl: the SDK error goes to onError, nothing throws during render', async () => {

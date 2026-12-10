@@ -54,12 +54,17 @@ describe('bundle size: starter templates tree-shake', () => {
   // unbroken runs in a break-all span (a cell-wide `overflow-wrap:anywhere` would be smaller but broke amounts / merge tags
   // in narrow two-column rows, see the PR review), with a linear scanner (no regex backtracking on unclosed markup).
   // Measured on main 1fae9a9 + this PR: 37,326 B minified / 14,127 B gzip (main alone: 36,208 B / 13,597 B, so +530 B gzip).
-  // #94: merge tags with spaces are atomic in wrap.ts (+64 B: main 71149c3 14,127 B -> 14,191 B gzip, 37,515 B minified).
-  const RENDER_ONLY_GZIP_BASELINE = 14_191;
+  // Re-baselined on purpose (PR #62, Phase 3 custom blocks): the render path keeps plugin blocks ("vendor/name") in
+  // normalizeDesign and hands them to `opts.blocks` in render / plain text / audit / `inherits`; the plugin machinery
+  // itself (`defineBlocks`, ctx helpers, island builder, icon parser) is NOT in this bundle (checked below).
+  // Measured on main 1a13180 + this PR: 37,709 B minified / 14,291 B gzip (main alone: 37,326 B / 14,127 B, so +164 B gzip).
+  // #94 / #96 (PR #95): merge tags atomic, no unbounded regex loops in wrap.ts: measured on main 88352ba + this PR 38,115 B minified / 14,411 B gzip (main 37,709 B / 14,291 B, +120 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 14_411;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
-    for (const c of ['secStyle', 'fFontSize', 'Rich-text HTML; sanitized on render']) expect(code, c).not.toContain(c);
+    // the plugin machinery (defineBlocks, ctx helpers, icon parser) stays out of render-only bundles (Phase 3 custom blocks)
+    for (const c of ['secStyle', 'fFontSize', 'Rich-text HTML; sanitized on render', 'defineBlocks', 'mailcraft: SafeHtml']) expect(code, c).not.toContain(c);
     const min = minifySync('render-only.js', code, { compress: true, mangle: true }).code;
     const gz = await gzipSize(min);
     const msg = `render-only: ${new TextEncoder().encode(min).length} B minified, ${gz} B gzip (budget ${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)})`;
