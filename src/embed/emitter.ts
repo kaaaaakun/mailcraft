@@ -23,7 +23,7 @@ export class Emitter<M extends object> {
 }
 
 /** Trailing debounce. `ms <= 0` still defers to a microtask so listeners never run inside the editor's render. */
-export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number): { call: (...a: A) => void; cancel: () => void } {
+export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number): { call: (...a: A) => void; cancel: () => void; flush: () => void } {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let queued = false;
   let last: A;
@@ -38,5 +38,13 @@ export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number)
       timer = setTimeout(() => { timer = undefined; fn(...last); }, ms);
     },
     cancel: () => { queued = false; if (timer !== undefined) clearTimeout(timer); timer = undefined; },
+    /** Run a pending call now. */
+    flush: () => {
+      const pending = queued || timer !== undefined;
+      queued = false;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      if (pending) fn(...last);
+    },
   };
 }

@@ -76,7 +76,6 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
       throw new MailcraftError('opaque-origin', `iframeAttributes.sandbox needs "allow-scripts allow-same-origin": without them ${OPAQUE_HINT}`);
     }
   }
-  const maxImageBytes = resolveMaxBytes(init.maxImageBytes);
   const channel = randomId().slice(0, 32);
   const iframe = document.createElement('iframe');
   for (const [k, v] of Object.entries(opts.iframeAttributes ?? {})) {
@@ -105,7 +104,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
   let abort!: (e: Error) => void;
   const aborted = new Promise<never>((_, rej) => { abort = rej; });
 
-  const mediaHost = hooks.media ? createMediaHost(hooks.media, { maxImageBytes, emit: (event, data) => peer.emit(event, data) }) : null;
+  const mediaHost = hooks.media ? createMediaHost(hooks.media, { maxImageBytes: () => resolveMaxBytes(init.maxImageBytes), emit: (event, data) => peer.emit(event, data) }) : null;
   const peer: Peer = new Peer({
     channel,
     target: () => iframe.contentWindow,
@@ -120,7 +119,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
     },
     onRequest: async (method, params) => {
       if (method === 'callback:image') {
-        return { url: await hooks.uploadImage(checkUploadFile(params.file, maxImageBytes)) };
+        return { url: await hooks.uploadImage(checkUploadFile(params.file, resolveMaxBytes(init.maxImageBytes))) };
       }
       if (method.startsWith('media:')) {
         if (!mediaHost) throw new Error('no media adapter');
