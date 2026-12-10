@@ -21,6 +21,7 @@ import type { MediaAdapter } from './media.js';
 import { createSections } from './sections-ui.js';
 import { createPatterns, type EditorPattern } from './patterns.js';
 import type { SectionsAdapter } from './sections.js';
+import { createImagePicker, type SelectImageHook } from './select-image.js';
 import { createToolbar } from './toolbar.js';
 import { createHistory, inferLabel, type EditorHistory } from './history.js';
 import { createPreview } from './preview.js';
@@ -33,6 +34,8 @@ import { createPalette } from './palette.js';
 import { createSidebar } from './sidebar.js';
 import { createListView } from './list-view.js';
 import { createStatusbar } from './statusbar.js';
+import { createAutosave, type AutosaveOptions, type RevisionsAdapter, type SaveState } from './revisions.js';
+import { createRevisionsUi, type RevisionsUi } from './revisions-ui.js';
 import { createCanvas } from './canvas.js';
 import { createInserter } from './inserter.js';
 import { createSlash } from './slash.js';
@@ -71,6 +74,21 @@ export interface EditorOptions {
    * and inserted again from the inserter ("My sections"), the Rows palette and the slash command. See `SectionsAdapter`.
    */
   sections?: SectionsAdapter;
+  /**
+   * Your own image picker (a CMS asset browser, Cloudinary's widget …) for "Choose from library" in the image properties
+   * and on empty image placeholders; used instead of the Media Library dialog when both are set (uploads still go
+   * through `media` / `imageUploader`). Resolve `{ src, alt?, width?, assetId? }`, or `null` when the user cancelled.
+   * The answer is validated like any input (`src` must be http(s), root-relative, a merge tag or an image data URL).
+   */
+  onSelectImage?: SelectImageHook;
+  /**
+   * Autosave: `save(design, meta)` is called after changes (debounced), when the page is hidden and on `saveNow()`; the
+   * status bar shows Saving… / Saved / Not saved (Retry). With `recover()` the stored draft is offered for restoring when it differs from the canvas (also after a later `loadDesign`).
+   * The editor stores nothing itself. See `AutosaveOptions`.
+   */
+  autosave?: AutosaveOptions;
+  /** Saved versions ("Versions…" in the History popover, `openRevisions()`): list, preview, restore, save, delete. See `RevisionsAdapter`. */
+  revisions?: RevisionsAdapter;
   /**
    * Patterns: ready-made groups of rows for the inserter's Patterns tab and the slash menu, e.g. `starterPatterns` from
    * `mailcraft/templates`. Per editor (no global registry); inserting gives fresh copies as one undo step. See `EditorPattern`.
@@ -167,6 +185,12 @@ export interface EditorInstance {
   setOptions(opts: EditorLiveOptions): void;
   /** Open the template gallery (no-op without the `templates` option). Applying a template is one undo step. */
   openTemplateGallery(): void;
+  /** Open the saved versions dialog (no-op without the `revisions` option). Restoring a version is one undo step. */
+  openRevisions(): void;
+  /** Save now through `autosave.save` (flushes the debounce). Resolves when saved or failed; no-op without `autosave`. */
+  saveNow(): Promise<void>;
+  /** The autosave status (`idle` without `autosave`). */
+  getSaveState(): SaveState;
   destroy(): void;
 }
 
@@ -220,11 +244,14 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
   const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  const picker = createImagePicker(ctx, { library: media, announce: notice.announce, showNotice: notice.showNotice }, () => options.onSelectImage);
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
   const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, { ...o, blocks: ctx.blocks.registry }), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples() });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
-  const history = createHistory(ctx, { announce: notice.announce });
+  let revisionsUi: RevisionsUi | null = null;
+  const autosave = createAutosave(store, options.autosave, (s) => { revisionsUi?.setState(s); try { options.autosave?.onStatus?.(s); } catch { /* host callback */ } });
+  const history = createHistory(ctx, { announce: notice.announce, openVersions: options.revisions ? () => revisionsUi?.open() : undefined });
   const help = createShortcutsHelp(ctx);
   const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history, openHelp: () => help.open(), openPalette: () => palette.open() });
   const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
@@ -236,7 +263,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     onChange: () => { if (ctx.dom.sidebar.dataset.activeTab === 'rows') focus.withFocus(() => sb.render()); inserter.refresh(); },
   });
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd, sections: sections.enabled() ? sections : undefined }), listView });
-  const status = createStatusbar(ctx, { announce: notice.announce });
+  const status = createStatusbar(ctx, { announce: notice.announce, extra: () => revisionsUi?.status() ?? null });
   if (options.statusBar !== false) center.append(status.el);
   const patterns = createPatterns(ctx);
   const inserter = createInserter(ctx, {
@@ -246,7 +273,9 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const rvUi = createRevisionsUi(ctx, { autosave, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  revisionsUi = rvUi;
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
   textToolbar.addItem(mergeTags.toolbarItem);
 
@@ -260,7 +289,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -318,12 +347,13 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   renderAll();
   void sections.load(); // no-op without `sections`
+  void rvUi.recover(); // no-op without `autosave.recover`
 
   /** The locale last asked for (setOptions({ messages }) re-resolves it against the new dictionaries). */
   let localeCode = options.locale;
   const api: EditorInstance = {
     getDesign: () => structuredClone(store.design),
-    loadDesign: (d) => store.replace(normalizeDesign(d)),
+    loadDesign: (d) => { store.replace(normalizeDesign(d)); autosave.markSaved(); rvUi.onLoaded(); },
     exportHtml: (opts) => renderHtml(store.design, { ...opts, blocks: ctx.blocks.registry }),
     undo: () => store.undo(),
     redo: () => store.redo(),
@@ -343,6 +373,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       if (checks.enabled || options.onAudit) checks.relocalize();
       preview.refresh();
       gallery.refresh();
+      rvUi.refresh();
       // labels are translated on output: refresh an open history popover and tell hosts (onHistoryChange / history:changed)
       history.refresh();
       options.onHistoryChange?.(history.history());
@@ -371,7 +402,10 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       }
     },
     openTemplateGallery: () => { if (gallery.available) gallery.open(); },
-    destroy: () => { palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    openRevisions: () => rvUi.open(),
+    saveNow: () => autosave.saveNow(),
+    getSaveState: () => autosave.state(),
+    destroy: () => { autosave.destroy(); rvUi.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); picker.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
 }

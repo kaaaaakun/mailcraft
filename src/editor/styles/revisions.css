@@ -1,0 +1,39 @@
+/* Autosave status (status bar), draft recovery banner and the Versions dialog (revisions-ui.ts; the dialog reuses the gallery shell). */
+.mc-save{display:inline-flex;align-items:center;gap:5px;margin-left:auto;padding-left:12px;font-size:12px;color:var(--mc-muted)}
+.mc-save[hidden]{display:none}
+.mc-save .mc-ico{flex:none}
+.mc-save[data-state="saved"] .mc-ico{color:var(--mc-accent-ink)}
+.mc-save[data-state="error"]{color:var(--mc-danger-ink)}
+.mc-save-retry{height:24px;padding:0 9px;border:1px solid color-mix(in srgb,var(--mc-danger-ink) 40%,var(--mc-border));border-radius:var(--mc-radius);background:var(--mc-panel);color:var(--mc-danger-ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.mc-save-retry:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:2px}
+
+.mc-draft{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px 8px 14px;border-bottom:1px solid var(--mc-accent-line,var(--mc-border));background:var(--mc-accent-soft,var(--mc-panel));color:var(--mc-text)}
+.mc-draft>.mc-ico{flex:none;color:var(--mc-accent-ink)}
+.mc-draft-msg{flex:1 1 220px;margin:0;font-size:13px;line-height:1.4}
+.mc-draft-actions{display:flex;gap:8px;margin-left:auto}
+.mc-draft-btn{height:32px;padding:0 14px;border:1px solid var(--mc-border);border-radius:var(--mc-radius);background:var(--mc-panel);color:var(--mc-text);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.mc-draft-primary{background:var(--mc-accent);border-color:var(--mc-accent);color:var(--mc-accent-contrast)}
+.mc-draft-btn:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:2px}
+
+.mc-history-versions{margin:6px 4px 2px;height:32px;border:1px solid var(--mc-border);border-radius:var(--mc-radius);background:var(--mc-panel);color:var(--mc-accent-ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.mc-history-versions:hover{background:var(--mc-accent-soft,var(--mc-panel))}
+.mc-history-versions:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:2px}
+
+.mc-rv .mc-gl-body{grid-template-columns:minmax(260px,.8fr) minmax(360px,1.2fr)}
+.mc-rv-tools[hidden]{display:none}
+.mc-rv-tools{padding-bottom:10px;border-bottom:1px solid var(--mc-border)}
+.mc-rv-form{display:flex;gap:8px}
+.mc-rv-form .mc-rv-input{flex:1;min-width:0}
+.mc-rv-save{align-self:flex-start}
+.mc-rv-grid{padding-top:8px}
+.mc-rv-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.mc-rv-item{display:flex;flex-direction:column;gap:2px;padding:9px 10px;border:1px solid transparent;border-radius:var(--mc-radius);cursor:pointer;min-width:0}
+.mc-rv-item:hover{background:color-mix(in srgb,var(--mc-text) 5%,transparent)}
+.mc-rv-item[aria-selected="true"]{background:var(--mc-accent-soft);border-color:var(--mc-accent-line,var(--mc-accent))}
+.mc-rv-name{font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-rv-meta{font-size:11.5px;color:var(--mc-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-rv-meta:empty{display:none}
+.mc-rv-msg{margin:0;font-size:12.5px;color:var(--mc-muted)}
+.mc-rv-err{color:var(--mc-danger-ink)}
+.mc-rv-danger{color:var(--mc-danger-ink);border-color:color-mix(in srgb,var(--mc-danger-ink) 40%,var(--mc-border))}
+.mc-gl-sheet.mc-rv .mc-gl-body{grid-template-columns:1fr}

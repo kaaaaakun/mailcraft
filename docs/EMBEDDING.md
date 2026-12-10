@@ -102,7 +102,7 @@ const { html } = await ref.current!.exportHtml();
  props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
  props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
  props: mergeTags/mergeTagSyntax ────────▶ setMergeTags(作り直さない)
- props: media / sections(アダプタ)─────▶ 毎回新しいオブジェクトでも作り直さない(呼び出しは常に最新のアダプタへ)
+ props: media / sections / revisions(アダプタ)、autosave の関数 ─▶ 毎回新しいオブジェクトでも作り直さない(呼び出しは常に最新のアダプタへ)
  props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates / patterns の id、media / sections の有無と任意メソッド(delete / update / rename)の有無、live prop を undefined に戻す
         ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
             (作業内容は引き継ぐ。undo 履歴だけリセット)
@@ -206,6 +206,8 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `setOptions({ statusBar, messages, maxImageBytes, updateDebounceMs })` | `Promise` | 作成時オプションを作り直さずに変更(デザイン・選択・undo 履歴はそのまま)。指定したキーだけ変わり、`undefined` は既定値に戻す。`updateDebounceMs` を変えると保留中の `design:updated` は先に送られる |
 | `audit({ subject?, locale?, disable?, placeholders? })` | `Promise<{ issues, counts }>` | 送信前チェック(`auditDesign`)を現在のデザインに実行。`exportHtml` の前に呼んでエラーがあれば止める、などに使う。メッセージはプレーンテキスト(`textContent` で表示)。postMessage 越しでは上記 4 項目だけが通る。`createEditor().audit()` は `AuditIssue[]` を返すが、SDK は `exportHtml`(エディタは文字列、SDK は `{ html, design, warnings }`)と同じく結果をオブジェクト `{ issues, counts }` で返す |
 | `openTemplateGallery()` | `Promise<void>` | テンプレートギャラリーを開く(`templates` オプションがなければ何もしない)。適用は undo 1 回で戻せ、`design:updated` が発火する |
+| `openRevisions()` | `Promise<void>` | 版の履歴ダイアログを開く(`revisions` が無ければ何もしない)。復元は undo 1 回で戻せる |
+| `saveNow()` | `Promise<void>` | `autosave.save` を今すぐ呼ぶ(reason `'manual'`)。失敗すると reject |
 | `showPreview('desktop' \| 'mobile' \| { device })` / `hidePreview()` | | 書き出し HTML を `sandbox=""` の iframe でオーバーレイ表示(スクリプト不可)。Esc で閉じる |
 | `on(ev, fn)` → `off()` / `off(ev, fn)` | | `addEventListener` / `removeEventListener` は別名 |
 | `registerCallback('image', fn)` / `unregisterCallback('image')` | | 下記 |
@@ -232,6 +234,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `html:exported` | `{ html, design, warnings }` | `exportHtml` の完了時 |
 | `layout:changed` | `{ layout }` | ペイン配置(wide / compact / stacked)の切替時 |
 | `history:changed` | `{ history }` | undo 履歴の変化時(新しい手順・undo・redo・移動・読み込み)。`history` は `getHistory()` と同じ形。連続入力でまとめられた変更では発火しない |
+| `save:status` | `{ status, savedAt }` | 自動保存の状態の変化(`autosave` 指定時)。`status` は `idle` / `pending` / `saving` / `saved` / `error` |
 | `error` | `{ message }` | 起動失敗・不正メッセージの破棄など、呼び出し元に返せないエラー |
 
 `design:updated` の `type`(Unlayer と同じ名前)。デバウンス中に複数の変更があった場合は、上の行ほど優先して 1 つを報告します。
@@ -279,7 +282,7 @@ const editor = mailcraft.init({
 });
 ```
 
-- アダプタの型・エラーコード・セキュリティ上の扱いは README「Media Library」。S3 署名付き URL の例は `examples/media-s3-presigned.js`(資格情報は含まない。署名は必ずサーバー側)。
+- アダプタの型・エラーコード・セキュリティ上の扱いは README「Media Library」。自前の API(S3 / R2 / MinIO の署名付きアップロード)には組み込みの `mailcraft.createHttpMediaAdapter({ baseUrl, headers, onUnauthorized })` が使えます(HTTP プロトコル v1、README「Your own storage over HTTP」)。API 呼び出しは **リダイレクトを追いません**(`redirect: 'error'`。`X-Api-Key` などの独自ヘッダーが別オリジンへ再送されるのを防ぐ)。`https:` のページで `http:` のアップロード URL が返ると、ブラウザの mixed content ブロックより先に分かりやすいエラーで失敗します(`localhost` / `127.0.0.1` / `[::1]` は許可。それ以外の開発用には `allowInsecure: true`)。サーバー側の流れとバケットの lifecycle 設定は `examples/media-s3-presigned.js`(資格情報は含まない。署名は必ずサーバー側)。
 - **アダプタは常にホストのページで動きます。** iframe モードでは、フレームのエディタが `media:*` リクエストでホストに頼みます(下図)。認証付きの API をホストのまま使え、資格情報がフレームに渡ることはありません。
 
 ```mermaid
@@ -307,6 +310,40 @@ sequenceDiagram
 | 戻り値 | ホスト側 **とフレーム側の両方** で `sanitizeAsset` を通す(URL は `safeImgSrc` 相当、名前は制御 / bidi 文字を除去)。エラーは **コードだけ** が渡り、サーバーのメッセージは渡らない |
 | キャンセル | フレームの `AbortSignal` → `media:abort {opId}` → ホストの `AbortController.abort()`。`destroy()` でも進行中の操作を中断 |
 | タイムアウト | アップロードは 120 秒(`timeoutMs` 既定)。タイムアウトは `network` として表示 |
+
+#### 独自の画像ピッカー(`onSelectImage`)
+
+自社 CMS や Cloudinary などのピッカーを使う場合は `onSelectImage` を渡します。「ライブラリから選ぶ」は内蔵ダイアログの代わりにこれを呼びます(`media` と両方あればこちらが優先。アップロードは従来どおり `media` / `imageUploader`)。
+
+```js
+mailcraft.init({
+  id: 'editor-container', isolation: 'iframe', frameUrl: 'https://editor.example.com/frame.html',
+  onSelectImage: async ({ blockId, src, alt, assetId, columnWidth, signal }) => {
+    const pick = await myCms.openPicker({ signal });   // ホストのページで動く
+    return pick ? { src: pick.url, alt: pick.alt, width: pick.width, assetId: pick.id } : null; // null = キャンセル
+  },
+});
+```
+
+```mermaid
+sequenceDiagram
+    participant F as Frame (エディタ + createSelectProxy)
+    participant H as Host (createSelectHost + あなたの onSelectImage)
+    H->>F: req init { options, media, selectImage: true }
+    F->>H: req image:select { opId, blockId, src, alt, assetId?, columnWidth }
+    Note over H: 値は上限で切り詰めてから関数へ(src 1MB, alt 1,000, columnWidth 1〜10,000)
+    F->>H: req image:select-abort { opId } (別のピック開始 / destroy 時)
+    H-->>F: res { selection: { src, alt?, width?, assetId? } | null } または { error: 'failed' }
+    Note over F: sanitizeSelection をもう一度通し、undo 1 段で src / alt / assetId / 幅を設定
+```
+
+| 項目 | 約束 |
+| --- | --- |
+| 許可リスト | Frame → Host: `image:select` `image:select-abort`。ホストに `onSelectImage` が無ければエラー応答(フレームは `selectImage` が届いたときだけ使う) |
+| 戻り値 | ホスト側とフレーム側の両方で `sanitizeSelection`(`src` は `safeImgSrc` を通るもの、`alt` 1,000 文字、`width` は正の整数、`assetId` は 200 文字以内で制御文字・双方向制御文字(U+202A–202E / U+2066–2069)を含まないもの。満たさない id は書き換えずに保存しない。別の id が同じ値に化けないため)。不正な答えやホストの関数の例外は、フレームには `failed` だけが渡り、利用者には汎用のメッセージを表示 |
+| 同時実行 | 1 件ずつ。新しいピックが始まると前のものの `signal` を中断 |
+| タイムアウト | ピッカーは開いたままになりうるので 1 時間(`SELECT_TIMEOUT_MS`) |
+| フォーカス | **ホストのピッカーは閉じるとき(選択・キャンセルとも)フォーカスを元に戻すのがホストの責任です**(例: ダイアログを開く前の `document.activeElement` に `focus()`)。エディタ側の保険として、フォーカスが失われている(`body`、削除された要素、`display:none` / `hidden` / `inert` の中の要素)なら、エディタは「ライブラリから選ぶ」ボタン(再描画後は同じボタン、無ければ画像ブロック)へ戻します。判定は答えの時点に加え、その要素の focusout・次のフレーム・**300ms 後**まで行います(フェードアウトして閉じるピッカー向け)。**300ms より遅く閉じるピッカーではフォーカスが失われたままになり得るので、ホスト自身で戻してください**。透明(opacity:0)や画面外の要素(スキップリンクなど)はフォーカスありとみなします。ホストが自分の入力欄などへ意図して移したフォーカス、エディタ内へ移したフォーカスは奪いません。iframe モードでは、ホスト側(`createSelectHost`)が同じ判定でホストのフォーカスが失われているかエディタの iframe 上にあるときだけ `refocus: true` を返してフレームは `window.focus()` し、`refocus: false` のときはフレームもフォーカスを戻しません |
 
 ---
 
@@ -348,6 +385,56 @@ sequenceDiagram
 | 能力 | `init` で `{ delete, rename }` を通知。無い操作はフレーム側に出さない |
 | 上限 | 200 件、1 セクション 20 行・JSON 2 MB、名前 120 文字、カテゴリ 60 文字、`query` 200 文字、`id` 200 文字、`opId` は `[A-Za-z0-9_-]{1,64}` |
 | 戻り値・保存内容 | ホスト側 **とフレーム側の両方** で検証・無害化(フレームが乗っ取られても、ホストのアダプタには検証済みの行しか届かない)。エラーは **コードだけ** |
+
+### 3.7 自動保存と版の履歴(`autosave` / `revisions`)
+
+```js
+const editor = mailcraft.init({
+  id: 'editor-container',
+  isolation: 'iframe', frameUrl: 'https://editor.example.com/frame.html',
+  autosave: {
+    save: (design, { reason, time }) => myApi.saveDraft(design), // reason: 'idle' | 'hidden' | 'manual'
+    recover: () => myApi.loadDraft(),   // 任意: { design, savedAt? } | null
+    discard: () => myApi.deleteDraft(), // 任意
+    warnUnsaved: true,                  // 未保存のままホストのページを離れるときに確認
+    onStatus: (s) => showSaveState(s),  // 'save:status' イベントと同じ
+  },
+  revisions: {
+    list: ({ signal }) => myApi.listVersions(signal),     // { items: [{ id, createdAt, label?, author? }] }
+    load: (id, { signal }) => myApi.getVersion(id, signal), // { design }
+    save: ({ design, label }) => myApi.createVersion({ design, label }), // 任意
+    delete: (id) => myApi.deleteVersion(id), // 任意
+  },
+});
+await editor.saveNow();     // ホストの「保存」ボタンから(reason 'manual')
+await editor.openRevisions();
+editor.addEventListener('save:status', ({ status, savedAt }) => {}); // idle / pending / saving / saved / error
+```
+
+- 型・エラーコード・上限は README「Autosave & versions」。どちらも無ければ状態表示・下書きバナー・「版の履歴…」は出ません。
+- 関数は **常にホストのページで動きます**。iframe モードではフレームが `autosave:*` / `revisions:*` で頼み、フレームへは「どの関数があるか」と `debounceMs` だけが渡ります。
+- `warnUnsaved` は iframe モードではホスト側の SDK が `save:status` を見て処理します(フレームの `beforeunload` はホストのページ離脱を止められないため)。ページを閉じる直前の保存については、フレームからの `'hidden'` 保存は postMessage を経由するため届かないことがあります。そこでホスト側の SDK も、ホストのページの `pagehide` で、フレームが最後に知らせたデザイン(`design:updated`、最大 `updateDebounceMs` 前のもの)を同期的に `autosave.save(design, { reason: 'hidden' })` へ渡します(未保存の状態のときだけ)。`autosave:save` には通常の要求タイムアウトを使わず、10 分まで待ちます。失敗後の再試行は同じ `meta.id` で届くので、サーバー側で重複を捨てられます。
+
+```mermaid
+sequenceDiagram
+    participant F as Frame (エディタ + createAutosaveProxy / createRevisionsProxy)
+    participant H as Host (createRevisionsHost + あなたの関数)
+    H->>F: req init { options, autosave: { recover, discard, debounceMs }, revisions: { save, delete } }
+    F->>H: req autosave:recover
+    H-->>F: res { draft } (sanitizeDraftResult 済み)
+    F->>H: req autosave:save { design, reason, time }
+    Note over H: sanitizeStoredDesign: 検証・テキスト / HTML の無害化・5 MB 上限
+    F-->>H: event save:status { status, savedAt }
+    F->>H: req revisions:list { opId } / revisions:load { opId, id }
+    F->>H: req revisions:save { design, label } / revisions:delete { id }
+    F->>H: req revisions:abort { opId } (一覧・読み込みの中断)
+```
+
+| 項目 | 約束 |
+| --- | --- |
+| 許可リスト | Frame → Host: `autosave:save` `autosave:recover` `autosave:discard` `revisions:list` `revisions:load` `revisions:save` `revisions:delete` `revisions:abort`。関数が無ければエラー応答。Frame → Host のイベントに `save:status`(ホストで既知の状態だけ通す) |
+| 上限 | 一覧 200 件、デザイン JSON 5 MB、ラベル 120 文字、作成者 80 文字、`id` 200 文字、`opId` は `[A-Za-z0-9_-]{1,64}` |
+| 戻り値・保存内容 | ホスト側 **とフレーム側の両方** で検証・無害化。エラーは **コードだけ** |
 
 ## 4. postMessage プロトコル(iframe モード)
 
@@ -400,7 +487,7 @@ ASCII 版:
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
 | Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setOptions` `setMergeTags` `openTemplateGallery` |
-| Frame → Host (req) | `callback:image` `media:list` `media:upload` `media:delete` `media:update` `media:abort` |
+| Frame → Host (req) | `callback:image` `media:list` `media:upload` `media:delete` `media:update` `media:abort` `image:select` `image:select-abort` |
 | Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` `history:changed` |
 | Host → Frame (evt) | `media:progress` |
 
@@ -436,7 +523,7 @@ ASCII 版:
 | `editor.addEventListener('design:loaded', fn)` | 同じ | `{ design, warnings }` |
 | `editor.registerCallback('image', (file, done) => …)` | 同じ | `file.attachments[0]` も同じ。Promise 返しも可 |
 | `editor.setMergeTags([...])` / `mergeTags` | 同じ(`setMergeTags(tags, syntax?)` / `mergeTags` + `mergeTagSyntax`) | Unlayer のオブジェクト形式(入れ子の `mergeTags`、`name` / `value` / `sample`)をそのまま渡せる。書式バーの `{ }`・`{{` 入力・パネルの `{ }` で挿入、キャンバスではチップ表示、プレビューでサンプル値。書き出しはタグ文字列のまま。リンク URL は `{{…}}` 形式のみ(`*\|X\|*` は書き出しで除去) |
-| `registerCallback('selectImage')` / File Manager / S3 | `media: MediaAdapter`(§3.5) | 画像の選択 UI はエディタ内蔵のメディアライブラリ。保存先はアダプタで差し替え(S3 例: `examples/media-s3-presigned.js`)。独自 UI を出す `selectImage` 相当のフックは未対応 |
+| `registerCallback('selectImage')` / File Manager / S3 | `media: MediaAdapter`(§3.5) | 画像の選択 UI はエディタ内蔵のメディアライブラリ。保存先はアダプタで差し替え(HTTP: `createHttpMediaAdapter`)。独自 UI を出すなら `onSelectImage`(§3.5、`selectImage` 相当) |
 | `registerCallback('linkClick')` 等 | 未対応 | 要望があれば追加 |
 | `editor.setAppearance({ theme })` | 同じ | |
 | `editor.setLocale(code)` | 同じ | |
@@ -505,6 +592,6 @@ ASCII 版:
 ## 7. 既知の制限
 
 - プレビューのオーバーレイは常にライト配色(ホスト側に描画するため、エディタテーマとは独立)。
-- `selectImage` などの追加コールバック(独自の画像選択 UI)、マージタグ挿入 UI、カスタムツールは未対応。メディアライブラリは `media` で提供。
+- マージタグ挿入 UI、カスタムツールは未対応。独自の画像選択 UI は `onSelectImage`、メディアライブラリは `media` で提供。
 - iframe モードでフレームがリロードされた場合の自動再接続はしない(`destroy` → `init` し直す)。
 - インラインモードで、エディタのコンテナが中身に合わせて伸びる(エディタ内にスクロールする要素がない)配置にすると、ブロックを選んだときのツールバー位置合わせの小さなスクロール(数十 px。選択・再描画時だけで、ユーザーのスクロール中や指を置いている間は動かない)が **ホストページ** のスクロールになる。避けたい場合はコンテナに高さを与える(推奨: `height` 固定や `100dvh`。エディタ内の領域がスクロールする)。
