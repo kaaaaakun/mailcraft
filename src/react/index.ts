@@ -24,7 +24,7 @@ import type { CSSProperties, ForwardedRef, ReactElement, RefAttributes } from 'r
 import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
   AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
-  MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
+  BlockRegistry, MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
   MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, SendTestOptions, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
 
@@ -67,6 +67,16 @@ export interface MailcraftReactOptions {
   templates?: readonly EditorTemplate[];
   /** Patterns for the inserter / slash menu, e.g. `starterPatterns` from `mailcraft/templates`. Like `templates`: read at creation, a change of the ids recreates the editor. */
   patterns?: readonly EditorPattern[];
+  /**
+   * Custom blocks (`defineBlocks([...], { trustedBlocks })`, docs/PLUGINS.md). **Inline mode only**: plugin code cannot
+   * cross postMessage, so with `mode="iframe"` register them in the frame page (`startFrame({ blocks })`); the prop is
+   * ignored there. The registry is read when the editor is created. A new registry object with the same block types,
+   * versions and trust (e.g. `defineBlocks` called during render) does **not** recreate the editor, which keeps the
+   * registry it was created with; adding / removing a type, or changing a `version` or `trustedBlocks`, recreates it (the
+   * design is carried over). Prefer a module-level registry (or `useMemo`); to apply a changed `render` without a version
+   * bump, remount (React `key`).
+   */
+  blocks?: BlockRegistry;
   /**
    * Media Library adapter (see `MediaAdapter`, README "Media Library"). A new object on every render is fine: calls always
    * go to the latest adapter. Only adding / removing the adapter, or its optional `delete` / `update`, recreates the
@@ -172,6 +182,18 @@ export interface UseMailcraftResult {
  * history starts over. `timeoutMs` / `readyTimeoutMs` / `displayMode` / `projectId` are read at creation and do not
  * recreate by themselves.
  */
+/** What of a block registry recreates the editor: its types with version and trust (not the object identity, see `blocks`). */
+const registryKeys = new WeakMap<BlockRegistry, string>();
+function registryKey(r: BlockRegistry | undefined): string | null {
+  if (!r || typeof r.types !== 'function') return null;
+  let k = registryKeys.get(r);
+  if (k === undefined) {
+    k = json(r.types().map((t) => { const d = r.get(t); return [t, d?.version ?? 0, !!d?.trusted]; }));
+    registryKeys.set(r, k);
+  }
+  return k;
+}
+
 const RECREATE_KEYS = ['frameUrl', 'scriptUrl', 'styleUrl', 'frameOrigin'] as const; // + `mode`, `iframeAttributes`
 /** Applied in place (SDK setters / `setOptions`). A live prop going back to `undefined` recreates instead (= its default). */
 const LIVE_KEYS = ['locale', 'theme', 'appearance', 'layout', 'statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs', 'mergeTags', 'mergeTagSyntax'] as const;
@@ -248,12 +270,15 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
   /** The `design` prop changed while no editor existed: the next editor starts from the prop, not from the handoff. */
   const propPending = useRef(false);
   const created = useRef(false);
+  /** The block registry the current editor was created with (inline mode). */
+  const usedBlocks = useRef<BlockRegistry | undefined>(undefined);
   /** Bumped to force a re-creation (e.g. a frame of an older version without `setOptions`). */
   const [rev, setRev] = useState(0);
 
   // A change of these recreates the editor (design carried over).
   const iframe = options.mode === 'iframe';
   const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null,
+    iframe ? null : registryKey(options.blocks),
     capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL),
     options.sendTest ? [options.sendTest.allowedRecipients ?? null, options.sendTest.maxRecipients ?? null] : null, rev]);
 
@@ -270,11 +295,12 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       get editor() { return instRef.current; },
       ready: () => via(() => Promise.resolve()),
       exportHtml: ((a?: ((d: ExportHtmlResult) => void) | ExportHtmlOptions, b?: ExportHtmlOptions) =>
-        via((i) => (typeof a === 'function' ? i.exportHtml(a, b) : i.exportHtml(a)))) as MailcraftEditorApi['exportHtml'],
+        via((i) => (typeof a === 'function' ? i.exportHtml(a, b) : i.exportHtml(a)))),
       saveDesign: (cb) => via((i) => i.saveDesign(cb)),
       getDesign: () => via((i) => i.saveDesign()),
       loadDesign: (d) => via((i) => i.loadDesign(d)),
-      renderHtml: (o) => via((i) => i.saveDesign()).then((d) => renderHtml(d, o)),
+      // custom blocks render with the registry of the editor (inline mode; in iframe mode the host page has none)
+      renderHtml: (o) => via((i) => i.saveDesign()).then((d) => renderHtml(d, { ...(usedBlocks.current ? { blocks: usedBlocks.current } : {}), ...o })),
       audit: (o) => via((i) => i.audit(o)),
       undo: () => via((i) => i.undo()),
       redo: () => via((i) => i.redo()),
@@ -332,7 +358,8 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       };
       const init = (o.mode === 'iframe'
         ? { ...base, container: el, isolation: 'iframe', frameUrl: o.frameUrl, scriptUrl: o.scriptUrl, styleUrl: o.styleUrl, frameOrigin: o.frameOrigin, timeoutMs: o.timeoutMs, readyTimeoutMs: o.readyTimeoutMs, iframeAttributes: o.iframeAttributes }
-        : { ...base, container: el, isolation: 'none' }) as MailcraftInitOptions;
+        : { ...base, container: el, isolation: 'none', blocks: o.blocks }) as MailcraftInitOptions;
+      usedBlocks.current = o.mode === 'iframe' ? undefined : o.blocks;
       for (const k of Object.keys(init) as (keyof typeof init)[]) if (init[k] === undefined) delete init[k];
 
       let i: MailcraftInstance;
@@ -350,7 +377,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       if (first) propDesign.current = o.design ? json(o.design) : null;
       applied.current = { inst: i, key: liveKeyOf(o) };
       lastAudit.current = '';
-      for (const [name, fn] of Object.entries(callbacks.current)) i.registerCallback(name as MailcraftCallbackName, fn as MailcraftCallbackMap[MailcraftCallbackName]);
+      for (const [name, fn] of Object.entries(callbacks.current)) i.registerCallback(name as MailcraftCallbackName, fn);
       for (const w of waiters.current.splice(0)) w.resolve(i);
 
       const runAudit = () => {
@@ -430,7 +457,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       });
     };
     // `initKey` stands for the options that need a new editor; everything else is applied below or read through `opts`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [el, initKey, api]);
 
   // Unmount: pending calls reject. Deferred: StrictMode's simulated unmount is followed by a re-mount right away, and

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlock, createDesign, createRow } from '../src/core/defaults';
 import { createSampleDesign } from '../src/templates/sample';
 import { displayWidth, renderPlainText, type PlainTextOptions } from '../src/core/render/plaintext';
-import type { Block, Design } from '../src/core/types';
+import type { Block, BlockType, Design } from '../src/core/types';
 import { HOSTILE } from './helpers/hostile';
 
 const fixtures = import.meta.glob<Design>('./golden/fixtures/*.json', { eager: true, import: 'default' });
@@ -119,7 +119,7 @@ describe('renderPlainText', () => {
   it('never throws; script / style content of rich text and html blocks is dropped (text/plain is never rendered as HTML)', () => {
     for (const v of HOSTILE) {
       const blocks: Block[] = ['text', 'heading', 'button', 'image', 'html', 'divider', 'spacer'].map((t) => {
-        const b: any = createBlock(t as Block['type']);
+        const b: any = createBlock(t as BlockType);
         for (const k of Object.keys(b)) if (k !== 'id' && k !== 'type' && k !== 'padding') b[k] = v;
         return b;
       });

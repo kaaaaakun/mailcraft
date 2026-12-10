@@ -39,6 +39,7 @@ describe('bundle: mailcraft/react', () => {
     // core / editor code would bring these along
     for (const s of ['mc-root', 'mso-line-height-rule', 'prefers-color-scheme', 'data-block-type']) expect(c, s).not.toContain(s);
     const gz = await gzipSize(c.replace(/^\/\/ .*\n/gm, ''));
-    expect(gz, `react entry: ${gz} B gzip`).toBeLessThan(3500);
+    // a guard against the core leaking in (that would be tens of KB), not a tight budget: 3,550 B with the `blocks` prop (PR #62)
+    expect(gz, `react entry: ${gz} B gzip`).toBeLessThan(4000);
   }, 60_000);
 });

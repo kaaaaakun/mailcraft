@@ -10,6 +10,7 @@ import { createMediaProxy, MEDIA_FRAME_EVENTS, MEDIA_HOST_METHODS } from './medi
 import { createSectionsProxy, SECTIONS_HOST_METHODS } from './sections-proxy.js';
 import { createSendTestProxy, SEND_TEST_HOST_METHODS } from './send-test-proxy.js';
 import type { MailcraftSerializableOptions } from './types.js';
+import type { BlockRegistry } from '../core/blocks/custom-types.js';
 
 export const FRAME_NAME_PREFIX = 'mailcraft:';
 /** Requests the host may send to the frame. */
@@ -31,6 +32,11 @@ export interface StartFrameOptions {
   channel?: string;
   /** Timeout for requests to the host (image upload). Default 120000. */
   timeoutMs?: number;
+  /**
+   * Custom blocks (`defineBlocks`, docs/PLUGINS.md), registered here because plugin code cannot cross postMessage. The
+   * host's exportHtml / audit then include them; the host needs no plugin code (only the design JSON travels).
+   */
+  blocks?: BlockRegistry;
 }
 
 export interface FrameHandle {
@@ -87,8 +93,9 @@ export function startFrame(opts: StartFrameOptions): FrameHandle {
           allowedRecipients: Array.isArray(st.allowedRecipients) ? st.allowedRecipients.filter((x): x is string => typeof x === 'string') : [],
           maxRecipients: typeof st.maxRecipients === 'number' ? st.maxRecipients : 5,
         }) : undefined;
-        backend = createBackend(container!, options, {
+        backend = createBackend(container, options, {
           emit: (event, data) => peer.emit(event, data),
+          blocks: opts.blocks,
           media: media?.adapter,
           sections,
           sendTest,

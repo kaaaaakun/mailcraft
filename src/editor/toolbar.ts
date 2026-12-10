@@ -63,7 +63,7 @@ export function createToolbar(ctx: EditorCtx, deps: { renderAll: () => void; ope
     if (!undoBtn) return;
     const set = (b: HTMLButtonElement, can: boolean, base: string, withKey: MessageKey, label: Parameters<typeof formatLabel>[1], keys: string) => {
       b.disabled = !can;
-      const name = can ? t(withKey, { label: formatLabel(t, label, ctx.i18n.locale) }) : base;
+      const name = can ? t(withKey, { label: formatLabel(t, label, ctx.i18n.locale, (ty) => ctx.blocks.name(ty)) }) : base;
       b.setAttribute('aria-label', name);
       b.title = `${name} (${keys})`;
     };
