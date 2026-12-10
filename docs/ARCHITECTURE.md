@@ -591,7 +591,7 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
 - **長い URL・単語(issue #70、`render/wrap.ts`)**: 書き出し時、ブロックの HTML のうち**空白を含まない 30 文字以上の連続**だけを
   `<span style="word-break:break-all;">` で包む(`breakLongRuns`)。タグ・属性値(`href` など)・コメント(`<!--[if mso]>` を含む)・
   `<style>` / `<script>` の中は触らない。CJK 文字は連続を区切る(もともと文字間で折り返せるので日本語は無変更)。差し込みタグ
-  (`{{x}}` / `*|X|*` / `%%x%%`)は span の外に残すので途中で切れない。`&nbsp;` も U+00A0 と同じく区切り。走査は線形(`<` ごとに sticky 正規表現 / `indexOf` で閉じを 1 回探す。閉じられないタグ・引用符・コメント・style 等があればそこから先は手を付けない)。`trustedHtml: true` の Custom HTML は約束どおり素通し(span を足さない)。ブロックの `<td>` には `overflow-wrap:break-word` を付ける。
+  (`{{x}}` / `*|X|*` / `%%x%%`)は span の外に残すので途中で切れない。`&nbsp;` も U+00A0 と同じく区切り。差し込みタグは不可分: 空白を含むタグ(`{{ name | default: "x" }}` / `{% if x %}`)は空白と同じく run を区切り、そのまま出す(span がタグ内に入ると ESP もプレビューのサンプルもタグを見つけられない、#94)。`{{{x}}}` も同様。独自区切りは `RenderOptions.mergeTagSyntax` で渡す(エディタの export / プレビュー、埋め込み SDK、React の renderHtml は自動で渡す)。indexOf で探し、閉じの位置を使い回すので線形。走査は線形(`<` ごとにループで閉じを探す。正規表現は `+` か上限つきの繰り返しだけ: `{30,}` は数百万文字の run で V8 のスタックを溢れさせた、#96。閉じられないタグ・引用符・コメント・style 等があればそこから先は手を付けない)。`trustedHtml: true` の Custom HTML は約束どおり素通し(span を足さない)。ブロックの `<td>` には `overflow-wrap:break-word` を付ける。
   ```
   セル全体に overflow-wrap:anywhere(初版)       長い連続だけ span(現行)
   ┌──────────┬────────┐                     ┌────────────┬───────┐
