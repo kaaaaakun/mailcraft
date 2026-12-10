@@ -1,4 +1,5 @@
 import { cleanAssetId, type MediaAsset } from './media.js';
+import { canEditSrc } from './image-edit.js';
 import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
@@ -23,6 +24,8 @@ export interface PanelContext {
   mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
   /** Opens the Media Library for an image block (only when the host passed `media`). */
   openMedia?: (blockId: string) => void;
+  /** Opens the image editor for an image block (unless `imageEditor: false`). */
+  editImage?: (blockId: string) => void;
   /** Opens the "Save as section" dialog for a row (only when the host passed `sections`). */
   saveSection?: (rowId: string) => void;
 }
@@ -303,5 +306,8 @@ function uploadField(ctx: PanelContext, id: string, key: string, set: (id: strin
     ctx.store.select(ctx.store.selection); // refresh panel
   });
   const lib = ctx.openMedia ? h('button', { type: 'button', class: 'mc-btn-secondary mc-media-open', 'data-media-open': id, 'on:click': () => ctx.openMedia!(id) }, icon('image', 14), h('span', {}, t('mediaChoose'))) : null;
-  return field(t('fUpload'), h('div', { class: 'mc-upload' }, lib, input, status, holder));
+  const blk = findBlock(ctx.store.design, id)?.block;
+  const edit = ctx.editImage && key === 'src' && blk?.type === 'image' && canEditSrc(blk.src)
+    ? h('button', { type: 'button', class: 'mc-btn-secondary mc-media-open', 'data-image-edit': id, 'on:click': () => ctx.editImage!(id) }, icon('crop', 14), h('span', {}, t('ieEdit'))) : null;
+  return field(t('fUpload'), h('div', { class: 'mc-upload' }, lib || edit ? h('div', { class: 'mc-upload-actions' }, lib, edit) : null, input, status, holder));
 }
