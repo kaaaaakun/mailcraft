@@ -6,6 +6,7 @@
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
+import type { SendTestOptions } from '../editor/send-test.js';
 import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
 import type { ValidationError } from '../core/validate.js';
@@ -82,6 +83,12 @@ export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
    * and saved rows are validated and sanitized again on the host. Without it the feature is hidden.
    */
   sections?: SectionsAdapter;
+  /**
+   * "Send test" (see `SendTestOptions`): a toolbar button and `openSendTest()` open a dialog; `send` gets the rendered
+   * email and the recipients. Runs in the host page; with `isolation: 'iframe'` the frame reaches it over allow-listed
+   * `sendTest:*` requests, and recipients / allowed domains / sizes are checked again on the host.
+   */
+  sendTest?: SendTestOptions;
 }
 
 export interface MailcraftInlineOptions extends MailcraftInitOptionsBase {
@@ -230,6 +237,8 @@ export interface MailcraftInstance {
   audit(opts?: AuditCallOptions): Promise<AuditResult>;
   /** Open the template gallery (needs the `templates` option; otherwise nothing happens). Applying a template is one undo step. */
   openTemplateGallery(): Promise<void>;
+  /** Open the "Send test" dialog (needs the `sendTest` option; otherwise nothing happens). */
+  openSendTest(): Promise<void>;
 
   /** Read-only rendering of the current HTML in an overlay over the editor (sandboxed iframe, no scripts). */
   showPreview(device?: PreviewDevice | { device?: PreviewDevice }): Promise<void>;

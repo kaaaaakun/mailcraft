@@ -25,7 +25,7 @@ import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
   AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
-  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, PreviewDevice, RenderOptions, ResolvedLayout,
+  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, SendTestOptions, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
 
 /** Saved-sections adapter of the `sections` prop: the core's `SectionsAdapter` (kept as an alias for compatibility). */
@@ -78,6 +78,11 @@ export interface MailcraftReactOptions {
    * Same rules as `media`: always the latest adapter; adding / removing it or its optional `delete` / `rename` recreates.
    */
   sections?: MailcraftReactSectionsAdapter;
+  /**
+   * "Send test" hooks (README "Send test"). `send` / `defaultRecipients` / `rememberRecipients` / `subject` are always the
+   * latest props; adding / removing it, or changing `allowedRecipients` / `maxRecipients`, recreates the editor.
+   */
+  sendTest?: SendTestOptions;
   /** `mode="iframe"` only (see `MailcraftIframeOptions`). */
   frameUrl?: string;
   scriptUrl?: string;
@@ -138,6 +143,8 @@ export interface MailcraftEditorApi {
   setLayout(layout: MailcraftLayoutInput): Promise<void>;
   /** Open the template gallery (needs the `templates` prop). Applying a template is one undo step. */
   openTemplateGallery(): Promise<void>;
+  /** Open the "Send test" dialog (needs the `sendTest` prop). */
+  openSendTest(): Promise<void>;
   /** SDK `setOptions` (in place). Props of the same names win at their next change. */
   setOptions(opts: MailcraftLiveOptions): Promise<void>;
   /** Replace the merge tags (and optionally the syntax); the `mergeTags` prop wins at its next change. */
@@ -188,6 +195,19 @@ const capsOf = (a: object | undefined, optional: readonly string[]) =>
   (a ? optional.map((k) => typeof (a as Record<string, unknown>)[k] === 'function') : null);
 const MEDIA_OPTIONAL = ['delete', 'update'] as const;
 const SECTIONS_OPTIONAL = ['delete', 'rename'] as const;
+/** `sendTest` with its functions read from the latest props; domains / cap as at creation (they are part of the key). */
+function latestSendTest(get: () => SendTestOptions | undefined, at: SendTestOptions): SendTestOptions {
+  const cur = () => get() ?? at;
+  const pick = <T,>(v: T | (() => T | Promise<T>) | undefined) => (typeof v === 'function' ? (v as () => T | Promise<T>)() : v);
+  return {
+    send: (req) => cur().send(req),
+    defaultRecipients: async () => (await pick(cur().defaultRecipients)) ?? [],
+    rememberRecipients: (to) => { cur().rememberRecipients?.(to); },
+    subject: async () => (await pick(cur().subject)) ?? '',
+    ...(at.allowedRecipients ? { allowedRecipients: at.allowedRecipients } : {}),
+    ...(at.maxRecipients !== undefined ? { maxRecipients: at.maxRecipients } : {}),
+  };
+}
 /**
  * A stable adapter whose methods call the adapter currently in the props (`get()`), so a new adapter object on each
  * render neither recreates the editor nor leaves it with a stale one. Optional methods exist if they did at creation.
@@ -234,7 +254,8 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
   // A change of these recreates the editor (design carried over).
   const iframe = options.mode === 'iframe';
   const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null,
-    capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL), rev]);
+    capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL),
+    options.sendTest ? [options.sendTest.allowedRecipients ?? null, options.sendTest.maxRecipients ?? null] : null, rev]);
 
   const current = useCallback((): Promise<MailcraftInstance> => {
     const i = instRef.current;
@@ -266,6 +287,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       setOptions: (o) => via((i) => i.setOptions(o)),
       setMergeTags: (m, syn) => via((i) => i.setMergeTags(m, syn)),
       openTemplateGallery: () => via((i) => i.openTemplateGallery()),
+      openSendTest: () => via((i) => i.openSendTest()),
       getLayout: () => via((i) => i.getLayout()),
       showPreview: (d) => via((i) => i.showPreview(d)),
       hidePreview: () => instRef.current?.hidePreview(),
@@ -306,6 +328,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
         media: o.media ? latestAdapter(() => opts.current.media, ['list', 'upload'], MEDIA_OPTIONAL, o.media) : undefined,
         sections: o.sections ? latestAdapter(() => opts.current.sections, ['list', 'save'], SECTIONS_OPTIONAL, o.sections) : undefined,
+        sendTest: o.sendTest ? latestSendTest(() => opts.current.sendTest, o.sendTest) : undefined,
       };
       const init = (o.mode === 'iframe'
         ? { ...base, container: el, isolation: 'iframe', frameUrl: o.frameUrl, scriptUrl: o.scriptUrl, styleUrl: o.styleUrl, frameOrigin: o.frameOrigin, timeoutMs: o.timeoutMs, readyTimeoutMs: o.readyTimeoutMs, iframeAttributes: o.iframeAttributes }

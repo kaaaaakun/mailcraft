@@ -43,6 +43,8 @@ import { createCommandPalette } from './command-palette.js';
 import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
 import { createMergeTags } from './merge-tags.js';
+import { createSendTestUi } from './send-test-ui.js';
+import type { SendTestOptions } from './send-test.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import { createGallery, type EditorTemplatesOption } from './gallery.js';
 import './styles/index.css';
@@ -64,6 +66,12 @@ export interface EditorOptions {
    * and inserted again from the inserter ("My sections"), the Rows palette and the slash command. See `SectionsAdapter`.
    */
   sections?: SectionsAdapter;
+  /**
+   * "Send test" (toolbar button + `openSendTest()`): the editor collects recipients and a subject, renders the email (merge
+   * tags replaced by their samples unless turned off) and calls `sendTest.send({ to, subject, html, text, ... })`; the host
+   * sends it. Recipients are kept only in memory; see `SendTestOptions` for defaults, remembering and allowed domains.
+   */
+  sendTest?: SendTestOptions;
   /**
    * Patterns: ready-made groups of rows for the inserter's Patterns tab and the slash menu, e.g. `starterPatterns` from
    * `mailcraft/templates`. Per editor (no global registry); inserting gives fresh copies as one undo step. See `EditorPattern`.
@@ -153,6 +161,8 @@ export interface EditorInstance {
   setOptions(opts: EditorLiveOptions): void;
   /** Open the template gallery (no-op without the `templates` option). Applying a template is one undo step. */
   openTemplateGallery(): void;
+  /** Open the "Send test" dialog (no-op without the `sendTest` option). */
+  openSendTest(): void;
   destroy(): void;
 }
 
@@ -210,7 +220,11 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   const history = createHistory(ctx, { announce: notice.announce });
   const help = createShortcutsHelp(ctx);
-  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history, openHelp: () => help.open(), openPalette: () => palette.open() });
+  const sendTest = createSendTestUi(ctx, {
+    announce: (m) => notice.announce(m), sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
+    samples: () => mergeTags.samples(), audit: () => (checks.enabled ? checks.audit() : null),
+  });
+  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history, openHelp: () => help.open(), openPalette: () => palette.open(), openSendTest: sendTest.available() ? () => { void sendTest.open(); } : undefined });
   const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
   const chrome = createChrome(ctx, { actions, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
@@ -355,7 +369,8 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       }
     },
     openTemplateGallery: () => { if (gallery.available) gallery.open(); },
-    destroy: () => { palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    openSendTest: () => { void sendTest.open(); },
+    destroy: () => { sendTest.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
 }

@@ -7,6 +7,7 @@
     ?mode=srcdoc                    editor inside a same-origin srcdoc iframe built from scriptUrl + styleUrl
     &media=1                        Media Library with an adapter in the host page (proxied into the iframe)
     &sections=1                     Saved sections with an adapter in the host page (proxied into the iframe)
+    &sendtest=1                     "Send test" with the hook in the host page (only @example.com; nothing is sent)
   See docs/EMBEDDING.md.
 -->
 <html lang="en">
@@ -85,10 +86,24 @@
     };
   }
 
+  // ?sendtest=1: "Send test" with the hooks in THIS page (sendTest:defaults / sendTest:send). Nothing is sent: a real app
+  // calls its mail API. Only @example.com addresses are allowed (checked in the frame and again here).
+  let sendTest;
+  if (q.get('sendtest') === '1') {
+    sendTest = {
+      send: (req) => { log('sendTest:send', { to: req.to, subject: req.subject, sampleData: req.sampleData, key: req.idempotencyKey, html: req.html.length }); return new Promise((r) => setTimeout(r, 400)); },
+      defaultRecipients: () => ['me@example.com'],
+      rememberRecipients: (to) => log('sendTest:remember', { to }),
+      subject: () => '[Test] Embed demo',
+      allowedRecipients: ['example.com'],
+    };
+  }
+
   // Unlayer-style: mailcraft.init({ id, displayMode, appearance, locale, ... })
   const editor = mailcraft.init({
     media,
     sections,
+    sendTest,
     id: 'editor-container',
     displayMode: 'email',
     locale: 'en',

@@ -13,6 +13,8 @@ import type { MediaAdapter } from '../editor/media.js';
 import { createMediaHost, mediaCaps } from './media-proxy.js';
 import type { SectionsAdapter } from '../editor/sections.js';
 import { createSectionsHost, sectionsCaps } from './sections-proxy.js';
+import type { SendTestOptions } from '../editor/send-test.js';
+import { createSendTestHost, sendTestCaps } from './send-test-proxy.js';
 
 export interface Transport {
   request(method: string, params?: Record<string, unknown>): Promise<unknown>;
@@ -32,6 +34,8 @@ export interface IframeHooks {
   media?: MediaAdapter;
   /** The host's saved-sections adapter: the frame reaches it through `sections:*` requests (sections-proxy.ts). */
   sections?: SectionsAdapter;
+  /** The host's "Send test" hooks: the frame reaches them through `sendTest:*` requests (send-test-proxy.ts). */
+  sendTest?: SendTestOptions;
 }
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -110,6 +114,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
 
   const mediaHost = hooks.media ? createMediaHost(hooks.media, { maxImageBytes: () => resolveMaxBytes(init.maxImageBytes), emit: (event, data) => peer.emit(event, data) }) : null;
   const sectionsHost = hooks.sections ? createSectionsHost(hooks.sections) : null;
+  const sendTestHost = hooks.sendTest && typeof hooks.sendTest.send === 'function' ? createSendTestHost(hooks.sendTest) : null;
   const peer: Peer = new Peer({
     channel,
     target: () => iframe.contentWindow,
@@ -134,6 +139,10 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
         if (!sectionsHost) throw new Error('no sections adapter');
         return sectionsHost.handle(method, params);
       }
+      if (method.startsWith('sendTest:')) {
+        if (!sendTestHost) throw new Error('no sendTest hooks');
+        return sendTestHost.handle(method, params);
+      }
       throw new Error(`unknown method ${method}`);
     },
     onInvalid: (reason) => {
@@ -145,7 +154,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   readyTimer = setTimeout(() => abort(new TimeoutError('ready', readyTimeoutMs)), readyTimeoutMs);
   const ready = Promise.race([
-    hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media), sections: sectionsCaps(hooks.sections) }, timeoutMs)),
+    hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media), sections: sectionsCaps(hooks.sections), sendTest: sendTestCaps(hooks.sendTest) }, timeoutMs)),
     aborted,
   ]).finally(() => clearTimeout(readyTimer));
   // A failed start leaves nothing listening: stop handling messages (the iframe stays until destroy()).

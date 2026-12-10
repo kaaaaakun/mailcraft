@@ -8,13 +8,14 @@ import { isChannelId, Peer } from './protocol.js';
 import { MailcraftError } from './errors.js';
 import { createMediaProxy, MEDIA_FRAME_EVENTS, MEDIA_HOST_METHODS } from './media-proxy.js';
 import { createSectionsProxy, SECTIONS_HOST_METHODS } from './sections-proxy.js';
+import { createSendTestProxy, SEND_TEST_HOST_METHODS } from './send-test-proxy.js';
 import type { MailcraftSerializableOptions } from './types.js';
 
 export const FRAME_NAME_PREFIX = 'mailcraft:';
 /** Requests the host may send to the frame. */
 export const FRAME_METHODS = ['init', 'destroy', ...BACKEND_METHODS] as const;
 /** Requests the frame may send to the host. */
-export const HOST_METHODS = ['callback:image', ...MEDIA_HOST_METHODS, ...SECTIONS_HOST_METHODS] as const;
+export const HOST_METHODS = ['callback:image', ...MEDIA_HOST_METHODS, ...SECTIONS_HOST_METHODS, ...SEND_TEST_HOST_METHODS] as const;
 /** Events the frame may send to the host. */
 export const FRAME_EVENTS = ['design:loaded', 'design:updated', 'layout:changed', 'history:changed'] as const;
 
@@ -80,10 +81,17 @@ export function startFrame(opts: StartFrameOptions): FrameHandle {
         // Same for saved sections (sections-proxy.ts).
         const sc = typeof params.sections === 'object' && params.sections !== null ? params.sections as Record<string, unknown> : null;
         const sections = sc ? createSectionsProxy(peer, { delete: sc.delete === true, rename: sc.rename === true }) : undefined;
+        // "Send test" (send-test-proxy.ts): only the allowed domains and the cap crossed; `send` stays in the host.
+        const st = typeof params.sendTest === 'object' && params.sendTest !== null ? params.sendTest as Record<string, unknown> : null;
+        const sendTest = st ? createSendTestProxy(peer, {
+          allowedRecipients: Array.isArray(st.allowedRecipients) ? st.allowedRecipients.filter((x): x is string => typeof x === 'string') : [],
+          maxRecipients: typeof st.maxRecipients === 'number' ? st.maxRecipients : 5,
+        }) : undefined;
         backend = createBackend(container!, options, {
           emit: (event, data) => peer.emit(event, data),
           media: media?.adapter,
           sections,
+          sendTest,
           uploadImage: async (file) => {
             const res = await peer.request<{ url?: unknown }>('callback:image', { file });
             if (!res || typeof res.url !== 'string') throw new Error('image callback returned no url');

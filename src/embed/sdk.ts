@@ -102,7 +102,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   let iframe: HTMLIFrameElement | null = null;
   let ready: Promise<void>;
   if (opts.isolation === 'iframe') {
-    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections });
+    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections, sendTest: opts.sendTest });
     transport = t;
     iframe = t.iframe;
     ready = t.ready.then((r) => {
@@ -112,7 +112,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if (initial) emit('design:loaded', initial);
     });
   } else {
-    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections });
+    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections, sendTest: opts.sendTest });
     transport = {
       request: async (method, params = {}) => {
         if (destroyed) throw new MailcraftError('destroyed', 'mailcraft: instance destroyed');
@@ -174,6 +174,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     getLayout: () => call('getLayout'),
     setMergeTags: (mergeTags, syntax) => call<void>('setMergeTags', { mergeTags, ...(syntax !== undefined ? { syntax } : {}) }),
     openTemplateGallery: () => call<void>('openTemplateGallery'),
+    openSendTest: async () => { await call('openSendTest'); },
     audit: (o) => call<AuditResult>('audit', { opts: o ? { subject: o.subject, locale: o.locale, disable: o.disable, placeholders: o.placeholders } : {} }),
 
     showPreview: async (arg) => {
