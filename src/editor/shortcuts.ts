@@ -10,7 +10,7 @@ import type { MessageKey } from '../i18n/index.js';
  * remaining context keys (arrows / Home / End / Enter / Esc on the canvas, Alt+Shift+arrows in the list view, Enter / Esc
  * in the link popover) are documented here and handled by their views (tests/shortcuts.test.ts enumerates the bindings).
  */
-export type KeyToken = 'Mod' | 'Alt' | 'Shift' | 'Del' | 'Esc' | 'Enter' | 'Up' | 'Down' | 'Left' | 'Right' | 'Home' | 'End' | string;
+export type KeyToken = 'Mod' | 'Alt' | 'Shift' | 'Del' | 'Esc' | 'Enter' | 'Up' | 'Down' | 'Left' | 'Right' | 'Home' | 'End' | (string & Record<never, never>); // (the intersection keeps the literals for autocomplete)
 export type ShortcutGroup = 'history' | 'navigation' | 'blocks' | 'editing';
 
 export interface ShortcutDef {
@@ -61,10 +61,20 @@ export const shortcutGroups = (): { group: ShortcutGroup; title: MessageKey; ite
 
 export const getShortcut = (id: string): ShortcutDef | undefined => SHORTCUTS.find((s) => s.id === id);
 
+/**
+ * A keydown that belongs to an input method: composing, or Safari's commit keydown (keyCode 229 with isComposing false).
+ * Enter / Esc / arrows then belong to the IME, not to the editor.
+ */
+export function isImeKeydown(e: KeyboardEvent): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- keyCode 229 is the only signal Safari gives for the IME commit keydown
+  return e.isComposing || e.keyCode === 229;
+}
+
 /** Apple platforms show ⌘ / ⌥ / ⇧ / ⌫; everything else Ctrl / Alt / Shift / Delete. */
 export function isMacLike(): boolean {
   if (typeof navigator === 'undefined') return false;
-  const p = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || navigator.platform || navigator.userAgent || '';
+  const uaPlatform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform;
+  const p = [uaPlatform, navigator.platform, navigator.userAgent].find((s) => s) ?? ''; // first non-empty one
   return /mac|iphone|ipad|ipod/i.test(p);
 }
 
@@ -78,7 +88,7 @@ export const comboText = (combo: KeyToken[], mac: boolean): string => keyLabels(
 /** The first combo of a shortcut as text ('' when unknown). */
 export const shortcutText = (id: string, mac: boolean): string => { const s = getShortcut(id); return s ? comboText(s.combos[0], mac) : ''; };
 
-const KEY_OF: Record<string, (k: string) => boolean> = {
+const KEY_OF: Partial<Record<string, (k: string) => boolean>> = {
   Del: (k) => k === 'Delete' || k === 'Backspace',
   Esc: (k) => k === 'Escape',
   Enter: (k) => k === 'Enter',
