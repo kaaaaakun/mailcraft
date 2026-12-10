@@ -380,11 +380,43 @@ describe('client address and rate limits (review m2, n1)', () => {
     for (const k of ['x', 'x', 'y', 'y', 'z', 'z']) later(k); // the window moves on: old windows are dropped first
     assert.equal(later('fresh'), true);
   });
+  test('an over-quota tenant flooding complete never crowds out another tenant (review M1)', async () => {
+    const store = { complete: (tenant) => new Promise((r) => setTimeout(() => r({ id: tenant }), 20)) };
+    const rl = memoryRateLimit({ perMinute: 60 });
+    const server = createServer(createHandler({ store, authorize: (req) => ({ tenant: String(req.headers['x-t']) }), rateLimit: rl, maxConcurrentComplete: 2, completeQueueMs: 2000 }));
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${server.address().port}/api/media/complete`;
+    const post = (t) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-t': t }, body: '{}' }).then((r) => r.status);
+    try {
+      const evil = Array.from({ length: 400 }, () => post('evil'));
+      await new Promise((r) => setTimeout(r, 30));
+      const legit = await post('legit');
+      const codes = await Promise.all(evil);
+      assert.equal(legit, 200);
+      assert.ok(codes.every((c) => c === 200 || c === 429 || c === 503), String(codes));
+      assert.ok(codes.filter((c) => c === 200).length <= 60, 'evil stays within its quota (refunded 503s included)');
+      assert.ok(codes.includes(429) && codes.includes(503));
+    } finally { await new Promise((r) => server.close(r)); }
+  });
+  test('two LRU lists: eviction is O(1) even when every key is blocked (review m9); refund gives a unit back', () => {
+    const rl = memoryRateLimit({ perMinute: 1, maxKeys: 5000, now: () => 0, onEvictBlocked: () => undefined });
+    for (let i = 0; i < 5000; i++) { rl(`b-${i}`); rl(`b-${i}`); } // a full table of blocked keys
+    const t0 = performance.now();
+    for (let i = 0; i < 5000; i++) rl(`new-${i}`);
+    const perCall = (performance.now() - t0) / 5000;
+    assert.ok(perCall < 0.05, `${perCall.toFixed(4)} ms per call`);
+    const r = memoryRateLimit({ perMinute: 1, now: () => 0 });
+    assert.equal(r('k'), true);
+    assert.equal(r('k'), false);
+    r.refund('k'); r.refund('k');
+    assert.equal(r('k'), true); // back within the limit
+    assert.equal(r('k'), false);
+  });
   test('complete runs at most maxConcurrentComplete at once; more wait briefly, then 503 + Retry-After without using the quota (review m6, m8)', async () => {
     const gates = [];
     const store = { complete: () => new Promise((r) => gates.push(() => r({ id: 'x' }))) };
     const quota = [];
-    const server = createServer(createHandler({ store, authorize: () => ({ tenant: 'acme' }), rateLimit: (k) => { quota.push(k); return true; }, maxConcurrentComplete: 2, completeQueueMs: 150 }));
+    const server = createServer(createHandler({ store, authorize: () => ({ tenant: 'acme' }), rateLimit: Object.assign((k) => { quota.push(k); return true; }, { refund: (k) => quota.splice(quota.lastIndexOf(k), 1) }), maxConcurrentComplete: 2, completeQueueMs: 150 }));
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const url = `http://127.0.0.1:${server.address().port}/api/media/complete`;
     const post = () => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });

@@ -28,28 +28,47 @@ export function clientIp(req, hops) {
 
 /**
  * Fixed-window rate limit per tenant and operation (in memory; replace with `rateLimit` for several instances).
- * At most `maxKeys` keys are kept: finished windows go first, then the least recently used keys that are not blocked
- * (so spraying fresh keys cannot reset a blocked one), and only when every kept key is blocked, the least recently
- * used blocked key. A newcomer is never refused because of other keys: a table full of blocked keys must not lock out
- * every other tenant. `onEvictBlocked(key)` reports that last case (log it: someone is spraying). With many tenants
- * and several instances, use a shared limiter (Redis, your gateway) instead.
+ * At most `maxKeys` keys are kept, in two LRU lists (O(1) per request): keys within their limit, and blocked keys (over
+ * it). Eviction takes the least recently used unblocked key first, so spraying fresh keys cannot reset a blocked one;
+ * only when every kept key is blocked does the least recently used blocked key go. A newcomer is never refused because
+ * of other keys: a table full of blocked keys must not lock out every other tenant. `onEvictBlocked(key)` reports that
+ * last case (log it: someone is spraying). With many tenants and several instances, use a shared limiter (Redis, your
+ * gateway) instead. `limit.refund(key)` gives one unit back (a request the server turned away itself, e.g. busy).
  */
 export function memoryRateLimit({ perMinute = 60, now = Date.now, maxKeys = 10_000, onEvictBlocked = undefined } = {}) {
-  const hits = new Map(); // insertion order = least recently used first
-  return (key) => {
+  const open = new Map(); // within the limit; insertion order = least recently used first
+  const blocked = new Map(); // over the limit in their window
+  const evictOne = (map, keep) => {
+    for (const k of map.keys()) {
+      if (k === keep) continue;
+      const v = map.get(k);
+      map.delete(k);
+      return { k, v };
+    }
+    return null;
+  };
+  const limit = (key) => {
     const w = Math.floor(now() / 60_000);
-    let h = hits.get(key);
-    hits.delete(key);
+    let h = open.get(key) ?? blocked.get(key);
+    open.delete(key); blocked.delete(key);
     if (!h || h.w !== w) h = { w, n: 0 };
     h.n++;
-    hits.set(key, h);
-    if (hits.size > maxKeys) {
-      for (const [k, v] of hits) { if (hits.size <= maxKeys) break; if (v.w !== w) hits.delete(k); }
-      for (const [k, v] of hits) { if (hits.size <= maxKeys) break; if (k !== key && v.n <= perMinute) hits.delete(k); }
-      for (const k of hits.keys()) { if (hits.size <= maxKeys) break; if (k !== key) { hits.delete(k); onEvictBlocked?.(k); } }
+    (h.n > perMinute ? blocked : open).set(key, h);
+    while (open.size + blocked.size > maxKeys) {
+      if (evictOne(open, key)) continue;
+      const e = evictOne(blocked, key);
+      if (!e) break;
+      if (e.v.w === w) onEvictBlocked?.(e.k); // a stale window is not worth reporting
     }
     return h.n <= perMinute;
   };
+  limit.refund = (key) => {
+    const h = open.get(key) ?? blocked.get(key);
+    if (!h || h.n <= 0) return;
+    h.n--;
+    if (h.n <= perMinute && blocked.delete(key)) open.set(key, h);
+  };
+  return limit;
 }
 
 function readJson(req) {
@@ -73,7 +92,7 @@ function readJson(req) {
 
 /**
  * @param {{ authorize: (req: import('node:http').IncomingMessage) => Promise<{tenant: string} | null> | {tenant: string} | null,
- *   store: ReturnType<typeof import('./media.js').createMediaStore>, basePath?: string, corsOrigins?: string[], rateLimit?: (key: string) => boolean,
+ *   store: ReturnType<typeof import('./media.js').createMediaStore>, basePath?: string, corsOrigins?: string[], rateLimit?: ((key: string) => boolean) & { refund?: (key: string) => void },
  *   onError?: (e: unknown) => void, trustProxy?: number, maxConcurrentComplete?: number, completeQueueMs?: number }} o
  *   trustProxy = number of trusted proxies in front (0: none). maxConcurrentComplete (default 4): `complete` holds the
  *   upload in memory (the bytes read back, then the same buffer written out: about 2 × MAX_BYTES each at the peak), so
@@ -87,18 +106,24 @@ export function createHandler(o) {
   const maxComplete = o.maxConcurrentComplete ?? 4;
   const queueMs = o.completeQueueMs ?? 2000;
   let completing = 0;
-  /** @type {{ go: (ok: boolean) => void, timer: ReturnType<typeof setTimeout> }[]} */
+  /** @type {{ tenant: string, go: (ok: boolean) => void, timer: ReturnType<typeof setTimeout> }[]} */
   const waiting = [];
-  /** A `complete` slot: now, or within `queueMs` (FIFO), else false. */
-  const acquire = () => new Promise((resolve) => {
+  const waitingOf = new Map(); // tenant → number of its requests in `waiting`
+  const unwait = (w) => { const n = (waitingOf.get(w.tenant) ?? 1) - 1; if (n > 0) waitingOf.set(w.tenant, n); else waitingOf.delete(w.tenant); };
+  /**
+   * A `complete` slot: now, or within `queueMs` (FIFO), else false. One tenant holds at most `maxComplete` places in
+   * the queue (more are turned away at once), so a tenant flooding complete cannot crowd the others out.
+   */
+  const acquire = (tenant) => new Promise((resolve) => {
     if (completing < maxComplete) { completing++; resolve(true); return; }
-    if (waiting.length >= 64 * maxComplete) { resolve(false); return; }
-    const w = { go: resolve, timer: setTimeout(() => { waiting.splice(waiting.indexOf(w), 1); resolve(false); }, queueMs) };
+    if (waiting.length >= 64 * maxComplete || (waitingOf.get(tenant) ?? 0) >= maxComplete) { resolve(false); return; }
+    const w = { tenant, go: resolve, timer: setTimeout(() => { waiting.splice(waiting.indexOf(w), 1); unwait(w); resolve(false); }, queueMs) };
     waiting.push(w);
+    waitingOf.set(tenant, (waitingOf.get(tenant) ?? 0) + 1);
   });
   const release = () => {
     const w = waiting.shift();
-    if (w) { clearTimeout(w.timer); w.go(true); } else completing--;
+    if (w) { clearTimeout(w.timer); unwait(w); w.go(true); } else completing--;
   };
   const send = (res, status, body) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
@@ -138,14 +163,14 @@ export function createHandler(o) {
         return send(res, 200, await o.store.presign(tenant, await readJson(req), ip));
       }
       if (req.method === 'POST' && sub === '/complete') {
+        const key = `${tenant}:complete`;
+        if (!limit(key)) throw new ApiError(429, 'rate_limited'); // the tenant's quota first: an over-quota tenant never queues
         const body = await readJson(req);
-        // memory cap (review m6): wait briefly for a slot, else 503 + Retry-After. Checked before the tenant's quota,
-        // so a busy server does not use up the tenant's requests (the client retries complete, it is idempotent)
-        if (!(await acquire())) throw new ApiError(503, 'rate_limited', 'busy');
-        try {
-          if (!limit(`${tenant}:complete`)) throw new ApiError(429, 'rate_limited');
-          return send(res, 200, await o.store.complete(tenant, body, ip));
-        } finally { release(); }
+        // memory cap (review m6): wait briefly for a slot (at most maxConcurrentComplete places per tenant), else 503 +
+        // Retry-After, and the unit is refunded: a busy server does not use up the tenant's requests (the client
+        // retries complete, it is idempotent)
+        if (!(await acquire(tenant))) { limit.refund?.(key); throw new ApiError(503, 'rate_limited', 'busy'); }
+        try { return send(res, 200, await o.store.complete(tenant, body, ip)); } finally { release(); }
       }
       if (req.method === 'GET' && sub === '/') {
         if (!limit(`${tenant}:list`)) throw new ApiError(429, 'rate_limited');

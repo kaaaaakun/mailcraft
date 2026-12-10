@@ -131,7 +131,8 @@ export function createHttpMediaAdapter(opts: HttpMediaOptions): MediaAdapter {
       return api<T>(path, init, true);
     }
     if (res.status === 503 && (init.busyRetries ?? 0) > 0) {
-      const after = Number(res.headers.get('retry-after'));
+      const raw = res.headers.get('retry-after')?.trim();
+      const after = raw ? Number(raw) : NaN; // absent / empty: the documented 1 s (Number(null) would be 0)
       const wait = (Number.isFinite(after) && after >= 0 ? Math.min(after, 5) : 1) * 1000 + Math.random() * 250;
       await res.body?.cancel().catch(() => undefined);
       await pause(wait, init.signal);

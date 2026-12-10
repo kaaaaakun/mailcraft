@@ -241,6 +241,13 @@ describe('createHttpMediaAdapter: a busy server (503 on complete, #86 review m8)
     m.busyNext('/api/media/', 1, '0');
     expect(await codeOf(a.list({}))).toBe('rate_limited');
   });
+  it('a 503 without Retry-After waits 1 s, as documented (#86 review n2)', async () => {
+    const a = createHttpMediaAdapter({ baseUrl: m.baseUrl });
+    m.busyNext('/api/media/complete', 1, '');
+    const t0 = Date.now();
+    await a.upload(imageFile('a.png'), {});
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(1000);
+  });
   it('waits for Retry-After (capped at 5 s, with jitter) and stops waiting when aborted', async () => {
     const a = createHttpMediaAdapter({ baseUrl: m.baseUrl });
     m.busyNext('/api/media/complete', 1, '1');

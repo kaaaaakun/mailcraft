@@ -52,7 +52,7 @@ export async function startMockMediaServer() {
     const f = fails.get(path);
     if (f) {
       if (!f.times || --f.times <= 0) fails.delete(path);
-      res.writeHead(f.status, { 'Content-Type': f.contentType, ...(f.location ? { Location: f.location } : {}), ...(f.retryAfter !== undefined ? { 'Retry-After': f.retryAfter } : {}) });
+      res.writeHead(f.status, { 'Content-Type': f.contentType, ...(f.location ? { Location: f.location } : {}), ...(f.retryAfter ? { 'Retry-After': f.retryAfter } : {}) });
       res.end(typeof f.body === 'string' ? f.body : JSON.stringify(f.body));
       return;
     }
