@@ -208,7 +208,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const patterns = createPatterns(ctx);
   const inserter = createInserter(ctx, {
     actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
-    ...(sections.enabled() || patterns.enabled() ? { extraItems: () => [...patterns.inserterItems(), ...sections.inserterItems()] } : {}),
+    ...(sections.enabled() || patterns.enabled() ? { extraItems: () => [...sections.inserterItems(), ...patterns.inserterItems()] } : {}),
     ...(sections.enabled() ? { extraLabel: () => t('secMy'), extraEmpty: () => t('secEmpty'), onOpen: () => void sections.refresh() } : {}),
   });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });

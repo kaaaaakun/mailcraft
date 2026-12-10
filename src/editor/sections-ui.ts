@@ -105,7 +105,9 @@ export function createSections(ctx: EditorCtx, deps: {
       if (!listAbort || listAbort === ac) edits.length = 0; // no load in flight needs them any more
       status = 'ready';
     } catch {
-      if (ac.signal.aborted || my !== gen || quiet) return;
+      if (ac.signal.aborted || my !== gen) return;
+      edits.length = 0; // the last load in flight failed: no answer will replay them (the next load starts after them)
+      if (quiet) return;
       status = 'error';
     } finally { if (listAbort === ac) listAbort = null; }
     deps.onChange();

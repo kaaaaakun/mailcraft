@@ -119,6 +119,9 @@ export function scoreItem(item: InserterItem, q: string): number {
  * Filter + rank items for a free-text query. A leading `/` is ignored (slash command). Multi-word queries ("2 columns", "画像 写真")
  * also match when every word matches on its own. Ties keep the original order.
  */
+/** Display order of the groups (the user's own sections before the built-in patterns, issue #84). */
+export const GROUP_ORDER: readonly InserterGroup[] = ['blocks', 'rows', 'sections', 'patterns'];
+
 export function searchItems(items: InserterItem[], query: string): InserterItem[] {
   const raw = query.trim().replace(/^\/+/, '');
   const q = foldSearch(raw);
@@ -132,7 +135,10 @@ export function searchItems(items: InserterItem[], query: string): InserterItem[
     }
     return { item, s, i };
   }).filter((x) => x.s > 0);
-  scored.sort((a, b) => b.s - a.s || a.i - b.i);
+  // equal scores: the user's saved sections before the built-in patterns (someone typing their own section's name means
+  // it, issue #84), otherwise list order
+  const tie = (x: InserterItem) => (x.group === 'patterns' ? 1 : 0);
+  scored.sort((a, b) => b.s - a.s || tie(a.item) - tie(b.item) || a.i - b.i);
   return scored.map((x) => x.item);
 }
 
@@ -300,9 +306,9 @@ export function createInserter(ctx: EditorCtx, deps: {
     } else {
       let i = 0;
       const groupLabel = (g: InserterGroup) => (g === 'sections' ? deps.extraLabel?.() ?? t('insTabPatterns') : g === 'patterns' ? t('insTabPatterns') : t(g === 'rows' ? 'insTabRows' : 'insTabBlocks'));
-      // the Patterns tab shows its two groups (built-in patterns, My sections) with headings when both are there
+      // the Patterns tab shows its two groups (My sections, built-in patterns) with headings when both are there
       const both = tab === 'patterns' && results.some((r) => r.group === 'patterns') && results.some((r) => r.group === 'sections');
-      for (const g of ['blocks', 'rows', 'patterns', 'sections'] as InserterGroup[]) {
+      for (const g of GROUP_ORDER) {
         const items = results.filter((r) => r.group === g);
         if (!items.length) continue;
         const grid = h('div', { class: opts.inline ? 'mc-ins-list1' : `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': groupLabel(g) });
