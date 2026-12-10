@@ -169,4 +169,3 @@ export function createImagePicker(ctx: EditorCtx, deps: ImagePickerDeps, hook: (
     destroy() { current?.abort(); current = null; },
   };
 }
-export type ImagePicker = ReturnType<typeof createImagePicker>;
