@@ -375,7 +375,7 @@ export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: D
 }
 ```
 
-- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `media` (Media Library adapter), `sections` (saved sections adapter, with a core that has saved sections), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
+- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `media` (Media Library adapter), `sections` (saved sections adapter), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
 - **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `openTemplateGallery` (with the `templates` prop), `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
 - **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
 - **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
@@ -585,6 +585,33 @@ createEditor(el, { media });   // or createMemoryMediaAdapter() for a quick test
 - With the embed SDK the adapter always lives in the host page; with `isolation: 'iframe'` the editor frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.5).
 
 ![Media Library](docs/images/media/01-desktop-selected.png)
+
+## Saved sections
+
+Pass a `sections` adapter and users can keep their own building blocks, WordPress "patterns" style: select a row, choose **Save as section…** in its properties, give it a name (and optionally a category) and tick any other rows to include. Saved sections show up under **My sections** in the inserter's Patterns tab (and in its search), in the Rows palette (click to insert after the selection, rename, delete with a confirmation) and in the slash menu (`/footer`). Inserting makes fresh copies with new ids, as **one** undo step ("Insert section: Footer"); later edits never change the saved section. Thumbnails are the section's exported HTML in `sandbox=""` iframes (inert, built near the viewport, at most 24 live). Without `sections` the feature is hidden.
+
+```ts
+import { createEditor, createMemorySectionsAdapter, SectionError, type SectionsAdapter } from 'mailcraft';
+
+const sections: SectionsAdapter = {
+  list: ({ query, signal }) => api.listSections({ query }, signal),   // -> { items: SavedSection[] } ({ id, name, category?, rows })
+  save: ({ name, category, rows }) => api.createSection({ name, category, rows }), // -> SavedSection
+  rename: (id, { name, category }) => api.renameSection(id, { name, category }),   // optional
+  delete: (id) => api.deleteSection(id),                                            // optional
+};
+createEditor(el, { sections });   // or createMemorySectionsAdapter({ initial, onChange }) for a quick test
+```
+
+- Throw `new SectionError(code)` (`too_large`, `invalid`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) for a translated message; server messages are never shown.
+- Everything crossing the adapter is untrusted: rows are validated like a loaded design and their text / HTML blocks sanitized, names and categories are plain text (control / bidi characters removed, rendered with `textContent`), and sizes are capped (`SECTION_LIMITS`: 200 sections, 20 rows / 2 MB per section, name 120 and category 60 characters).
+- `rename` keeps the section's id (an answer with another id is ignored). Thumbnails are rebuilt when the section's rows or the email's body settings change (at most 64 kept).
+- Custom blocks (`vendor/name`) inside a saved section are currently dropped when the section is validated, like in a loaded design; with the custom block API (#62) they will be kept as data.
+- The list is fetched again each time **My sections** is shown (Rows tab, inserter), so a different adapter (e.g. another workspace) shows its own data.
+- React: pass the adapter with the `sections` prop of `<MailcraftEditor>` / `useMailcraft`; a new adapter object per render does not recreate the editor.
+- The demo keeps sections in `localStorage` (`demo/sections-local.ts`, `?sections=0` turns it off). With the embed SDK the adapter lives in the host page; with `isolation: 'iframe'` the frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.6).
+
+![Save as section](docs/images/sections/01-save-dialog.png)
+![My sections in the inserter](docs/images/sections/02-inserter-my-sections.png)
 
 ## Security notes
 

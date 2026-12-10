@@ -1,5 +1,6 @@
 import { createEditor, type LayoutMode, createSampleDesign, normalizeColor } from '../src';
 import { createIndexedDbMediaAdapter } from './media-idb';
+import { createLocalStorageSectionsAdapter } from './sections-local';
 
 const KEY = 'mailcraft-demo-design';
 let saved = null;
@@ -48,6 +49,7 @@ const editor = createEditor($('editor'), {
   layout: { mode: layoutMode, sidebars: { left: showLeft, right: showRight } },
   // Media Library backed by IndexedDB (demo/media-idb.ts); `?media=0` shows the plain upload path instead.
   ...(params.get('media') !== '0' && typeof indexedDB !== 'undefined' ? { media: createIndexedDbMediaAdapter() } : {}),
+  ...(params.get('sections') !== '0' ? { sections: createLocalStorageSectionsAdapter() } : {}),
   onLayoutChange: () => syncDemoUi(),
   // The template gallery's templates are loaded on first open (a separate chunk: the editor bundle carries no template copy).
   templates: () => import('../src/templates').then((m) => m.starterTemplates),

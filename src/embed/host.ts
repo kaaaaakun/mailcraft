@@ -11,6 +11,8 @@ import { formatBytes, imageTypeOf, IMAGE_TYPES, resolveMaxBytes } from '../edito
 import type { MailcraftEventMap, MailcraftIframeOptions, MailcraftSerializableOptions } from './types.js';
 import type { MediaAdapter } from '../editor/media.js';
 import { createMediaHost, mediaCaps } from './media-proxy.js';
+import type { SectionsAdapter } from '../editor/sections.js';
+import { createSectionsHost, sectionsCaps } from './sections-proxy.js';
 
 export interface Transport {
   request(method: string, params?: Record<string, unknown>): Promise<unknown>;
@@ -28,6 +30,8 @@ export interface IframeHooks {
   uploadImage(file: File): Promise<string>;
   /** The host's Media Library adapter: the frame reaches it through `media:*` requests (media-proxy.ts). */
   media?: MediaAdapter;
+  /** The host's saved-sections adapter: the frame reaches it through `sections:*` requests (sections-proxy.ts). */
+  sections?: SectionsAdapter;
 }
 
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -105,6 +109,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
   const aborted = new Promise<never>((_, rej) => { abort = rej; });
 
   const mediaHost = hooks.media ? createMediaHost(hooks.media, { maxImageBytes: () => resolveMaxBytes(init.maxImageBytes), emit: (event, data) => peer.emit(event, data) }) : null;
+  const sectionsHost = hooks.sections ? createSectionsHost(hooks.sections) : null;
   const peer: Peer = new Peer({
     channel,
     target: () => iframe.contentWindow,
@@ -125,6 +130,10 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
         if (!mediaHost) throw new Error('no media adapter');
         return mediaHost.handle(method, params);
       }
+      if (method.startsWith('sections:')) {
+        if (!sectionsHost) throw new Error('no sections adapter');
+        return sectionsHost.handle(method, params);
+      }
       throw new Error(`unknown method ${method}`);
     },
     onInvalid: (reason) => {
@@ -136,7 +145,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   readyTimer = setTimeout(() => abort(new TimeoutError('ready', readyTimeoutMs)), readyTimeoutMs);
   const ready = Promise.race([
-    hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media) }, timeoutMs)),
+    hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media), sections: sectionsCaps(hooks.sections) }, timeoutMs)),
     aborted,
   ]).finally(() => clearTimeout(readyTimer));
   // A failed start leaves nothing listening: stop handling messages (the iframe stays until destroy()).
@@ -152,6 +161,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
       clearTimeout(readyTimer);
       abort(new MailcraftError('destroyed', 'mailcraft: destroyed before the editor was ready'));
       mediaHost?.destroy();
+      sectionsHost?.destroy();
       peer.close();
       iframe.remove();
     },
