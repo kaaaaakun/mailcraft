@@ -306,6 +306,53 @@ for (const mode of ['light', 'dark']) {
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- B9 390 touch: a block straddling the sheet's top edge keeps a tappable toolbar (#77)
+// (the toolbar must never end up entirely under the sheet; a fresh selection scrolls the canvas instead of hiding it)
+{
+  // tight 4-column design (no block padding): the spot above a block covers its neighbour's text, the spots inside cover
+  // its own, the one below is free (the next block has top padding): with the block straddling the sheet's top edge that
+  // free spot is under the sheet (issue #77)
+  const tight = (id, s) => ({ ...text(id, s), padding: pad(0, 2, 0, 2) });
+  const filler = (rid, bid) => ({ ...DESIGN.rows[2], id: rid, columns: [{ id: `c-${rid}`, blocks: [text(bid, 'Filler paragraph so the canvas can scroll either way. '.repeat(14))] }] });
+  const D9 = { ...DESIGN, rows: [filler('r9', 't9'), DESIGN.rows[0], { ...DESIGN.rows[1], columns: [0, 1, 2, 3].map((i) => ({ id: `c9${i}`, blocks: [tight(`a${i}`, 'Above text here.'), tight(`b${i}`, 'Middle block with a few lines of text.'), { ...tight(`c${i}`, 'Below text here.'), padding: pad(34, 2, 0, 2) }] })) }, DESIGN.rows[2], filler('r3', 't3')] };
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US', hasTouch: true, isMobile: true });
+  const p = await ctx.newPage(); p.setDefaultTimeout(5000);
+  await p.addInitScript((d) => { if (!sessionStorage.getItem('__kept')) localStorage.setItem('mailcraft-demo-design', JSON.stringify(d)); sessionStorage.setItem('__kept', '1'); }, D9);
+  await p.goto(BASE); await p.waitForSelector('.mc-root'); await tick(p, 300);
+  await pick(p, 't0', true); await tick(p, 450); // sheet up (half)
+  const res = [];
+  for (const id of ['b0', 'b1', 'b2', 'b3']) {
+    for (const over of [48, 20]) {
+      // scroll so that the block's top sits `over` px above the sheet's top edge, then tap near its top
+      await p.evaluate(({ id, over }) => {
+        const el = document.querySelector(`.mc-block[data-id="${id}"]`);
+        let sc = el.parentElement; while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement;
+        const top = document.querySelector('.mc-panel').getBoundingClientRect().top;
+        (sc ?? document.scrollingElement).scrollTop += el.getBoundingClientRect().top - (top - over);
+      }, { id, over });
+      await tick(p, 250);
+      const bb = await p.locator(`.mc-block[data-id="${id}"]`).boundingBox();
+      const hitId = await p.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".mc-block")?.dataset.id, { x: bb.x + 3, y: bb.y + 14 });
+      await p.touchscreen.tap(bb.x + 3, bb.y + 14); await tick(p, 600);
+      const r = await p.evaluate(() => {
+        const sel = document.querySelector('.mc-block.selected'); const ch = sel?.querySelector(':scope > .mc-chrome');
+        if (!ch) return { none: true };
+        const btns = [...ch.querySelectorAll(':scope > button, :scope > .mc-handle, :scope > .mc-more > .mc-more-btn')].filter((x) => x.getBoundingClientRect().width);
+        const hits = btns.map((x) => { const q = x.getBoundingClientRect(); const e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return x.contains(e); });
+        const c = ch.getBoundingClientRect(); const top = document.querySelector('.mc-panel').getBoundingClientRect().top;
+        return { id: sel.dataset.id, cls: ch.className.replace(/mc-chrome /, ""), hits, c: [Math.round(c.top), Math.round(c.bottom)], sheetTop: Math.round(top), sheet: document.querySelector('.mc-root').dataset.sheet };
+      });
+      const after = await p.locator(`.mc-block[data-id="${id}"]`).boundingBox();
+      res.push([id, over, { ...r, hitId, before: [Math.round(bb.y), Math.round(bb.y + bb.height)], after: [Math.round(after.y), Math.round(after.y + after.height)] }]);
+    }
+  }
+  const bad = res.filter(([id, , r]) => r.none || r.id !== id || r.sheet === 'half' && !(r.hits.length && r.hits.every(Boolean)));
+  check(`B9 a block straddling the sheet's top edge: its toolbar is tappable (${res.length} cases)`, bad.length === 0, bad.length ? bad : res.map(([i, o, r]) => [i, o, r.before, r.after, r.c, r.cls]));
+  const fresh = res.filter(([, o]) => o === 48);
+  check('B9 a newly selected straddling block: the canvas scrolls a little so the full toolbar shows (not translucent, inside the band)', fresh.every(([, , r]) => !/ghost/.test(r.cls) && r.c[1] <= r.sheetTop && r.after[0] !== r.before[0]), fresh.map(([i, , r]) => [i, r.before, r.after, r.c, r.cls]));
+  await ctx.close();
+}
+
 await b.close();
 writeFileSync(`${OUT}/results.jsonl`, log.map((l) => JSON.stringify(l)).join('\n') + '\n');
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');
