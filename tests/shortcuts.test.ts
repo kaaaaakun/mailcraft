@@ -281,7 +281,7 @@ describe('shortcut bindings (dispatched in an editor)', () => {
   afterEach(() => { ed.destroy(); document.body.innerHTML = ''; });
 
   const CANVAS = ['undo', 'redo', 'help', 'palette', 'duplicate', 'delete', 'move', 'selectNextPrev', 'selectFirstLast', 'selectParentRow', 'escape', 'editText'];
-  for (const s of SHORTCUTS.filter((x) => CANVAS.includes(x.id))) s.combos.forEach((c, ci) => {
+  for (const s of SHORTCUTS.filter((x) => CANVAS.includes(x.id))) s.combos.forEach((c) => {
     it(`${s.id}: ${c.join('+')}`, () => {
       const i = init(c);
       const n0 = blocks().length;
