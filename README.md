@@ -81,6 +81,8 @@ interface EditorOptions {
   mergeTags?: MergeTagsInput;                    // see Merge tags
   mergeTagSyntax?: 'curly' | 'mailchimp' | 'percent' | { open: string; close: string }; // default 'curly' ({{x}})
   templates?: EditorTemplate[] | (() => EditorTemplate[] | Promise<EditorTemplate[]>); // template gallery, see below
+  autosave?: AutosaveOptions;                    // save / recover / discard hooks, see Autosave & versions
+  revisions?: RevisionsAdapter;                  // saved versions (list / load / save? / delete?), see Autosave & versions
 }
 
 interface EditorInstance {
@@ -101,6 +103,9 @@ interface EditorInstance {
   setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): void; // replace the offered tags (design untouched)
   setOptions(o: { statusBar?; messages?; maxImageBytes? }): void; // in place: design, selection, undo history stay; undefined = default
   openTemplateGallery(): void;                    // needs the `templates` option
+  openRevisions(): void;                          // Versions dialog, needs the `revisions` option
+  saveNow(): Promise<void>;                       // autosave.save now (reason 'manual')
+  getSaveState(): SaveState;                      // { status: 'idle' | 'pending' | 'saving' | 'saved' | 'error', savedAt }
   destroy(): void;
 }
 ```
@@ -293,6 +298,7 @@ currently only lists `title` / `trustedHtml`; from TypeScript use `renderHtml(ed
 | `minify` | `false` | drop the renderer's own newlines / indentation (user content untouched) |
 | `headHtml` | none | extra markup appended to `<head>` verbatim (web-font `<link>`, ESP tags). **Trusted input only, not sanitized** |
 | `trustedHtml` | `false` | emit Custom HTML blocks verbatim (see Security notes) |
+| `mergeTagSyntax` | — | the editor's merge-tag syntax; with custom delimiters (`{ open, close }`) long-run wrapping keeps those tags whole. The editor's export / preview and the embed SDK pass it; pass it yourself when you call `renderHtml` with custom delimiters |
 
 `renderHtmlWithReport(design, options)` returns `{ html, bytes, warnings }`; `warnings` contains `{ code: 'gmail-clip' }`
 when the HTML is larger than `GMAIL_CLIP_BYTES` (102KB), above which Gmail clips the message.
@@ -379,7 +385,7 @@ export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: D
 }
 ```
 
-- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `mergeTags` / `mergeTagSyntax`, `media` (Media Library adapter), `sections` (saved sections adapter), `blocks` (custom blocks from `defineBlocks`, inline mode only; a new registry with the same types / versions / trust does not recreate the editor, see docs/PLUGINS.md), `templates` / `patterns` (template gallery, inserter patterns), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
+- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `mergeTags` / `mergeTagSyntax`, `media` (Media Library adapter), `onSelectImage` (your own image picker), `sections` (saved sections adapter), `blocks` (custom blocks from `defineBlocks`, inline mode only; a new registry with the same types / versions / trust does not recreate the editor, see docs/PLUGINS.md), `templates` / `patterns` (template gallery, inserter patterns), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
 - **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `setMergeTags`, `openTemplateGallery` (with the `templates` prop), `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
 - **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
 - **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
@@ -619,8 +625,63 @@ createEditor(el, { media });   // or createMemoryMediaAdapter() for a quick test
 
 - Throw `new MediaError(code)` (`unsupported_type`, `too_large`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) to get a translated message; server messages are never shown.
 - Uploads: at most 4 `upload` calls run at once (more files wait their turn). Closing the dialog does not cancel them: they continue in the background, show up again when the library is reopened, and a notice tells when they finish ("… was added to the media library") or fail. Cancel with the × on an upload; destroying the editor aborts them.
-- Everything an adapter returns is treated as untrusted: URLs must pass the same check as `image.src` (https/http or PNG/JPEG/GIF/WebP data URLs; anything else drops the item) and may not contain merge tags (`{{…}}`: an asset is a fixed file, not a per-recipient URL); thumbnails load with `referrerpolicy="no-referrer"`; names are rendered with `textContent` and stripped of control / bidi characters, and lengths and counts are capped. Files are checked (type, `maxImageBytes`) before `upload` runs.
-- The demo uses an IndexedDB adapter (`demo/media-idb.ts`, `?media=0` turns it off). An S3 / R2 presigned-URL adapter (docs only, no credentials): [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js).
+- Everything an adapter returns is treated as untrusted: URLs must pass the same check as `image.src` (https/http or PNG/JPEG/GIF/WebP data URLs; anything else drops the item) and may not contain merge tags (see below: an asset is a fixed file, not a per-recipient URL); thumbnails load with `referrerpolicy="no-referrer"`; names are rendered with `textContent` and stripped of control / bidi characters, and lengths and counts are capped. Files are checked (type, `maxImageBytes`) before `upload` runs.
+- `upload` must honor `signal` (reject when it aborts); an upload that ignores it keeps one of the 4 slots until it settles.
+- One announcement per event for screen readers: background results and "uploads continue" are spoken by the notice itself (`role="status"` / `alert`), not again by the live region. A failed upload stays as an error tile (also after closing and reopening the library) until dismissed.
+- Merge tags in the syntaxes of the common sending systems are refused as asset URLs: `{{…}}`, `{% … %}`, `*|…|*`, `%%…%%`.
+- The demo uses an IndexedDB adapter (`demo/media-idb.ts`, `?media=0` turns it off).
+
+### Your own storage over HTTP: `createHttpMediaAdapter`
+
+For S3 / R2 / MinIO behind your own API there is a built-in client for the HTTP protocol v1 ([docs/requirements/image-storage.md](docs/requirements/image-storage.md) §4). The browser never holds storage keys: your API signs an upload, the browser sends the bytes straight to the bucket, and your API verifies and publishes them.
+
+```ts
+import { createEditor, createHttpMediaAdapter } from 'mailcraft';
+
+const media = createHttpMediaAdapter({
+  baseUrl: '/api/media',
+  headers: async () => ({ Authorization: `Bearer ${await getToken()}` }), // evaluated for every request
+  onUnauthorized: () => refreshToken(),                                    // on a 401, then one retry
+});
+createEditor(el, { media });
+```
+
+| Call | Request | Answer |
+| --- | --- | --- |
+| `upload` 1/3 | `POST {baseUrl}/presign` `{name, contentType, size}` | `{protocol: 1, id, token, upload: {method: 'POST', url, fields} \| {method: 'PUT', url, headers}}` |
+| `upload` 2/3 | `POST` multipart (fields, `file` last) / `PUT` raw bytes to `upload.url` | 2xx (S3 XML errors map to codes) |
+| `upload` 3/3 | `POST {baseUrl}/complete` `{id, token}` | `MediaAsset` |
+| `list` | `GET {baseUrl}/?limit=&cursor=&q=` | `{items, nextCursor?}` |
+| `delete` | `DELETE {baseUrl}/{encodeURIComponent(id)}` | 204 |
+
+- Errors are `{error: {code, message}}`; the code becomes a `MediaError` (the message is never shown), unknown codes fall back to the HTTP status. Progress comes from XHR (monotonic); cancel aborts it. The storage upload is sent without your API headers and without cookies; `credentials` for the API is `'same-origin'` unless you set it. `fetch` can be injected.
+- GET / DELETE send no `Content-Type`, so they need no CORS preflight for that. The bucket's CORS only needs `POST` / `PUT` from your origin.
+- API calls never follow redirects (`redirect: 'error'`): a protocol-v1 endpoint has no reason to redirect, and following one would re-send custom auth headers (`X-Api-Key` …) to another origin. On an `https:` page an `http:` upload URL fails early with a clear message (loopback hosts are allowed for local MinIO; `allowInsecure: true` for other development setups).
+- Ids become `ImageBlock.assetId` only when they have at most 200 characters and no control or bidi-override characters; other ids are not stored (never rewritten, so two ids cannot collide). This is the same rule as the design normalizer and the JSON Schema `pattern`. With `onSelectImage`, your picker should hand focus back when it closes; if it was left nowhere (`body`, a removed, hidden or inert element), the editor returns it to the "Choose" button. It checks when the picker answers and again until 300 ms later (for pickers that fade out); a picker that takes longer to close should return focus itself. Focus that the host moved somewhere visible on purpose is never taken.
+- A reference server lives in [`server/`](server/README.md): a separate, dependency-free Node package that implements protocol v1 on S3 / MinIO / R2. It is multi-tenant through your `authorize` hook, checks magic bytes, supports `DELETE_MODE=soft|hard`, and comes with a MinIO docker compose and an end-to-end script. It is not in the npm package. [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js) is the minimal sketch of the server's side.
+
+### Remembering the asset: `ImageBlock.assetId`
+
+An image chosen from the library (or uploaded through `media`) keeps the asset's id next to its URL as `assetId` in the design JSON. It is optional, never rendered, removed when someone types a URL, and lets the library warn "used in this email" before a delete even if the asset's URL changed (e.g. a CDN move). Designs without it are unchanged.
+
+### Your own picker: `onSelectImage`
+
+Already have an asset manager (your CMS, Cloudinary's widget, a DAM)? Pass `onSelectImage` and "Choose from library" opens **your** picker instead of the built-in dialog (uploads still go through `media` / `imageUploader`):
+
+```ts
+createEditor(el, {
+  onSelectImage: async ({ blockId, src, alt, assetId, columnWidth, signal }) => {
+    const pick = await myCms.openPicker({ signal });           // your UI
+    return pick ? { src: pick.url, alt: pick.alt, width: pick.width, assetId: pick.id } : null; // null = cancelled
+  },
+});
+```
+
+The answer is validated like any input (`src` must be http(s), root-relative, a merge tag or an image data URL; `alt` ≤ 1,000 and `assetId` ≤ 200 characters) and applied as one undo step. With the embed SDK and `isolation: 'iframe'`, the function runs in the host page and only the validated answer crosses into the frame ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.5). Also a prop of `<MailcraftEditor>`.
+
+| HTTP adapter (cross-origin mock of protocol v1) | Delete warns when in use | Host picker via `onSelectImage` |
+|---|---|---|
+| ![](docs/images/media/07-http-adapter-uploaded.png) | ![](docs/images/media/08-delete-in-use.png) | ![](docs/images/media/09-host-picker.png) |
 - With the embed SDK the adapter always lives in the host page; with `isolation: 'iframe'` the editor frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.5).
 
 ![Media Library](docs/images/media/01-desktop-selected.png)
@@ -651,6 +712,66 @@ createEditor(el, { sections });   // or createMemorySectionsAdapter({ initial, o
 
 ![Save as section](docs/images/sections/01-save-dialog.png)
 ![My sections in the inserter](docs/images/sections/02-inserter-my-sections.png)
+
+## Autosave & versions
+
+Two optional host hooks. Nothing is stored by the editor itself: you decide where (your API, IndexedDB, ...).
+
+**`autosave`**: the editor calls `save(design, { reason, time })`:
+- after a quiet time (`debounceMs`, default 1.5 s, reason `'idle'`);
+- when the page is hidden or closed (`'hidden'`);
+- on `saveNow()` (`'manual'`).
+
+Saves follow a few rules:
+- Only one save runs at a time. A change made during a save is saved right after it.
+- An unchanged design is not saved again. `loadDesign` counts as saved.
+- The status bar shows *Unsaved changes* / *Saving…* / *Saved 10:42*, or *Not saved* with **Retry**. `onStatus` and `getSaveState()` report the same states, e.g. when `statusBar: false`.
+- `warnUnsaved: true` makes the browser ask before the page is left while a change is not saved.
+
+**Draft recovery.** With `recover()`, the editor asks for the stored draft on start. If it differs from the canvas, a banner above the canvas offers **Restore** (one undo step, "Restore draft") or **Discard** (calls `discard()`).
+- The comparison is by content, not by clock.
+- It runs again after a later `loadDesign`, so hosts that load their copy once the editor is ready still get the offer.
+- Until the user decides, idle saves wait so the draft is not overwritten. Page hide, `saveNow()` and `destroy()` still save, with `meta.draftPending: true`: store that design without touching the draft.
+- `destroy()` saves a pending change once more (fire-and-forget), so an unmount or route change loses nothing.
+- `meta.id` is the same for a retry of the same content, so your server can drop duplicates.
+
+**`revisions`**: named, restorable versions. The History popover gets a **Versions…** entry, and `openRevisions()` opens the same dialog. The dialog:
+- lists versions, newest first;
+- previews them in a `sandbox=""` iframe;
+- restores one as **one undo step** ("Restore version: Before launch");
+- saves the current design under a name and deletes with a confirmation, when the adapter has `save` / `delete`.
+
+It is fully keyboard-driven (arrows / Home / End in the list, focus trap, Esc). At 390 px it is a bottom sheet with list → detail → back.
+
+```ts
+import { createEditor, RevisionError, type AutosaveOptions, type RevisionsAdapter } from 'mailcraft';
+
+const autosave: AutosaveOptions = {
+  save: (design, { reason }) => api.saveDraft(design, { keepalive: reason === 'hidden' }),
+  recover: () => api.loadDraft(),            // -> { design, savedAt? } | null (optional)
+  discard: () => api.deleteDraft(),          // optional
+  warnUnsaved: true,
+};
+const revisions: RevisionsAdapter = {
+  list: ({ signal }) => api.listVersions(signal),        // -> { items: { id, createdAt, label?, author? }[] }
+  load: (id, { signal }) => api.getVersion(id, signal),  // -> { design }
+  save: ({ design, label }) => api.createVersion({ design, label }), // optional -> { id, createdAt, label? }
+  delete: (id) => api.deleteVersion(id),                 // optional
+};
+createEditor(el, { autosave, revisions }); // createMemoryRevisionsAdapter({ initial, onChange, max }) for a quick test
+```
+
+- Everything coming back is untrusted:
+  - Designs (drafts, versions) are validated like `loadDesign`, their text / HTML blocks are sanitized, and they are capped at 5 MB.
+  - Labels and authors are plain text, with control / bidi characters removed, rendered with `textContent`.
+  - `REVISION_LIMITS` caps a list at 200 versions, a label at 120 characters, an author at 80 and an id at 200.
+- Throw `new RevisionError(code)` (`too_large`, `invalid`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) to get a translated message; server messages are never shown.
+- React: `autosave` / `revisions` props (always the latest functions; adding / removing optional methods, `debounceMs` or `warnUnsaved` recreates the editor with the design kept — the old editor saves a pending change, and only the first editor calls `recover()`), plus `saveNow()` / `openRevisions()` on the ref.
+- Embed SDK: the same options, `saveNow()` / `openRevisions()` and the `save:status` event. With `isolation: 'iframe'` the hooks stay in the host page and the frame reaches them over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.7).
+- The demo keeps the draft, the saved design and up to 20 versions in `localStorage` (`demo/revisions-local.ts`, `?autosave=0` turns it off).
+
+![Versions dialog](docs/images/revisions/03-versions-dialog.png)
+![Draft recovery banner (ja, dark)](docs/images/revisions/02-draft-banner-ja-dark.png)
 
 ## Patterns
 

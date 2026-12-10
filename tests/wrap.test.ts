@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { breakLongRuns, LONG_RUN } from '../src/core/render/wrap';
+import { breakLongRuns, customDelims, LONG_RUN } from '../src/core/render/wrap';
 import { renderHtml } from '../src/core/render';
+import { renderPlainText } from '../src/core/render/plaintext';
+import { applyMergeTagSamples, resolveMergeTags } from '../src/core/merge-tags';
 
 const S = '<span style="word-break:break-all;">';
 const URL_ = 'https://example.com/a/very/long/path/' + 'x'.repeat(60);
@@ -78,5 +80,142 @@ describe('breakLongRuns (issue #70, PR #74 review)', () => {
     expect(html).toContain('overflow-wrap:break-word;');
     expect(html.split('word-break:break-all').length - 1).toBe(1);
     expect(html).toContain('$12,345.67 {{order_total}}');
+  });
+});
+
+// merge-tags-real M9 on main 71149c3: a span landed inside a tag with spaces, so the preview's samples (and the ESP) no
+// longer found it. Merge tags are atomic now, in every position the exporter writes them.
+describe('merge tags are never split', () => {
+  const long = 'customer_preferred_display_name_for_greetings';
+  const TAGS = [
+    `{{${long}}}`, `*|${long.toUpperCase()}|*`, `%%${long}%%`,
+    `{{ ${long} | default: "there" }}`, `{% if ${long} %}`, `*|IF:${long.toUpperCase()}|*`,
+    '{{x"><img src=x onerror=window.__pwned=2>}}',
+    `{{{ ${long} }}}`, `{{{${long}}}}`, // Handlebars triple-stash (PR #95 review)
+    `{{{{raw ${long}}}}}`, `{{{{/raw ${long}}}}}`, // Handlebars raw blocks
+  ];
+  const design = (tag: string) => {
+    const e = tag.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return {
+      rows: [{ id: 'r', ratios: [1, 1], columns: [
+        { id: 'c1', blocks: [
+          { id: 't', type: 'text', html: `<p>Hi ${e}, glued:${e}${'g'.repeat(40)} and <a href="https://x.test/?u=${encodeURIComponent(tag)}">${e}</a></p>` },
+          { id: 'h', type: 'heading', text: `Hello ${tag}${'h'.repeat(35)}`, level: 2 },
+        ] },
+        { id: 'c2', blocks: [{ id: 'b', type: 'button', text: `${tag} now`, href: 'https://x.test/' }] },
+      ] }],
+    } as never;
+  };
+  for (const tag of TAGS) {
+    it(`export, preview and plain text keep ${tag.slice(0, 40)} whole`, () => {
+      const html = renderHtml(design(tag));
+      const esc = tag.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      // every occurrence in text position is whole (text block x3 incl. link text, heading, button)
+      const whole = html.split(esc).length - 1;
+      expect(whole, html).toBeGreaterThanOrEqual(4);
+      // no span starts or ends inside a tag
+      for (const m of html.matchAll(/<span style="word-break:break-all;">([^<]*)<\/span>/g)) {
+        expect(esc.includes(m[1]) && m[1] !== esc, `span inside the tag: ${m[1]}`).toBe(false);
+      }
+      // the long glued run next to the tag is still wrapped, outside the tag
+      expect(html).toContain(`${esc}<span style="word-break:break-all;">${'g'.repeat(40)}`);
+      // preview: the sample replaces every occurrence
+      const tags = resolveMergeTags([{ name: 'T', value: tag, sample: 'SAMPLE<script>' }]);
+      const pv = applyMergeTagSamples(html, tags);
+      expect(pv).not.toContain(esc);
+      expect(pv).toContain('SAMPLE&lt;script&gt;');
+      // plain text: untouched by wrapping
+      expect(renderPlainText(design(tag))).toContain(tag);
+    });
+  }
+  it('still linear with many unclosed tag openers / tags with spaces', () => {
+    const time = (s: string) => { const t0 = performance.now(); breakLongRuns(s); return performance.now() - t0; };
+    for (const unit of ['{{ a', '{% a', '*|a ', '%%a', '{{ x }}' + 'y'.repeat(31) + ' ']) {
+      const small = '<p>' + unit.repeat(Math.ceil(10_000 / unit.length)) + '</p>';
+      const big = '<p>' + unit.repeat(Math.ceil(160_000 / unit.length)) + '</p>';
+      time(small);
+      const ts = Math.max(time(small), 0.5);
+      const tb = time(big);
+      expect(tb, `${unit}: ${tb.toFixed(1)} ms for 160 KB`).toBeLessThan(Math.max(200, ts * 16 * 4));
+    }
+  });
+});
+
+// #96: `{30,}` in the run regex overflowed V8's regex stack on a run of ~6M characters (RangeError from renderHtml)
+describe('huge input: no stack overflow, linear time (#96)', () => {
+  const N = 8_000_000;
+  const cases: [string, (n: number) => string][] = [
+    ['one unbroken run', (n) => `<p>${'a'.repeat(n)}</p>`],
+    ['a run of merge tags', (n) => `<p>${'{{x}}'.repeat(n / 5)}</p>`],
+    ['an unclosed merge tag', (n) => `<p>{{${'a'.repeat(n)}</p>`],
+    ['one huge tag', (n) => `<p><a title="${'t'.repeat(n)}">x</a>${'a'.repeat(40)}</p>`],
+    ['a tag that never closes', (n) => `<p>${'a'.repeat(40)}<a ${'b'.repeat(n)}`],
+  ];
+  for (const [name, make] of cases) {
+    it(`${name}: 8M characters`, () => {
+      const time = (n: number) => { const s = make(n); const t0 = performance.now(); const out = breakLongRuns(s); return { ms: performance.now() - t0, out }; };
+      const small = time(N / 16);
+      const big = time(N);
+      expect(big.out.length).toBeGreaterThanOrEqual(N);
+      expect(big.ms, `${big.ms.toFixed(0)} ms (1/16: ${small.ms.toFixed(0)} ms)`).toBeLessThan(Math.max(1500, small.ms * 16 * 4));
+    }, 30_000);
+  }
+  it('renderHtml does not throw on an 8M-character word', () => {
+    const d = { rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: `<p>${'w'.repeat(N)}</p>` }] }] }] } as never;
+    expect(() => renderHtml(d)).not.toThrow();
+  }, 60_000);
+});
+
+// PR #95 review: custom delimiters (mergeTagSyntax: { open, close }) are kept whole too, given the syntax
+describe('custom merge-tag delimiters', () => {
+  const long = 'customer_preferred_display_name_for_greetings';
+  const html = (tag: string) => `<p>Hi ${tag}, glued:${tag}${'g'.repeat(40)}</p>`;
+  for (const [open, close] of [['[[', ']]'], ['<%', '%>'], ['$', '$'], ['#{', '}'], ['@@', '@@']]) {
+    it(`${open} ... ${close}`, () => {
+      const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const d = { open, close };
+      if (/[<>&"'\s]/.test(open + close)) { expect(customDelims(d)).toBeUndefined(); return; }
+      for (const tag of [`${open}${long}${close}`, `${open} ${long} | upcase ${close}`]) {
+        const out = breakLongRuns(html(esc(tag)), customDelims(d));
+        expect(out.split(esc(tag)).length - 1, out).toBe(2);
+        expect(out).toContain(`${esc(tag)}<span style="word-break:break-all;">${'g'.repeat(40)}`);
+        // through renderHtml + the preview's samples
+        const design = { rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: html(esc(tag)) }] }] }] } as never;
+        const exported = renderHtml(design, { mergeTagSyntax: d });
+        expect(exported.split(esc(tag)).length - 1).toBe(2);
+        const pv = applyMergeTagSamples(exported, resolveMergeTags([{ name: 'T', value: tag, sample: 'SAMPLE' }], d));
+        expect(pv.split('SAMPLE').length - 1).toBe(2);
+      }
+    });
+  }
+  it('without the syntax the long custom tag would be wrapped (why the option exists)', () => {
+    const tag = `[[${long}]]`;
+    expect(breakLongRuns(html(tag))).toContain(`<span style="word-break:break-all;">[[${long}]]`);
+  });
+  it('linear with many openers and no close / a far close', () => {
+    const time = (s: string) => { const t0 = performance.now(); breakLongRuns(s, { open: '[[', close: ']]' }); return performance.now() - t0; };
+    for (const unit of ['[[a', '[[' + 'x'.repeat(31) + ' ']) {
+      const mk = (n: number) => '<p>' + unit.repeat(Math.ceil(n / unit.length)) + ']]</p>';
+      time(mk(10_000));
+      const ts = Math.max(time(mk(10_000)), 0.5);
+      const tb = time(mk(160_000));
+      expect(tb, `${unit}: ${tb.toFixed(1)} ms`).toBeLessThan(Math.max(200, ts * 16 * 4));
+    }
+  });
+});
+
+describe('editor / SDK pass their merge-tag syntax to the exporter', () => {
+  it('createEditor({ mergeTagSyntax: { open, close } }).exportHtml keeps the long tag whole; setMergeTags updates it', async () => {
+    const { createEditor } = await import('../src');
+    const tag = '[[customer_preferred_display_name_for_greetings]]';
+    const design = { rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: `<p>${tag}</p>` }] }] }] } as never;
+    const el = document.createElement('div');
+    document.body.append(el);
+    const ed = createEditor(el, { design, mergeTags: [{ name: 'N', value: tag }], mergeTagSyntax: { open: '[[', close: ']]' } });
+    expect(ed.exportHtml()).toContain(`<p>${tag}</p>`);
+    ed.setMergeTags([], 'curly');
+    expect(ed.exportHtml()).not.toContain(`<p>${tag}</p>`);
+    ed.destroy();
+    el.remove();
   });
 });

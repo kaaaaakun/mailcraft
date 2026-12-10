@@ -82,14 +82,20 @@ Design
 | `src/editor/merge-tags.ts` | 差し込みタグ(6-1): キャンバスのチップ化(`decorate`。`contenteditable=false` の `span[data-merge-tag]` を DOM API だけで生成)と同期時の逆変換(`serialize`。デザインには常にタグ文字列)、貼り付け HTML のチップ化、ピッカー(`{{` 入力の typed モード = フォーカスはテキストのまま / 書式バー・パネルの `{ }` の search モード)、プレビュー用サンプル置換。`text-edit.ts` の `mergeTags` フック、`text-toolbar.ts` の `addItem`、`panel.ts` の `mergeTagButton` から接続。純粋部分は `src/core/merge-tags.ts`(`resolveMergeTags` / `mergeTagPattern` / `applyMergeTagSamples`)。ボタンのラベルもキャンバス上ではチップ表示(`canvas.ts` の `decorateStatic`。ラベルはその場編集しないので逆変換は不要) |
 | `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。差し込みタグの `{ }` が使う)。IME 変換中は状態を凍結 |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`media` アダプタ → `imageUploader` → data URL の順、アップロード中の表示、`AbortSignal` / `destroy` での中断、`MediaError` コード → 翻訳済みメッセージ)。検証の純関数は `upload.ts` |
-| `src/editor/media.ts` | メディアライブラリの型(`MediaAdapter` / `MediaAsset` / `MediaError`)、アダプタの戻り値の検査(`sanitizeAsset` / `sanitizeList`: URL は `safeImgSrc`、名前の制御 / bidi 文字除去、長さ・件数の上限)、マージタグ(`{{…}}`)を含む URL の拒否、同時実行数の制限 `createLimiter`(エディタは 4 件ずつ、ホスト側は 4 件 + 待ち 16 件で超過は `rate_limited`)、参考実装 `createMemoryMediaAdapter` |
-| `src/editor/media-library.ts` | メディアライブラリのダイアログ(5-1): グリッド(listbox + ロービング tabindex、遅延読み込み、カーソルで追加読み込み)、検索、アップロード(ボタン / ドロップ、進捗・キャンセル。閉じても止めずにバックグラウンドで続け、再オープンでタイルを再表示し、完了・失敗は通知)、詳細(alt 編集・削除の確認)、狭い幅ではボトムシート。選択でブロックの src / alt / 幅(拡大しない)を undo 1 段で設定。入口はパネルの「ライブラリから選ぶ」と空の画像プレースホルダ |
+| `src/editor/media.ts` | メディアライブラリの型(`MediaAdapter` / `MediaAsset` / `MediaError`)、アダプタの戻り値の検査(`sanitizeAsset` / `sanitizeList`: URL は `safeImgSrc`、名前の制御 / bidi 文字除去、長さ・件数の上限)、マージタグ(`{{…}}` `{%…%}` `*|…|*` `%%…%%`、`hasMergeTag`)を含む URL の拒否、同時実行数の制限 `createLimiter`(エディタは 4 件ずつ、ホスト側は 4 件 + 待ち 16 件で超過は `rate_limited`)、参考実装 `createMemoryMediaAdapter` |
+| `src/editor/media-library.ts` | メディアライブラリのダイアログ(5-1): グリッド(listbox + ロービング tabindex、遅延読み込み、カーソルで追加読み込み)、検索、アップロード(ボタン / ドロップ、進捗・キャンセル。閉じても止めずにバックグラウンドで続け、再オープンでタイルを再表示し、完了・失敗は通知)、詳細(alt 編集・削除の確認)、狭い幅ではボトムシート。選択でブロックの src / alt / `assetId` / 幅(拡大しない)を undo 1 段で設定。削除前の「使用中」判定は `assetId`(無ければ URL)。失敗したアップロードは閉じて開き直しても消すまで残る。入口はパネルの「ライブラリから選ぶ」と空の画像プレースホルダ |
+| `src/editor/media-http.ts` | `createHttpMediaAdapter`: HTTP プロトコル v1(docs/requirements/image-storage.md §4)のクライアント。presign → ストレージへ POST(multipart)/ PUT(XHR で進捗・中断、API のヘッダと Cookie は送らない)→ complete、一覧・削除。`{error:{code}}` と S3 の XML エラーを `MediaError` コードに変換、401 で `onUnauthorized` → 1 回だけ再試行、ヘッダは毎回評価 |
+| `src/editor/select-image.ts` | 「ライブラリから選ぶ」の入口(F13): ホストの `onSelectImage` があればそれ、無ければメディアライブラリ。答えの検査 `sanitizeSelection` と、ブロックへの反映 `applyImage`(src / alt / `assetId` / 拡大しない幅を undo 1 段) |
+| `src/embed/select-proxy.ts` | iframe モードの `onSelectImage` 中継: ホスト側 `createSelectHost`(値の上限・中断・1 件ずつ)とフレーム側 `createSelectProxy`(`image:select` / `image:select-abort`、タイムアウト 1 時間) |
 | `src/embed/media-proxy.ts` | iframe モードのメディア中継: ホスト側 `createMediaHost`(入力の上限・ファイル再確認・opId ごとの中断・進捗イベント)とフレーム側 `createMediaProxy`(`MediaAdapter` の形でホストへ `media:*` を送る) |
 | `src/editor/sections.ts` | 保存セクション(4-2)の型(`SavedSection` / `SectionsAdapter`)、エラーコード、上限(`SECTION_LIMITS`)、検証・無害化(`sanitizeSection` / `sanitizeDraft`)、新しい id での複製、メモリ実装 `createMemorySectionsAdapter` |
 | `src/editor/patterns.ts` | パターン(4-2 第 2 段): `EditorPattern` 型、`cleanPatterns`、インサーター / スラッシュ用の項目(カテゴリ名、サムネイル、新しい id での複製) |
 | `src/editor/sections-ui.ts` | 保存セクションの UI: 行パネルの「セクションとして保存」ダイアログ(モーダル / 390px はボトムシート)、パレットの Rows タブ「マイセクション」(挿入・名前変更・削除の確認)、インサーター / スラッシュ用の項目(`rows()` フック) |
+| `src/editor/revisions.ts` | 自動保存と版の履歴(1-9)の型(`AutosaveOptions` / `RevisionsAdapter`)、エラーコード、上限(`REVISION_LIMITS`)、検証・無害化(`sanitizeStoredDesign` / `sanitizeRevisionList` / `sanitizeDraftResult`)、自動保存の制御 `createAutosave`(デバウンス・同時 1 件・離脱時の保存・離脱警告)、メモリ実装 `createMemoryRevisionsAdapter` |
+| `src/editor/revisions-ui.ts` | 自動保存と版の履歴の UI: ステータスバーの保存状態(再試行ボタン)、キャンバス上の下書き復元バナー、版の履歴ダイアログ(ギャラリーの枠を流用。一覧・サンドボックスのプレビュー・復元・名前を付けて保存・削除の確認、390px はボトムシート) |
 | `src/editor/thumbs.ts` | ギャラリーと保存セクションで共有するサムネイル部品: `sandbox=""` の iframe(`thumbFrame`)と、画面の近くだけ作って数を上限で抑えるプール(`createThumbPool`) |
 | `src/embed/sections-proxy.ts` | iframe モードの保存セクション中継: ホスト側 `createSectionsHost`(下書きの再検証・opId ごとの中断)とフレーム側 `createSectionsProxy` |
+| `src/embed/revisions-proxy.ts` | iframe モードの自動保存・版の履歴の中継: ホスト側 `createRevisionsHost`(デザインの再検証・opId ごとの中断)とフレーム側 `createAutosaveProxy` / `createRevisionsProxy`。保存状態は `save:status` イベントでホストへ |
 | `src/editor/notices.ts` | スクリーンリーダー向けの読み上げ(`.mc-live`)とエラー通知 |
 | `src/editor/layout-controller.ts` | コンテナ幅によるペイン配置の適用(ResizeObserver)、ボトムシートの有効化、compact のパレット・フライアウト。判定の純関数は `layout.ts` |
 | `src/editor/bottom-sheet.ts` | 狭い stacked での右パネルのボトムシート(peek / half / full のスナップ、ハンドルのドラッグ・フリック・キーボード、選択への追従、full での inert) |
@@ -309,6 +315,36 @@ adapter.list ─▶ sanitizeSectionList ─┬▶ インサーター「パター
 - アダプタとの間を通るものはすべて信用しない入力として扱います: 行は `validateDesign` で正規化し、テキスト / HTML ブロックは `sanitizeRichText`、名前は制御 / bidi 文字を除いたプレーンテキスト(表示は textContent)。件数・行数・サイズは `SECTION_LIMITS` で上限。エラーはコードだけを見て翻訳した文言を出します。
 - サムネイルはセクションの行をメールの body 設定のまま `renderHtml` し、`buildPreviewDoc` を `sandbox=""` の iframe に入れたもの(thumbs.ts、ギャラリーと共通)。600KB を超えるものはアイコン。パレットは `IntersectionObserver` で近くのものだけ作り、同時に 24 個まで。
 - スラッシュへの差し込みは最小限のフック: `InserterItem` に `rows?()` を足し、slash.ts はそれがあれば行レイアウトと同じ位置に複数行を入れます。
+
+## 自動保存と版の履歴 (`revisions.ts` / `revisions-ui.ts`, ROADMAP 1-9)
+
+```
+store.subscribe ─▶ createAutosave: デザインが前回保存と違えば pending ─(debounceMs、既定 1.5 秒)─▶ autosave.save(design, { reason: 'idle' })
+                     ├ visibilitychange(hidden)/ pagehide ─▶ すぐ保存(reason 'hidden')
+                     ├ saveNow() / 「再試行」 ─▶ 保存(reason 'manual'、未変更でも保存)
+                     └ 保存中の変更 ─▶ 終わってからもう 1 回(同時に 1 件だけ)
+状態: idle → pending → saving → saved / error ─▶ ステータスバー `.mc-save`、onStatus、getSaveState()、(SDK)save:status
+
+起動時: autosave.recover() ─▶ sanitizeDraftResult ─▶ 開いたデザインと違い、まだ編集していなければバナー
+          復元 = store.change 1 回(ラベル「下書きを復元」)→ markSaved / 破棄 = autosave.discard()
+
+履歴ポップオーバー「版の履歴…」/ openRevisions() ─▶ ダイアログ
+   revisions.list ─▶ sanitizeRevisionList(新しい順・重複除去)─▶ 一覧(role=listbox、矢印キー)
+   選択 ─▶ revisions.load ─▶ sanitizeStoredDesign ─▶ sandbox="" iframe のプレビュー
+   復元 = store.change 1 回(ラベル「版を復元: 名前」)、名前を付けて保存 = revisions.save、削除は確認つき
+```
+
+- オプションが無ければ何も作りません(状態表示・バナー・「版の履歴…」とも無し)。
+- 返ってくるデザインはすべて信用しない入力として扱います: `validateDesign` で正規化し、テキスト / HTML ブロックは `hardenBlock`(sections.ts と共通、`sanitizeRichText`)、5 MB を超えるものは捨てます。ラベル・作成者はプレーンテキスト(textContent で表示)。
+- 一覧・読み込みは世代番号と AbortController で古い応答を捨てます(保存の後に届いた古い一覧で、保存したばかりの版が消えないように)。読み込んだデザインは最近見た 10 件までにし、ダイアログを閉じると捨てます。
+- 失わないための約束(#92 レビュー):
+  - `destroy()` は未保存の変更を 1 回保存します(fire-and-forget)。React の作り直しでは、新しいエディタに `recover` を渡しません。
+  - ページを離れるときの保存は、実行中の保存の後ろに並ばず、すぐに出ます。
+  - 下書きが未決定の間(`hold`)は idle 保存を止めます。ページを離れるとき・`saveNow`・`destroy` の保存は `draftPending: true` を付けて出ます。
+  - `loadDesign` の後でも下書きと比べ直します。
+  - `markSaved` は世代番号を進め、実行中の保存が終わっても `last` を古いデザインに戻しません。
+  - 同じ内容の再試行は同じ `meta.id` で出ます。
+- 置き換えはギャラリーの適用と同じく、デザインのキーを消して `Object.assign` する 1 回の `store.change` なので、undo 1 回で戻せます。
 
 ## パターン (`patterns.ts`, ROADMAP 4-2 第 2 段)
 
@@ -555,7 +591,7 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
 - **長い URL・単語(issue #70、`render/wrap.ts`)**: 書き出し時、ブロックの HTML のうち**空白を含まない 30 文字以上の連続**だけを
   `<span style="word-break:break-all;">` で包む(`breakLongRuns`)。タグ・属性値(`href` など)・コメント(`<!--[if mso]>` を含む)・
   `<style>` / `<script>` の中は触らない。CJK 文字は連続を区切る(もともと文字間で折り返せるので日本語は無変更)。差し込みタグ
-  (`{{x}}` / `*|X|*` / `%%x%%`)は span の外に残すので途中で切れない。`&nbsp;` も U+00A0 と同じく区切り。走査は線形(`<` ごとに sticky 正規表現 / `indexOf` で閉じを 1 回探す。閉じられないタグ・引用符・コメント・style 等があればそこから先は手を付けない)。`trustedHtml: true` の Custom HTML は約束どおり素通し(span を足さない)。ブロックの `<td>` には `overflow-wrap:break-word` を付ける。
+  (`{{x}}` / `*|X|*` / `%%x%%`)は span の外に残すので途中で切れない。`&nbsp;` も U+00A0 と同じく区切り。差し込みタグは不可分: 空白を含むタグ(`{{ name | default: "x" }}` / `{% if x %}`)は空白と同じく run を区切り、そのまま出す(span がタグ内に入ると ESP もプレビューのサンプルもタグを見つけられない、#94)。`{{{x}}}` も同様。独自区切りは `RenderOptions.mergeTagSyntax` で渡す(エディタの export / プレビュー、埋め込み SDK、React の renderHtml は自動で渡す)。indexOf で探し、閉じの位置を使い回すので線形。走査は線形(`<` ごとにループで閉じを探す。正規表現は `+` か上限つきの繰り返しだけ: `{30,}` は数百万文字の run で V8 のスタックを溢れさせた、#96。閉じられないタグ・引用符・コメント・style 等があればそこから先は手を付けない)。`trustedHtml: true` の Custom HTML は約束どおり素通し(span を足さない)。ブロックの `<td>` には `overflow-wrap:break-word` を付ける。
   ```
   セル全体に overflow-wrap:anywhere(初版)       長い連続だけ span(現行)
   ┌──────────┬────────┐                     ┌────────────┬───────┐

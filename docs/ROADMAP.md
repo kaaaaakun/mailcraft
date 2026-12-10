@@ -14,10 +14,11 @@
 | ✅ Phase 2 書き出し | 2-2 Outlook(#18)/ 2-3 プレーンテキスト(#25)/ 2-4 送信前チェック(#29、UI #37)/ 2-5 ダーク + 2-6 書き出しオプション(#19)/ 修正 #54 #58 #60 |
 | ✅ Phase 4 の一部 | スターターテンプレート 8 種(#34、#45)/ 4-4 テンプレートギャラリー(#57) |
 | ✅ Phase 5 第 1 段 | 5-1(+ 5-3 の UI)メディアライブラリ: `MediaAdapter` / ダイアログ / iframe 中継 / S3 例(#64) |
+| 🔄 Phase 5 | 5-1 第 2 段(#82)/ 5-2 参考サーバー `server/` + MinIO E2E(`feat/media-server`)。5-4 の CI ジョブは #52 待ち(YAML は `server/README.md`) |
 | ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21)/ 7-1 React ラッパー `mailcraft/react`(#66) |
 | ✅ 品質 | #40 #46 #56(テストの安定化・no-op の移動を履歴に残さない) |
-| 🔄 レビュー中 | #62 カスタムブロック API 第 1 段(3-1)/ #68 マージタグ UI(6-1)/ #76 保存セクション(4-2 第 1 段)/ #78 React の `media` / `sections`(#75) |
-| ⏳ 未着手 | 0-1 eslint / 0-2 ts-stricter / 0-4 ci-lint-e2e / 1-9 revisions / 3-2〜3-5 / 4-1〜4-3, 4-5, 4-6 / 5-2 参考サーバー / 5-4 MinIO E2E / 5-5 / 6-2〜6-5 / 7-2〜7-5 |
+| 🔄 レビュー中 | 1-9 自動保存・下書き復元・版の履歴(feat/autosave-revisions)/ #62 カスタムブロック API 第 1 段(3-1)/ #68 マージタグ UI(6-1)/ #76 保存セクション(4-2 第 1 段)/ #78 React の `media` / `sections`(#75) |
+| ⏳ 未着手 | 0-1 eslint / 0-2 ts-stricter / 0-4 ci-lint-e2e / 3-2〜3-5 / 4-1〜4-3, 4-5, 4-6 / 5-4 MinIO E2E の CI ジョブ(#52 待ち)/ 5-5 / 6-2〜6-5 / 7-2〜7-5 |
 
 > 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。レビュー中の PR が触るファイル(`core/blocks` #62、`merge-tags` 関連と `panel.ts` #68)は、そのマージまで大きく触らない。
 
@@ -85,7 +86,7 @@
 | アウトライン(リストビュー) | ❌ | ✅ List View / Document Overview [W3] | ✅ リスト表示 + パンくず(#26) | **大** | 1-6 |
 | 書式バー(文字の近く) | ✅ テキスト編集時のツールバー(※ドキュメント上の出典は未確認) | ✅ ブロックツールバー | ✅ 浮動書式バー・リンクポップオーバー(#27) | **大** | 1-4 |
 | undo / redo | ✅ `undo()` / `redo()` / `canUndo()` [U14] | ✅ | ✅ スナップショット 100 段 | 小 | — |
-| 履歴の一覧・リビジョン | ❌(バージョン履歴の記載なし)[U14] | ✅ Revisions + Autosave [W12] | 🟨 ラベル付き履歴 + 履歴ポップオーバー(#36 #49)。リビジョン API(1-9)は未 | 中 | 1-3, 1-9 |
+| 履歴の一覧・リビジョン | ❌(バージョン履歴の記載なし)[U14] | ✅ Revisions + Autosave [W12] | 🟨→✅ ラベル付き履歴 + 履歴ポップオーバー(#36 #49)、自動保存・下書き復元・版の履歴(1-9、レビュー中) | 中 | 1-3, 1-9 |
 | キーボードショートカット | ❌(記載なし) | ✅ 一覧あり(Shift+Alt+H)[W4] | ✅ #10 で大幅改善。1-7 で `?` の一覧ダイアログ(OS 別表記) | 小 | 1-7 |
 | コピー&ペースト(ブロック) | ✅ 複製 | ✅ | ✅ 1-7 でブロック / 行のコピー・切り取り・貼り付け(別タブ・別エディタ間も可)、`Ctrl/Cmd+D` | 中 | 1-7 |
 | ブロックのロック / 権限 | ✅ Selectable / Draggable / Deletable / Locked など [U18] 💰 | ✅ `templateLock` / `lock` [W11] | ❌ | 中 | 4-6 |
@@ -327,7 +328,7 @@ flowchart LR
 | 1-6 ✅ #26 | `feat/list-view` | **リストビュー**(行 → 列 → ブロックのツリー)とステータスバーの **パンくず**。ツリーで選択・ドラッグ並べ替え・名前表示 | `src/editor/list-view.ts`(新), `src/editor/statusbar.ts`(新), `styles/list-view.css`(新), `editor.ts`(組み立てに数行) | 0-3, 0-5 | キーボードで WAI-ARIA tree として操作できる。キャンバスとの選択同期(U8) | G1-C |
 | 1-7 ✅ #24 | `feat/clipboard-shortcuts` | ブロック / 行の **コピー&ペースト**(`Ctrl+C/V`、Design JSON 断片をクリップボードへ。別エディタ間でも可)、`Ctrl+D` 複製、`?` で **ショートカット一覧** | `src/editor/keyboard.ts`, `src/editor/shortcuts-help.ts`(新) | 0-3 | 貼り付けたブロックは ID を振り直し、`normalizeDesign` を通る(不正 JSON を拒否)。テキスト編集中は通常のコピペ | G1-A と並列可(keyboard.ts のみ) |
 | 1-8 ✅ #35 | `feat/layout-touch` | 狭い画面: プロパティの **ボトムシート**、compact の **フライアウト**、**Pointer Events の DnD**(REQUIREMENTS-design O1〜O4 / P9) | `src/editor/layout.ts`, `src/editor/layout-controller.ts`, `src/editor/dnd.ts`(+ `palette.ts` の dragstart), `styles/layout.css` | 0-3, 0-5 | 390px で「追加 → 選択 → プロパティ変更」が縦スクロールなしで完結(U9)。タッチで並べ替えできる | G1-D |
-| 1-9 | `feat/autosave-revisions-hook` | ホストに保存を任せる **リビジョン API**: `onAutosave(design, meta)`(debounce)、`revisions: { list, load }` アダプタ、未保存時の離脱警告オプション | `src/editor/revisions.ts`(新), `src/index.ts`(export 1 行) | 1-3 | アダプタ未指定なら何もしない(後方互換)。デモでは localStorage 実装 | G1-B(1-3 の後) |
+| 1-9 | `feat/autosave-revisions` | 🔄 実装済み(レビュー中)。ホストに保存を任せる `autosave`(save / recover / discard、デバウンス・離脱時保存・離脱警告・状態表示・下書き復元バナー)と `revisions` アダプタ(list / load / save? / delete?)の版の履歴ダイアログ。SDK(iframe 中継 `revisions-proxy.ts`)・React の props も | `src/editor/revisions.ts` / `revisions-ui.ts`(新), `src/embed/revisions-proxy.ts`(新), `history.ts` / `statusbar.ts`(小) | 1-3 | アダプタ未指定なら何もしない(後方互換)。デモでは localStorage 実装 | G1-B(1-3 の後) |
 
 ```
  Phase 0 完了
@@ -425,7 +426,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | ID | PR(仮) | 触るファイル | 依存 | 並列 |
 | --- | --- | --- | --- | --- |
 | 5-1 ✅ #64(第 1 段) | `feat/media-library`(`MediaAdapter` / `media` + ダイアログ + iframe 中継 + S3 例。5-3 の UI も含む。名前は要件書 v4 で `MediaAdapter` に決定)。**第 2 段**: `assetId`(`src/core/types.ts` の任意項目)・HTTP クライアント `createHttpMediaAdapter`・`onSelectImage`・#69 | 第 1 段: `src/editor/media*.ts`, `src/embed/media-proxy.ts`, `src/editor/image-upload.ts`。第 2 段: `src/core/types.ts` ほか | #9 #10 #27(1-4)マージ済み。第 2 段は types.ts の直列(波 7)に入る | G5-A |
-| 5-2 | `feat/image-storage-server` | `server/` のみ(参考サーバー + MinIO compose + 適合スイート) | なし | **G5-A と並列(server/ のみ)** |
+| 5-2 🔄 | `feat/media-server` | `server/` のみ(参考サーバー + MinIO compose + 適合スイート)+ ルートの `tests/server-package.test.ts`(CI で server のテストを走らせる) | なし | **G5-A と並列(server/ のみ)** |
 | 5-3 ✅ #64 | (5-1 第 1 段に統合)`src/editor/media-library.ts`, i18n, `demo/` | 5-1 | — |
 | 5-4 | `chore/minio-e2e` | `.github/workflows/*`(非必須ジョブ、オーナー承認済み。権限・シークレットは追加しない) | 5-2 | 単独(波 7b) |
 | 5-5 | `feat/image-editor` | 切り抜き・リサイズ・フォーカルポイント(canvas で処理しアップロード経路に流す) | 5-3 | 単独(将来) |

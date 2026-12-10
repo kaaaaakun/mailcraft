@@ -1,0 +1,18 @@
+{
+  "name": "mailcraft-media-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reference server for mailcraft's Media Library (HTTP protocol v1): presigned uploads to S3 / MinIO / R2, multi-tenant, no dependencies.",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "main": "src/index.js",
+  "bin": { "mailcraft-media-server": "bin/server.js" },
+  "scripts": {
+    "start": "node bin/server.js",
+    "test": "node --test test/*.test.js",
+    "minio:up": "docker compose -f docker-compose.minio.yml up -d --wait",
+    "minio:down": "docker compose -f docker-compose.minio.yml down -v",
+    "e2e:minio": "node e2e/minio.mjs"
+  }
+}

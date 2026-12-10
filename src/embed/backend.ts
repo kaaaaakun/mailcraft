@@ -17,6 +17,8 @@ import { MAX_PATTERNS, type EditorPattern } from '../editor/patterns.js';
 import { sanitizeSectionRows } from '../editor/sections.js';
 import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
+import type { SelectImageHook } from '../editor/select-image.js';
+import type { AutosaveOptions, RevisionsAdapter, SaveState } from '../editor/revisions.js';
 import { debounce } from './emitter.js';
 import { assertDesignInput } from './errors.js';
 import type { AuditResult, DesignUpdateType, ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
@@ -28,7 +30,7 @@ export const MAX_UPDATE_DEBOUNCE_MS = 10_000;
 export const statusBarOff = (v: unknown): boolean => v === false || v === 'false' || v === 0;
 
 /** Request methods understood by the editor side. Anything else is rejected (also used to validate postMessage input). */
-export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit', 'setOptions', 'setMergeTags', 'openTemplateGallery'] as const;
+export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit', 'setOptions', 'setMergeTags', 'openTemplateGallery', 'openRevisions', 'saveNow'] as const;
 export type BackendMethod = (typeof BACKEND_METHODS)[number];
 
 export interface BackendHooks {
@@ -40,6 +42,12 @@ export interface BackendHooks {
   media?: MediaAdapter;
   /** Saved-sections adapter (the host's own in inline mode, a postMessage proxy in the frame). */
   sections?: SectionsAdapter;
+  /** Image picker (the host's own inline, a postMessage proxy in the frame). */
+  onSelectImage?: SelectImageHook;
+  /** Autosave hooks (the host's own in inline mode, a postMessage proxy in the frame). `onStatus` is replaced by `save:status`. */
+  autosave?: AutosaveOptions;
+  /** Saved-versions adapter (the host's own in inline mode, a postMessage proxy in the frame). */
+  revisions?: RevisionsAdapter;
 }
 
 export interface Backend {
@@ -189,6 +197,9 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     imageUploader: (file) => hooks.uploadImage(file),
     ...(hooks.media ? { media: hooks.media } : {}),
     ...(hooks.sections ? { sections: hooks.sections } : {}),
+    ...(hooks.onSelectImage ? { onSelectImage: hooks.onSelectImage } : {}),
+    ...(hooks.autosave ? { autosave: { ...hooks.autosave, onStatus: (s: SaveState) => hooks.emit('save:status', s) } } : {}),
+    ...(hooks.revisions ? { revisions: hooks.revisions } : {}),
     onChange: (design) => { if (!loading) updated.call(design); },
     onLayoutChange: (layout) => hooks.emit('layout:changed', { layout }),
     onHistoryChange: (history) => hooks.emit('history:changed', { history }),
@@ -206,12 +217,14 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     return { warnings: res.errors };
   };
 
+  /** The merge-tag syntax in use (the exporter keeps custom-delimited tags whole). */
+  let syntax: MergeTagSyntax | undefined = options.mergeTagSyntax;
   const exportHtml = (opts: ExportHtmlOptions): ExportHtmlResult => {
     const design = editor.getDesign();
     const o: ExportHtmlOptions = {};
     if (typeof opts.title === 'string') o.title = opts.title;
     if (opts.trustedHtml === true) o.trustedHtml = true;
-    return { html: renderHtml(design, { ...o, blocks: hooks.blocks }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
+    return { html: renderHtml(design, { ...o, blocks: hooks.blocks, mergeTagSyntax: syntax }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
   };
 
   /** `audit` params arrive over postMessage: only plain, typed fields are passed on (no functions, no message templates). */
@@ -269,9 +282,11 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     audit: (p) => audit(isObj(p.opts) ? p.opts : {}),
     getHistory: () => editor.getHistory(),
     // (any shape is accepted: resolveMergeTags keeps only valid string fields, with length / count limits)
-    setMergeTags: (p) => { editor.setMergeTags(p.mergeTags as MergeTagsInput, p.syntax as MergeTagSyntax | undefined); },
+    setMergeTags: (p) => { if (p.syntax !== undefined) syntax = p.syntax as MergeTagSyntax; editor.setMergeTags(p.mergeTags as MergeTagsInput, p.syntax as MergeTagSyntax | undefined); },
     setOptions: (p) => { setOptions(p); },
     openTemplateGallery: () => { editor.openTemplateGallery(); },
+    openRevisions: () => { editor.openRevisions(); },
+    saveNow: async () => { await editor.saveNow(); if (editor.getSaveState().status === 'error') throw new Error('mailcraft: save failed'); },
     goToHistory: (p) => { if (typeof p.index !== 'number' || !Number.isFinite(p.index)) throw new TypeError('index must be a number'); editor.goToHistory(p.index); },
   };
 
