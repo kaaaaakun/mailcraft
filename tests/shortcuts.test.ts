@@ -3,7 +3,7 @@ import { createEditor, createI18n, type EditorInstance } from '../src';
 import { smallDesign } from './helpers/small-design';
 import { en } from '../src/i18n/en';
 import { ja } from '../src/i18n/ja';
-import { SHORTCUTS, matchShortcut, matchCombo, comboText, shortcutText, shortcutGroups } from '../src/editor/shortcuts';
+import { isImeKeydown, SHORTCUTS, matchShortcut, matchCombo, comboText, shortcutText, shortcutGroups } from '../src/editor/shortcuts';
 import { editorCommands, scoreCommand, type PaletteDeps } from '../src/editor/command-palette';
 import { foldSearch } from '../src/editor/inserter';
 
@@ -320,5 +320,19 @@ describe('shortcut bindings (dispatched in an editor)', () => {
       }
       expect(ok).toBe(true);
     });
+  });
+});
+
+describe('isImeKeydown (review of #90)', () => {
+  it('composing, Safari\'s commit keydown (keyCode 229) and a plain key', () => {
+    // (jsdom's KeyboardEventInit has no keyCode: Safari's commit keydown is reproduced by overriding the property)
+    const kd = (init: KeyboardEventInit, code?: number) => {
+      const e = new KeyboardEvent('keydown', init);
+      if (code !== undefined) Object.defineProperty(e, 'keyCode', { value: code });
+      return e;
+    };
+    expect(isImeKeydown(kd({ key: 'Enter', isComposing: true }))).toBe(true);
+    expect(isImeKeydown(kd({ key: 'Enter', isComposing: false }, 229))).toBe(true);
+    expect(isImeKeydown(kd({ key: 'Enter' }, 13))).toBe(false);
   });
 });
