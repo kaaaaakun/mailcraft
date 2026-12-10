@@ -52,12 +52,12 @@
 .mc-gl-primary:hover{background:var(--mc-accent-hover,var(--mc-accent));filter:brightness(1.04)}
 .mc-gl-back{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 10px 0 4px;border:0;border-radius:var(--mc-radius);background:transparent;color:var(--mc-accent-ink);font:inherit;font-weight:600;cursor:pointer}
 .mc-gl-back .mc-ico{transform:rotate(180deg)}
-.mc-gl :is(button,input,[tabindex="0"]):focus-visible{outline:2px solid var(--mc-accent);outline-offset:2px}
+.mc-gl :is(button,input,[tabindex="0"]):focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:2px}
 .mc-gl-search:focus-visible{outline-offset:0}
 /* empty-canvas entry point (canvas.ts), next to "Add your first block" */
 .mc-gl-cta{display:inline-flex;align-items:center;gap:6px;margin-top:6px;height:36px;padding:0 16px;border:1px solid var(--mc-accent-line,var(--mc-border));border-radius:18px;background:var(--mc-panel);color:var(--mc-accent-ink,var(--mc-accent));font:inherit;font-weight:600;cursor:pointer;font-family:var(--mc-font)}
 .mc-gl-cta:hover{background:var(--mc-accent-soft,var(--mc-panel))}
-.mc-gl-cta:focus-visible{outline:2px solid var(--mc-accent);outline-offset:3px}
+.mc-gl-cta:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:3px}
 
 /* Bottom sheet (editor width <= layout.breakpoints.sheet): the list fills the sheet; choosing a card shows its preview. */
 .mc-gl.mc-gl-sheet{inset:auto 0 0 0;max-width:none;max-height:none;height:min(92%,calc(100% - 24px));border-radius:16px 16px 0 0;border-bottom:0;animation:mc-gl-up .18s ease-out}
