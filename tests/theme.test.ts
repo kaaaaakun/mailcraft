@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEditor, darkTheme, defaultTheme } from '../src';
+import { destroyLiveEditors } from './setup/editor-registry';
+
+afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
 
 describe('theme', () => {
   let el: HTMLElement;

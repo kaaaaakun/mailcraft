@@ -1,8 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEditor, mailcraft, type EditorInstance } from '../src';
 import { createDesign } from '../src/core/defaults';
 import { blockSnippet, buildTree, plainText, truncate } from '../src/editor/list-view';
 import type { Design } from '../src/core/types';
+import { destroyLiveEditors } from './setup/editor-registry';
+
+afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
 
 /** jsdom has no DragEvent / layout: plain events; getBoundingClientRect() is all zeros, so clientY<0 = "before", >0 = "after". */
 function fire(el: Element, type: string, clientY = 0) {

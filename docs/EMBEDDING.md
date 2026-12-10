@@ -101,6 +101,7 @@ const { html } = await ref.current!.exportHtml();
  useEffect(mount) ─────────────────────▶ createMailcraft({ container, ... }) ─▶ createEditor / iframe
  props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
  props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
+ props: mergeTags/mergeTagSyntax ────────▶ setMergeTags(作り直さない)
  props: media / sections(アダプタ)─────▶ 毎回新しいオブジェクトでも作り直さない(呼び出しは常に最新のアダプタへ)
  props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates / patterns の id、media / sections の有無と任意メソッド(delete / update / rename)の有無、live prop を undefined に戻す
         ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
@@ -200,6 +201,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `undo()` / `redo()` | `Promise<void>` | |
 | `getHistory()` / `goToHistory(index)` | `Promise` | undo 履歴(翻訳済みラベル・時刻、古い順)と適用済みの数 / 指定位置へ移動(0 = 読み込んだ時点) |
 | `setLocale(code)` / `setTheme(partial)` / `setAppearance({ theme })` / `setLayout(partial)` / `getLayout()` | `Promise` | |
+| `setMergeTags(mergeTags, syntax?)` | `Promise` | 差し込みタグの一覧を差し替え(デザインは変えない)。初期値は `mergeTags` / `mergeTagSyntax` オプション |
 | `setOptions({ statusBar, messages, maxImageBytes, updateDebounceMs })` | `Promise` | 作成時オプションを作り直さずに変更(デザイン・選択・undo 履歴はそのまま)。指定したキーだけ変わり、`undefined` は既定値に戻す。`updateDebounceMs` を変えると保留中の `design:updated` は先に送られる |
 | `audit({ subject?, locale?, disable?, placeholders? })` | `Promise<{ issues, counts }>` | 送信前チェック(`auditDesign`)を現在のデザインに実行。`exportHtml` の前に呼んでエラーがあれば止める、などに使う。メッセージはプレーンテキスト(`textContent` で表示)。postMessage 越しでは上記 4 項目だけが通る。`createEditor().audit()` は `AuditIssue[]` を返すが、SDK は `exportHtml`(エディタは文字列、SDK は `{ html, design, warnings }`)と同じく結果をオブジェクト `{ issues, counts }` で返す |
 | `openTemplateGallery()` | `Promise<void>` | テンプレートギャラリーを開く(`templates` オプションがなければ何もしない)。適用は undo 1 回で戻せ、`design:updated` が発火する |
@@ -396,7 +398,7 @@ ASCII 版:
 
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
-| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setOptions` `openTemplateGallery` |
+| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setOptions` `setMergeTags` `openTemplateGallery` |
 | Frame → Host (req) | `callback:image` `media:list` `media:upload` `media:delete` `media:update` `media:abort` |
 | Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` `history:changed` |
 | Host → Frame (evt) | `media:progress` |
@@ -432,9 +434,9 @@ ASCII 版:
 | `editor.addEventListener('editor:ready', fn)` | 同じ | |
 | `editor.addEventListener('design:loaded', fn)` | 同じ | `{ design, warnings }` |
 | `editor.registerCallback('image', (file, done) => …)` | 同じ | `file.attachments[0]` も同じ。Promise 返しも可 |
+| `editor.setMergeTags([...])` / `mergeTags` | 同じ(`setMergeTags(tags, syntax?)` / `mergeTags` + `mergeTagSyntax`) | Unlayer のオブジェクト形式(入れ子の `mergeTags`、`name` / `value` / `sample`)をそのまま渡せる。書式バーの `{ }`・`{{` 入力・パネルの `{ }` で挿入、キャンバスではチップ表示、プレビューでサンプル値。書き出しはタグ文字列のまま。リンク URL は `{{…}}` 形式のみ(`*\|X\|*` は書き出しで除去) |
 | `registerCallback('selectImage')` / File Manager / S3 | `media: MediaAdapter`(§3.5) | 画像の選択 UI はエディタ内蔵のメディアライブラリ。保存先はアダプタで差し替え(S3 例: `examples/media-s3-presigned.js`)。独自 UI を出す `selectImage` 相当のフックは未対応 |
 | `registerCallback('linkClick')` 等 | 未対応 | 要望があれば追加 |
-| `editor.setMergeTags([...])` / `mergeTags` | 未対応 | `{{merge_tag}}` は本文・URL で使用可。挿入 UI は今後 |
 | `editor.setAppearance({ theme })` | 同じ | |
 | `editor.setLocale(code)` | 同じ | |
 | `editor.showPreview(device)` / `hidePreview()` | 同じ | |

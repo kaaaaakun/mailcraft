@@ -17,7 +17,9 @@ const clickTile = (type: string) =>
   Array.from(document.querySelectorAll<HTMLElement>('[data-block-type]')).find((i) => i.dataset.blockType === type)!.click();
 const types = (d: Design) => d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks.map((b) => b.type)));
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); document.body.replaceChildren(); });
+// (a real frame's editor dies with its iframe; the loopback frames below run in this window, so destroy what is left)
+const loops: { backend: { destroy(): void } | null }[] = [];
+afterEach(() => { cleanup(); vi.restoreAllMocks(); for (const l of loops.splice(0)) l.backend?.destroy(); document.body.replaceChildren(); });
 
 function mount(props: MailcraftEditorProps) {
   const ref = createRef<MailcraftEditorApi>();
@@ -139,6 +141,7 @@ function connect(api: MailcraftEditorApi) {
   const el = document.createElement('div');
   document.body.append(el);
   const loop = { backend: null as Backend | null, inits: [] as Record<string, unknown>[], replies: new Map<string, unknown>() };
+  loops.push(loop);
   vi.spyOn(win, 'postMessage').mockImplementation(((m: { type: string; id: string; method: string; params: Record<string, unknown>; ok?: boolean; result?: unknown; error?: unknown }) => {
     if (m.type === 'res') { loop.replies.set(m.id, m.ok ? m.result : { error: m.error }); return; }
     if (m.type !== 'req') return;
@@ -152,7 +155,7 @@ function connect(api: MailcraftEditorApi) {
             uploadImage: () => Promise.reject(new Error('n/a')),
           });
           result = { initial: loop.backend.initial };
-        } else if (m.method === 'destroy') { loop.backend?.destroy(); result = { ok: true }; }
+        } else if (m.method === 'destroy') { loop.backend?.destroy(); loop.backend = null; result = { ok: true }; }
         else result = loop.backend!.handlers[m.method as BackendMethod](m.params);
         deliver(msg({ type: 'res', id: m.id, ok: true, result: structuredClone(result) }));
       } catch (e) { deliver(msg({ type: 'res', id: m.id, ok: false, error: String(e) })); }
