@@ -380,31 +380,59 @@ describe('client address and rate limits (review m2, n1)', () => {
     for (const k of ['x', 'x', 'y', 'y', 'z', 'z']) later(k); // the window moves on: old windows are dropped first
     assert.equal(later('fresh'), true);
   });
-  test('an over-quota tenant flooding complete never crowds out another tenant (review M1)', async () => {
-    const store = { complete: (tenant) => new Promise((r) => setTimeout(() => r({ id: tenant }), 20)) };
-    const rl = memoryRateLimit({ perMinute: 60 });
-    const server = createServer(createHandler({ store, authorize: (req) => ({ tenant: String(req.headers['x-t']) }), rateLimit: rl, maxConcurrentComplete: 2, completeQueueMs: 2000 }));
+  /** A handler whose store.complete is held until the test releases it (no timers). */
+  async function gated(opts) {
+    const gates = [];
+    const store = { complete: (tenant) => new Promise((r) => gates.push(() => r({ id: tenant }))) };
+    const handler = createHandler({ store, authorize: (req) => ({ tenant: String(req.headers['x-t'] ?? 'acme') }), ...opts });
+    const server = createServer(handler);
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const url = `http://127.0.0.1:${server.address().port}/api/media/complete`;
-    const post = (t) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-t': t }, body: '{}' }).then((r) => r.status);
+    const post = (t = 'acme') => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-t': t }, body: '{}' });
+    const until = async (cond) => { while (!cond()) await new Promise((r) => setImmediate(r)); };
+    /** Release every held complete until all `promises` settled. */
+    const drain = async (promises) => {
+      let done = false;
+      void Promise.allSettled(promises).then(() => { done = true; });
+      while (!done) { gates.splice(0).forEach((g) => g()); await new Promise((r) => setImmediate(r)); }
+    };
+    return { gates, post, until, drain, stats: handler.stats, close: () => new Promise((r) => server.close(r)) };
+  }
+  test('an over-quota tenant flooding complete never crowds out another tenant (review M1)', async () => {
+    const rl = memoryRateLimit({ perMinute: 60, now: () => 0 });
+    const s = await gated({ rateLimit: rl, maxConcurrentComplete: 2, completeQueueMs: 60_000 });
     try {
-      const evil = Array.from({ length: 400 }, () => post('evil'));
-      await new Promise((r) => setTimeout(r, 30));
-      const legit = await post('legit');
-      const codes = await Promise.all(evil);
-      assert.equal(legit, 200);
+      const codes = [];
+      const evil = Array.from({ length: 400 }, () => s.post('evil').then((r) => { codes.push(r.status); return r.status; }));
+      await s.until(() => codes.includes(503) && s.stats().waiting === 2); // evil holds its slots and its queue places
+      const legit = s.post('legit').then((r) => r.status);
+      await s.drain([legit, ...evil]);
+      assert.equal(await legit, 200);
+      assert.equal(codes.length, 400);
       assert.ok(codes.every((c) => c === 200 || c === 429 || c === 503), String(codes));
       assert.ok(codes.filter((c) => c === 200).length <= 60, 'evil stays within its quota (refunded 503s included)');
-      assert.ok(codes.includes(429) && codes.includes(503));
-    } finally { await new Promise((r) => server.close(r)); }
+    } finally { await s.close(); }
   });
-  test('two LRU lists: eviction is O(1) even when every key is blocked (review m9); refund gives a unit back', () => {
-    const rl = memoryRateLimit({ perMinute: 1, maxKeys: 5000, now: () => 0, onEvictBlocked: () => undefined });
-    for (let i = 0; i < 5000; i++) { rl(`b-${i}`); rl(`b-${i}`); } // a full table of blocked keys
+  test('two LRU lists: a full table of blocked keys costs O(1) per request (review m9); stale blocked keys go first (m10); refund', () => {
+    // O(n) eviction (the old single list) scanned the whole table on every call: 2,000 calls over 20,000 blocked keys
+    // were 40 M steps (seconds); O(1) is milliseconds. The bound is loose so a loaded CI machine still passes.
+    const rl = memoryRateLimit({ perMinute: 1, maxKeys: 20_000, now: () => 0, onEvictBlocked: () => undefined });
+    for (let i = 0; i < 20_000; i++) { rl(`b-${i}`); rl(`b-${i}`); }
     const t0 = performance.now();
-    for (let i = 0; i < 5000; i++) rl(`new-${i}`);
-    const perCall = (performance.now() - t0) / 5000;
-    assert.ok(perCall < 0.05, `${perCall.toFixed(4)} ms per call`);
+    for (let i = 0; i < 2000; i++) rl(`new-${i}`);
+    const took = performance.now() - t0;
+    assert.ok(took < 400, `${took.toFixed(1)} ms for 2,000 calls`);
+    // m10: a key blocked in an earlier window is evicted before a key of the current window
+    let t = 0;
+    const evicted = [];
+    const r2 = memoryRateLimit({ perMinute: 1, maxKeys: 2, now: () => t, onEvictBlocked: (k) => evicted.push(k) });
+    r2('old'); r2('old'); // blocked in minute 0
+    t = 60_000;
+    r2('cur'); // within its limit in minute 1
+    assert.equal(r2('new'), true); // the table is full: 'old' (stale) goes, not 'cur'
+    assert.equal(r2('cur'), false, 'cur kept its count');
+    assert.deepEqual(evicted, []); // a stale window is not reported
+    // refund
     const r = memoryRateLimit({ perMinute: 1, now: () => 0 });
     assert.equal(r('k'), true);
     assert.equal(r('k'), false);
@@ -412,41 +440,36 @@ describe('client address and rate limits (review m2, n1)', () => {
     assert.equal(r('k'), true); // back within the limit
     assert.equal(r('k'), false);
   });
-  test('complete runs at most maxConcurrentComplete at once; more wait briefly, then 503 + Retry-After without using the quota (review m6, m8)', async () => {
-    const gates = [];
-    const store = { complete: () => new Promise((r) => gates.push(() => r({ id: 'x' }))) };
+  test('complete runs at most maxConcurrentComplete at once; beyond the queue → 503 + Retry-After without using the quota (review m6, m8)', async () => {
     const quota = [];
-    const server = createServer(createHandler({ store, authorize: () => ({ tenant: 'acme' }), rateLimit: Object.assign((k) => { quota.push(k); return true; }, { refund: (k) => quota.splice(quota.lastIndexOf(k), 1) }), maxConcurrentComplete: 2, completeQueueMs: 150 }));
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    const url = `http://127.0.0.1:${server.address().port}/api/media/complete`;
-    const post = () => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    const rateLimit = Object.assign((k) => { quota.push(k); return true; }, { refund: (k) => quota.splice(quota.lastIndexOf(k), 1) });
+    // no queue time: the third request is turned away
+    const s = await gated({ rateLimit, maxConcurrentComplete: 2, completeQueueMs: 0 });
     try {
-      const a = post(), b = post();
-      while (gates.length < 2) await new Promise((r) => setTimeout(r, 5));
-      const t0 = Date.now();
-      const c = await post();
-      assert.ok(Date.now() - t0 >= 140, 'waited for a slot first');
+      const a = s.post(), b = s.post();
+      await s.until(() => s.gates.length === 2);
+      const c = await s.post();
       assert.equal(c.status, 503);
       assert.equal(quota.length, 2, 'the 503 did not use the tenant quota');
       assert.equal(c.headers.get('retry-after'), '1');
       assert.deepEqual(await c.json(), { error: { code: 'rate_limited', message: 'rate_limited' } });
-      gates.shift()();
-      assert.equal((await a).status, 200);
-      const d = post();
-      while (gates.length < 2) await new Promise((r) => setTimeout(r, 5));
-      gates.splice(0).forEach((g) => g());
-      assert.equal((await b).status, 200);
-      assert.equal((await d).status, 200);
-      // a waiter gets the slot as soon as one is released (within completeQueueMs)
-      const e = post(), f = post();
-      while (gates.length < 2) await new Promise((r) => setTimeout(r, 5));
-      const g = post();
-      await new Promise((r) => setTimeout(r, 50));
-      gates.shift()();
-      while (gates.length < 2) await new Promise((r) => setTimeout(r, 5));
-      gates.splice(0).forEach((x) => x());
-      assert.deepEqual([(await e).status, (await f).status, (await g).status], [200, 200, 200]);
-    } finally { await new Promise((r) => server.close(r)); }
+      await s.drain([a, b]);
+      assert.deepEqual([(await a).status, (await b).status], [200, 200]);
+    } finally { await s.close(); }
+    // with a queue: a waiter gets the slot as soon as one is released; a tenant holds at most 2 queue places
+    const q = await gated({ rateLimit: () => true, maxConcurrentComplete: 2, completeQueueMs: 60_000 });
+    try {
+      const running = [q.post(), q.post()];
+      await q.until(() => q.gates.length === 2);
+      const waiters = [q.post(), q.post()];
+      await q.until(() => q.stats().waiting === 2);
+      const third = await q.post(); // the same tenant's third queue place
+      assert.equal(third.status, 503);
+      q.gates.shift()();
+      await q.until(() => q.gates.length === 2); // a waiter took the released slot
+      await q.drain([...running, ...waiters]);
+      assert.deepEqual(await Promise.all([...running, ...waiters].map((p) => p.then((r) => r.status))), [200, 200, 200, 200]);
+    } finally { await q.close(); }
   });
 });
 

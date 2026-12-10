@@ -29,8 +29,9 @@ export function clientIp(req, hops) {
 /**
  * Fixed-window rate limit per tenant and operation (in memory; replace with `rateLimit` for several instances).
  * At most `maxKeys` keys are kept, in two LRU lists (O(1) per request): keys within their limit, and blocked keys (over
- * it). Eviction takes the least recently used unblocked key first, so spraying fresh keys cannot reset a blocked one;
- * only when every kept key is blocked does the least recently used blocked key go. A newcomer is never refused because
+ * it). Eviction takes a blocked key whose window has ended first, then the least recently used unblocked key (so
+ * spraying fresh keys cannot reset a blocked one), and only when every kept key is blocked, the least recently used
+ * blocked key. A newcomer is never refused because
  * of other keys: a table full of blocked keys must not lock out every other tenant. `onEvictBlocked(key)` reports that
  * last case (log it: someone is spraying). With many tenants and several instances, use a shared limiter (Redis, your
  * gateway) instead. `limit.refund(key)` gives one unit back (a request the server turned away itself, e.g. busy).
@@ -55,6 +56,10 @@ export function memoryRateLimit({ perMinute = 60, now = Date.now, maxKeys = 10_0
     h.n++;
     (h.n > perMinute ? blocked : open).set(key, h);
     while (open.size + blocked.size > maxKeys) {
+      // a blocked key from an earlier window is not blocked any more: it goes before current keys (review m10; the
+      // head is the least recently used, so checking it is O(1))
+      const head = blocked.keys().next();
+      if (!head.done && head.value !== key && blocked.get(head.value).w !== w) { blocked.delete(head.value); continue; }
       if (evictOne(open, key)) continue;
       const e = evictOne(blocked, key);
       if (!e) break;
@@ -136,7 +141,7 @@ export function createHandler(o) {
     send(res, err.status, { error: { code: err.code, message: err.code } }); // generic: never echo internals
   };
 
-  return async function handle(req, res) {
+  async function handle(req, res) {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const origin = req.headers.origin;
     if (origin && origins.has(origin)) {
@@ -189,5 +194,8 @@ export function createHandler(o) {
     } catch (e) {
       fail(res, e);
     }
-  };
+  }
+  /** For metrics / health checks: `complete` calls running and waiting for a slot right now. */
+  handle.stats = () => ({ completing, waiting: waiting.length });
+  return handle;
 }
