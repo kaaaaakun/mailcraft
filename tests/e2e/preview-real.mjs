@@ -20,7 +20,8 @@ async function fresh(q = '', vp = { width: 1400, height: 1000 }, locale = 'en-US
   const ctx = await b.newContext({ locale, viewport: vp });
   const p = await ctx.newPage(); p.setDefaultTimeout(5000);
   if (!keepStorage) await p.addInitScript(() => { try { if (!sessionStorage.getItem('__kept')) { localStorage.removeItem('mailcraft-demo-design'); localStorage.removeItem('mailcraft:preview'); } sessionStorage.setItem('__kept', '1'); } catch {} });
-  await p.goto(BASE + q);
+  // autosave + versions (1-9) off: these checks read the design the demo writes on every change, and the History popover without Versions
+  await p.goto(BASE + q + (q.includes('?') ? '&' : '?') + 'autosave=0');
   await p.waitForSelector('.mc-root');
   return { p, ctx };
 }
