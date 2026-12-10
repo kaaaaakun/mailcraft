@@ -21,6 +21,18 @@ export default defineConfig(({ mode }) => ({
           emptyOutDir: false,
           rollupOptions: { output: { footer: UMD_ALIAS } },
         }
+      : mode === 'lib-react'
+      ? {
+          // `mailcraft/react` (ES + CJS): React bindings only. `mailcraft` itself is external (imported from the package, so
+          // the core is never duplicated and the main bundle does not change); React is a peer dependency.
+          lib: { entry: 'src/react/index.ts', formats: ['es', 'cjs'], fileName: (format: string) => (format === 'es' ? 'react.js' : 'react.cjs') },
+          emptyOutDir: false,
+          rollupOptions: {
+            external: (id: string) => id === 'mailcraft' || id === 'react' || id === 'react-dom' || id.startsWith('react/') || id.startsWith('react-dom/'),
+            // Next.js App Router: the component uses effects / refs, so the module is a client module.
+            output: { banner: "'use client';" },
+          },
+        }
       : mode === 'lib-templates'
       ? {
           // CJS `require('mailcraft/templates')`: self-contained (it cannot share a chunk with the UMD file).
@@ -31,6 +43,8 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.ts'],
+    // `mailcraft/react` imports the core as the package `mailcraft` (external in its build); tests use the sources.
+    alias: [{ find: /^mailcraft$/, replacement: new URL('./src/index.ts', import.meta.url).pathname }],
     // Editor tests mount the real editor in jsdom, where one canvas re-render costs ~0.2 ms per element (the sample design
     // is ~1,000 canvas elements). Such a test takes 1-3 s alone, and 3-4x that when the files run in parallel on a busy
     // machine (several agents / CI), which tripped the 5 s default. 15 s keeps a real hang failing fast while ending

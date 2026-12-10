@@ -30,6 +30,12 @@ const shot = (p, n) => p.screenshot({ path: `${OUT}/${n}.png` });
 const rect = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, r: r.right, b: r.bottom }; });
 const blockOf = (p, type) => p.locator(`.mc-block:has(${{ button: '.mc-block-content a', text: '[data-editable]' }[type]})`).first();
 const tickle = (p) => p.waitForTimeout(120);
+/** A selected block's toolbar action: inline, or inside the "…" menu when the toolbar is folded (narrow / squeezed, #43). */
+async function chromeAct(p, sel) {
+  const more = p.locator('.mc-block.selected > .mc-chrome .mc-more-btn');
+  if (await more.count()) { await more.click(); await tickle(p); }
+  return p.locator(`.mc-block.selected > .mc-chrome ${sel}`);
+}
 const order2 = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.mc-block')).map((b) => b.dataset.id).join());
 
 // ---------------------------------------------------------------- B1 focus & shortcuts
@@ -38,7 +44,7 @@ const order2 = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.mc
   // A: toolbar Duplicate -> focus stays inside, Delete / Ctrl+Z still work
   await p.locator('.mc-block').nth(2).click();
   const n0 = (await counts(p)).blocks;
-  await p.locator('.mc-block.selected > .mc-chrome button[title="Duplicate"]').click(); await tickle(p);
+  await (await chromeAct(p, 'button[title="Duplicate"]')).click(); await tickle(p);
   check('B1A duplicate: block added', (await counts(p)).blocks === n0 + 1);
   check('B1A focus still inside editor after Duplicate', await inRoot(p), await active(p));
   await p.keyboard.press('Delete'); await tickle(p);
@@ -52,7 +58,7 @@ const order2 = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.mc
   check('B1A Ctrl+Y redoes', (await counts(p)).blocks === n0, await counts(p));
   // Move down
   await p.locator('.mc-block').nth(2).click();
-  await p.locator('.mc-block.selected > .mc-chrome button[title="Move down"]').click(); await tickle(p);
+  await (await chromeAct(p, 'button[title="Move down"]')).click(); await tickle(p);
   check('B1A focus inside after Move down', await inRoot(p), await active(p));
   // row layout button in the panel
   await p.locator('.mc-row').nth(1).click({ position: { x: 2, y: 2 } });
@@ -236,7 +242,7 @@ for (const mode of ['edit', 'preview']) {
   check('Esc deselects row (panel back to Body)', await view(p) === 'body');
   // select-parent in block toolbar
   await p.locator('.mc-block').nth(3).click(); await tickle(p);
-  const sp = p.locator('.mc-block.selected > .mc-chrome [data-act="select-parent"]');
+  const sp = await chromeAct(p, '[data-act="select-parent"]');
   check('B6 block toolbar has a "select parent row" button', (await sp.count()) === 1);
   if (await sp.count()) { await sp.click(); await tickle(p); }
   check('B6 select-parent selects the row', await p.locator('.mc-row.selected').count() === 1);

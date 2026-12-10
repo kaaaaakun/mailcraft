@@ -5,9 +5,10 @@ export type MailcraftErrorCode =
   | 'timeout' // a request or the startup handshake timed out
   | 'opaque-origin' // the frame has an opaque ('null') origin, e.g. sandbox without allow-same-origin
   | 'invalid-file' // image callback got a file of a wrong type / size
-  | 'invalid-options'; // bad init / startFrame options
+  | 'invalid-options' // bad init / startFrame options
+  | 'recreate-save-timeout'; // mailcraft/react: the design could not be read before a re-creation / unmount (recent edits may be lost)
 
-export const ERROR_CODES: readonly MailcraftErrorCode[] = ['invalid-design', 'destroyed', 'timeout', 'opaque-origin', 'invalid-file', 'invalid-options'];
+export const ERROR_CODES: readonly MailcraftErrorCode[] = ['invalid-design', 'destroyed', 'timeout', 'opaque-origin', 'invalid-file', 'invalid-options', 'recreate-save-timeout'];
 
 export class MailcraftError extends Error {
   readonly code: MailcraftErrorCode;

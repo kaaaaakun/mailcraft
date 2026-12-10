@@ -1,0 +1,32 @@
+/* Block / row toolbar (chrome.ts): "…" overflow menu for narrow blocks (#43) and the extra placements that keep the toolbar off
+   text without moving any content. */
+.mc-more{position:relative;display:inline-flex}
+.mc-chrome .mc-more-btn{border-radius:4px}
+.mc-more-open>.mc-more-btn{background:rgba(255,255,255,.28)}
+.mc-more-menu{position:absolute;top:calc(100% + 4px);right:0;z-index:30;display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;min-width:184px;padding:4px;background:var(--mc-panel);color:var(--mc-text);border:1px solid var(--mc-border);border-radius:8px;box-shadow:0 2px 6px rgba(16,24,40,.12),0 10px 28px rgba(16,24,40,.16);font:13px/1.3 var(--mc-font)}
+.mc-more-menu[hidden]{display:none}
+.mc-more-up>.mc-more-menu{top:auto;bottom:calc(100% + 4px)}
+.mc-more-left>.mc-more-menu{right:auto;left:0}
+.mc-chrome .mc-more-menu button{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;height:auto;min-height:34px;padding:6px 10px;border-radius:6px;color:var(--mc-text);text-align:left;white-space:nowrap}
+.mc-chrome .mc-more-menu button:hover,.mc-chrome .mc-more-menu button:focus-visible{background:var(--mc-hover);color:var(--mc-accent-ink);outline:none}
+.mc-chrome .mc-more-menu button:focus-visible{box-shadow:inset 0 0 0 2px var(--mc-accent)}
+.mc-chrome .mc-more-menu [data-act="del"]:hover,.mc-chrome .mc-more-menu [data-act="del"]:focus-visible{color:#dc2626}
+.mc-more-label{font-size:13px}
+@media (pointer:coarse){.mc-chrome .mc-more-menu button{min-height:44px}}
+/* folded toolbar: as narrow as possible (handle, "…", +) so it fits phone-width columns */
+.mc-chrome.mc-chrome-overflow{padding:0 2px;gap:0}
+.mc-chrome.mc-chrome-overflow .mc-chrome-ins{width:24px;margin-left:1px}
+/* extra placements (chrome.ts placeChrome): left end, inside bottom corner, and translucent when squeezed between text */
+.mc-chrome.mc-chrome-start{right:auto;left:-2px}
+.mc-chrome.mc-chrome-in.mc-chrome-start{left:0;border-radius:0 0 6px 0}
+.mc-chrome.mc-chrome-inb{top:auto;bottom:0;right:0;border-radius:6px 0 0 0}
+.mc-chrome.mc-chrome-inb.mc-chrome-start{right:auto;left:0;border-radius:0 6px 0 0}
+.mc-chrome.mc-chrome-out{top:0;right:auto;left:calc(100% + 6px);border-radius:6px}
+.mc-chrome.mc-chrome-out.mc-chrome-start{left:auto;right:calc(100% + 6px)}
+/* Squeezed fallback: only the background lets the text below show through; the icons stay opaque, and the background keeps
+   enough of the accent that they keep >= 3:1 against it on light and dark content (checked in block-toolbar-real B7). */
+.mc-chrome.mc-chrome-ghost{background:color-mix(in srgb,var(--mc-accent) 85%,transparent)}
+.mc-chrome.mc-chrome-ghost:hover,.mc-chrome.mc-chrome-ghost:focus-within,.mc-chrome.mc-chrome-ghost:has(.mc-more-open){background:var(--mc-accent)}
+/* Selecting a text makes it contenteditable, and the browser's default style for that (overflow-wrap:break-word) re-wraps
+   long words in narrow columns: the block would grow by a line on selection. Keep the export's wrapping instead. */
+.mc-canvas :is([data-editable],[data-heading-editable])[contenteditable="true"]{overflow-wrap:normal}

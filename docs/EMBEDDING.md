@@ -81,6 +81,41 @@ const { html, design: json, warnings } = await editor.exportHtml({ title: 'Newsl
 if (warnings.length) console.warn(warnings); // 例: data-image(base64 画像)、html-sanitized
 ```
 
+### 2.2.1 React(`mailcraft/react`)
+
+`react-email-editor` に相当するラッパーです。中身は 2.2 の `createMailcraft` なので、`mode="iframe"` でも同じ API で使えます。
+
+```tsx
+import { MailcraftEditor, type MailcraftEditorApi } from 'mailcraft/react';
+import 'mailcraft/style.css';
+
+const ref = useRef<MailcraftEditorApi>(null);
+<MailcraftEditor ref={ref} design={initial} onChange={(design) => save(design)} onReady={(api) => api.setLocale('ja')} />;
+const { html } = await ref.current!.exportHtml();
+```
+
+```
+ React                                  mailcraft/react                     mailcraft(コア)
+ ─────                                  ───────────────                     ──────────────
+ render ──▶ <div data-mailcraft-react>  (SSR ではここまで。window に触れない)
+ useEffect(mount) ─────────────────────▶ createMailcraft({ container, ... }) ─▶ createEditor / iframe
+ props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
+ props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
+ props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates の id、live prop を undefined に戻す
+        ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
+            (作業内容は引き継ぐ。undo 履歴だけリセット)
+            saveDesign は 2 秒(timeoutMs が小さければそれ)でタイムアウト。応答がなければ最後の onChange の
+            デザインから作り直すので、その onChange 以降の編集はすべて失われ(編集し続けると onChange は
+            後ろへずれ続けるので updateDebounceMs 分とは限らない)、onError に MailcraftError('recreate-save-timeout')
+            が届く(アンマウント時も同じで、最大 2 秒後に届く。インラインでは起きない)
+ props: design 変更 ───────────────────▶ onChange で返したものと同じなら無視、違えば loadDesign
+ SDK 'design:updated' ─────────────────▶ onChange(design, type) → onAudit(差分があれば)
+ useEffect(cleanup) ───────────────────▶ destroy()(StrictMode の 2 回マウントでも 1 つだけ残る。仮のアンマウント前の ref 呼び出しは次のエディタへ回す)
+```
+
+- **非制御を推奨**: `design` は初期値として渡し、保存は `onChange` で行う。`onChange` の値を state 経由で `design` に戻しても、エコーは検出されて再読み込みしない。外部から別のデザインを入れたときだけ `loadDesign`(undo 履歴はリセット)。1 秒に 5 回を超えて再読み込みが続くと、開発時に警告を出す。
+- 詳細(props / ref メソッド / フック `useMailcraft`)は README の「React」を参照。サンプル: `examples/react`(`npm run build:examples`)。
+
 ### 2.3 iframe 分離
 
 **(a) エディタ用ページを別に置く(推奨・別オリジン可)** — 例: `examples/embed-frame.html`
@@ -136,7 +171,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `theme` | `Partial<MailcraftTheme>` | エディタ外観(`appearance` より優先してマージ) |
 | `layout` | `MailcraftLayoutInput` | ペイン配置(README「Layout」) |
 | `statusBar` | `boolean` | `false` でキャンバス下のステータスバー(選択位置のパンくず)を出さない(既定 `true`) |
-| `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300。0 でも非同期に 1 回へまとめる) |
+| `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300、上限 10000。0 でも非同期に 1 回へまとめる) |
 | `maxImageBytes` | `number` | 受け付ける画像の最大サイズ(既定 5 MB。形式は PNG / JPEG / GIF / WebP)。iframe モードでは、ホスト側でも同じ条件で再チェックする |
 | `templates` | `EditorTemplate[]` | テンプレートギャラリーに出すテンプレート(`mailcraft/templates` の `starterTemplates` や独自のもの。README「Template gallery」)。指定すると空のキャンバスに「テンプレートから始める」が出る。**SDK 側で純粋なデータに変換してから渡す**(`create()` はここで `locale` を渡して 1 回だけ呼ぶ。関数は postMessage を越えられないため)。エディタ側は `id` / `name` / `description` / `category` / `tags`(文字列、長さ上限あり)と、`validateDesign` を通したデザインだけを受け取る(最大 200 件)。**データ化は初期化時の 1 回だけ**なので、あとで `setLocale` してもテンプレートの文面(`create({ locale })` で作った本文)は切り替わらない(名前・説明が `{ en, ja }` なら表示は切り替わる) |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
@@ -161,6 +196,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `undo()` / `redo()` | `Promise<void>` | |
 | `getHistory()` / `goToHistory(index)` | `Promise` | undo 履歴(翻訳済みラベル・時刻、古い順)と適用済みの数 / 指定位置へ移動(0 = 読み込んだ時点) |
 | `setLocale(code)` / `setTheme(partial)` / `setAppearance({ theme })` / `setLayout(partial)` / `getLayout()` | `Promise` | |
+| `setOptions({ statusBar, messages, maxImageBytes, updateDebounceMs })` | `Promise` | 作成時オプションを作り直さずに変更(デザイン・選択・undo 履歴はそのまま)。指定したキーだけ変わり、`undefined` は既定値に戻す。`updateDebounceMs` を変えると保留中の `design:updated` は先に送られる |
 | `audit({ subject?, locale?, disable?, placeholders? })` | `Promise<{ issues, counts }>` | 送信前チェック(`auditDesign`)を現在のデザインに実行。`exportHtml` の前に呼んでエラーがあれば止める、などに使う。メッセージはプレーンテキスト(`textContent` で表示)。postMessage 越しでは上記 4 項目だけが通る。`createEditor().audit()` は `AuditIssue[]` を返すが、SDK は `exportHtml`(エディタは文字列、SDK は `{ html, design, warnings }`)と同じく結果をオブジェクト `{ issues, counts }` で返す |
 | `openTemplateGallery()` | `Promise<void>` | テンプレートギャラリーを開く(`templates` オプションがなければ何もしない)。適用は undo 1 回で戻せ、`design:updated` が発火する |
 | `showPreview('desktop' \| 'mobile' \| { device })` / `hidePreview()` | | 書き出し HTML を `sandbox=""` の iframe でオーバーレイ表示(スクリプト不可)。Esc で閉じる |
@@ -354,7 +390,7 @@ ASCII 版:
 
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
-| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `openTemplateGallery` |
+| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setOptions` `openTemplateGallery` |
 | Frame → Host (req) | `callback:image` `media:list` `media:upload` `media:delete` `media:update` `media:abort` |
 | Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` `history:changed` |
 | Host → Frame (evt) | `media:progress` |
@@ -414,6 +450,35 @@ ASCII 版:
 +   editor.addEventListener('design:updated', ({ design }) => save(design));
 +   editor.exportHtml((data) => send(data.html));
   </script>
+```
+
+
+### `react-email-editor` から `mailcraft/react` へ
+
+| react-email-editor | mailcraft/react | メモ |
+| --- | --- | --- |
+| `import EmailEditor, { EditorRef } from 'react-email-editor'` | `import { MailcraftEditor, type MailcraftEditorApi } from 'mailcraft/react'` + `import 'mailcraft/style.css'` | default export ではなく名前付き export |
+| `<EmailEditor ref={emailEditorRef} />` | `<MailcraftEditor ref={ref} />` | ref はラッパーの API そのもの(`ref.current.exportHtml(...)`) |
+| `emailEditorRef.current?.editor?.exportHtml((data) => …)` | `ref.current?.exportHtml((data) => …)` / `const data = await ref.current!.exportHtml()` | `.editor` を挟まなくてよい(`ref.current.editor` は SDK インスタンスとして残る)。コールバックと Promise のどちらも可 |
+| `editor.saveDesign((design) => …)` | 同じ / `await ref.current.getDesign()` | |
+| `editor.loadDesign(json)`(`onReady` 内で) | `design={json}` prop(初期値)または `ref.current.loadDesign(json)` | **デザイン JSON の形式は互換ではない** |
+| `onReady={(unlayer) => …}` / `onLoad` | `onReady={(api) => …}` / `onLoad` | 引数は ref と同じ API |
+| `editor.addEventListener('design:updated', …)` | `onChange={(design, type) => …}` | デバウンス済み(`updateDebounceMs`) |
+| `minHeight` / `style` | 同じ(`minHeight` 既定 500) | `className` も可 |
+| `options={{ locale, appearance, projectId, … }}` | 個別の props(`locale` / `appearance` / `theme` / `layout` …) | `projectId` / `displayMode` は受け取って無視 |
+| `options.mergeTags` / `tools` / `customJS` | 未対応 | 5 の表と同じ |
+| (なし) | `onAudit` / `onHistoryChange` / `mode="iframe"` / `useMailcraft()` | 送信前チェック、undo 履歴、分離、フック |
+
+```diff
+- import EmailEditor, { EditorRef } from 'react-email-editor';
++ import { MailcraftEditor, type MailcraftEditorApi } from 'mailcraft/react';
++ import 'mailcraft/style.css';
+- const emailEditorRef = useRef<EditorRef>(null);
+- const exportHtml = () => emailEditorRef.current?.editor?.exportHtml(({ html }) => send(html));
+- <EmailEditor ref={emailEditorRef} onReady={(unlayer) => unlayer.loadDesign(saved)} />
++ const ref = useRef<MailcraftEditorApi>(null);
++ const exportHtml = () => ref.current?.exportHtml(({ html }) => send(html));
++ <MailcraftEditor ref={ref} design={saved} onChange={save} />
 ```
 
 ---
