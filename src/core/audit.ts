@@ -7,14 +7,14 @@
  * values used in the message (`params`) and a localized `message`. Issues are in document order (document-level
  * issues first). Paths refer to `normalizeDesign(design)`, which is the design itself for any design the editor produced.
  */
-import { AUDIT_BLOCK_NAMES, AUDIT_MESSAGES, type AuditCode } from './audit-messages.js';
+import { AUDIT_BLOCK_NAMES, AUDIT_MESSAGES, LINK_REJECTIONS, type AuditCode } from './audit-messages.js';
 import { contrastRatio, over, parseColorAlpha, toHex, type RGBA } from './color.js';
 import { createBlock } from './defaults.js';
 import { backdrops, darkDefaults, rowBackdrop } from './render/dark.js';
 import { renderHtmlWithReport, GMAIL_CLIP_BYTES } from './render/report.js';
 import type { RenderOptions } from './render/shared.js';
 import { findMergeTagProblems, mergeTagDelims, resolveMergeTags, type MergeTagsInput, type MergeTagSyntax } from './merge-tags.js';
-import { safeImgSrc, safeUrl } from './safe.js';
+import { safeImgSrc, safeUrl, urlRejection } from './safe.js';
 import { decodeAttrEntities, sanitizeHtml } from './sanitize-html.js';
 import type { Block, CustomBlock, Design, Row } from './types.js';
 import type { BlockRegistry } from './blocks/custom-types.js';
@@ -161,6 +161,9 @@ const PLACEHOLDER_HOST = /^(?:https?:)?\/\/(?:[^/?#@]*\.)?example\.(?:com|net|or
  * `{{x}}` followed by something other than a path, e.g. `{{x}}javascript:`): removed from href on export.
  */
 const FOREIGN_MERGE_TAG = /^(?:\*\||%%|%[a-z_]|\[[a-z_]|\$[a-z_]|<%|\{%|\{\$|\{\{)/i;
+/** A merge tag anywhere in a dropped href (`/{{x}}/a`, `https://{{#if a}}…`): reported as `link-unsupported` with the reason. */
+const HAS_MERGE_TAG = /\{\{|\*\|[^|]*\|\*|%%[^%]+%%/;
+const unsupportedLink = (raw: string) => FOREIGN_MERGE_TAG.test(raw) || HAS_MERGE_TAG.test(raw);
 const MAX_PARAM = 200;
 const cut = (v: string | number) => (typeof v === 'string' && v.length > MAX_PARAM ? `${v.slice(0, MAX_PARAM - 1)}…` : v);
 const GENERIC_LINK_TEXT = /^(?:click here|click|here|read more|more|learn more|link|this link|go|こちら|ここ|こちらをクリック|ここをクリック|詳しくはこちら|詳細はこちら|こちらから)$/i;
@@ -233,10 +236,12 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
     if (opts.disable?.[code]) return;
     const tpl = opts.messages?.[code] ?? AUDIT_MESSAGES[lang][code];
     const p: Record<string, string | number> = {};
-    for (const [k, v] of Object.entries(params)) p[k] = cut(v);
+    for (const [k, v] of Object.entries(params)) p[k] = k === 'why' ? v : cut(v); // (`why`: our own text, not user data)
     const message = String(tpl).replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(p, k) ? String(p[k]) : m));
     issues.push({ severity, code, message, path, ...ids, params: p, ...(fix ? { fix } : {}) });
   };
+  /** `link-unsupported` params: the reason code and its explanation. */
+  const why = (raw: string) => { const reason = urlRejection(raw) || 'unsupported'; return { reason, why: LINK_REJECTIONS[lang][reason] }; };
   // merge tags: unknown (only with a list) / unbalanced, per field, with a one-step fix when there is an obvious one
   const syntax = opts.mergeTagSyntax;
   const knownTags = Array.isArray(opts.mergeTags) && opts.mergeTags.every((x) => typeof x === 'string')
@@ -372,7 +377,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
         const linkChecks = (list: Anchor[]) => {
           for (const a of list) {
             const raw = (a.rawHref ?? '').trim();
-            if (!a.href && FOREIGN_MERGE_TAG.test(raw)) add('link-unsupported', path, { href: raw, text: a.text }, ids);
+            if (!a.href && unsupportedLink(raw)) add('link-unsupported', path, { href: raw, text: a.text, ...why(raw) }, ids);
             else if (!a.href || a.href === '#') add('link-empty', path, { href: raw || '—', text: a.text }, ids);
             else if (PLACEHOLDER_HOST.test(a.href)) add('link-placeholder', path, { href: a.href, text: a.text }, ids);
             else if (/^http:/i.test(a.href)) add('link-insecure', path, { href: a.href }, ids);
@@ -412,7 +417,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
             if (!text) add('text-empty', path, { block: blockName('button') }, ids);
             else if (isPlaceholder('button', text, linkUnset)) add('default-text', path, { block: blockName('button'), text }, ids);
             else if (GENERIC_LINK_TEXT.test(text)) add('link-text-generic', path, { text }, ids);
-            if (!href && FOREIGN_MERGE_TAG.test(raw)) add('link-unsupported', path, { href: raw, text }, ids, 'error'); // the exported button has no link
+            if (!href && unsupportedLink(raw)) add('link-unsupported', path, { href: raw, text, ...why(raw) }, ids, 'error'); // the exported button has no link
             else if (!href || href === '#') add('button-link-missing', path, { href: raw || '—' }, ids);
             else if (PLACEHOLDER_HOST.test(href)) add('link-placeholder', path, { href, text }, ids);
             else if (/^http:/i.test(href)) add('link-insecure', path, { href }, ids);
@@ -442,7 +447,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
               if (bytes > AUDIT_LIMITS.dataImageBytes) add('image-too-large', path, { kb: Math.ceil(bytes / 1024), bytes }, ids);
             } else if (/^http:/i.test(src)) add('image-insecure', path, { src }, ids);
             if (b.href.trim() === '#') add('link-empty', path, { href: '#', text: b.alt }, ids);
-            else if (!href && FOREIGN_MERGE_TAG.test(b.href.trim())) add('link-unsupported', path, { href: b.href.trim(), text: b.alt }, ids);
+            else if (!href && unsupportedLink(b.href.trim())) add('link-unsupported', path, { href: b.href.trim(), text: b.alt, ...why(b.href) }, ids);
             else if (linked && PLACEHOLDER_HOST.test(href)) add('link-placeholder', path, { href, text: b.alt }, ids);
             else if (linked && /^http:/i.test(href)) add('link-insecure', path, { href }, ids);
             break;

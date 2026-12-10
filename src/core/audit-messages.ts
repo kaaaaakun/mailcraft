@@ -1,3 +1,4 @@
+import type { UrlRejection } from './safe.js';
 /**
  * Messages for `auditDesign` (English / Japanese). `{name}` placeholders are filled from the issue's `params`.
  * Hosts can override or add languages with `auditDesign(design, { messages })`.
@@ -39,6 +40,26 @@ export const AUDIT_CODES = [
 
 export type AuditCode = (typeof AUDIT_CODES)[number];
 
+/** Why a link is dropped (`link-unsupported` `{why}`), per `urlRejection` reason. */
+export const LINK_REJECTIONS: Record<'en' | 'ja', Record<UrlRejection, string>> = {
+  en: {
+    scheme: 'one of the ways it can render (a block-helper branch, or a tag followed by ":") makes a scheme other than http(s), mailto or tel. Keep ":" after the first / ? # and give every branch a full URL.',
+    host: 'it can render as a protocol-relative "//host" address ("//" or "/\\" right after the tags, or a path that starts with "/" and becomes "//" when a tag is empty). Start with a full URL or a tag, and keep "//" out of what follows.',
+    chars: 'it has a backslash, a space or a control character after the merge tags. Remove them or encode them (%20).',
+    'helpers-unbalanced': 'its block helpers are not balanced (an {{#if}} without {{/if}}, an {{else}} outside a block, *|IF:|* without *|END:IF|*). Close every block.',
+    'helpers-too-many': 'it has more than 4 block helpers (each branch is checked on its own). Simplify the conditions or move them around the whole link.',
+    unsupported: 'links keep http(s), mailto, tel, # and /path URLs, and URLs led by a {{x}}, {{{x}}}, *|X|* or %%x%% merge tag. Use one of those forms or a full URL.',
+  },
+  ja: {
+    scheme: '描画のされ方(ブロックヘルパーの分岐や、タグの後ろの「:」)によっては、http(s)・mailto・tel 以外のスキームになります。「:」は最初の / ? # より後ろに置き、各分岐には完全な URL を書いてください。',
+    host: '「//host」形式(別ホスト)の URL になり得ます(タグの直後の「//」「/\\」、またはタグが空のとき「//」になる「/」始まりのパス)。完全な URL かタグで始め、後ろに「//」を入れないでください。',
+    chars: 'マージタグの後ろにバックスラッシュ・空白・制御文字があります。削除するかエンコード(%20)してください。',
+    'helpers-unbalanced': 'ブロックヘルパーが閉じていません({{/if}} のない {{#if}}、ブロック外の {{else}}、*|END:IF|* のない *|IF:|* など)。すべてのブロックを閉じてください。',
+    'helpers-too-many': 'ブロックヘルパーが 4 つを超えています(分岐ごとに検査するため)。条件を減らすか、リンク全体を条件で囲んでください。',
+    unsupported: 'リンクに残るのは http(s)・mailto・tel・#・/path の URL と、{{x}}・{{{x}}}・*|X|*・%%x%% 形式のマージタグで始まる URL です。これらの形式か完全な URL を使ってください。',
+  },
+};
+
 export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
   en: {
     'empty-design': 'The email has no content yet.',
@@ -57,7 +78,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'image-too-large': 'The embedded image is {kb}KB; large images load slowly and push the email towards Gmail’s 102KB limit.',
     'image-insecure': 'The image is loaded over http://. Many clients block or warn about non-https images.',
     'link-empty': 'The link "{text}" has no destination (href: {href}).',
-    'link-unsupported': 'The link "{text}" uses the merge tag "{href}", which is removed on export (links keep http(s), mailto, tel, and a URL led by merge tags ({{x}}, {{{x}}}, *|X|*, %%x%%) whose following text cannot form a scheme or another host: no ":" before the first / ? #, no // right after the tags, no backslash or spaces). Use one of those forms or a full URL.',
+    'link-unsupported': 'The link "{text}" ("{href}") is removed on export: {why}',
     'link-placeholder': 'The link still points to the placeholder address {href}.',
     'link-insecure': 'A link uses http:// ({href}); prefer https://.',
     'link-text-generic': 'Link text "{text}" does not say where it goes; describe the destination.',
@@ -91,7 +112,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'image-too-large': '埋め込み画像が {kb}KB あります。表示が遅く、Gmail の 102KB 上限にも近づきます。',
     'image-insecure': '画像が http:// で読み込まれます。https 以外の画像はブロックや警告の対象になりがちです。',
     'link-empty': 'リンク「{text}」にリンク先がありません(href: {href})。',
-    'link-unsupported': 'リンク「{text}」のマージタグ「{href}」は書き出し時に削除されます(リンクに残るのは http(s)・mailto・tel と、{{x}}・{{{x}}}・*|X|*・%%x%% 形式のマージタグで始まり、その後ろがスキームや別ホストにならない URL のみ。最初の / ? # より前に「:」がない、タグの直後が // でない、バックスラッシュや空白がない)。これらの形式か完全な URL を使ってください。',
+    'link-unsupported': 'リンク「{text}」(「{href}」)は書き出し時に削除されます:{why}',
     'link-placeholder': 'リンク先が仮のアドレス {href} のままです。',
     'link-insecure': 'リンクが http:// です({href})。https:// を使ってください。',
     'link-text-generic': 'リンクの文言「{text}」ではリンク先が分かりません。行き先が分かる文言にしてください。',

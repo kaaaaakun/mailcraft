@@ -425,6 +425,28 @@ describe('merge-tag fixes apply where the problem is (#89 review M1) and stay fa
     ed.destroy();
     host.remove();
   });
+  it('urlRejection says why a URL is dropped, and link-unsupported reports it (en / ja)', async () => {
+    const { urlRejection } = await import('../src/core/safe');
+    const cases: [string, string][] = [
+      ['{{#if a}}https://ok{{else}}javascript:alert(1){{/if}}', 'scheme'], ['{{x}}javascript:alert(1)', 'scheme'],
+      ['{{x}}//evil.example', 'host'], ['/{{x}}/evil.example', 'host'], ['{{x}} y', 'chars'], ['{{x}}\\y', 'chars'],
+      ['{{#if a}}https://a', 'helpers-unbalanced'], ['{{else}}https://a', 'helpers-unbalanced'], ['*|IF:A|*https://a', 'helpers-unbalanced'],
+      ['{{#a}}{{/a}}{{#b}}{{/b}}{{#c}}{{/c}}{{#d}}{{/d}}{{#e}}{{/e}}https://x', 'helpers-too-many'], ['[unsubscribe]', 'unsupported'],
+      ['https://ok.test/{{x}}', ''], ['{{site}}/{{lang}}/page', ''],
+    ];
+    for (const [u, why] of cases) expect(urlRejection(u), u).toBe(why);
+    const d = createDesign();
+    const row = createRow([1]);
+    row.columns[0].blocks.push({ ...createBlock('button'), text: 'Go', href: '{{#if a}}https://ok{{else}}javascript:alert(1){{/if}}' } as Block);
+    row.columns[0].blocks.push({ ...createBlock('text'), html: '<p><a href="/{{x}}/evil.example">t</a></p>' } as Block);
+    d.rows.push(row);
+    for (const locale of ['en', 'ja'] as const) {
+      const issues = auditDesign(d, { locale }).filter((i) => i.code === 'link-unsupported');
+      expect(issues.map((i) => i.params?.reason)).toEqual(['scheme', 'host']);
+      expect(issues[0].message).toContain(locale === 'en' ? 'a scheme other than' : 'スキーム');
+      expect(issues[1].message).toContain('//host');
+    }
+  });
   it('caps merge-tag issues for the whole design', () => {
     const d = createDesign();
     const row = createRow([1]);
@@ -439,13 +461,13 @@ describe('merge-tag fixes apply where the problem is (#89 review M1) and stay fa
       '{{~#if a~}}https://ok{{~else~}}javascript:alert(1){{~/if~}}', '{{#x}}https://a{{/x}}{{^x}}javascript:alert(1){{/x}}',
       '{{#if a}}{{x}}/ok{{else}}//evil.example{{/if}}', '{{#if a}}{{x}}.ok{{else}}//evil.example{{/if}}', '{{#if a}}{{x}}&ok{{else}}//evil.example{{/if}}',
       '{{#if a}}{{x}}%20{{else}}//evil.example{{/if}}', '{{#if a}}{{x}}&#47;{{else}}//evil.example{{/if}}',
-      '/{{#if a}}ok{{/if}}/evil.example', '/{{x}}/evil.example', '{{a}}/{{b}}/evil.example', '{{#each l}}{{x}}/{{/each}}/evil.example',
+      '/{{#if a}}ok{{/if}}/evil.example', '/{{x}}/evil.example', '{{#each l}}/{{/each}}evil.example', '{{#if a}}{{x}}{{else}}//evil.example{{/if}}',
       '{{#if a}}https://a{{else if b}}javascript:x{{/if}}', '{{^}}javascript:x', '{{#if a}}https://a', '{{/if}}https://a', '{{#if a}}https://a{{/unless}}',
       '{{#a}}{{/a}}{{#b}}{{/b}}{{#c}}{{/c}}{{#d}}{{/d}}{{#e}}{{/e}}https://x', // (more than 4 blocks)
       '*|IF:VIP|**|X|*/ok*|ELSE:|*//evil.example*|END:IF|*', '*|IF:VIP|*https://a*|ELSE:|*javascript:x*|END:IF|*', '/*|IF:A|*x*|END:IF|*/evil.example',
     ];
     for (const u of unsafe) expect([safeUrl(u), safeImgSrc(u)], u).toEqual(['', '']);
-    for (const u of ['{{#if vip}}https://a{{else}}https://b{{/if}}', '{{#if a}}https://a{{else if b}}https://b{{else}}https://c{{/if}}', 'https://a/{{#if b}}x{{/if}}', '{{#unless a}}https://a{{/unless}}', '*|IF:VIP|*https://a*|ELSE:|*https://b*|END:IF|*', '/a/{{x}}', '{{site}}/x/{{y}}']) {
+    for (const u of ['{{#if vip}}https://a{{else}}https://b{{/if}}', '{{#if a}}https://a{{else if b}}https://b{{else}}https://c{{/if}}', 'https://a/{{#if b}}x{{/if}}', '{{#unless a}}https://a{{/unless}}', '*|IF:VIP|*https://a*|ELSE:|*https://b*|END:IF|*', '/a/{{x}}', '{{site}}/x/{{y}}', '{{site}}/{{lang}}/page', '{{a}}/{{b}}/c', '{{site}}/{{#each l}}{{x}}/{{/each}}']) {
       expect(safeUrl(u), u).toBe(u);
     }
   });

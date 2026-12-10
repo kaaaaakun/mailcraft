@@ -46,7 +46,7 @@ async function fresh(q = '', vp = { width: 1400, height: 1000 }, locale = 'en-US
   const errors = [];
   p.on('pageerror', (e) => errors.push(String(e)));
   await p.addInitScript((d) => { try { if (!sessionStorage.getItem('__kept')) localStorage.setItem('mailcraft-demo-design', JSON.stringify(d)); sessionStorage.setItem('__kept', '1'); } catch { /* sandboxed preview frame */ } }, DESIGN);
-  await p.goto(BASE + (q ? q + '&' : '?') + 'autosave=0'); // (#92: the demo autosaves on its own schedule; the checks read the stored design)
+  await p.goto(BASE + (q.includes('autosave=') ? q : (q ? q + '&' : '?') + 'autosave=0')); // (#92: the demo autosaves on its own schedule; the checks read the stored design)
   await p.waitForSelector('.mc-root');
   await tick(p, 250);
   return { p, ctx, errors };
@@ -501,6 +501,19 @@ const caret = (p) => p.evaluate(() => { const s = getSelection(); const n = s.an
   const html = (await blockById(p, 't1')).html;
   check('M16 Alt+F10 closes the {{ list (typed text kept) and moves focus into the text toolbar', before && !after.open && st.tt && st.owner !== 'true' && html.includes('{{'), { before, after: after.open, st, html });
   check('M16 no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- M17 with the demo's autosave on (the default since #92)
+{
+  const { p, ctx, errors } = await fresh('?autosave=1');
+  await editEnd(p, 't1');
+  await p.keyboard.type(' {{'); await tick(p, 250);
+  await p.keyboard.press('Enter'); await tick(p, 300);
+  const html = await p.evaluate(() => window.mailcraftEditor.getDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((x) => x.id === 't1').html);
+  check('M17 autosave on: {{ + Enter stores a raw tag in the design', /\{\{[a-z_]+\}\}/.test(html) && !html.includes('mc-mt'), html);
+  check('M17 autosave on: the export keeps it', /\{\{[a-z_]+\}\}/.test(await exportHtml(p)));
+  check('M17 no page errors', errors.length === 0, errors);
   await ctx.close();
 }
 

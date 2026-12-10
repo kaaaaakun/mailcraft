@@ -43,17 +43,18 @@ const CTRL_OR_SPACE = new RegExp(URL_NOISE.source); // (same set as URL_NOISE, w
  * plain else; a loop may also repeat (twice covers every boundary). null when the helpers are unbalanced or there are
  * more than 4 blocks / 16 variants (the URL is rejected).
  */
-const STOP = new Error('rejected');
+const TOO_MANY = new Error('helpers-too-many');
+const UNBALANCED = new Error('helpers-unbalanced');
 /** A HELPER match (unmatched groups are undefined). */
 interface Tok { 0: string; 1?: string; 2?: string; 3?: string; 4?: string; index: number }
 
-function helperVariants(v: string): string[] | null {
+function helperVariants(v: string): string[] | UrlRejection {
   const toks = [...v.matchAll(HELPER)].filter((m) => v[m.index + 2] !== '{') as unknown as Tok[]; // (`{{{x}}}` is a tag, not a helper)
   let t = 0;
   let blocks = 0;
   const cross = (xs: string[], ys: string[]) => {
     const out = xs.flatMap((x) => ys.map((y) => x + y));
-    if (out.length > 16) throw STOP;
+    if (out.length > 16) throw TOO_MANY;
     return out;
   };
   // text and blocks up to the next else / close (returned) or the end
@@ -65,7 +66,7 @@ function helperVariants(v: string): string[] | null {
       at = m.index + m[0].length;
       const name = (m[2] ?? m[3] ?? m[4] ?? '').toLowerCase().replace(/not$/, '');
       if (!(m[3] || (m[1] && m[1] !== '/' && m[2]))) return [vars, at, m]; // else / close
-      if (++blocks > 4) throw STOP;
+      if (++blocks > 4) throw TOO_MANY;
       let opts: string[] = [];
       let plain = false;
       for (let end: (Tok) | undefined; ; ) {
@@ -74,8 +75,8 @@ function helperVariants(v: string): string[] | null {
         opts.push(...sec);
         at = next;
         end = stop;
-        if (!end) throw STOP;
-        if (end[1] === '/' || end[4]) { if ((end[2] ?? end[4] ?? '').toLowerCase() !== name) throw STOP; break; }
+        if (!end) throw UNBALANCED;
+        if (end[1] === '/' || end[4]) { if ((end[2] ?? end[4] ?? '').toLowerCase() !== name) throw UNBALANCED; break; }
         plain ||= PLAIN_ELSE.test(end[0]);
       }
       vars = cross(vars, [...new Set(plain ? opts : [...opts, ''])]);
@@ -84,9 +85,9 @@ function helperVariants(v: string): string[] | null {
   };
   try {
     const [vars, , stop] = run(0);
-    return stop ? null : vars; // (an else / close with no open block)
-  } catch {
-    return null;
+    return stop ? 'helpers-unbalanced' : vars; // (an else / close with no open block)
+  } catch (e) {
+    return e === TOO_MANY ? 'helpers-too-many' : 'helpers-unbalanced';
   }
 }
 
@@ -95,46 +96,64 @@ function helperVariants(v: string): string[] | null {
  * followed by text that can never turn into a scheme or a protocol-relative host, whatever the ESP puts in the tags: no
  * `:` before the first `/` `?` `#`, no `//` or `/\` right after the tags, no backslash, control or space.
  */
-function tagLedOk(s: string): boolean {
+function tagLedWhy(s: string): UrlRejection | '' {
   const lead = LEAD_TAGS.exec(s);
-  if (!lead) return false;
-  const rest = s.slice(lead[0].length);
+  if (!lead) return 'unsupported';
   // (text between later tags counts too: `{{a}}?x={{b}}:y` is fine, the `:` comes after `?`)
-  const lit = rest.replace(TAGS, 'x');
-  if (!lit) return true;
-  if (/^\/[/\\]/.test(lit) || lit.includes('\\') || CTRL_OR_SPACE.test(lit)) return false;
+  const lit = s.slice(lead[0].length).replace(TAGS, 'x');
+  if (/^\/[/\\]/.test(lit)) return 'host';
+  if (lit.includes('\\') || CTRL_OR_SPACE.test(lit)) return 'chars';
   const end = lit.search(/[/?#]/);
-  return !(end < 0 ? lit : lit.slice(0, end)).includes(':');
+  return (end < 0 ? lit : lit.slice(0, end)).includes(':') ? 'scheme' : '';
 }
 
 /**
- * One rendered variant: a safe scheme / root-relative / `#` URL, or merge-tag-led (see tagLedOk); '' renders no link.
- * Any tag may also render empty (an unknown variable, a loop item's context), so the text without the tags must not
- * start a protocol-relative host (`/{{x}}/evil.example`, `{{a}}/{{b}}/evil.example`) or another scheme either.
+ * One rendered variant: a safe scheme / root-relative / `#` URL, or merge-tag-led (see tagLedWhy); '' renders no link.
+ * Any tag may also render empty (an unknown variable, a loop item's context), so the text without the tags must not form
+ * another scheme, nor a protocol-relative host unless the URL starts with a tag (`/{{x}}/evil.example` is dropped;
+ * `{{site}}/{{lang}}/page` is kept: the leading tag is the site, empty only when the ESP data is broken).
  */
-function variantOk(w: string, safe: RegExp): boolean {
+function variantWhy(w: string, safe: RegExp): UrlRejection | '' {
   const probe = w.replace(URL_NOISE, '');
-  if (!probe) return true;
+  if (!probe) return '';
   const bare = probe.replace(TAGS, '');
   const end = bare.search(/[/?#]/);
-  if (/^[/\\]{2}/.test(bare) || ((end < 0 ? bare : bare.slice(0, end)).includes(':') && !safe.test(bare))) return false;
-  return safe.test(probe) || (tagLedOk(probe) && tagLedOk(w));
+  if ((end < 0 ? bare : bare.slice(0, end)).includes(':') && !safe.test(bare)) return 'scheme';
+  if (/^[/\\]{2}/.test(bare) && !LEAD_TAGS.test(probe)) return 'host';
+  return safe.test(probe) ? '' : tagLedWhy(probe) || tagLedWhy(w);
 }
 
-/** True when every way the ESP can render `v` (block helpers) is a safe URL; never true for ''. */
-function urlOk(v: string, safe: RegExp): boolean {
-  const vars = v ? helperVariants(v) : null;
-  return !!vars && vars.every((w) => variantOk(w, safe));
+/** Why `v` is not kept as a URL ('' when it is): checked for every way the ESP can render its block helpers. */
+function urlWhy(v: string, safe: RegExp): UrlRejection | '' {
+  if (!v) return 'unsupported';
+  const vars = helperVariants(v);
+  if (typeof vars === 'string') return vars;
+  for (const w of vars) { const why = variantWhy(w, safe); if (why) return why; }
+  return '';
 }
+
+/**
+ * Why a link (or, with `img`, an image source) is dropped on export, '' when it is kept: `scheme` (a scheme other than
+ * http(s) / mailto / tel could form, in some branch), `host` (a protocol-relative `//host`), `chars` (backslash, control
+ * character or space after the tags), `helpers-unbalanced` / `helpers-too-many` (block helpers), `unsupported` (anything
+ * else: relative paths, other tag syntaxes). For the pre-send checks (`link-unsupported`).
+ */
+export function urlRejection(u: unknown, img = false): UrlRejection | '' {
+  if (typeof u !== 'string') return 'unsupported';
+  const v = u.trim();
+  if (img && /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(v.replace(URL_NOISE, ''))) return '';
+  return urlWhy(v, img ? SAFE_IMG : SAFE_URL);
+}
+export type UrlRejection = 'scheme' | 'host' | 'chars' | 'helpers-unbalanced' | 'helpers-too-many' | 'unsupported';
 
 /**
  * Allow only safe URL schemes, root-relative / `#` URLs and merge-tag-led URLs (see tagLedOk), checked for every branch
- * of the block helpers (`{{#if vip}}https://a{{else}}https://b{{/if}}`). Anything else becomes ''.
+ * of the block helpers (`{{#if vip}}https://a{{else}}https://b{{/if}}`). Anything else becomes '' (see urlRejection).
  */
 export function safeUrl(u: unknown): string {
   if (typeof u !== 'string') return '';
   const v = u.trim();
-  return urlOk(v, SAFE_URL) ? v.replace(URL_CTRL, '') : '';
+  return urlWhy(v, SAFE_URL) ? '' : v.replace(URL_CTRL, '');
 }
 
 /** True when the URL is exactly one merge tag (the ESP fills in the whole URL). */
@@ -148,7 +167,7 @@ export function safeImgSrc(u: unknown): string {
   const v = u.trim();
   const probe = v.replace(URL_NOISE, '');
   if (/^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(probe)) return probe;
-  return urlOk(v, SAFE_IMG) ? v.replace(URL_CTRL, '') : '';
+  return urlWhy(v, SAFE_IMG) ? '' : v.replace(URL_CTRL, '');
 }
 
 const ci = (w: string) => w.split('').map((c) => (c.toLowerCase() === c.toUpperCase() ? c : `[${c.toLowerCase()}${c.toUpperCase()}]`)).join('');
