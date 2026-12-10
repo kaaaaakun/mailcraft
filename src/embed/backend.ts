@@ -219,12 +219,14 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     return { warnings: res.errors };
   };
 
+  /** The merge-tag syntax in use (the exporter keeps custom-delimited tags whole). */
+  let syntax: MergeTagSyntax | undefined = options.mergeTagSyntax;
   const exportHtml = (opts: ExportHtmlOptions): ExportHtmlResult => {
     const design = editor.getDesign();
     const o: ExportHtmlOptions = {};
     if (typeof opts.title === 'string') o.title = opts.title;
     if (opts.trustedHtml === true) o.trustedHtml = true;
-    return { html: renderHtml(design, { ...o, blocks: hooks.blocks }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
+    return { html: renderHtml(design, { ...o, blocks: hooks.blocks, mergeTagSyntax: syntax }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
   };
 
   /** `audit` params arrive over postMessage: only plain, typed fields are passed on (no functions, no message templates). */
@@ -282,7 +284,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     audit: (p) => audit(isObj(p.opts) ? p.opts : {}),
     getHistory: () => editor.getHistory(),
     // (any shape is accepted: resolveMergeTags keeps only valid string fields, with length / count limits)
-    setMergeTags: (p) => { editor.setMergeTags(p.mergeTags as MergeTagsInput, p.syntax as MergeTagSyntax | undefined); },
+    setMergeTags: (p) => { if (p.syntax !== undefined) syntax = p.syntax as MergeTagSyntax; editor.setMergeTags(p.mergeTags as MergeTagsInput, p.syntax as MergeTagSyntax | undefined); },
     setOptions: (p) => { setOptions(p); },
     openTemplateGallery: () => { editor.openTemplateGallery(); },
     openRevisions: () => { editor.openRevisions(); },

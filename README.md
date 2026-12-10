@@ -298,6 +298,7 @@ currently only lists `title` / `trustedHtml`; from TypeScript use `renderHtml(ed
 | `minify` | `false` | drop the renderer's own newlines / indentation (user content untouched) |
 | `headHtml` | none | extra markup appended to `<head>` verbatim (web-font `<link>`, ESP tags). **Trusted input only, not sanitized** |
 | `trustedHtml` | `false` | emit Custom HTML blocks verbatim (see Security notes) |
+| `mergeTagSyntax` | — | the editor's merge-tag syntax; with custom delimiters (`{ open, close }`) long-run wrapping keeps those tags whole. The editor's export / preview and the embed SDK pass it; pass it yourself when you call `renderHtml` with custom delimiters |
 
 `renderHtmlWithReport(design, options)` returns `{ html, bytes, warnings }`; `warnings` contains `{ code: 'gmail-clip' }`
 when the HTML is larger than `GMAIL_CLIP_BYTES` (102KB), above which Gmail clips the message.
@@ -653,7 +654,7 @@ createEditor(el, { media });
 - GET / DELETE send no `Content-Type`, so they need no CORS preflight for that. The bucket's CORS only needs `POST` / `PUT` from your origin.
 - API calls never follow redirects (`redirect: 'error'`): a protocol-v1 endpoint has no reason to redirect, and following one would re-send custom auth headers (`X-Api-Key` …) to another origin. On an `https:` page an `http:` upload URL fails early with a clear message (loopback hosts are allowed for local MinIO; `allowInsecure: true` for other development setups).
 - Ids become `ImageBlock.assetId` only when they have at most 200 characters and no control or bidi-override characters; other ids are not stored (never rewritten, so two ids cannot collide). This is the same rule as the design normalizer and the JSON Schema `pattern`. With `onSelectImage`, your picker should hand focus back when it closes; if it was left nowhere (`body`, a removed, hidden or inert element), the editor returns it to the "Choose" button. It checks when the picker answers and again until 300 ms later (for pickers that fade out); a picker that takes longer to close should return focus itself. Focus that the host moved somewhere visible on purpose is never taken.
-- A reference server is not part of this release; [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js) shows the bucket lifecycle rule for `incoming/` and the server's side of the flow.
+- A reference server lives in [`server/`](server/README.md): a separate, dependency-free Node package that implements protocol v1 on S3 / MinIO / R2. It is multi-tenant through your `authorize` hook, checks magic bytes, supports `DELETE_MODE=soft|hard`, and comes with a MinIO docker compose and an end-to-end script. It is not in the npm package. [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js) is the minimal sketch of the server's side.
 
 ### Remembering the asset: `ImageBlock.assetId`
 
