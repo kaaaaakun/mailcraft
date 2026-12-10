@@ -9,10 +9,33 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createBlock, createDesign, createRow } from '../src/core/defaults';
-import { displayWidth, isHiddenStyle, renderPlainText, stripChars } from '../src/core/render/plaintext';
+import { displayWidth, isHiddenStyle, renderPlainText } from '../src/core/render/plaintext';
+import { sanitizeHtml } from '../src/core/sanitize-html';
+import { renderPlainText as oldPlainText } from './fixtures/pre72/plaintext';
+import { sanitizeHtml as oldSanitize } from './fixtures/pre72/sanitize-html';
 import type { Block, Design } from '../src/core/types';
 
 import src from '../src/core/render/plaintext.ts?raw';
+
+/**
+ * Timing checks that do not flake on a busy CI machine (PR #72 review): best of 3 runs, a generous absolute cap, and
+ * the growth from n/4 to n must look linear (x4) rather than quadratic (x16): ratio < 8. Times under 2 ms count as 2 ms,
+ * so noise on tiny timings cannot fail the ratio.
+ */
+function best(f: () => void): number {
+  let min = Infinity;
+  for (let i = 0; i < 3; i++) { const t = performance.now(); f(); min = Math.min(min, performance.now() - t); }
+  return min;
+}
+function expectLinear(name: string, make: (n: number) => () => void, n: number, capMs = 500) {
+  make(16)(); // warm up
+  const small = best(make(n / 4));
+  const big = best(make(n));
+  const ratio = Math.max(big, 2) / Math.max(small, 2);
+  const msg = `${name}: n/4 ${small.toFixed(1)} ms, n ${big.toFixed(1)} ms, ratio ${ratio.toFixed(1)}`;
+  expect(big, msg).toBeLessThan(capMs);
+  expect(ratio, msg).toBeLessThan(8);
+}
 const CLUSTERING = new RegExp(/const CLUSTERING = \/(.*)\/u;/.exec(src)![1], 'u');
 const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment(s: string): Iterable<unknown> } }).Segmenter;
 
@@ -64,34 +87,28 @@ describe('HIDDEN_STYLE opacity (issue #33)', () => {
     it(`opacity:${v} is visible`, () => expect(html(`opacity:${v}`)).toContain('X-HIDDEN'));
   }
   it('no backtracking blow-up on a long run of zeros (check alone, above the sanitizer cap)', () => {
-    const s = `opacity:${'0'.repeat(100_000)}1`;
-    const t = performance.now();
-    expect(isHiddenStyle(s)).toBe(false);
-    expect(performance.now() - t).toBeLessThan(200); // was ~72 s (quadratic)
+    expect(isHiddenStyle(`opacity:${'0'.repeat(100_000)}1`)).toBe(false);
+    expectLinear('zeros', (n) => () => isHiddenStyle(`opacity:${'0'.repeat(n)}1`), 100_000); // was ~72 s (quadratic)
   });
 });
 
 describe('HIDDEN_STYLE per declaration (issue #63)', () => {
-  const sp = ' '.repeat(30_000);
-  // The first was ~3.5–7.7 s with the unanchored `(?:^|;)\s*…` regex (it restarted at every position of the run).
-  const slow: [string, string, boolean][] = [
-    ['opacity: + 30k spaces (empty value: hidden, as before)', `opacity:${sp}`, true],
-    ['opacity: + 30k spaces + x (quadratic even for an anchored :\\s*…\\s*!important regex)', `opacity:${sp}x`, false],
-    ['opacity: + 30k spaces + !important + x', `opacity:${sp}!important${sp}x`, false],
-    ['30k spaces only', sp, false],
-    ['30k spaces + x', `${sp}x`, false],
-    ['opacity:0 + 30k spaces + !importan', `opacity:0${sp}!importan`, false],
-    ['display + 30k spaces + :none', `display${sp}:none`, true],
-    ['30k ";" + spaces', `;${sp};`.repeat(10), false],
-    ['max-height:0 + spaces + px1', `max-height:0${sp}px1`, false],
+  // The first was ~3.5–7.7 s at 30k with the unanchored `(?:^|;)\s*…` regex (it restarted at every position of the run).
+  const slow: [string, (sp: string) => string, boolean][] = [
+    ['opacity: + spaces (empty value: hidden, as before)', (sp) => `opacity:${sp}`, true],
+    ['opacity: + spaces + x (quadratic even for an anchored :\\s*…\\s*!important regex)', (sp) => `opacity:${sp}x`, false],
+    ['opacity: + spaces + !important + spaces + x', (sp) => `opacity:${sp}!important${sp}x`, false],
+    ['spaces only', (sp) => sp, false],
+    ['spaces + x', (sp) => `${sp}x`, false],
+    ['opacity:0 + spaces + !importan', (sp) => `opacity:0${sp}!importan`, false],
+    ['display + spaces + :none', (sp) => `display${sp}:none`, true],
+    ['";" + spaces, 10 times', (sp) => `;${sp};`.repeat(10), false],
+    ['max-height:0 + spaces + px1', (sp) => `max-height:0${sp}px1`, false],
   ];
-  for (const [name, s, hidden] of slow) {
-    it(`${name}: ${hidden ? 'hidden' : 'visible'} in < 50 ms`, () => {
-      isHiddenStyle('opacity:0'); // warm up the regex
-      const t = performance.now();
-      expect(isHiddenStyle(s)).toBe(hidden);
-      const ms = performance.now() - t;
-      expect(ms, `${name}: ${ms.toFixed(2)} ms`).toBeLessThan(50);
+  for (const [name, make, hidden] of slow) {
+    it(`${name}: ${hidden ? 'hidden' : 'visible'}, linear`, () => {
+      expect(isHiddenStyle(make(' '.repeat(30_000)))).toBe(hidden);
+      expectLinear(name, (n) => { const s = make(' '.repeat(n)); return () => isHiddenStyle(s); }, 40_000);
     });
   }
   const cases: [string, boolean][] = [
@@ -113,27 +130,26 @@ describe('long whitespace runs stay linear (PR #72 review)', () => {
     return d;
   };
   const N = 40_000;
-  const runs: [string, string][] = [['spaces', ' '.repeat(N)], ['tabs', '\t'.repeat(N)], ['newlines', '\n'.repeat(N)], ['mixed', ' \t\n'.repeat(N / 3)]];
+  const runs: [string, (n: number) => string][] = [['spaces', (n) => ' '.repeat(n)], ['tabs', (n) => '\t'.repeat(n)], ['newlines', (n) => '\n'.repeat(n)], ['mixed', (n) => ' \t\n'.repeat(n / 4)]];
   for (const [name, run] of runs) {
     for (const tag of ['pre', 'p']) {
-      it(`<${tag}> with ${N} ${name} between words: < 50 ms`, () => {
-        const d = text(`<${tag}>a${run}b${run}</${tag}><${tag}>${run}c</${tag}>`);
-        renderPlainText(text('<p>warm up</p>'));
-        const t = performance.now();
-        const out = renderPlainText(d);
-        const ms = performance.now() - t;
+      it(`<${tag}> with ${N} ${name} between words: linear`, () => {
+        const html = (n: number) => { const r = run(n); return `<${tag}>a${r}b${r}</${tag}><${tag}>${r}c</${tag}>`; };
+        const out = renderPlainText(text(html(N)));
         expect(out).toContain('a');
         expect(out).toContain('c');
-        expect(ms, `<${tag}> ${name}: ${ms.toFixed(1)} ms`).toBeLessThan(50);
+        expectLinear(`<${tag}> ${name}`, (n) => { const d = text(html(n)); return () => renderPlainText(d); }, N);
       });
     }
   }
-  it(`a style value with ${N} spaces before the end (sanitizer): < 50 ms`, () => {
-    const d = text(`<p style="color:red${' '.repeat(N)}x">styled</p>`);
-    const t = performance.now();
-    expect(renderPlainText(d)).toContain('styled');
-    const ms = performance.now() - t;
-    expect(ms, `${ms.toFixed(1)} ms`).toBeLessThan(50);
+  it(`a style value with ${N} spaces before the end (sanitizer): linear`, () => {
+    expect(renderPlainText(text(`<p style="color:red${' '.repeat(N)}x">styled</p>`))).toContain('styled');
+    expectLinear('style value', (n) => { const d = text(`<p style="color:red${' '.repeat(n)}x">styled</p>`); return () => renderPlainText(d); }, N);
+  });
+  it('a paragraph of more than 150k lines (no call-spread RangeError; the pre-#72 code threw)', () => {
+    const d = text(`<pre>${'x\n'.repeat(160_000)}</pre>`);
+    expect(() => oldPlainText(d)).toThrow(RangeError);
+    expect(renderPlainText(d).split('\n').length).toBeGreaterThan(150_000);
   });
 });
 
@@ -152,23 +168,24 @@ describe('whitespace helpers are drop-in replacements (PR #72 review)', () => {
     expect(bad).toEqual([]);
   });
 
-  it('flush / sanitizer rewrites match the old regexes on random inputs (differential fuzz)', () => {
-    const parts = [' ', '\t', '\n', '\r', ' ', ' ', '﻿', '\f', '\v', 'a', 'b', '!important', '!IMPORTANT', 'x;', '  '];
-    let seed = 7;
+  it('renderPlainText and the sanitizer match the pre-#72 code on random HTML (differential fuzz, real old modules)', () => {
+    // tests/fixtures/pre72: plaintext.ts / sanitize-html.ts as of fedcc89, unchanged
+    const parts = [' ', '\t', '\n', '\r', '\u00a0', '\u2028', '\ufeff', 'a', 'b ', 'word', '<p>', '</p>', '<pre>', '</pre>', '<br>', '<li>', '<ul>', '</ul>',
+      '<span style="display:none">', '<span style="opacity:0 !important">', '<span style="color:red   !important  ">', '<div style="max-height:0; overflow:hidden">', '</span>', '</div>',
+      '<b>', '</b>', '<a href="https://e.com/x">', '</a>', '<h2>', '</h2>', '&nbsp;', '&zwnj;', '  ', '\n\n'];
+    let seed = 11;
     const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
-    const oldPara = (s: string) => s.replace(/[ \t ]*\n[ \t ]*/g, '\n').trim();
-    const newPara = (s: string) => s.split('\n').map((l) => stripChars(l, ' \t')).join('\n').trim();
-    const oldImp = (s: string) => s.replace(/\s*!important\s*$/i, '').trim();
-    const newImp = (s: string) => { let v = s.trimEnd(); if (v.slice(-10).toLowerCase() === '!important') v = v.slice(0, -10); return v.trim(); };
-    let diffs = 0;
-    for (let i = 0; i < 200_000; i++) {
-      let s = '';
-      for (let j = 0, n = 1 + rnd(10); j < n; j++) s += parts[rnd(parts.length)];
-      if (oldPara(s) !== newPara(s)) diffs++;
-      if (s.replace(/^\n+|\n+$/g, '') !== stripChars(s, '\n')) diffs++;
-      if (s.replace(/\s+$/, '') !== s.trimEnd()) diffs++;
-      if (oldImp(s) !== newImp(s)) diffs++;
+    const diffs: string[] = [];
+    for (let i = 0; i < 4000; i++) {
+      let html = '';
+      for (let j = 0, n = 1 + rnd(25); j < n; j++) html += parts[rnd(parts.length)];
+      for (const profile of ['rich', 'html'] as const) if (oldSanitize(html, profile) !== sanitizeHtml(html, profile)) diffs.push(`sanitize ${profile}: ${JSON.stringify(html)}`);
+      const d = createDesign();
+      const r = createRow();
+      r.columns[0].blocks.push({ ...(createBlock('html') as Extract<Block, { type: 'html' }>), html });
+      d.rows = [r];
+      for (const width of [0, 20, 78]) if (oldPlainText(d, { width }) !== renderPlainText(d, { width })) diffs.push(`plaintext w${width}: ${JSON.stringify(html)}`);
     }
-    expect(diffs).toBe(0);
+    expect(diffs.slice(0, 5)).toEqual([]);
   });
 });

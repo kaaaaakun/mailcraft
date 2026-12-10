@@ -417,7 +417,8 @@ function headingLines(text: string, level: number, style: PlainTextOptions['head
   if (style === 'uppercase') return formatPara({ text: t.toUpperCase(), first: '', rest: '' }, width);
   const lines = formatPara({ text: t, first: '', rest: '' }, width);
   if (style === 'plain') return lines;
-  const w = Math.max(...lines.map(displayWidth));
+  let w = 0; // (no Math.max(...spread): a call spread overflows the stack at ~10^5 arguments)
+  for (const l of lines) w = Math.max(w, displayWidth(l));
   return [...lines, (level === 1 ? '=' : '-').repeat(width > 0 ? Math.min(w, width) : w)];
 }
 
@@ -427,7 +428,7 @@ function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline'>>, li
     ps.forEach((p, i) => {
       // separate paragraphs with a blank line, but keep list items / table rows together
       if (i > 0 && !(p.group !== undefined && p.group === ps[i - 1].group)) out.push('');
-      out.push(...formatPara(p, o.width));
+      for (const l of formatPara(p, o.width)) out.push(l); // not push(...): RangeError past ~10^5 lines (PR #72 review)
     });
     return out;
   };

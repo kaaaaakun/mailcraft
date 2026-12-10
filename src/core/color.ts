@@ -32,12 +32,17 @@ function hslToRgb(h: number, s: number, l: number): RGB {
 }
 
 const NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(%|deg|turn|rad|grad)?$/;
-const FN_RE = /^(rgba?|hsla?)\(\s*([^()]*?)\s*\)$/;
+// No `\s*` around the arguments and no lazy group: `\(\s*([^()]*?)\s*\)` is cubic on `rgb(` + spaces + `x` (PR #72
+// review: 4,000 spaces took 27-58 s through parseColor / the theme). parseParts trims the pieces instead.
+const FN_RE = /^(rgba?|hsla?)\(([^()]*)\)$/;
+/** Longer input is not a color (the longest valid forms are ~60 characters); also bounds any regex work. */
+export const MAX_COLOR_LENGTH = 256;
 
 function parseParts(body: string): string[] | null {
   const [main, alpha, ...rest] = body.split('/');
   if (rest.length) return null;
-  const parts = main.trim().split(/\s*,\s*|\s+/).filter(Boolean);
+  // = split(/\s*,\s*|\s+/).filter(Boolean) (empty pieces dropped either way), without the overlapping alternatives
+  const parts = main.trim().split(/[\s,]+/).filter(Boolean);
   if (alpha !== undefined) parts.push(alpha.trim());
   return parts.length === 3 || parts.length === 4 ? parts : null;
 }
@@ -48,7 +53,7 @@ const hueDeg = (p: string) => {
 };
 
 function parse(input: unknown, hueUnits: boolean): RGBA | null {
-  if (typeof input !== 'string') return null;
+  if (typeof input !== 'string' || input.length > MAX_COLOR_LENGTH) return null;
   let s = input.trim().toLowerCase();
   if (!s) return null;
   if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
