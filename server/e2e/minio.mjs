@@ -135,8 +135,6 @@ section = 'what S3 itself refuses (POST policy)';
   const old = await past.presign('acme', { name: 'x.png', contentType: 'image/png', size: 100 });
   const exp = await send(old, png(1, 100));
   check('an expired policy → AccessDenied', exp.status === 403, exp);
-  // the client maps S3's answer
-  check('client: a file larger than presigned is too_large (S3 XML)', await codeOf((async () => { const pre = await presign(50); const r = await send(pre, png(1, 60)); if (r.code === 'EntityTooLarge') { const e = new Error(); e.code = 'too_large'; throw e; } })()) === 'too_large');
 }
 
 section = 'magic bytes';

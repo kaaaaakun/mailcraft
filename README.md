@@ -613,7 +613,7 @@ createEditor(el, { media });
 - GET / DELETE send no `Content-Type`, so they need no CORS preflight for that. The bucket's CORS only needs `POST` / `PUT` from your origin.
 - API calls never follow redirects (`redirect: 'error'`): a protocol-v1 endpoint has no reason to redirect, and following one would re-send custom auth headers (`X-Api-Key` …) to another origin. On an `https:` page an `http:` upload URL fails early with a clear message (loopback hosts are allowed for local MinIO; `allowInsecure: true` for other development setups).
 - Ids become `ImageBlock.assetId` with control and bidi-override characters removed (longer than 200 characters: not stored), the same rule as the design normalizer and the JSON Schema `pattern`. With `onSelectImage`, your picker should hand focus back when it closes; the editor returns it to the "Choose" button if it was left on `body` or outside the editor.
-- A reference server is not part of this release; [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js) shows the bucket lifecycle rule for `incoming/` and the server's side of the flow.
+- A reference server lives in [`server/`](server/README.md): a separate, dependency-free Node package that implements protocol v1 on S3 / MinIO / R2. It is multi-tenant through your `authorize` hook, checks magic bytes, supports `DELETE_MODE=soft|hard`, and comes with a MinIO docker compose and an end-to-end script. It is not in the npm package. [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js) is the minimal sketch of the server's side.
 
 ### Remembering the asset: `ImageBlock.assetId`
 
