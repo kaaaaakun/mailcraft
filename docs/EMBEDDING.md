@@ -101,12 +101,13 @@ const { html } = await ref.current!.exportHtml();
  useEffect(mount) ─────────────────────▶ createMailcraft({ container, ... }) ─▶ createEditor / iframe
  props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
  props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
- props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、live prop を undefined に戻す
+ props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates の id、live prop を undefined に戻す
         ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
             (作業内容は引き継ぐ。undo 履歴だけリセット)
             saveDesign は 2 秒(timeoutMs が小さければそれ)でタイムアウト。応答がなければ最後の onChange の
-            デザインから作り直すので、それ以降の編集(最大 updateDebounceMs 分)は失われ、onError に
-            MailcraftError('recreate-save-timeout') が届く(アンマウント時も同じ。インラインでは起きない)
+            デザインから作り直すので、その onChange 以降の編集はすべて失われ(編集し続けると onChange は
+            後ろへずれ続けるので updateDebounceMs 分とは限らない)、onError に MailcraftError('recreate-save-timeout')
+            が届く(アンマウント時も同じで、最大 2 秒後に届く。インラインでは起きない)
  props: design 変更 ───────────────────▶ onChange で返したものと同じなら無視、違えば loadDesign
  SDK 'design:updated' ─────────────────▶ onChange(design, type) → onAudit(差分があれば)
  useEffect(cleanup) ───────────────────▶ destroy()(StrictMode の 2 回マウントでも 1 つだけ残る。仮のアンマウント前の ref 呼び出しは次のエディタへ回す)
@@ -172,6 +173,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `statusBar` | `boolean` | `false` でキャンバス下のステータスバー(選択位置のパンくず)を出さない(既定 `true`) |
 | `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300、上限 10000。0 でも非同期に 1 回へまとめる) |
 | `maxImageBytes` | `number` | 受け付ける画像の最大サイズ(既定 5 MB。形式は PNG / JPEG / GIF / WebP)。iframe モードでは、ホスト側でも同じ条件で再チェックする |
+| `templates` | `EditorTemplate[]` | テンプレートギャラリーに出すテンプレート(`mailcraft/templates` の `starterTemplates` や独自のもの。README「Template gallery」)。指定すると空のキャンバスに「テンプレートから始める」が出る。**SDK 側で純粋なデータに変換してから渡す**(`create()` はここで `locale` を渡して 1 回だけ呼ぶ。関数は postMessage を越えられないため)。エディタ側は `id` / `name` / `description` / `category` / `tags`(文字列、長さ上限あり)と、`validateDesign` を通したデザインだけを受け取る(最大 200 件)。**データ化は初期化時の 1 回だけ**なので、あとで `setLocale` してもテンプレートの文面(`create({ locale })` で作った本文)は切り替わらない(名前・説明が `{ en, ja }` なら表示は切り替わる) |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
 | `media` | `MediaAdapter` | メディアライブラリ(§3.5)。指定するとアップロードもこれを通る(`imageUploader` / `registerCallback('image')` より優先)。iframe モードでもアダプタは **ホスト側** で動く |
 | `displayMode` | `'email'` | Unlayer 互換。`'email'` 以外はエラー |
@@ -196,6 +198,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `setLocale(code)` / `setTheme(partial)` / `setAppearance({ theme })` / `setLayout(partial)` / `getLayout()` | `Promise` | |
 | `setOptions({ statusBar, messages, maxImageBytes, updateDebounceMs })` | `Promise` | 作成時オプションを作り直さずに変更(デザイン・選択・undo 履歴はそのまま)。指定したキーだけ変わり、`undefined` は既定値に戻す。`updateDebounceMs` を変えると保留中の `design:updated` は先に送られる |
 | `audit({ subject?, locale?, disable?, placeholders? })` | `Promise<{ issues, counts }>` | 送信前チェック(`auditDesign`)を現在のデザインに実行。`exportHtml` の前に呼んでエラーがあれば止める、などに使う。メッセージはプレーンテキスト(`textContent` で表示)。postMessage 越しでは上記 4 項目だけが通る。`createEditor().audit()` は `AuditIssue[]` を返すが、SDK は `exportHtml`(エディタは文字列、SDK は `{ html, design, warnings }`)と同じく結果をオブジェクト `{ issues, counts }` で返す |
+| `openTemplateGallery()` | `Promise<void>` | テンプレートギャラリーを開く(`templates` オプションがなければ何もしない)。適用は undo 1 回で戻せ、`design:updated` が発火する |
 | `showPreview('desktop' \| 'mobile' \| { device })` / `hidePreview()` | | 書き出し HTML を `sandbox=""` の iframe でオーバーレイ表示(スクリプト不可)。Esc で閉じる |
 | `on(ev, fn)` → `off()` / `off(ev, fn)` | | `addEventListener` / `removeEventListener` は別名 |
 | `registerCallback('image', fn)` / `unregisterCallback('image')` | | 下記 |
@@ -349,7 +352,7 @@ ASCII 版:
 
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
-| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setOptions` |
+| Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setOptions` `openTemplateGallery` |
 | Frame → Host (req) | `callback:image` `media:list` `media:upload` `media:delete` `media:update` `media:abort` |
 | Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` `history:changed` |
 | Host → Frame (evt) | `media:progress` |

@@ -173,7 +173,7 @@ describe('re-creation carries the design over', () => {
     rerender({ ...base, updateDebounceMs: 10_000, frameUrl: `${FRAME}/editor2.html` });
     await waitFor(() => expect(onError).toHaveBeenCalled(), { timeout: 2000 });
     expect(onError.mock.calls[0][0]).toMatchObject({ code: 'recreate-save-timeout' });
-    expect(onError.mock.calls[0][0].message).toMatch(/updateDebounceMs/);
+    expect(onError.mock.calls[0][0].message).toMatch(/edits made since that onChange are lost/);
     await waitFor(() => expect(ref.current!.editor?.iframe?.src).toContain('editor2'));
     const second = connect(ref.current!);
     await ref.current!.ready();

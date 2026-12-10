@@ -76,6 +76,7 @@ interface EditorOptions {
   onLayoutChange?: (mode: 'wide' | 'compact' | 'stacked') => void;
   statusBar?: boolean;                           // false hides the selection breadcrumb under the canvas (default true)
   onHistoryChange?: (history: EditorHistory) => void; // new step / undo / redo / jump / load (not per keystroke)
+  templates?: EditorTemplate[] | (() => EditorTemplate[] | Promise<EditorTemplate[]>); // template gallery, see below
 }
 
 interface EditorInstance {
@@ -94,6 +95,7 @@ interface EditorInstance {
   getLayout(): MailcraftLayout;
   getResolvedLayout(): 'wide' | 'compact' | 'stacked';
   setOptions(o: { statusBar?; messages?; maxImageBytes? }): void; // in place: design, selection, undo history stay; undefined = default
+  openTemplateGallery(): void;                    // needs the `templates` option
   destroy(): void;
 }
 ```
@@ -369,10 +371,10 @@ export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: D
 ```
 
 - **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
-- **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
+- **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `openTemplateGallery` (with the `templates` prop), `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
 - **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
 - **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
-- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: edits made after it (at most the last `updateDebounceMs`) are lost, and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (the same applies on unmount). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
+- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), the ids of `templates`, and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: every edit since that `onChange` is lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`), and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (also on unmount, then up to 2 s after it). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
 - **StrictMode / SSR / Next.js:** each mount creates and its cleanup destroys its own instance (StrictMode's double mount leaves one editor). Nothing touches `window` at import or during render; on the server the component renders its empty container (`npm run check:react-ssr` checks the built ESM + CJS in plain Node). The built files start with `'use client'` for the App Router.
 - **Example:** `examples/react` (Vite + React, `npm run build:examples`). Migration table from `react-email-editor`: [docs/EMBEDDING.md §5](docs/EMBEDDING.md#5-unlayer-からの移行).
 
@@ -516,6 +518,45 @@ Merge tags. Naming: `*_url` are absolute URLs without a trailing slash; `site_ur
 
 Screenshots: `docs/images/templates/` (regenerate with `npx tsx tests/e2e/template-shots.mts`).
 
+### Template gallery
+
+Pass templates to the editor and users can start from one: an empty canvas shows **Start from a template**, and
+`editor.openTemplateGallery()` opens the gallery from your own button. The gallery has search (any language, kana /
+width folded), category chips, cards with live thumbnails and a large preview (desktop / mobile width). **Use this
+template** replaces the email as **one undo step** ("Apply template: Welcome / onboarding"); if the email is not empty it
+asks first. In editors narrower than `layout.breakpoints.sheet` (600px) it is a bottom sheet: list, then the preview.
+
+```js
+const editor = createEditor(el, {
+  // a loader runs the first time the gallery opens: the template copy is its own chunk, not in your editor bundle
+  templates: () => import('mailcraft/templates').then((m) => m.starterTemplates),
+});
+myTemplatesButton.onclick = () => editor.openTemplateGallery();
+```
+
+Your own templates ("themes") work the same way, alone or mixed with the starter set. Each needs an `id`, a `name`
+(a string or `{ en, ja, ... }`) and either a `design` or `create({ locale })`; `description`, `category` (the six built-in
+ones are translated, others are shown as given) and `tags` (searched) are optional:
+
+```js
+templates: [
+  { id: 'acme-news', name: { en: 'Acme newsletter', ja: 'Acme ニュースレター' }, category: 'newsletter', tags: ['brand'], design: acmeDesign },
+  ...starterTemplates,
+],
+```
+
+- Thumbnails and the preview are the exported HTML in `sandbox=""` iframes with an images-only CSP (the same as the
+  preview dialog); thumbnails are built when their card scrolls into view and cached per language. Names and
+  descriptions are shown as text, never as HTML.
+- A template's design is validated / normalized and copied with fresh ids on use. Without `templates` neither the
+  gallery nor its entry points appear.
+- Keyboard: the dialog traps Tab, Esc steps back (question -> preview -> close), ↓ from the search box enters the cards,
+  arrows / Home / End move between cards, Enter goes to **Use this template**.
+
+| Desktop | 390px bottom sheet | Confirm |
+| --- | --- | --- |
+| ![gallery](docs/images/gallery/02-dialog-desktop.png) | ![sheet](docs/images/gallery/06-sheet-390.png) | ![confirm](docs/images/gallery/08-sheet-confirm.png) |
+
 ## Media Library
 
 Pass a `media` adapter and the editor gets a WordPress-style **Media Library**: a dialog with a thumbnail grid (lazy loading, paging with a cursor, search), upload by button or drag & drop with progress and cancel, alt text editing and delete. It opens from the image block's properties ("Choose from library") and from empty image placeholders; choosing an image sets `src`, `alt` and a width that never upscales, as one undo step. It is keyboard and screen-reader friendly (modal dialog, listbox grid with arrow keys, Enter to use, Esc to close, focus returned) and becomes a bottom sheet on narrow screens. Without `media` the plain upload field stays as before.
@@ -567,6 +608,7 @@ const html = renderHtml(design!);                                   // default: 
 What this does **not** do: it does not check that merge tags resolve, that remote images exist or are not tracking pixels, or that the email is accepted by your ESP; and `trustedHtml: true` removes the HTML-block guarantee entirely. The sanitizer is an allow-list tokenizer, not a full HTML parser; it re-serializes only what it understands, so output is balanced by construction.
 
 `designJsonSchema` (JSON Schema draft 2020-12) and [docs/for-ai.md](docs/for-ai.md) describe the format for tools and LLMs.
+- **Template gallery**: thumbnails and the preview show the template's exported HTML in `sandbox=""` iframes with an images-only CSP. Opening the gallery therefore loads the **external images** referenced by the templates you pass (like the preview dialog does for the email).
 
 ## Keyboard shortcuts
 
@@ -584,7 +626,7 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `?` (`Shift+/`, or however your layout types `?`, e.g. AltGr) | Open the keyboard shortcuts dialog (modal: the rest of the editor is `inert` while it is open; it stays within the viewport and scrolls) (keys shown as ⌘ / ⌥ / ⇧ on Apple devices, Ctrl / Alt / Shift elsewhere). Not while typing |
 | `Tab` | Moves into the canvas (one tab stop), then through the toolbar and panel |
 | `Tab` → `Enter` (on a selected block / row) | Reaches the `+` at the end of its floating toolbar (or the "Add block or row" button after the email) and opens the inserter. In the inserter: type to search, `Up`/`Down`/`Left`/`Right` choose (grid), `Enter` adds, `Tab` cycles search / tabs, `Esc` closes and returns focus to the `+`. The new block is selected, focused, scrolled into view and announced |
-| `/` (at the start of a line in a text block) | Opens the inserter as a list at the caret; what you type after `/` filters it. `Up`/`Down` choose, `Enter` inserts (replaces an empty block, else inserts after it), `Esc` / deleting the `/` / moving the caret away closes and keeps the text. One undo step ("Insert … with /"). While open, the text is a `combobox` (`aria-expanded`, `aria-controls` = the listbox, `aria-activedescendant`), then a plain `textbox` again. On phones the list stays above the soft keyboard (`visualViewport`) |
+| `/` (at the start of a line in a text block) | Opens the inserter as a list at the caret; what you type after `/` filters it. `Up`/`Down` choose, `Enter` inserts (replaces an empty block, else inserts after it), `Esc` / deleting the `/` / moving the caret away closes and keeps the text. One undo step ("Insert … with /"). The text stays a multiline `textbox` (no role switch, so screen readers do not re-announce it); while the list is open it carries `aria-autocomplete=list`, `aria-expanded`, `aria-controls` = the listbox and `aria-activedescendant`, as in Gutenberg / Lexical. On phones the list stays above the soft keyboard (`visualViewport`) |
 | `Arrow keys`, `Home`, `End` (on a focused block or row) | Move the selection through rows and blocks in document order; focus follows |
 | `Enter` / `Space` (on a focused block or row) | Select it; on a selected text block, start editing |
 | `Shift+Up` (on a focused block) | Select its parent row (also: the toolbar's "Select parent row" button, or the strip in the row's left margin) |

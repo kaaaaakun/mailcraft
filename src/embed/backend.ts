@@ -10,6 +10,7 @@ import { validateDesign, type ValidationError } from '../core/validate.js';
 import { AUDIT_CODES, countAuditIssues, type AuditCode, type AuditOptions } from '../core/audit.js';
 import type { Design } from '../core/types.js';
 import type { MailcraftLayoutInput } from '../editor/layout.js';
+import type { EditorTemplate, LocalizedString } from '../editor/gallery.js';
 import type { MediaAdapter } from '../editor/media.js';
 import { debounce } from './emitter.js';
 import { assertDesignInput } from './errors.js';
@@ -22,7 +23,7 @@ export const MAX_UPDATE_DEBOUNCE_MS = 10_000;
 export const statusBarOff = (v: unknown): boolean => v === false || v === 'false' || v === 0;
 
 /** Request methods understood by the editor side. Anything else is rejected (also used to validate postMessage input). */
-export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit', 'setOptions'] as const;
+export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit', 'setOptions', 'openTemplateGallery'] as const;
 export type BackendMethod = (typeof BACKEND_METHODS)[number];
 
 export interface BackendHooks {
@@ -91,6 +92,40 @@ export function classifyChange(prev: Design, next: Design): DesignUpdateType {
   return 'design:updated';
 }
 
+const MAX_TEMPLATES = 200;
+const text = (v: unknown, max: number): string | undefined => (typeof v === 'string' ? v.slice(0, max) : undefined);
+/** A string, or `{ [lang]: string }` with up to 20 short language keys. */
+function localized(v: unknown, max: number): LocalizedString | undefined {
+  if (typeof v === 'string') return v.slice(0, max);
+  if (!isObj(v)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, x] of Object.entries(v).slice(0, 20)) if (typeof x === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(k)) out[k] = x.slice(0, max);
+  return Object.keys(out).length ? out : undefined;
+}
+/**
+ * `templates` arrive over postMessage: only typed, capped fields are kept (strings are rendered with textContent anyway) and
+ * each design is validated + normalized like `loadDesign`. Anything else (functions cannot arrive; extra keys) is dropped.
+ */
+export function sanitizeTemplates(list: unknown): EditorTemplate[] {
+  if (!Array.isArray(list)) return [];
+  const out: EditorTemplate[] = [];
+  for (const t of list.slice(0, MAX_TEMPLATES)) {
+    if (!isObj(t)) continue;
+    const id = text(t.id, 100);
+    const name = localized(t.name, 200);
+    const d = t.design;
+    if (!id || !name || !isObj(d) || !Array.isArray(d.rows)) continue;
+    const tpl: EditorTemplate = { id, name, design: validateDesign(d).design! };
+    const description = localized(t.description, 500);
+    if (description) tpl.description = description;
+    const category = text(t.category, 40);
+    if (category) tpl.category = category;
+    if (Array.isArray(t.tags)) tpl.tags = t.tags.slice(0, 30).filter((x): x is string => typeof x === 'string').map((x) => x.slice(0, 60));
+    out.push(tpl);
+  }
+  return out;
+}
+
 export function createBackend(container: HTMLElement, options: MailcraftSerializableOptions, hooks: BackendHooks): Backend {
   let loading = false;
   if (options.design !== undefined) assertDesignInput(options.design);
@@ -113,6 +148,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     layout: options.layout,
     ...(statusBarOff(options.statusBar) ? { statusBar: false } : {}),
     ...(typeof options.maxImageBytes === 'number' ? { maxImageBytes: options.maxImageBytes } : {}),
+    ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
     ...(hooks.media ? { media: hooks.media } : {}),
     onChange: (design) => { if (!loading) updated.call(design); },
@@ -195,6 +231,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     audit: (p) => audit(isObj(p.opts) ? p.opts : {}),
     getHistory: () => editor.getHistory(),
     setOptions: (p) => { setOptions(p); },
+    openTemplateGallery: () => { editor.openTemplateGallery(); },
     goToHistory: (p) => { if (typeof p.index !== 'number' || !Number.isFinite(p.index)) throw new TypeError('index must be a number'); editor.goToHistory(p.index); },
   };
 

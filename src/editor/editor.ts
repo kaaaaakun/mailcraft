@@ -38,6 +38,7 @@ import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
 import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
+import { createGallery, type EditorTemplatesOption } from './gallery.js';
 import './styles/index.css';
 
 export interface EditorOptions {
@@ -80,6 +81,12 @@ export interface EditorOptions {
   onAudit?: (issues: AuditIssue[]) => void;
   /** Called when the undo history changes (new step, undo, redo, jump, `loadDesign`); not for keystrokes merged into one step. */
   onHistoryChange?: (history: EditorHistory) => void;
+  /**
+   * Templates for the template gallery ("Start from a template", `openTemplateGallery()`): a list, or a loader called the
+   * first time the gallery opens, e.g. `() => import('mailcraft/templates').then((m) => m.starterTemplates)`. Without it the
+   * gallery and its entry points are not shown. The editor itself bundles no templates.
+   */
+  templates?: EditorTemplatesOption;
 }
 
 export interface EditorInstance {
@@ -117,6 +124,8 @@ export interface EditorInstance {
    * `maxImageBytes` applies to the next upload. Keys that are absent are left alone; `undefined` restores the default.
    */
   setOptions(opts: EditorLiveOptions): void;
+  /** Open the template gallery (no-op without the `templates` option). Applying a template is one undo step. */
+  openTemplateGallery(): void;
   destroy(): void;
 }
 
@@ -181,7 +190,8 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   if (options.statusBar !== false) center.append(status.el);
   const inserter = createInserter(ctx, { actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
 
   /** Text color swatches: the host's brand colors as given (not the dark-mode-adapted chrome tones), else the resolved palette. */
@@ -256,6 +266,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       renderAll();
       if (checks.enabled || options.onAudit) checks.relocalize();
       preview.refresh();
+      gallery.refresh();
       // labels are translated on output: refresh an open history popover and tell hosts (onHistoryChange / history:changed)
       history.refresh();
       options.onHistoryChange?.(history.history());
@@ -278,7 +289,8 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
         api.setLocale(localeCode ?? ctx.i18n.locale); // rebuilds the dictionaries and re-renders
       }
     },
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    openTemplateGallery: () => { if (gallery.available) gallery.open(); },
+    destroy: () => { gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
 }

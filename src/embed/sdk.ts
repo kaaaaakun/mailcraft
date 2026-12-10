@@ -3,6 +3,7 @@
  * A thin adapter over `createEditor` (inline) or over the postMessage protocol (iframe). See docs/EMBEDDING.md.
  */
 import type { Design } from '../core/types.js';
+import type { EditorTemplate } from '../editor/gallery.js';
 import { createBackend, type BackendMethod } from './backend.js';
 import { Emitter } from './emitter.js';
 import { assertDesignInput, MailcraftError } from './errors.js';
@@ -20,6 +21,21 @@ function pickSerializable(o: MailcraftSerializableOptions): MailcraftSerializabl
   const out: MailcraftSerializableOptions = {};
   for (const k of ['design', 'locale', 'messages', 'theme', 'appearance', 'layout', 'updateDebounceMs', 'maxImageBytes', 'statusBar'] as const) {
     if (o[k] !== undefined) (out as Record<string, unknown>)[k] = o[k];
+  }
+  if (Array.isArray(o.templates)) out.templates = templatesToData(o.templates, o.locale);
+  return out;
+}
+
+/** Templates as plain data (no functions), so they cross postMessage; a template whose `create()` throws is left out. */
+export function templatesToData(list: readonly EditorTemplate[], locale = typeof navigator !== 'undefined' ? navigator.language : 'en'): EditorTemplate[] {
+  const out: EditorTemplate[] = [];
+  for (const t of list) {
+    if (!t || typeof t !== 'object') continue;
+    let design: Design | undefined;
+    try { design = typeof t.create === 'function' ? t.create({ locale }) : t.design; } catch { continue; }
+    if (!design) continue;
+    const pick = (v: unknown) => (typeof v === 'string' ? v : v && typeof v === 'object' ? { ...(v as Record<string, string>) } : undefined);
+    out.push({ id: t.id, name: pick(t.name)!, description: pick(t.description), category: t.category, tags: Array.isArray(t.tags) ? [...t.tags] : undefined, design });
   }
   return out;
 }
@@ -140,6 +156,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if ('maxImageBytes' in params) init.maxImageBytes = o.maxImageBytes;
     },
     getLayout: () => call('getLayout'),
+    openTemplateGallery: () => call<void>('openTemplateGallery'),
     audit: (o) => call<AuditResult>('audit', { opts: o ? { subject: o.subject, locale: o.locale, disable: o.disable, placeholders: o.placeholders } : {} }),
 
     showPreview: async (arg) => {

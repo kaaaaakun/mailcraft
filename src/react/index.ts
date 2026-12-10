@@ -23,7 +23,7 @@ import { createElement, forwardRef, useCallback, useEffect, useImperativeHandle,
 import type { CSSProperties, ForwardedRef, ReactElement, RefAttributes } from 'react';
 import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
-  AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
+  AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
   MailcraftLayoutInput, MailcraftTheme, Messages, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
@@ -51,6 +51,11 @@ export interface MailcraftReactOptions {
   updateDebounceMs?: number;
   /** Promise-style image upload (default: base64 data URL). For Unlayer's `done()` form use `registerCallback('image', ...)`. */
   imageUploader?: (file: File) => Promise<string>;
+  /**
+   * Templates for the gallery (`openTemplateGallery()`, "Start from a template" on an empty canvas), e.g. `starterTemplates`
+   * from `mailcraft/templates`. A change of the template ids recreates the editor (the design is carried over).
+   */
+  templates?: readonly EditorTemplate[];
   /** `mode="iframe"` only (see `MailcraftIframeOptions`). */
   frameUrl?: string;
   scriptUrl?: string;
@@ -109,6 +114,8 @@ export interface MailcraftEditorApi {
   setTheme(theme: Partial<MailcraftTheme>): Promise<void>;
   setAppearance(appearance: MailcraftAppearance): Promise<void>;
   setLayout(layout: MailcraftLayoutInput): Promise<void>;
+  /** Open the template gallery (needs the `templates` prop). Applying a template is one undo step. */
+  openTemplateGallery(): Promise<void>;
   /** SDK `setOptions` (in place). Props of the same names win at their next change. */
   setOptions(opts: MailcraftLiveOptions): Promise<void>;
   getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
@@ -139,8 +146,9 @@ const RECREATE_KEYS = ['frameUrl', 'scriptUrl', 'styleUrl', 'frameOrigin'] as co
 const LIVE_KEYS = ['locale', 'theme', 'appearance', 'layout', 'statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs'] as const;
 /**
  * How long the design capture before a re-creation / unmount may take (an iframe round-trip; `timeoutMs` if smaller).
- * On timeout or failure the last design reported through `onChange` is used, so edits made after it (at most the last
- * `updateDebounceMs`) are lost, and `onError` gets `MailcraftError('recreate-save-timeout')`.
+ * On timeout or failure the last design reported through `onChange` is used, so every edit since that `onChange` is
+ * lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`),
+ * and `onError` gets `MailcraftError('recreate-save-timeout')` (after an unmount too, up to 2 s later).
  */
 const CAPTURE_TIMEOUT_MS = 2000;
 const LOOP_WINDOW_MS = 1000;
@@ -179,7 +187,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
 
   // A change of these recreates the editor (design carried over).
   const iframe = options.mode === 'iframe';
-  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, rev]);
+  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, rev]);
 
   const current = useCallback((): Promise<MailcraftInstance> => {
     const i = instRef.current;
@@ -209,6 +217,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       setAppearance: (a) => via((i) => i.setAppearance(a)),
       setLayout: (l) => via((i) => i.setLayout(l)),
       setOptions: (o) => via((i) => i.setOptions(o)),
+      openTemplateGallery: () => via((i) => i.openTemplateGallery()),
       getLayout: () => via((i) => i.getLayout()),
       showPreview: (d) => via((i) => i.showPreview(d)),
       hidePreview: () => instRef.current?.hidePreview(),
@@ -243,7 +252,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       propPending.current = false;
       const base = {
         design, locale: o.locale, messages: o.messages, theme: o.theme, appearance: o.appearance, layout: o.layout,
-        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode,
+        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates,
         // Always the latest prop; the SDK default (data URL) when none is given.
         imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
       };
@@ -331,7 +340,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
           clearTimeout(timer);
           if (settled) return; // our timer and the request's own timeout can both fire
           settled = true;
-          opts.current.onError?.(new MailcraftError('recreate-save-timeout', `mailcraft/react: could not read the current design before re-creating / unmounting the editor (${why}); continuing from the last design reported through onChange, so edits made after it (at most the last updateDebounceMs) are lost`));
+          opts.current.onError?.(new MailcraftError('recreate-save-timeout', `mailcraft/react: could not read the current design before re-creating / unmounting the editor (${why}); continuing from the last design reported through onChange, so the edits made since that onChange are lost`));
           resolve(undefined);
         };
         const timer = setTimeout(() => lost(`no answer within ${ms}ms`), ms);

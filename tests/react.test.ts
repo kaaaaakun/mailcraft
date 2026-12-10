@@ -174,6 +174,22 @@ describe('<MailcraftEditor>', () => {
     await expect(api.exportHtml()).rejects.toMatchObject({ code: 'destroyed' });
   });
 
+  it('openTemplateGallery on the ref (templates prop); a change of template ids recreates with the design kept', async () => {
+    const { starterTemplates } = await import('../src/templates');
+    const { ref, rerender } = mount({ templates: starterTemplates, updateDebounceMs: 0 });
+    await ref.current!.ready();
+    expect(document.querySelector('.mc-gl-chip')).toBeNull();
+    await ref.current!.openTemplateGallery();
+    await waitFor(() => expect(document.querySelector('.mc-gl-chip')).not.toBeNull());
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    act(() => clickTile(document.body, 'button'));
+    const editor = ref.current!.editor;
+    rerender(createElement(MailcraftEditor, { templates: starterTemplates.slice(0, 2), updateDebounceMs: 0, ref }));
+    await waitFor(() => expect(ref.current!.editor).not.toBe(editor));
+    await ref.current!.ready();
+    expect(blocks(await ref.current!.getDesign()).map((b) => b.type)).toEqual(['button']);
+  });
+
   it('iframe mode needs frameUrl / scriptUrl: the SDK error goes to onError, nothing throws during render', async () => {
     const onError = vi.fn();
     mount({ mode: 'iframe', onError });
