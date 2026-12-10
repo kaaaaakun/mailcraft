@@ -12,6 +12,7 @@ import { assertDesignInput, MailcraftError } from './errors.js';
 import { createIframeTransport, type Transport } from './host.js';
 import { createPreviewOverlay } from './preview.js';
 import { sanitizeStoredDesign, type SaveState, type SaveStatus } from '../editor/revisions.js';
+import type { SendTestOptions } from '../editor/send-test.js';
 import type {
   ExportHtmlOptions, ExportHtmlResult, LoadDesignResult, MailcraftCallbackMap, MailcraftEventMap, MailcraftIframeOptions,
   AuditResult, MailcraftInitOptions, MailcraftInstance, MailcraftSerializableOptions, PreviewDevice,
@@ -88,6 +89,16 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   if (opts.design !== undefined) assertDesignInput(opts.design);
   const container = resolveContainer(opts);
   const events = new Emitter<MailcraftEventMap>();
+  /** `opts.sendTest` with `test:sent` fired after each send (in both modes: the host page's own `send` is wrapped). */
+  const hostSendTest = opts.sendTest;
+  const sendTest: SendTestOptions | undefined = hostSendTest && {
+    ...hostSendTest,
+    send: async (req) => {
+      const r: unknown = await hostSendTest.send(req);
+      if (!destroyed) events.emit('test:sent', { to: [...req.to], subject: req.subject, sampleData: req.sampleData, idempotencyKey: req.idempotencyKey });
+      return r;
+    },
+  };
   const callbacks: Partial<MailcraftCallbackMap> = {};
   const preview = createPreviewOverlay(container);
   const init = pickSerializable(opts);
@@ -148,7 +159,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   let iframe: HTMLIFrameElement | null = null;
   let ready: Promise<void>;
   if (opts.isolation === 'iframe') {
-    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, autosave: opts.autosave, revisions: opts.revisions });
+    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, autosave: opts.autosave, revisions: opts.revisions, sendTest });
     transport = t;
     iframe = t.iframe;
     ready = t.ready.then((r) => {
@@ -158,7 +169,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if (initial) emit('design:loaded', initial);
     });
   } else {
-    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, blocks: (opts as { blocks?: BlockRegistry }).blocks, autosave: opts.autosave, revisions: opts.revisions });
+    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, blocks: (opts as { blocks?: BlockRegistry }).blocks, autosave: opts.autosave, revisions: opts.revisions, sendTest });
     transport = {
       request: async (method, params = {}) => {
         if (destroyed) throw new MailcraftError('destroyed', 'mailcraft: instance destroyed');
@@ -222,6 +233,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     openTemplateGallery: () => call<void>('openTemplateGallery'),
     openRevisions: async () => { await call('openRevisions'); },
     saveNow: async () => { await call('saveNow'); },
+    openSendTest: async () => { await call('openSendTest'); },
     audit: (o) => call<AuditResult>('audit', { opts: o ? { subject: o.subject, locale: o.locale, disable: o.disable, placeholders: o.placeholders } : {} }),
 
     showPreview: async (arg) => {
