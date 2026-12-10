@@ -174,7 +174,10 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
   const emitUpdate = (design: Design) => {
     const type = classifyChange(base, design);
     base = design;
-    hooks.emit('design:updated', { type, design });
+    // with autosave: the save id of this design (see SaveState.id), so the host SDK's unload save can reuse it; the SDK
+    // takes it off before the event reaches the host's listeners
+    const saveId = hooks.autosave ? editor.getSaveState().id : undefined;
+    hooks.emit('design:updated', { type, design, ...(saveId ? { saveId } : {}) } as MailcraftEventMap['design:updated']);
   };
   let updated = debounce(emitUpdate, delay(options.updateDebounceMs));
 
