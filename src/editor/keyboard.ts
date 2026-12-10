@@ -4,6 +4,7 @@ import type { Actions } from './actions.js';
 import type { EditorCtx, ItemKind } from './context.js';
 import type { Clipboard } from './clipboard.js';
 import type { ShortcutsHelp } from './shortcuts-help.js';
+import { matchShortcut } from './shortcuts.js';
 
 const TEXT_INPUT = 'textarea, input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color]):not([type=button]):not([type=file])';
 const isItemEl = (el: Element | null): el is HTMLElement => !!el && (el.classList.contains('mc-block') || el.classList.contains('mc-row'));
@@ -12,7 +13,8 @@ const kindOf = (el: HTMLElement): ItemKind => (el.classList.contains('mc-row') ?
 /**
  * Editor shortcuts: undo / redo, Escape, Delete, Alt+arrows (move), arrows / Home / End (canvas navigation), Enter (edit text),
  * Ctrl/Cmd+C / X / V (block / row clipboard, see clipboard.ts), Ctrl/Cmd+D (duplicate) and `?` (shortcuts dialog).
- * The list shown to users lives in shortcuts-help.ts (`SHORTCUT_GROUPS`); keep both in sync.
+ * Keys come from the shortcut registry (shortcuts.ts, `matchShortcut(e, id)`), the same list the help dialog and the command
+ * palette show; arrows / Home / End / Enter / Escape keep their contextual handling below.
  * Handled on the document, but only for events from this editor: focus inside it, or (focus on <body>, e.g. after the focused
  * element was removed) when the last pointer / focus interaction happened inside it. Several editors on one page never interfere.
  */
@@ -22,11 +24,13 @@ export function createKeyboard(ctx: EditorCtx, deps: {
   getEditable(id: string): HTMLElement | null;
   clipboard: Clipboard;
   help: ShortcutsHelp;
+  /** Command palette (⌘K / Ctrl+K), optional. */
+  palette?: { open(): void; isOpen(): boolean };
 }) {
   const { store, state, t } = ctx;
   const { root, canvas, canvasWrap } = ctx.dom;
   const { deleteItem, moveItem, deselect, selectParentRow, itemName, duplicateItem } = deps.actions;
-  const { announce, getEditable, clipboard, help } = deps;
+  const { announce, getEditable, clipboard, help, palette } = deps;
   let interacted = false; // was the last pointer/focus interaction inside this editor? (keyboard scope when nothing is focused)
   let pointerOutsideCanvas = false; // last mousedown in this editor was outside the canvas area (panel / sidebar / top-bar empty space)
 
@@ -49,7 +53,7 @@ export function createKeyboard(ctx: EditorCtx, deps: {
     const inside = !!target && root.contains(target);
     const stray = !target || target === document.body || target === document.documentElement;
     if (!inside && !(stray && interacted)) return null;
-    if (help.isOpen() || target?.closest?.('[data-mc-shortcuts]')) return null;
+    if (help.isOpen() || palette?.isOpen() || target?.closest?.('[data-mc-shortcuts], [data-mc-palette]')) return null;
     const el = inside ? target : null;
     const isTextInput = !!el?.matches(TEXT_INPUT); // these have their own native undo / caret keys
     const isField = !!el?.matches('input, textarea, select');
@@ -105,23 +109,31 @@ export function createKeyboard(ctx: EditorCtx, deps: {
     const sel = store.selection;
     const lower = key.toLowerCase();
 
-    if (mod && !e.altKey && key.toLowerCase() === 'z') {
+    if (matchShortcut(e, 'undo')) {
       if (isTextInput) return;
       e.preventDefault();
-      e.shiftKey ? store.redo() : store.undo();
-    } else if (mod && !e.altKey && key.toLowerCase() === 'y') {
+      store.undo();
+    } else if (matchShortcut(e, 'redo')) {
       if (isTextInput) return;
       e.preventDefault();
       store.redo();
-    } else if (mod && !e.altKey && !e.shiftKey && (lower === 'c' || lower === 'x')) {
+    } else if (matchShortcut(e, 'help') && (mod || (!isField && !editing))) {
+      // `?` only where it would not type a character; ⌘/ / Ctrl+/ from anywhere in the editor
+      e.preventDefault();
+      help.open();
+    } else if (palette && matchShortcut(e, 'palette') && !isField && !editing) {
+      // (while editing text, ⌘K / Ctrl+K is "link", handled by the text editor)
+      e.preventDefault();
+      palette.open();
+    } else if (matchShortcut(e, 'copy') || matchShortcut(e, 'cut')) {
       // (never preventDefault here: the native copy / cut event must still fire; see onCopyCut)
       if (!cur || !canvasCmd || hasTextSelection()) return;
       const { kind, id } = cur;
       arm(lower === 'x' ? 'cut' : 'copy', () => clipboard.copy(kind, id, lower === 'x'));
-    } else if (mod && !e.altKey && !e.shiftKey && lower === 'v') {
+    } else if (matchShortcut(e, 'paste')) {
       if (!canvasCmd) return;
       arm('paste', () => clipboard.pasteFromApi());
-    } else if (mod && !e.altKey && !e.shiftKey && lower === 'd') {
+    } else if (matchShortcut(e, 'duplicate')) {
       if (!cur || !canvasCmd) return;
       e.preventDefault(); // (browser: bookmark)
       duplicateItem(cur.kind, cur.id);
@@ -142,15 +154,11 @@ export function createKeyboard(ctx: EditorCtx, deps: {
         return;
       }
       deselect();
-    } else if (key === '?' && !e.metaKey && !(e.ctrlKey && !e.altKey) && !isField && !editing) {
-      // by the produced character, whatever it takes on the layout (Shift+/, AltGr, a dedicated key); Ctrl+Alt = AltGr on Windows
-      e.preventDefault();
-      help.open();
-    } else if (!mod && !e.altKey && (key === 'Delete' || key === 'Backspace')) {
+    } else if (matchShortcut(e, 'delete')) {
       if (!cur || !canvasCmd) return;
       e.preventDefault();
       deleteItem(cur.kind, cur.id);
-    } else if (e.altKey && !mod && !e.shiftKey && (key === 'ArrowUp' || key === 'ArrowDown') && cur && canvasCmd) {
+    } else if (matchShortcut(e, 'move') && cur && canvasCmd) {
       // (not while editing text: Option+Up/Down is the macOS paragraph caret move)
       e.preventDefault();
       state.focusOverride = itemKey(cur.id);

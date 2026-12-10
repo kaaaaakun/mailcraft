@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEditor, createSampleDesign, type EditorInstance } from '../src';
+import { destroyLiveEditors } from './setup/editor-registry';
+
+afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
 
 /** jsdom has no DragEvent / layout: build plain events. getBoundingClientRect() is all zeros, so clientY<0 means "before everything" and clientY>0 "after everything". */
 function fire(el: Element, type: string, clientY = 0, extra: Record<string, unknown> = {}) {

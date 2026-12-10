@@ -371,6 +371,28 @@ export const en = {
   scTextToolbar: 'Move focus to the text toolbar (←/→ to move, Esc to go back)',
   scLinkApplyCancel: 'Link popover: apply / cancel',
   // --- end text toolbar (1-4) ---
+  // --- shortcuts registry / command palette ---
+  scGroupHistory: 'History',
+  scGroupNavigation: 'Navigation',
+  scSearch: 'Search shortcuts',
+  scNoMatch: 'No shortcuts match “{q}”.',
+  cpOpen: 'Command palette',
+  cpSearch: 'Type a command',
+  cpNoMatch: 'No commands match “{q}”.',
+  cpHint: '↑↓ to choose · Enter to run · Esc to close',
+  cpGroupInsert: 'Insert',
+  cpGroupActions: 'Actions',
+  cpInsert: 'Insert {name}',
+  cpInsertRow: 'Insert a {n}-column row',
+  cpGallery: 'Start from a template',
+  cpPreview: 'Open the preview',
+  cpPreviewDark: 'Preview in dark mode',
+  cpChecks: 'Run the pre-send checks',
+  cpHistory: 'Show the undo history',
+  cpCopyHtml: 'Copy the exported HTML',
+  cpCopied: 'Exported HTML copied.',
+  cpCopyFailed: 'The HTML could not be copied.',
+  // --- end shortcuts registry / command palette ---
   // --- merge tags (6-1) ---
   mtInsert: 'Insert merge tag',
   mtSearch: 'Search merge tags',

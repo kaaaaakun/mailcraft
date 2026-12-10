@@ -480,6 +480,30 @@ const caret = (p) => p.evaluate(() => { const s = getSelection(); const n = s.an
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- M16 #80 review nits: modified arrows do not move the option; Alt+F10 closes the {{ list first
+{
+  const { p, ctx, errors } = await fresh();
+  await editEnd(p, 't1');
+  await p.keyboard.type(' {{'); await tick(p);
+  const a0 = (await picker(p)).active;
+  for (const k of ['Alt+ArrowDown', 'Control+ArrowDown', 'Meta+ArrowDown', 'Alt+ArrowUp']) { await p.keyboard.press(k); await tick(p, 60); }
+  const a1 = await picker(p);
+  await p.keyboard.press('ArrowDown'); await tick(p, 60);
+  const a2 = (await picker(p)).active;
+  check('M16 Alt / Ctrl / Meta + arrows never move the option (plain ArrowDown still does)', a1.open ? a1.active === a0 && a2 !== a0 : a0 !== null, { a0, a1, a2 });
+  // fresh list, then Alt+F10
+  await p.keyboard.press('Escape'); await tick(p, 60);
+  await p.keyboard.type(' {{'); await tick(p);
+  const before = (await picker(p)).open;
+  await p.keyboard.press('Alt+F10'); await tick(p, 200);
+  const after = await picker(p);
+  const st = await p.evaluate(() => ({ tt: document.activeElement?.closest('.mc-tt') ? true : false, owner: document.querySelector('.mc-block[data-id="t1"] [data-editable]')?.getAttribute('aria-expanded') }));
+  const html = (await blockById(p, 't1')).html;
+  check('M16 Alt+F10 closes the {{ list (typed text kept) and moves focus into the text toolbar', before && !after.open && st.tt && st.owner !== 'true' && html.includes('{{'), { before, after: after.open, st, html });
+  check('M16 no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
 await b.close();
 writeFileSync(`${OUT}/results.jsonl`, log.map((l) => JSON.stringify(l)).join('\n') + '\n');
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

@@ -1,0 +1,15 @@
+# generated / vendored
+dist/
+dist-demo/
+coverage/
+package-lock.json
+tools/lint/package-lock.json
+tools/lint/eslint-suppressions.json
+# byte-exact expectations and frozen snapshots
+tests/golden/
+tests/fixtures/
+# prose and tables are formatted by hand
+*.md
+llms.txt
+# workflow files can only be changed by the owner (token lacks the workflow scope, #52)
+.github/

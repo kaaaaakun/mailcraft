@@ -62,7 +62,7 @@ export function createChecks(ctx: EditorCtx, deps: {
     // `undefined` in the overrides means "not given" (keeps the configured value); pass `subject: ''` to check an empty subject
     const given = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) as Partial<AuditOptions>;
     const mt = deps.mergeTags?.();
-    const fromEditor = mt && mt.values.length ? { mergeTags: mt.values, mergeTagSyntax: mt.syntax } : mt ? { mergeTagSyntax: mt.syntax } : {};
+    const fromEditor = !mt ? {} : mt.values.length ? { mergeTags: mt.values, mergeTagSyntax: mt.syntax } : { mergeTagSyntax: mt.syntax };
     return auditDesign(store.design, { ...fromEditor, ...rest, locale: ctx.i18n.locale, subject: subjectOf(cfg), ...given });
   }
 
@@ -129,6 +129,8 @@ export function createChecks(ctx: EditorCtx, deps: {
   function run(silent = false): AuditIssue[] {
     clearTimeout(timer);
     timer = undefined;
+    // After destroy(): no audit, badge or onAudit (a late timer / poll must not touch a torn-down DOM); last result.
+    if (destroyed) return issues;
     const key = keyOf();
     if (key !== lastKey) {
       lastKey = key;
@@ -141,6 +143,7 @@ export function createChecks(ctx: EditorCtx, deps: {
   /** Debounced re-run after a design change. */
   function schedule() {
     clearTimeout(timer);
+    if (destroyed) return;
     timer = setTimeout(() => run(), AUDIT_DEBOUNCE_MS);
   }
 
@@ -203,7 +206,7 @@ export function createChecks(ctx: EditorCtx, deps: {
         // one-step fix (merge tags): a separate button next to the item (a button inside the item button is not allowed)
         const apply = i.fix ? h('button', {
           type: 'button', class: 'mc-ck-apply', 'data-fix': i.code,
-          'on:click': () => { if (applyFix(i)) { const next = renderList(onPick); list.replaceWith(next); next.querySelector<HTMLElement>('.mc-ck-apply, .mc-ck-item, .mc-ck-empty')?.focus?.(); } },
+          'on:click': () => { if (applyFix(i)) { const next = renderList(onPick); list.replaceWith(next); next.querySelector<HTMLElement>('.mc-ck-apply, .mc-ck-item, .mc-ck-empty')?.focus(); } },
         }, t('ckApply', { to: i.fix.replace })) : null;
         return h('li', {}, canGo(i)
           ? h('button', { type: 'button', ...attrs, 'on:click': () => { onPick(i); goTo(i); } }, ...body, h('span', { class: 'mc-ck-go', 'aria-hidden': 'true' }, `${t('ckShow')} →`))
@@ -217,18 +220,17 @@ export function createChecks(ctx: EditorCtx, deps: {
   function applyFix(i: AuditIssue): boolean {
     const f = i.fix;
     if (!f) return false;
-    let done = false;
-    store.change((d) => {
-      const target = (f.field === 'preheader' ? d.body : i.blockId ? findBlock(d, i.blockId)?.block : undefined) as Record<string, unknown> | undefined;
-      const v = target?.[f.field];
-      if (typeof v !== 'string') return;
-      const at = v.indexOf(f.find);
-      if (at < 0) return;
-      target![f.field] = v.slice(0, at) + f.replace + v.slice(at + f.find.length);
-      done = true;
-    });
-    if (done) { run(); deps.announce?.(ctx.t('ckApplied', { to: f.replace })); }
-    return done;
+    const d = store.design;
+    const target = (f.field === 'preheader' ? d.body : i.blockId ? findBlock(d, i.blockId)?.block : undefined) as Record<string, unknown> | undefined;
+    const v = target?.[f.field];
+    if (!target || typeof v !== 'string') return false;
+    const at = v.indexOf(f.find);
+    if (at < 0) return false;
+    const next = v.slice(0, at) + f.replace + v.slice(at + f.find.length);
+    store.change(() => { target[f.field] = next; });
+    run();
+    deps.announce?.(ctx.t('ckApplied', { to: f.replace }));
+    return true;
   }
 
   // In the stacked layout the badge is sticky in the scrolling area. When the palette strip above it is sticky too (touch

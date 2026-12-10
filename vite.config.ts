@@ -43,6 +43,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.test.ts'],
+    setupFiles: ['tests/setup/editor-registry.ts'], // every editor must be destroyed by the end of its test file
     // `mailcraft/react` imports the core as the package `mailcraft` (external in its build); tests use the sources.
     alias: [{ find: /^mailcraft$/, replacement: new URL('./src/index.ts', import.meta.url).pathname }],
     // Editor tests mount the real editor in jsdom, where one canvas re-render costs ~0.2 ms per element (the sample design

@@ -89,10 +89,11 @@ export function mergeTagPattern(tags: ResolvedMergeTag[], syntax?: MergeTagSynta
 const htmlEsc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /** Text / non-URL parts: every form a value can take (fully escaped, text-escaped, raw) becomes the escaped sample. */
-function samplesInText(html: string, list: ResolvedMergeTag[]): string {
+interface Sampled { value: string; sample: string }
+function samplesInText(html: string, list: Sampled[]): string {
   let out = html;
   for (const t of list) {
-    const safe = htmlEsc(t.sample!);
+    const safe = htmlEsc(t.sample);
     const forms = [htmlEsc(t.value), t.value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), t.value];
     for (const f of new Set(forms)) out = out.split(f).join(safe);
   }
@@ -109,26 +110,26 @@ const URL_ATTR = /(\s(href|src)\s*=\s*")([^"]*)(")/gi;
  * `safeImgSrc` again — a sample such as `javascript:…` leaves the tag in place instead.
  */
 export function applyMergeTagSamples(html: string, tags: ResolvedMergeTag[]): string {
-  const list = [...tags].filter((t) => t.sample !== undefined).sort((a, b) => b.value.length - a.value.length);
+  const list: Sampled[] = tags.flatMap((t) => (t.sample === undefined ? [] : [{ value: t.value, sample: t.sample }])).sort((a, b) => b.value.length - a.value.length);
   if (!list.length) return html;
   let out = '';
   let last = 0;
   for (const m of html.matchAll(URL_ATTR)) {
     out += samplesInText(html.slice(last, m.index), list);
     const raw = decodeAttr(m[3]);
-    let url = raw;
+    let url: string;
     const whole = list.find((t) => t.value === raw.trim());
-    if (whole) url = whole.sample!;
+    if (whole) url = whole.sample;
     else {
       // a leading tag (`{{site_url}}/blog`) is the base URL: its sample goes in as is; any other tag is a URL part (encoded)
       const lead = list.find((t) => raw.trimStart().startsWith(t.value));
       let rest = lead ? raw.trimStart().slice(lead.value.length) : raw;
-      for (const t of list) rest = rest.split(t.value).join(encodeURIComponent(t.sample!));
-      url = lead ? lead.sample! + rest : rest;
+      for (const t of list) rest = rest.split(t.value).join(encodeURIComponent(t.sample));
+      url = lead ? lead.sample + rest : rest;
     }
     const ok = m[2].toLowerCase() === 'src' ? safeImgSrc(url) : safeUrl(url);
     out += m[1] + (ok && url !== raw ? htmlEsc(ok) : m[3]) + m[4];
-    last = m.index! + m[0].length;
+    last = m.index + m[0].length;
   }
   return out + samplesInText(html.slice(last), list);
 }
