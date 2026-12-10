@@ -268,8 +268,10 @@ or small kana) and URLs / merge tags are never split.
 Content hidden in the HTML version (`display:none`, `opacity:0`, `max-height:0`, e.g. preheader padding or
 "mobile only" duplicates) and invisible filler characters (`&zwnj;`, `&#847;`, soft hyphens) are left out. List items
 keep their bullet / number (`<ol start>` / `type` are honored) even when they contain paragraphs, and table cells stay on
-one line. Conversion is linear in the input size (no backtracking-prone patterns; grapheme segmentation only for
-tokens that contain combining characters, emoji or flags), so large designs are safe to convert on a server.
+one line. Conversion is designed to stay roughly linear in the input size (patterns are anchored or evaluated per
+declaration, with perf tests for the known worst cases; grapheme segmentation only for tokens that contain combining
+characters, emoji or flags), and the sanitizer bounds the input first, so large designs are practical to convert on a
+server.
 
 ### Export options
 

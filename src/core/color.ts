@@ -31,13 +31,22 @@ function hslToRgb(h: number, s: number, l: number): RGB {
   return { r: byte(f(0) * 255), g: byte(f(8) * 255), b: byte(f(4) * 255) };
 }
 
-const NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(%|deg|turn|rad|grad)?$/;
-const FN_RE = /^(rgba?|hsla?)\(\s*([^()]*?)\s*\)$/;
+const NUM_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(%|deg|turn|rad|grad)?$/; // unambiguous digits (no O(n) splits)
+// No `\s*` around the arguments and no lazy group: `\(\s*([^()]*?)\s*\)` is cubic on `rgb(` + spaces + `x` (PR #72
+// review: 4,000 spaces took 27-58 s through parseColor / the theme). parseParts trims the pieces instead.
+const FN_RE = /^(rgba?|hsla?)\(([^()]*)\)$/;
+/**
+ * Longer input is not a color (the longest valid forms are ~60 characters); also bounds any regex work. Checked after
+ * trim(); input over MAX_COLOR_INPUT before trimming is refused without looking at it.
+ */
+export const MAX_COLOR_LENGTH = 256;
+export const MAX_COLOR_INPUT = 4096;
 
 function parseParts(body: string): string[] | null {
   const [main, alpha, ...rest] = body.split('/');
   if (rest.length) return null;
-  const parts = main.trim().split(/\s*,\s*|\s+/).filter(Boolean);
+  // = split(/\s*,\s*|\s+/).filter(Boolean) (empty pieces dropped either way), without the overlapping alternatives
+  const parts = main.trim().split(/[\s,]+/).filter(Boolean);
   if (alpha !== undefined) parts.push(alpha.trim());
   return parts.length === 3 || parts.length === 4 ? parts : null;
 }
@@ -48,8 +57,10 @@ const hueDeg = (p: string) => {
 };
 
 function parse(input: unknown, hueUnits: boolean): RGBA | null {
-  if (typeof input !== 'string') return null;
-  let s = input.trim().toLowerCase();
+  if (typeof input !== 'string' || input.length > MAX_COLOR_INPUT) return null;
+  let s = input.trim();
+  if (s.length > MAX_COLOR_LENGTH) return null;
+  s = s.toLowerCase();
   if (!s) return null;
   if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
   if (NAMED_COLOR_HEX[s]) s = NAMED_COLOR_HEX[s];
@@ -90,6 +101,7 @@ export function parseColorAlpha(input: unknown): RGBA | null {
  * @experimental Exported for hosts while the theme API is discussed in issue #4; may change.
  * Parse a color, ignoring alpha (the editor theme's parser). Stricter than `parseColorAlpha`: `transparent` and hue
  * units other than `deg` are not accepted (such brand colors are passed through to CSS instead of being derived).
+ * Strings longer than `MAX_COLOR_LENGTH` (256) after trimming, or `MAX_COLOR_INPUT` (4096) before, are not colors.
  */
 export function parseColor(input: unknown): RGB | null {
   if (typeof input === 'string' && input.trim().toLowerCase() === 'transparent') return null;

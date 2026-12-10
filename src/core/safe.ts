@@ -43,7 +43,8 @@ export const NAMED_COLORS = [
   'transparent', 'black', 'white', 'red', 'green', 'blue', 'yellow', 'orange', 'purple', 'pink', 'gray', 'grey', 'silver', 'maroon', 'navy', 'teal', 'olive', 'lime', 'aqua', 'cyan', 'magenta', 'fuchsia', 'brown', 'gold', 'indigo', 'violet', 'crimson', 'coral', 'salmon', 'tomato', 'beige', 'ivory', 'khaki', 'lavender', 'whitesmoke', 'lightgray', 'lightgrey', 'darkgray', 'darkgrey', 'dimgray', 'dimgrey',
 ];
 
-const NUM = '[+-]?(?:\\d+\\.?\\d*|\\.\\d+)';
+// `\d+(?:\.\d*)?`, not `\d+\.?\d*`: the latter can split a digit run O(n) ways (quadratic on `000…0x`, PR #72 review).
+const NUM = '[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)';
 const ARG = `${NUM}(?:%|[a-zA-Z]{1,4})?`;
 const SEP = '(?:\\s*,\\s*|\\s+)';
 const ALPHA = `(?:\\s*[,/]\\s*${NUM}%?)?`;
@@ -74,9 +75,12 @@ export function safeFontFamily(v: unknown, fallback: string): string {
   return isSafeFontFamily(v) ? v.trim() : fallback;
 }
 
+/** A numeric string longer than this is not a meaningful design value (and is not parsed). */
+export const MAX_NUMBER_STRING = 64;
+const NUMBER_RE = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)\s*$/; // unambiguous: linear (the old `\d+\.?\d*` was quadratic)
 export function toNumber(v: unknown): number | undefined {
   if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
-  if (typeof v === 'string' && /^\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*$/.test(v)) return Number(v);
+  if (typeof v === 'string' && v.length <= MAX_NUMBER_STRING && NUMBER_RE.test(v)) return Number(v);
   return undefined;
 }
 
