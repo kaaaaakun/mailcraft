@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEditor, createI18n, locales } from '../src';
 import { en } from '../src/i18n/en';
+import { destroyLiveEditors } from './setup/editor-registry';
+
+afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
 
 describe('i18n dictionaries', () => {
   it('ja has exactly the same keys as en (parity) and no empty strings', () => {

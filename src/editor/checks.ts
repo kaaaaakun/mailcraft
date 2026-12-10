@@ -120,6 +120,8 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
   function run(silent = false): AuditIssue[] {
     clearTimeout(timer);
     timer = undefined;
+    // After destroy(): no audit, badge or onAudit (a late timer / poll must not touch a torn-down DOM); last result.
+    if (destroyed) return issues;
     const key = keyOf();
     if (key !== lastKey) {
       lastKey = key;
@@ -132,6 +134,7 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
   /** Debounced re-run after a design change. */
   function schedule() {
     clearTimeout(timer);
+    if (destroyed) return;
     timer = setTimeout(() => run(), AUDIT_DEBOUNCE_MS);
   }
 
