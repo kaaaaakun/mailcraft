@@ -377,8 +377,6 @@ export const ja: Messages = {
   cpCopyHtml: '書き出した HTML をコピー',
   cpCopied: '書き出した HTML をコピーしました。',
   cpCopyFailed: 'HTML をコピーできませんでした。',
-  cpDarkMode: 'エディタをダークモードにする',
-  cpLightMode: 'エディタをライトモードにする',
   // --- end shortcuts registry / command palette ---
   // --- template gallery (4-4) ---
   glTitle: 'テンプレート',

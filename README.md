@@ -613,6 +613,12 @@ What this does **not** do: it does not check that merge tags resolve, that remot
 
 ## Keyboard shortcuts
 
+All shortcuts come from one registry (`src/editor/shortcuts.ts`): the key handlers, the help dialog, the toolbar tooltips and the palette hints read the same definitions, so they cannot drift apart.
+
+| Shortcuts help (search) | Command palette | 390px bottom sheet |
+| --- | --- | --- |
+| ![help](docs/images/shortcuts/shortcuts-help-search.png) | ![palette](docs/images/shortcuts/command-palette.png) | ![sheet](docs/images/shortcuts/command-palette-390.png) |
+
 Shortcuts apply while focus is inside the editor (or, when nothing is focused, while the last click / focus was in that editor, so several editors on one page do not interfere). Inside text inputs / textareas the browser's own undo and caret keys are kept. While editing text on the canvas, `Delete` / `Backspace` and `Alt+Up` / `Alt+Down` stay native text editing, but `Ctrl/Cmd+Z` / `Y` use the editor's undo / redo (the text edit is part of the editor history).
 
 | Keys | Action |
@@ -624,7 +630,8 @@ Shortcuts apply while focus is inside the editor (or, when nothing is focused, w
 | `Ctrl/Cmd+C`, `Ctrl/Cmd+X` | Copy / cut the selected block or row. Same focus rule as `Delete`; while editing text, in form fields, or with a text selection on the page, the browser's normal copy / cut is kept |
 | `Ctrl/Cmd+V` | Paste a copied block or row: a block goes after the selected block (or at the end of the selected row's first column / of the last row), a row after the selected row (or the selected block's row / at the end). The pasted item gets fresh ids, is selected and keeps focus, so `V` can be repeated. Works across editors, tabs and windows (see below) |
 | `Ctrl/Cmd+D` | Duplicate the selected block or row and select the copy (verbatim, unlike a paste: see below) |
-| `?` (`Shift+/`, or however your layout types `?`, e.g. AltGr) | Open the keyboard shortcuts dialog (modal: the rest of the editor is `inert` while it is open; it stays within the viewport and scrolls) (keys shown as ⌘ / ⌥ / ⇧ on Apple devices, Ctrl / Alt / Shift elsewhere). Not while typing |
+| `?` (`Shift+/`, or however your layout types `?`, e.g. AltGr), `Ctrl/Cmd+/` | Open the keyboard shortcuts dialog (also the keyboard button in the top bar). Modal: the rest of the editor is `inert` while it is open; it stays within the viewport and scrolls. Grouped (History / Navigation / Text editing / Blocks and rows); keys shown as ⌘ / ⌥ / ⇧ on Apple devices, Ctrl / Alt / Shift elsewhere. Focus starts in a **search box**: it filters by action name in any UI language or by key (`複製`, `duplicate`, `ctrl+d` all find Duplicate). `?` only when not typing; `Ctrl/Cmd+/` also while editing text |
+| `Ctrl/Cmd+K` (not while editing text, where it is "link") | Open the **command palette** (also the ⌘ button in the top bar): a search box (`role=combobox`) over a listbox of commands. Insert any block or row layout (after the selection, like a palette click), start from a template (with `templates`), preview, preview in dark mode, run checks, copy HTML, undo / redo, open the history, show shortcuts. Type to filter (any language, kana / width folded), `Up` / `Down` choose, `Enter` runs, `Esc` closes and returns focus. In editors narrower than `layout.breakpoints.sheet` it is a bottom sheet |
 | `Tab` | Moves into the canvas (one tab stop), then through the toolbar and panel |
 | `Tab` → `Enter` (on a selected block / row) | Reaches the `+` at the end of its floating toolbar (or the "Add block or row" button after the email) and opens the inserter. In the inserter: type to search, `Up`/`Down`/`Left`/`Right` choose (grid), `Enter` adds, `Tab` cycles search / tabs, `Esc` closes and returns focus to the `+`. The new block is selected, focused, scrolled into view and announced |
 | `/` (at the start of a line in a text block) | Opens the inserter as a list at the caret; what you type after `/` filters it. `Up`/`Down` choose, `Enter` inserts (replaces an empty block, else inserts after it), `Esc` / deleting the `/` / moving the caret away closes and keeps the text. One undo step ("Insert … with /"). The text stays a multiline `textbox` (no role switch, so screen readers do not re-announce it); while the list is open it carries `aria-autocomplete=list`, `aria-expanded`, `aria-controls` = the listbox and `aria-activedescendant`, as in Gutenberg / Lexical. On phones the list stays above the soft keyboard (`visualViewport`) |

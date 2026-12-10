@@ -377,7 +377,7 @@ export const en = {
   cpGroupInsert: 'Insert',
   cpGroupActions: 'Actions',
   cpInsert: 'Insert {name}',
-  cpInsertRow: 'Insert a row with {n} columns',
+  cpInsertRow: 'Insert a {n}-column row',
   cpGallery: 'Start from a template',
   cpPreview: 'Open the preview',
   cpPreviewDark: 'Preview in dark mode',
@@ -386,8 +386,6 @@ export const en = {
   cpCopyHtml: 'Copy the exported HTML',
   cpCopied: 'Exported HTML copied.',
   cpCopyFailed: 'The HTML could not be copied.',
-  cpDarkMode: 'Switch editor to dark mode',
-  cpLightMode: 'Switch editor to light mode',
   // --- end shortcuts registry / command palette ---
   // --- template gallery (4-4) ---
   glTitle: 'Templates',
