@@ -12,6 +12,7 @@ mailcraft は、ドラッグ&ドロップでHTMLメールを組み立てるブ�
 | `npm run typecheck` | 型チェック (`tsc --noEmit`) |
 | `npm run build` | 型チェック + デモのビルド (`dist-demo`) |
 | `npm run build:lib` | ライブラリのビルド + 型定義出力 |
+| `npm run lint` / `npm run knip` | ESLint(新しい違反のみ)/ 未使用コード検出。初回は `npm run lint:install`。詳細は WORKFLOW.md §9 |
 
 - `tests/e2e/*.mjs` は実ブラウザ検証用スクリプトで、`playwright-core` が必要。`npm test` には含まれない。
 - CI(`.github/workflows/ci.yml`)は `npm ci` → typecheck → test → build → build:lib を実行する。

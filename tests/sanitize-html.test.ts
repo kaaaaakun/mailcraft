@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlock, createDesign, createRow } from '../src/core/defaults';
 import { createSampleDesign } from '../src/templates/sample';
 import { renderBlockContent, renderHtml } from '../src/core/render';
+import { breakLongRuns } from '../src/core/render/wrap';
 import { sanitizeRichText } from '../src/core/sanitize';
 import { sanitizeHtml } from '../src/core/sanitize-html';
 import { HOSTILE } from './helpers/hostile';
@@ -176,7 +177,8 @@ describe('canvas / export parity', () => {
         const r = createRow([1]);
         r.columns[0].blocks.push(b);
         d.rows.push(r);
-        expect(renderHtml(d), `${type}: ${p.slice(0, 80)}`).toContain(canvas);
+        // the export only adds the documented break-all spans around long runs (render/wrap.ts, issue #70)
+        expect(renderHtml(d), `${type}: ${p.slice(0, 80)}`).toContain(breakLongRuns(canvas));
         // what the browser makes of the canvas markup is itself stable under another sanitize pass
         const el = document.createElement('div');
         el.innerHTML = canvas;

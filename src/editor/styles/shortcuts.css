@@ -15,3 +15,10 @@
 .mc-sc-dialog kbd{display:inline-block;min-width:22px;padding:1px 6px;border:1px solid var(--mc-border);border-bottom-width:2px;border-radius:5px;background:var(--mc-input);color:var(--mc-text);font:600 11.5px/1.6 var(--mc-font);text-align:center}
 .mc-sc-plus,.mc-sc-or{color:var(--mc-muted);font-size:11px}
 .mc-sc-note{margin:8px 16px 14px;padding-top:10px;border-top:1px solid var(--mc-border);font-size:12px;color:var(--mc-muted)}
+/* search (registry-driven help): one row per shortcut, still laid out by the dl grid */
+.mc-sc-searchbar{padding:10px 16px 0}
+.mc-sc-search{width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--mc-border);border-radius:var(--mc-radius);background:var(--mc-input);color:var(--mc-text);font:13px/1.4 var(--mc-font)}
+.mc-sc-search:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
+.mc-sc-row{display:contents}
+.mc-sc-row[hidden],.mc-sc-group[hidden]{display:none}
+.mc-sc-empty{grid-column:1/-1;margin:12px 0;color:var(--mc-muted);font-size:13px}

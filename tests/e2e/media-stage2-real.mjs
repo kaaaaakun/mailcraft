@@ -49,6 +49,7 @@ const page = (isolation) => `<!doctype html><html lang="en"><head><meta charset=
   if (mode) opts.onSelectImage = (ctx) => new Promise((resolve) => {
     window.__pick.push({ blockId: ctx.blockId, src: ctx.src, assetId: ctx.assetId ?? null, columnWidth: ctx.columnWidth });
     const el = document.getElementById('picker'); el.classList.add('on');
+    document.getElementById('pick-hero').focus(); // like most pickers: focus moves into the overlay
     const done = (v) => { el.classList.remove('on'); resolve(v); };
     document.getElementById('pick-hero').onclick = () => done({ src: ${JSON.stringify(api.origin)} + '/public/hero.png', alt: 'Hero banner', width: 300, assetId: 'cms:hero-banner' });
     document.getElementById('pick-cancel').onclick = () => done(null);
@@ -168,6 +169,40 @@ for (const iso of ['none', 'iframe']) {
     await p.waitForTimeout(200);
     check('one undo step', (await imageBlock(p)).src === '');
     check('no page errors', errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  // ------------------------------------------------------------ focus after the host picker closes (PR #82 review)
+  // The page's picker hides itself with display:none, so its focused button stays document.activeElement.
+  section = `picker-focus/${iso}`;
+  for (const how of ['keyboard-cancel', 'keyboard-pick', 'mouse-cancel', 'mouse-pick']) {
+    const { p, ctx, errors, ed } = await open(iso, true);
+    const trigger = ed.locator('.mc-panel [data-media-open]');
+    if (how.startsWith('keyboard')) { await trigger.focus(); await p.keyboard.press('Enter'); } else await trigger.click();
+    await p.locator('#picker.on').waitFor();
+    if (how === 'keyboard-cancel') { await p.keyboard.press('Tab'); await p.keyboard.press('Enter'); }
+    else if (how === 'keyboard-pick') await p.keyboard.press('Enter');
+    else await p.click(how === 'mouse-cancel' ? '#pick-cancel' : '#pick-hero');
+    await p.waitForTimeout(300);
+    const host = await p.evaluate(() => document.activeElement?.tagName);
+    const frame = iso === 'iframe' ? p.frames().find((f) => f !== p.mainFrame()) : p.mainFrame();
+    const inEditor = await frame.evaluate(() => { const a = document.activeElement; return a ? (a.matches('[data-media-open]') ? 'trigger' : a.closest('.mc-canvas .mc-block') ? 'block' : a.tagName) : null; });
+    const picked = (await imageBlock(p)).src !== '';
+    check(`${how}: focus is back in the editor on the trigger`, (iso === 'iframe' ? host === 'IFRAME' : true) && inEditor === 'trigger', { host, inEditor });
+    check(`${how}: ${how.endsWith('pick') ? 'the image was applied' : 'nothing changed'}`, picked === how.endsWith('pick'));
+    check(`${how}: no page errors`, errors.length === 0, errors);
+    await ctx.close();
+  }
+  // a host that moves focus to its own visible field keeps it
+  {
+    const { p, ctx, ed } = await open(iso, true);
+    await p.evaluate(() => { const i = document.createElement('input'); i.id = 'host-field'; document.body.append(i);});
+    await ed.locator('.mc-panel [data-media-open]').click();
+    await p.locator('#picker.on').waitFor();
+    await p.evaluate(() => { const f = document.getElementById('host-field'); document.getElementById('pick-hero').addEventListener('click', () => f.focus(), { capture: true }); });
+    await p.click('#pick-hero');
+    await p.waitForTimeout(300);
+    check('a visible host field that took the focus keeps it', await p.evaluate(() => document.activeElement?.id) === 'host-field');
     await ctx.close();
   }
 }

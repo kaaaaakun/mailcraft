@@ -54,7 +54,8 @@ async function apiError(res: Response): Promise<MediaErrorCode> {
     const body = await res.json() as { error?: { code?: unknown } } | null;
     if (typeof body?.error?.code === 'string') code = body.error.code;
   } catch { /* not JSON */ }
-  return (code !== undefined && Object.prototype.hasOwnProperty.call(KNOWN, code) ? KNOWN[code] : undefined) ?? BY_STATUS[res.status] ?? 'failed';
+  if (code !== undefined && Object.prototype.hasOwnProperty.call(KNOWN, code)) return KNOWN[code];
+  return Object.prototype.hasOwnProperty.call(BY_STATUS, res.status) ? BY_STATUS[res.status] : 'failed';
 }
 
 /** Error code of a failed storage upload (S3 / R2 / MinIO answer in XML). */
@@ -78,8 +79,9 @@ const strMap = (v: unknown): Record<string, string> | null => {
 };
 
 export function createHttpMediaAdapter(opts: HttpMediaOptions): MediaAdapter {
-  if (!opts || typeof opts.baseUrl !== 'string' || !opts.baseUrl) throw new TypeError('createHttpMediaAdapter: baseUrl required');
-  const base = opts.baseUrl.replace(/\/+$/, '');
+  const baseUrl: unknown = (opts as Partial<HttpMediaOptions> | undefined)?.baseUrl; // plain-JS callers
+  if (typeof baseUrl !== 'string' || !baseUrl) throw new TypeError('createHttpMediaAdapter: baseUrl required');
+  const base = baseUrl.replace(/\/+$/, '');
   const doFetch: typeof fetch = (...a) => (opts.fetch ?? globalThis.fetch)(...a);
   const pageUrl = () => (typeof location !== 'undefined' ? location.href : undefined);
 
@@ -154,7 +156,7 @@ export function createHttpMediaAdapter(opts: HttpMediaOptions): MediaAdapter {
       return doFetch(p.upload.url, { method: p.upload.method, headers, body: body(), credentials: 'omit', signal }).then(async (res) => {
         if (!res.ok) throw new MediaError(storageError(res.status, await res.text().catch(() => '')));
         progress(file.size, file.size);
-      }, (e) => { throw new MediaError(isAbort(e, signal) ? 'aborted' : 'network'); });
+      }, (e: unknown) => { throw new MediaError(isAbort(e, signal) ? 'aborted' : 'network'); });
     }
     return new Promise<void>((resolve, reject) => {
       const xhr = makeXhr();

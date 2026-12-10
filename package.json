@@ -77,7 +77,11 @@
     "check:types": "attw --pack . --entrypoints . ./templates ./react",
     "check:react-ssr": "node scripts/react-ssr-smoke.mjs",
     "build:examples": "vite build --config examples/react/vite.config.ts",
-    "prepare": "npm run build:lib"
+    "prepare": "npm run build:lib",
+    "lint": "node tools/lint/node_modules/eslint/bin/eslint.js -c tools/lint/eslint.config.js --suppressions-location tools/lint/eslint-suppressions.json .",
+    "lint:install": "npm ci --prefix tools/lint --no-audit --no-fund",
+    "format:check": "prettier --check .",
+    "knip": "knip"
   },
   "peerDependencies": {
     "react": ">=18",
@@ -106,7 +110,9 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "jsdom": "^29.1.1",
+    "knip": "^6.55.0",
     "parse5": "^8.1.1",
+    "prettier": "^3.10.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",

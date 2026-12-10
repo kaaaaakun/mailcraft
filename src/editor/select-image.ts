@@ -74,7 +74,7 @@ export function applyImage(store: EditorCtx['store'], id: string, sel: ImageSele
   const width = sel.width ? fitWidthPercent(sel.width, columnWidthOf(store.design, id)) : undefined;
   store.change((d: Design) => {
     const loc = findBlock(d, id);
-    if (!loc || loc.block.type !== 'image') return;
+    if (loc?.block.type !== 'image') return;
     loc.block.src = sel.src;
     loc.block.alt = (sel.alt ?? '').trim();
     if (sel.assetId) loc.block.assetId = sel.assetId;
@@ -82,6 +82,23 @@ export function applyImage(store: EditorCtx['store'], id: string, sel: ImageSele
     if (width !== undefined) loc.block.widthPercent = width;
   }, { label: { key: 'histChooseImage' } });
   return true;
+}
+
+/**
+ * True when `active` holds no usable focus: nothing / body, an element that was removed, or one that is not rendered
+ * (pickers usually hide their overlay with `display: none`, and the hidden button stays `document.activeElement`).
+ */
+export function focusLost(active: Element | null): boolean {
+  if (!active || active === active.ownerDocument.body || !active.isConnected) return true;
+  const el = active as Element & { checkVisibility?: (o?: { visibilityProperty?: boolean }) => boolean };
+  if (typeof el.checkVisibility === 'function') return !el.checkVisibility({ visibilityProperty: true });
+  const win = active.ownerDocument.defaultView;
+  for (let n: Element | null = active; n; n = n.parentElement) {
+    if (n instanceof HTMLElement && n.hidden) return true;
+    const cs = win?.getComputedStyle(n);
+    if (cs && (cs.display === 'none' || (n === active && cs.visibility === 'hidden'))) return true;
+  }
+  return false;
 }
 
 export interface ImagePickerDeps {
@@ -98,14 +115,16 @@ export function createImagePicker(ctx: EditorCtx, deps: ImagePickerDeps, hook: (
 
   /**
    * After the host's picker closes (pick, cancel or failure), give the keyboard user their place back when the picker
-   * left focus nowhere (body): the trigger, or the same "choose" button after a re-render, else the image block.
-   * Focus deliberately moved elsewhere (a host field, or somewhere in the editor) is left alone. Checked at answer time.
+   * left focus nowhere (body, a removed element, or a hidden one, see `focusLost`): the trigger, or the same "choose"
+   * button after a re-render, else the image block. Focus deliberately moved to a visible element (a host field, or
+   * somewhere in the editor) is left alone. Checked at answer time.
    */
   function returnFocus(id: string, opener: Element | null) {
     const root = ctx.dom.root;
     if (!root.isConnected) return;
-    const active = document.activeElement;
-    if (active && active !== document.body) return;
+    if (!focusLost(document.activeElement)) return;
+    // in a frame (isolation 'iframe') that did not get the focus back, the host kept it on purpose: never steal it
+    if (window.parent !== window && !document.hasFocus()) return;
     const esc = (s: string) => s.replace(/["\\]/g, '\\$&');
     const back = (opener instanceof HTMLElement && opener.isConnected && root.contains(opener) ? opener : null)
       ?? root.querySelector<HTMLElement>(`[data-media-open="${esc(id)}"]:not([tabindex="-1"])`)
@@ -115,7 +134,7 @@ export function createImagePicker(ctx: EditorCtx, deps: ImagePickerDeps, hook: (
 
   async function viaHook(fn: SelectImageHook, id: string) {
     const loc = findBlock(store.design, id);
-    if (!loc || loc.block.type !== 'image') return;
+    if (loc?.block.type !== 'image') return;
     current?.abort();
     const ac = new AbortController();
     current = ac;
@@ -126,6 +145,7 @@ export function createImagePicker(ctx: EditorCtx, deps: ImagePickerDeps, hook: (
       sel = sanitizeSelection(await fn({ blockId: id, src: b.src, alt: b.alt, ...(b.assetId ? { assetId: b.assetId } : {}), columnWidth: Math.round(columnWidthOf(store.design, id)), signal: ac.signal }));
     } catch (e) {
       if (ac.signal.aborted) return;
+      // eslint-disable-next-line no-console -- the host's own bug: its developer needs the error, the user gets a generic notice
       console.error(e); // the host's bug or a rejected picker: say so in the console, keep the user's message generic
       deps.showNotice([ctx.t('mediaSelectFailed')]);
       returnFocus(id, opener);

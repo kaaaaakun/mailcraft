@@ -444,6 +444,8 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
 
   return {
     open,
+    /** Open on the email tab with the dark-mode simulation on / off (command palette). */
+    openDark: (on = true) => { open('html'); update({ dark: on }, '[data-action="close"]'); },
     close: () => closeDialog(),
     get tab() { return tab; },
     get isOpen() { return el !== null; },

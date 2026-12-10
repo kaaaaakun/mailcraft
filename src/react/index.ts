@@ -308,8 +308,8 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns,
         mergeTags: o.mergeTags, mergeTagSyntax: o.mergeTagSyntax,
         // Always the latest prop; the SDK default (data URL) when none is given.
-        imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
-        onSelectImage: o.onSelectImage ? ((c) => (opts.current.onSelectImage ?? o.onSelectImage!)(c)) as SelectImageHook : undefined,
+        imageUploader: o.imageUploader ? ((up) => (f: File) => (opts.current.imageUploader ?? up)(f))(o.imageUploader) : undefined,
+        onSelectImage: o.onSelectImage ? ((pick: SelectImageHook): SelectImageHook => (c) => (opts.current.onSelectImage ?? pick)(c))(o.onSelectImage) : undefined,
         media: o.media ? latestAdapter(() => opts.current.media, ['list', 'upload'], MEDIA_OPTIONAL, o.media) : undefined,
         sections: o.sections ? latestAdapter(() => opts.current.sections, ['list', 'save'], SECTIONS_OPTIONAL, o.sections) : undefined,
       };
