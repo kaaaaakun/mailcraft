@@ -94,6 +94,62 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 
 const cleanName = (s: string) => s.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').trim();
 
 /**
+ * A stored asset's URL: `safeImgSrc`, and no merge tags (`{{…}}`). Image URLs in a design may contain merge tags (filled
+ * in per recipient by the sending system), but a library asset is a permanent file: a tag there would be resolved by
+ * the ESP into a different, recipient-dependent URL (issue #69).
+ */
+function assetUrl(raw: string): string {
+  return raw.includes('{{') || raw.includes('}}') ? '' : safeImgSrc(raw);
+}
+
+/**
+ * Runs async tasks at most `concurrency` at a time; the rest wait in order (`maxQueue`: beyond it, `rate_limited`).
+ * A task whose signal aborts while waiting leaves the queue with `aborted`.
+ */
+export function createLimiter(concurrency: number, maxQueue = Infinity) {
+  let active = 0;
+  const queue: { start: () => void; signal?: AbortSignal; fail: (e: Error) => void }[] = [];
+  const next = () => {
+    while (active < concurrency && queue.length) {
+      const job = queue.shift()!;
+      if (job.signal?.aborted) { job.fail(new MediaError('aborted')); continue; }
+      job.start();
+    }
+  };
+  return {
+    run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+      if (signal?.aborted) return Promise.reject(new MediaError('aborted'));
+      const go = (): Promise<T> => {
+        active++;
+        return task().finally(() => { active--; next(); });
+      };
+      if (active < concurrency) return go();
+      if (queue.length >= maxQueue) return Promise.reject(new MediaError('rate_limited'));
+      return new Promise<T>((resolve, reject) => {
+        const job = {
+          signal,
+          fail: reject,
+          start: () => { signal?.removeEventListener('abort', onAbort); go().then(resolve, reject); },
+        };
+        const onAbort = () => {
+          const i = queue.indexOf(job);
+          if (i >= 0) { queue.splice(i, 1); reject(new MediaError('aborted')); }
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+        queue.push(job);
+      });
+    },
+    get active() { return active; },
+    get queued() { return queue.length; },
+  };
+}
+
+/** Uploads the editor runs at once (the rest wait; panel, canvas drops and the library share the limit). */
+export const MEDIA_UPLOAD_CONCURRENCY = 4;
+/** Host side of iframe mode: uploads the frame may have in flight / waiting; beyond, `rate_limited`. */
+export const MEDIA_HOST_UPLOADS = { concurrency: MEDIA_UPLOAD_CONCURRENCY, queue: 16 } as const;
+
+/**
  * Validate one asset from an adapter. Returns null when it has no usable id / safe URL. Only `https:` (and `http:`, as
  * `safeImgSrc` allows it) and PNG/JPEG/GIF/WebP data URLs survive; the thumbnail falls back to the URL.
  */
@@ -101,10 +157,9 @@ export function sanitizeAsset(a: unknown): MediaAsset | null {
   if (typeof a !== 'object' || a === null) return null;
   const o = a as Record<string, unknown>;
   const id = str(o.id, MEDIA_LIMITS.id);
-  const rawUrl = str(o.url, MEDIA_LIMITS.url);
-  const url = safeImgSrc(rawUrl);
+  const url = assetUrl(str(o.url, MEDIA_LIMITS.url));
   if (!id || !url) return null;
-  const thumb = safeImgSrc(str(o.thumbUrl, MEDIA_LIMITS.url)) || url;
+  const thumb = assetUrl(str(o.thumbUrl, MEDIA_LIMITS.url)) || url;
   const out: MediaAsset = { id, url, thumbUrl: thumb, name: cleanName(str(o.name, MEDIA_LIMITS.name)) || id };
   const w = num(o.width), hh = num(o.height), size = num(o.size);
   if (w) out.width = w;

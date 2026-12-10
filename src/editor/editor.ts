@@ -174,7 +174,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
-  const media = createMediaLibrary(ctx, { upload, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
   const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
