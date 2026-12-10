@@ -91,6 +91,8 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
   let pointerSelecting = false;
   let roving = 0;
   let raf = 0;
+  /** The last placement stepped around the block toolbar (`position`). */
+  let dodged: 'above' | 'below' | null = null;
   let editingLink: HTMLAnchorElement | null = null;
 
   const inFloating = (n: Node | null) => !!n && floating.some((f) => f.contains(n));
@@ -160,8 +162,13 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
    * Above the target if it fits inside the visible canvas area, else below, else on the side with more room. Horizontally
    * centred on the target and clamped to the visible area. Coordinates are in the scroll content of `.mc-canvas-wrap`, so the
    * toolbar moves with the text when the canvas scrolls; we re-run on scroll / resize for the flip and the clamp.
+   *
+   * `scrolling`: a re-place for a scroll only. Then the toolbar does not newly step around the block toolbar: that one
+   * follows scrolling too (chrome.ts, re-placed first since #85), and stepping around it mid-scroll made this toolbar jump
+   * away from the text and back (text-toolbar-real T6). A step already in effect on the same side is kept while it
+   * still fits (a flip to the other side does not take one).
    */
-  function position() {
+  function position(scrolling = false) {
     if (!mode) return;
     const pop = mode === 'bar' ? bar : mode === 'link' ? linkPop : colorPop;
     const target = targetRect();
@@ -181,9 +188,11 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     const cx = target.left + target.width / 2 - w / 2;
     const clash = (top: number) => !!chrome && chrome.width > 0 && cx < chrome.right && cx + w > chrome.left && top < chrome.bottom && top + ht > chrome.top;
     let above = target.top - gap - ht;
-    if (clash(above) && chrome!.top - gap - ht >= vis.top + 2) above = chrome!.top - gap - ht;
+    let dodgedAbove = false;
+    if ((!scrolling || dodged === 'above') && clash(above) && chrome!.top - gap - ht >= vis.top + 2) { above = chrome!.top - gap - ht; dodgedAbove = true; }
     let below = target.bottom + gap;
-    if (clash(below) && chrome!.bottom + gap + ht <= vis.bottom - 2) below = chrome!.bottom + gap;
+    let dodgedBelow = false;
+    if ((!scrolling || dodged === 'below') && clash(below) && chrome!.bottom + gap + ht <= vis.bottom - 2) { below = chrome!.bottom + gap; dodgedBelow = true; }
     let top: number;
     let placement: 'above' | 'below';
     if (above >= vis.top + 2) { top = above; placement = 'above'; }
@@ -195,6 +204,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     pop.style.top = `${Math.round(top - wrap.top + canvasWrap.scrollTop)}px`;
     pop.style.left = `${Math.round(left - wrap.left + canvasWrap.scrollLeft)}px`;
     pop.dataset.placement = placement;
+    dodged = placement === 'above' && top === above && dodgedAbove ? 'above' : placement === 'below' && top === below && dodgedBelow ? 'below' : null;
     // The text scrolled out of view: hide (but keep the state, it comes back when scrolled in again).
     pop.classList.toggle('mc-tt-off', target.bottom < vis.top || target.top > vis.bottom);
   }
@@ -569,7 +579,9 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     if (mode && mode !== 'bar') close(); // a click elsewhere dismisses the link / color popover (without applying)
   };
   const onPointerUp = () => { if (pointerSelecting) { pointerSelecting = false; schedule(); } };
-  const onScroll = () => { if (mode) { if (!raf) raf = requestAnimationFrame(() => { raf = 0; position(); }); } };
+  /** Scroll: follow the text (see `position(true)`); resize: place again from scratch. A pending full update wins. */
+  const onScroll = () => { if (mode) { if (!raf) raf = requestAnimationFrame(() => { raf = 0; position(true); }); } };
+  const onResize = () => { if (mode) { if (!raf) raf = requestAnimationFrame(() => { raf = 0; position(); }); } };
 
   canvas.addEventListener('keydown', onEditableKeydown);
   canvas.addEventListener('compositionstart', onCompStart);
@@ -578,7 +590,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
   document.addEventListener('mousedown', onPointerDown, true);
   document.addEventListener('mouseup', onPointerUp, true);
   document.addEventListener('scroll', onScroll, true);
-  window.addEventListener('resize', onScroll);
+  window.addEventListener('resize', onResize);
 
   function destroy() {
     cancelAnimationFrame(raf);
@@ -586,7 +598,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     document.removeEventListener('mousedown', onPointerDown, true);
     document.removeEventListener('mouseup', onPointerUp, true);
     document.removeEventListener('scroll', onScroll, true);
-    window.removeEventListener('resize', onScroll);
+    window.removeEventListener('resize', onResize);
     floating.forEach((f) => f.remove());
   }
 
