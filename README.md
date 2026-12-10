@@ -648,6 +648,36 @@ createEditor(el, { sections });   // or createMemorySectionsAdapter({ initial, o
 ![Save as section](docs/images/sections/01-save-dialog.png)
 ![My sections in the inserter](docs/images/sections/02-inserter-my-sections.png)
 
+## Send test
+
+Pass `sendTest` and the toolbar gets **Send test**. The dialog collects recipients and a subject. The editor renders the email (HTML + plain text) and hands it to your `send()`; your server does the sending. Without `sendTest` there is no button.
+
+```ts
+createEditor(el, {
+  sendTest: {
+    send: (req) => api.sendTest(req), // { to, subject, html, text, sampleData, idempotencyKey }
+    defaultRecipients: () => [currentUser.email],
+    rememberRecipients: (to) => prefs.save('testRecipients', to), // optional, your own storage
+    allowedRecipients: ['example.com'], // optional: only these domains (subdomains included)
+    subject: () => campaign.subject, // optional
+    maxRecipients: 5, // default 5, at most 20
+  },
+});
+```
+
+- **Recipients:**
+  - Plain addresses only, separated by commas or new lines, deduplicated, with the domain lower-cased.
+  - Invalid addresses and addresses outside `allowedRecipients` are named in the error, and nothing is sent.
+  - The editor keeps the last list **in memory only** for the session, because addresses are personal data. Hosts that want to remember them use `defaultRecipients` / `rememberRecipients` with their own per-user storage.
+- **Sample data:** **Use sample data** is on by default. Merge tags are replaced by their sample values (`mergeTags`), so the test reads like a real email. Turn it off to see the raw tags.
+- **Checks:** the pre-send checklist runs first. Warnings are shown but don't stop the send. When there are errors, **Send** asks once for confirmation.
+- **No double sends:** after a send, the button waits 10 s. `idempotencyKey` is the same for a retry of the same attempt, so your server can drop duplicates.
+- **Errors:** throw `new SendTestError('rate_limited')` (`invalid_recipient`, `not_allowed`, `too_large`, `unauthorized`, `forbidden`, `rate_limited`, `network`, `failed`) for a translated message. Server messages are never shown.
+- **Other APIs:** `editor.openSendTest()` opens the dialog (also on the React ref and the embed SDK). The React `sendTest` prop always calls the latest functions.
+- **Iframe mode:** with `isolation: 'iframe'`, `send` stays in the host page, and recipients and sizes are checked again there ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.7).
+
+![Send test dialog](docs/images/send-test/01-dialog.png)
+
 ## Patterns
 
 Patterns are ready-made groups of rows (a hero, three features, a footer with social links and unsubscribe…) that users insert from the inserter's **Patterns** tab or the slash menu (`/hero`). Pass them per editor with the `patterns` option; there is no global registry. `mailcraft/templates` ships 8 starter patterns in English and Japanese:

@@ -349,6 +349,24 @@ sequenceDiagram
 | 上限 | 200 件、1 セクション 20 行・JSON 2 MB、名前 120 文字、カテゴリ 60 文字、`query` 200 文字、`id` 200 文字、`opId` は `[A-Za-z0-9_-]{1,64}` |
 | 戻り値・保存内容 | ホスト側 **とフレーム側の両方** で検証・無害化(フレームが乗っ取られても、ホストのアダプタには検証済みの行しか届かない)。エラーは **コードだけ** |
 
+### 3.7 テスト送信(`sendTest`)
+
+`sendTest`(README「Send test」)を渡すと、ツールバーに「テスト送信」が出ます。`send` / `defaultRecipients` / `rememberRecipients` / `subject` はいつもホストのページで動きます。`isolation: 'iframe'` のときは、エディタのフレームが postMessage で呼びます。
+
+```
+frame (エディタ)                       host page (SendTestOptions)
+defaultRecipients() / subject() ── sendTest:defaults ──▶ { to, subject }(無害化・上限付き)
+send(req)                       ── sendTest:send ──▶ checkSendTestRequest ─▶ send ─▶ rememberRecipients
+        ◀── { ok } | { error: code }(エラーはコードだけ)
+```
+
+| 項目 | 約束 |
+| --- | --- |
+| 許可リスト | Frame → Host: `sendTest:defaults` `sendTest:send`。`sendTest` が無ければエラー応答 |
+| 能力 | `init` で `{ allowedRecipients, maxRecipients }` だけを通知(ヒント表示と早めのチェック用) |
+| ホストでの再チェック | 宛先の形式・許可ドメイン・件数(既定 5、最大 20)・件名 250 文字・HTML 5 MB。フレームが乗っ取られても、許可された宛先にしか送れない |
+| 重複 | `idempotencyKey` は同じ試行の再送で同じ値。サーバー側で重複を捨てられる |
+
 ## 4. postMessage プロトコル(iframe モード)
 
 ### 4.1 シーケンス

@@ -25,7 +25,7 @@ export interface SendTestRequest {
 
 export interface SendTestOptions {
   /** Send the test email. Throw `new SendTestError(code)` for a translated message (server messages are never shown). */
-  send(req: SendTestRequest): void | Promise<unknown>;
+  send(req: SendTestRequest): unknown; // (may return a promise: the dialog waits for it)
   /** Recipients to start with (e.g. the signed-in user's address). */
   defaultRecipients?: string[] | (() => string[] | Promise<string[]>);
   /** Called after a successful send with the recipients used, if the host wants to remember them (its own storage). */
@@ -56,7 +56,7 @@ export const SEND_TEST_LIMITS = { recipients: 20, defaultRecipients: 5, address:
 export const SEND_TEST_COOLDOWN_MS = 10_000;
 
 /** A practical address check (not full RFC 5322): one `@`, no spaces / control / quote / angle characters, a dotted domain. */
-const ADDR_RE = /^[^\s@"<>(),;:\\[\]\u0000-\u001f\u007f]{1,64}@([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const ADDR_RE = /^[^\s@"<>(),;:\\[\]\p{Cc}]{1,64}@([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/u;
 
 /** One address, normalized (trimmed, domain lower-cased), or null. */
 export function normalizeAddress(v: unknown): string | null {
@@ -109,7 +109,7 @@ export function disallowedRecipients(to: string[], allowed: string[]): string[] 
 }
 
 export const cleanSubject = (v: unknown): string =>
-  (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, SEND_TEST_LIMITS.subject) : '');
+  (typeof v === 'string' ? v.replace(/[\p{Cc}‪-‮⁦-⁩]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, SEND_TEST_LIMITS.subject) : '');
 
 export const newIdempotencyKey = (): string => {
   const c = (globalThis as { crypto?: Crypto }).crypto;

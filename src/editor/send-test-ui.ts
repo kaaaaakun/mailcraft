@@ -46,6 +46,8 @@ export function createSendTestUi(ctx: EditorCtx, deps: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
 
+  /** (a function: TypeScript would otherwise narrow `dlg` across the awaits in `open`) */
+  const isOpen = () => dlg !== null;
   const available = () => typeof opts()?.send === 'function';
   const isSheet = () => { const bp = deps.sheetBreakpoint(); const w = root.clientWidth || window.innerWidth || 0; return bp > 0 && w > 0 && (w <= bp || window.innerWidth <= bp); };
   const onResize = () => dlg?.classList.toggle('mc-sec-sheet', isSheet());
@@ -74,7 +76,7 @@ export function createSendTestUi(ctx: EditorCtx, deps: {
     const act = document.activeElement as HTMLElement | null;
     opener = act && act !== document.body ? act : null;
     const [startTo, startSubject] = await Promise.all([initialRecipients(o), initialSubject(o)]);
-    if (dlg) return; // opened twice while the defaults loaded
+    if (isOpen()) return; // opened twice while the defaults loaded
     const uid = `mc-st-${++seq}`;
     const max = maxRecipientsOf(o);
     const allowed = cleanDomains(o.allowedRecipients);
@@ -95,7 +97,8 @@ export function createSendTestUi(ctx: EditorCtx, deps: {
     const confirmBox = counts?.error ? h('input', { type: 'checkbox', 'data-st': 'confirm' }) : null;
     const err = h('p', { class: 'mc-sec-err', id: `${uid}-err`, role: 'alert' });
     const status = h('p', { class: 'mc-st-status', role: 'status' });
-    const sendBtn = h('button', { type: 'submit', class: 'mc-sec-btn mc-sec-primary', 'data-st': 'send' }, icon('send', 16), h('span', {}, t('stSend')));
+    const sendLabel = h('span', {}, t('stSend'));
+    const sendBtn = h('button', { type: 'submit', class: 'mc-sec-btn mc-sec-primary', 'data-st': 'send' }, icon('send', 16), sendLabel);
 
     const checksEl = counts && (counts.error || counts.warning)
       ? h('div', { class: 'mc-st-checks', 'data-level': counts.error ? 'error' : 'warning' },
@@ -109,8 +112,8 @@ export function createSendTestUi(ctx: EditorCtx, deps: {
       if (left > 0 && !sending) {
         clearTimeout(timer);
         timer = setTimeout(syncSend, Math.min(left, 1000));
-        sendBtn.lastElementChild!.textContent = t('stWait', { s: Math.ceil(left / 1000) });
-      } else sendBtn.lastElementChild!.textContent = t(sending ? 'stSending' : 'stSend');
+        sendLabel.textContent = t('stWait', { s: Math.ceil(left / 1000) });
+      } else sendLabel.textContent = t(sending ? 'stSending' : 'stSend');
     };
 
     const form = h('form', {
@@ -151,13 +154,13 @@ export function createSendTestUi(ctx: EditorCtx, deps: {
       const fail = (msg: string, el: HTMLElement) => { err.textContent = msg; el.setAttribute('aria-invalid', 'true'); el.focus(); };
       to.removeAttribute('aria-invalid');
       subject.removeAttribute('aria-invalid');
-      if (bad) return fail(t('stErrInvalidList', { list: bad.slice(0, 3).join(', ') }), to);
-      if (!parsed.valid.length) return fail(t('stErrNoRecipient'), to);
-      if (parsed.valid.length > max) return fail(t('stErrTooMany', { max }), to);
+      if (bad) { fail(t('stErrInvalidList', { list: bad.slice(0, 3).join(', ') }), to); return; }
+      if (!parsed.valid.length) { fail(t('stErrNoRecipient'), to); return; }
+      if (parsed.valid.length > max) { fail(t('stErrTooMany', { max }), to); return; }
       const outside = disallowedRecipients(parsed.valid, allowed);
-      if (outside.length) return fail(t('stErrDomain', { list: outside.slice(0, 3).join(', '), domains: allowed.join(', ') }), to);
+      if (outside.length) { fail(t('stErrDomain', { list: outside.slice(0, 3).join(', '), domains: allowed.join(', ') }), to); return; }
       const subj = cleanSubject(subject.value);
-      if (!subj) return fail(t('stErrSubject'), subject);
+      if (!subj) { fail(t('stErrSubject'), subject); return; }
       if (confirmBox && !confirmBox.checked) { err.textContent = t('stErrConfirm'); confirmBox.focus(); return; }
 
       const sampleData = !!samples && !!samplesBox?.checked;
@@ -218,6 +221,5 @@ export function createSendTestUi(ctx: EditorCtx, deps: {
     if (restoreFocus) back.focus({ preventScroll: true });
   }
 
-  return { available, open, close, isOpen: () => dlg !== null, destroy: () => { close(false); } };
+  return { available, open, close, isOpen, destroy: () => { close(false); } };
 }
-export type SendTestUi = ReturnType<typeof createSendTestUi>;
