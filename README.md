@@ -601,6 +601,9 @@ createEditor(el, { sections });   // or createMemorySectionsAdapter({ initial, o
 
 - Throw `new SectionError(code)` (`too_large`, `invalid`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) for a translated message; server messages are never shown.
 - Everything crossing the adapter is untrusted: rows are validated like a loaded design and their text / HTML blocks sanitized, names and categories are plain text (control / bidi characters removed, rendered with `textContent`), and sizes are capped (`SECTION_LIMITS`: 200 sections, 20 rows / 2 MB per section, name 120 and category 60 characters).
+- `rename` keeps the section's id (an answer with another id is ignored). Thumbnails are rebuilt when the section's rows or the email's body settings change (at most 64 kept).
+- Custom blocks (`vendor/name`) inside a saved section are currently dropped when the section is validated, like in a loaded design; with the custom block API (#62) they will be kept as data.
+- React: pass the adapter with the `sections` prop of `<MailcraftEditor>` / `useMailcraft` (PR #78).
 - The demo keeps sections in `localStorage` (`demo/sections-local.ts`, `?sections=0` turns it off). With the embed SDK the adapter lives in the host page; with `isolation: 'iframe'` the frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.6).
 
 ![Save as section](docs/images/sections/01-save-dialog.png)

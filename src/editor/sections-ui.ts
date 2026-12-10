@@ -37,6 +37,14 @@ const ERR_KEY: Record<SectionErrorCode, 'secErrTooLarge' | 'secErrInvalid' | 'se
   too_large: 'secErrTooLarge', invalid: 'secErrInvalid', unauthorized: 'secErrAuth', forbidden: 'secErrAuth', not_found: 'secErrFailed',
   rate_limited: 'secErrNetwork', network: 'secErrNetwork', aborted: 'secErrFailed', failed: 'secErrFailed',
 };
+/** Thumbnail documents kept at most (least recently used dropped first). */
+const MAX_DOCS = 64;
+/** FNV-1a: a short key for the content + settings a thumbnail depends on (not security relevant). */
+function hash(s: string): string {
+  let x = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193); }
+  return (x >>> 0).toString(36) + s.length.toString(36);
+}
 const KEYWORDS = ['section', 'sections', 'my sections', 'saved', 'pattern', 'reusable', 'セクション', 'マイセクション', '保存', 'パターン', '部品', 'ぶひん'];
 
 export function createSections(ctx: EditorCtx, deps: {
@@ -88,14 +96,16 @@ export function createSections(ctx: EditorCtx, deps: {
   function docFor(id: string): string | null {
     const s = byId(id);
     if (!s) return null;
-    const key = `${id}\u0000${s.updatedAt ?? ''}`;
-    if (docs.has(key)) return docs.get(key)!;
+    // the thumbnail depends on the rows and on the email's body settings (width, colors, dark, font): key on both
+    const key = `${id}\u0000${hash(JSON.stringify(s.rows))}\u0000${hash(JSON.stringify(store.design.body))}`;
+    if (docs.has(key)) { const v = docs.get(key)!; docs.delete(key); docs.set(key, v); return v; }
     let doc: string | null = null;
     try {
       const html = renderHtml({ ...store.design, rows: s.rows });
       doc = html.length <= MAX_THUMB_DOC ? buildPreviewDoc(html) : null;
     } catch { doc = null; }
     docs.set(key, doc);
+    for (const k of docs.keys()) { if (docs.size <= MAX_DOCS) break; docs.delete(k); }
     return doc;
   }
   /** Scale the email (laid out at THUMB_W) to the box once it has a size. */
@@ -190,7 +200,9 @@ export function createSections(ctx: EditorCtx, deps: {
         if (!n) { name.setAttribute('aria-invalid', 'true'); name.focus(); return; }
         try {
           const r = await a.rename!(s.id, { name: n, category: cleanSectionText(cat.value, SECTION_LIMITS.category) || undefined });
-          const upd = (r && sanitizeSection(r)) || { ...s, name: n, category: cleanSectionText(cat.value, SECTION_LIMITS.category) || undefined };
+          // The section keeps its id: a different id in the adapter's answer is ignored (it could duplicate another item).
+          const got = r ? sanitizeSection(r) : null;
+          const upd = got && got.id === s.id ? got : { ...s, name: got?.name ?? n, category: got ? got.category : cleanSectionText(cat.value, SECTION_LIMITS.category) || undefined };
           if (!upd.category) delete upd.category;
           items = items.map((x) => (x.id === s.id ? upd : x));
           renameId = null;
@@ -211,6 +223,7 @@ export function createSections(ctx: EditorCtx, deps: {
     try {
       await a.delete!(s.id);
       items = items.filter((x) => x.id !== s.id);
+      for (const k of [...docs.keys()]) if (k.startsWith(`${s.id}\u0000`)) docs.delete(k);
       confirmId = null;
       palMsg = null;
       deps.announce(t('secDeleted', { name: s.name }));
@@ -347,7 +360,7 @@ export function createSections(ctx: EditorCtx, deps: {
     isSaveOpen: () => !!dlg,
     /** Current (sanitized) list. */
     list: () => items.slice(),
-    destroy() { listAbort?.abort(); pool.disconnect(); closeSave(false); },
+    destroy() { listAbort?.abort(); pool.disconnect(); closeSave(false); docs.clear(); },
   };
 }
 export type Sections = ReturnType<typeof createSections>;

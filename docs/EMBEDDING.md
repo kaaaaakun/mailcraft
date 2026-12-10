@@ -318,6 +318,7 @@ const editor = mailcraft.init({
 ```
 
 - 型・エラーコード・上限は README「Saved sections」。アダプタが無ければ「セクションとして保存」「マイセクション」は出ません。
+- React(`mailcraft/react`)では `sections` プロパティで渡します(PR #78)。
 - メディアと同じく **アダプタは常にホストのページで動きます**。iframe モードではフレームが `sections:*` で頼みます。
 
 ```mermaid
