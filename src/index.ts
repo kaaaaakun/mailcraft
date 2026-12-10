@@ -1,6 +1,7 @@
 export { createEditor } from './editor/editor.js';
 export type { EditorOptions, EditorInstance, EditorLiveOptions } from './editor/editor.js';
 export type { EditorTemplate, EditorTemplatesOption, LocalizedString } from './editor/gallery.js';
+export type { EditorPattern } from './editor/patterns.js';
 export type { EditorHistory } from './editor/history.js';
 export type { HistoryLabel } from './core/store.js';
 export { defaultTheme, darkTheme } from './editor/theme.js';

@@ -123,3 +123,119 @@ function checkContrast(r: Row, b: Block, mode: 'light' | 'dark') {
   const ratio = contrastRatio(fg, back);
   expect(ratio, `${mode} ${b.type} ${fg} on ${back}`).toBeGreaterThanOrEqual(large ? 3 : 4.5);
 }
+
+// ---------------------------------------------------------------- in the editor
+import { afterEach, beforeEach, vi } from 'vitest';
+import { createEditor, createSampleDesign, createMemorySectionsAdapter, type EditorInstance, type EditorPattern } from '../src';
+import { cleanPatterns } from '../src/editor/patterns';
+import { patternsToData } from '../src/embed/sdk';
+import { sanitizePatterns } from '../src/embed/backend';
+
+let el: HTMLElement;
+let ed: EditorInstance;
+const q = <T extends HTMLElement = HTMLElement>(sel: string) => el.querySelector<T>(sel)!;
+const qa = <T extends HTMLElement = HTMLElement>(sel: string) => Array.from(el.querySelectorAll<T>(sel));
+const tick = () => new Promise((r) => setTimeout(r, 0));
+beforeEach(() => { el = document.createElement('div'); document.body.append(el); });
+afterEach(() => { ed?.destroy(); el.remove(); document.body.innerHTML = ''; vi.restoreAllMocks(); });
+const openPatterns = () => { q('.mc-row > .mc-ins-after .mc-ins-rbtn').click(); q('[data-ins-tab="patterns"]').click(); };
+
+describe('patterns in the editor', () => {
+  it('Patterns tab lists the patterns with sandboxed thumbnails; inserting is one labeled undo step with fresh ids', () => {
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: starterPatterns });
+    openPatterns();
+    const opts = qa('.mc-ins-opt').map((o) => o.dataset.insItem);
+    expect(opts).toEqual(starterPatterns.map((p) => `pattern:${p.id}`));
+    expect(q('.mc-ins-opt[data-ins-item="pattern:hero"] iframe').getAttribute('sandbox')).toBe('');
+    expect(q('.mc-ins-opt[data-ins-item="pattern:hero"]').textContent).toContain('Hero');
+    const before = ed.getDesign().rows.length;
+    q('.mc-ins-opt[data-ins-item="pattern:product-grid"]').click();
+    const rows = ed.getDesign().rows;
+    expect(rows.length).toBe(before + getStarterPattern('product-grid')!.create().length);
+    expect(new Set(ids(rows)).size).toBe(ids(rows).length);
+    expect(ed.getHistory().entries.at(-1)!.label).toBe('Insert pattern: Product grid');
+    ed.undo();
+    expect(ed.getDesign().rows.length).toBe(before);
+  });
+
+  it('with saved sections too: both groups with headings (Patterns, My sections)', async () => {
+    const mem = createMemorySectionsAdapter({ initial: [{ id: 's1', name: 'My footer', rows: structuredClone(createSampleDesign('en').rows.slice(0, 1)) }] });
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: starterPatterns, sections: mem });
+    await tick();
+    openPatterns();
+    expect(qa('.mc-ins-group').map((g) => g.textContent)).toEqual(['Patterns', 'My sections']);
+    expect(qa('.mc-ins-opt').map((o) => o.dataset.insItem).at(-1)).toBe('section:s1');
+  });
+
+  it('Japanese UI: Japanese names and copy; search finds patterns by any language and category', () => {
+    ed = createEditor(el, { locale: 'ja', design: createSampleDesign('ja'), patterns: starterPatterns });
+    openPatterns();
+    expect(q('.mc-ins-opt[data-ins-item="pattern:footer-social"]').textContent).toContain('フッター');
+    const input = q<HTMLInputElement>('.mc-ins-search input, .mc-ins-pop input');
+    input.value = 'footer';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(qa('.mc-ins-opt').map((o) => o.dataset.insItem)).toContain('pattern:footer-social');
+    q('.mc-ins-opt[data-ins-item="pattern:footer-social"]').click();
+    expect(JSON.stringify(ed.getDesign())).toContain('配信停止');
+    expect(ed.getHistory().entries.at(-1)!.label).toBe('パターンを挿入: フッター(SNS リンクつき)');
+  });
+
+  it('host patterns: bad entries are skipped, rows are validated and sanitized, no patterns = tab says soon', () => {
+    const rows = structuredClone(createSampleDesign('en').rows.slice(0, 1));
+    const blk = rows[0].columns[0].blocks[0] as { type: string; html?: string };
+    blk.type = 'html';
+    blk.html = '<div onclick="x()">hi</div><script>alert(1)</script>';
+    const list = [
+      { id: 'ok', name: 'Mine', rows },
+      { id: 'ok', name: 'dup', rows },
+      { name: 'no id', rows },
+      { id: 'norows', name: 'x' },
+      { id: 'bad', name: 'Bad', rows: 'nope' },
+    ] as unknown as EditorPattern[];
+    expect(cleanPatterns(list).map((p) => p.id)).toEqual(['ok']);
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: list });
+    openPatterns();
+    expect(qa('.mc-ins-opt').map((o) => o.dataset.insItem)).toEqual(['pattern:ok']);
+    q('.mc-ins-opt[data-ins-item="pattern:ok"]').click();
+    expect(JSON.stringify(ed.getDesign())).not.toMatch(/onclick|<script/);
+    ed.destroy();
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en') });
+    openPatterns();
+    expect(q('.mc-ins-empty').textContent).toContain('coming soon');
+  });
+
+  it('slash: "/testimonial" lists the pattern with its category and Enter inserts it', async () => {
+    ed = createEditor(el, { locale: 'en', design: createSampleDesign('en'), patterns: starterPatterns });
+    const blk = qa('.mc-block').find((b) => b.querySelector('[data-editable]') && b.dataset.type !== 'heading')!;
+    blk.click();
+    await Promise.resolve();
+    const edt = q('.mc-block.selected [data-editable]');
+    edt.innerHTML = '';
+    edt.focus();
+    const r = document.createRange(); r.setStart(edt, 0); r.collapse(true);
+    getSelection()!.removeAllRanges(); getSelection()!.addRange(r);
+    for (const ch of '/testimonial') {
+      const s = getSelection()!; let rg = s.getRangeAt(0); let node = rg.startContainer; let off = rg.startOffset;
+      if (node.nodeType !== Node.TEXT_NODE) { const tn = document.createTextNode(''); node.insertBefore(tn, node.childNodes[off] ?? null); node = tn; off = 0; }
+      (node as Text).insertData(off, ch);
+      rg = document.createRange(); rg.setStart(node, off + 1); rg.collapse(true); s.removeAllRanges(); s.addRange(rg);
+      edt.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: ch }));
+    }
+    const opt = q('.mc-ins-opt.on');
+    expect(opt.dataset.insItem).toBe('pattern:testimonial');
+    expect(opt.textContent).toContain('Content');
+    edt.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(ed.getHistory().entries.at(-1)!.label).toBe('Insert pattern: Testimonial');
+    expect(JSON.stringify(ed.getDesign())).toContain('Jamie Rivera');
+  });
+
+  it('embed SDK: patterns become plain data for the chosen locale and are sanitized on the editor side', () => {
+    const data = patternsToData(starterPatterns, 'ja');
+    expect(data).toHaveLength(8);
+    expect(data.every((p) => Array.isArray(p.rows) && !('create' in p && p.create))).toBe(true);
+    expect(JSON.stringify(data)).toContain('ひとつの場所');
+    expect(() => structuredClone(data)).not.toThrow();
+    const clean = sanitizePatterns([...data, { id: 'x', name: { en: 'X', 'bad key!': 'y' }, rows: [] }, 'junk']);
+    expect(clean.map((p) => p.id)).toEqual(starterPatterns.map((p) => p.id));
+  });
+});

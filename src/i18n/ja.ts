@@ -425,6 +425,15 @@ export const ja: Messages = {
   histInsertSection: 'セクションを挿入: {name}',
   secClose: '閉じる',
   // --- end saved sections ---
+  // --- patterns ---
+  patHint: 'パターン',
+  patCatHeader: 'ヘッダー',
+  patCatContent: 'コンテンツ',
+  patCatPromotion: 'プロモーション',
+  patCatCommerce: 'コマース',
+  patCatLayout: 'レイアウト',
+  patCatFooter: 'フッター',
+  histInsertPattern: 'パターンを挿入: {name}',
   defaultText: '',
   defaultHeading: '見出しを入力',
   defaultButton: '詳しく見る',

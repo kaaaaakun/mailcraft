@@ -434,6 +434,15 @@ export const en = {
   histInsertSection: 'Insert section: {name}',
   secClose: 'Close',
   // --- end saved sections ---
+  // --- patterns ---
+  patHint: 'Pattern',
+  patCatHeader: 'Header',
+  patCatContent: 'Content',
+  patCatPromotion: 'Promotion',
+  patCatCommerce: 'Commerce',
+  patCatLayout: 'Layout',
+  patCatFooter: 'Footer',
+  histInsertPattern: 'Insert pattern: {name}',
   // defaults for new blocks
   /** Initial content of new text blocks. Empty by default: the block shows the `phText` placeholder instead (never exported). */
   defaultText: '',

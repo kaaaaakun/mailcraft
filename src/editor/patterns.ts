@@ -74,14 +74,16 @@ export function createPatterns(ctx: EditorCtx) {
     return rows;
   }
   function docOf(p: EditorPattern, rows: Row[]): string | null {
-    const key = `${p.id}\u0000${locale()}`;
-    if (docs.has(key)) return docs.get(key)!;
+    // depends on the rows (per language) and the email's body settings (width, colors, dark, font)
+    const key = `${p.id}\u0000${locale()}\u0000${JSON.stringify(store.design.body)}`;
+    if (docs.has(key)) { const v = docs.get(key)!; docs.delete(key); docs.set(key, v); return v; }
     let doc: string | null = null;
     try {
       const html = renderHtml({ ...store.design, rows });
       doc = html.length <= MAX_THUMB_DOC ? buildPreviewDoc(html) : null;
     } catch { doc = null; }
     docs.set(key, doc);
+    for (const k of docs.keys()) { if (docs.size <= 64) break; docs.delete(k); }
     return doc;
   }
   function thumb(p: EditorPattern, rows: Row[], live: boolean): HTMLElement {
