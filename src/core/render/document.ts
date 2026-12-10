@@ -40,13 +40,13 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
   const dark = createDarkSink(darkOn);
   const bodyCls = dark.add({ backgroundColor: d.body.dark?.backgroundColor });
   const contentCls = dark.add({ backgroundColor: d.body.dark?.contentBackgroundColor });
-  const rows = d.rows.map((r) => renderRow(r, d, trusted, dark)).join(nl);
+  const rows = d.rows.map((r) => renderRow(r, d, trusted, dark, opts.blocks)).join(nl);
   // Dark mode defaults for uncolored text / links (Custom HTML), issue #23: when the painted dark content background is
   // actually dark, the wrapper's inherited color switches to light (`!important` beats the inline light-mode
   // `color:#000000`). Registered after the rows so that their class numbers do not change. Links: rule in the main
   // <style> below, before the rows' own `.mc-dkN a` rules (same specificity, so a row's rule wins inside the row).
   // Only when something inherits them (Custom HTML, image alt text, links without a color; see render/inherits.ts).
-  const need = inherits(d.rows);
+  const need = inherits(d.rows, opts.blocks);
   const wrap = darkOn && isDarkBg(backdrops(d.body).contentDark) ? darkDefaults(d.body, backdrops(d.body).contentDark) : null;
   const wrapCls = dark.add({ color: need.text ? wrap?.text : '' });
 

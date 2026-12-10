@@ -1,4 +1,5 @@
-import { createEditor, type LayoutMode, type MergeTag, createSampleDesign, normalizeColor } from '../src';
+import { createEditor, defineBlocks, type LayoutMode, type MergeTag, createSampleDesign, normalizeColor } from '../src';
+import { productCard } from '../examples/plugins/acme-product-card';
 import { TEMPLATE_MERGE_TAGS } from '../src/templates/merge-tags';
 import { createIndexedDbMediaAdapter } from './media-idb';
 import { createLocalStorageSectionsAdapter } from './sections-local';
@@ -46,6 +47,9 @@ let showRight = params.get('right') !== '0';
 const pw = Number(params.get('width'));
 let boxWidth = pw >= 320 ? Math.round(pw) : 0;
 
+// Custom block example (docs/PLUGINS.md): "Product card" in the palette, "+" and "/". `?plugins=0` turns it off (its
+// blocks then show the "missing plugin" placeholder and are left out of the export).
+const blocks = params.get('plugins') === '0' ? undefined : defineBlocks([productCard]);
 /** The starter templates' merge tags, grouped, as the editor's merge tag list (sample = the documented example). */
 function demoMergeTags(l: 'en' | 'ja'): MergeTag[] {
   const GROUPS: [string, string, RegExp][] = [
@@ -66,6 +70,7 @@ function demoMergeTags(l: 'en' | 'ja'): MergeTag[] {
 const editor = createEditor($('editor'), {
   mergeTags: demoMergeTags(lang),
   design: saved ?? createSampleDesign(lang),
+  blocks,
   locale: lang,
   theme: { mode, brand: { ...brand } },
   layout: { mode: layoutMode, sidebars: { left: showLeft, right: showRight } },
@@ -181,7 +186,7 @@ $('btn-copy').onclick = async (e) => {
 };
 
 // Header popovers (Layout / Brand; demo-only controls) and ?layout= / ?left=0 / ?right=0 / ?width= URL params.
-const POPS: Array<[string, string]> = [['btn-layout', 'pop-layout'], ['btn-brand', 'pop-brand']];
+const POPS: [string, string][] = [['btn-layout', 'pop-layout'], ['btn-brand', 'pop-brand']];
 const closePops = (except?: string) => POPS.forEach(([b, m]) => { if (m !== except) { $(m).classList.remove('open'); $(b).setAttribute('aria-expanded', 'false'); } });
 for (const [b, m] of POPS) {
   $(b).onclick = (e) => {

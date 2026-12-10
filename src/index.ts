@@ -16,8 +16,15 @@ export { validateDesign, normalizeDesign } from './core/validate.js';
 export type { ValidationError, ValidationResult } from './core/validate.js';
 export { sanitizeHtml } from './core/sanitize-html.js';
 export type { SanitizeProfile } from './core/sanitize-html.js';
-export { designJsonSchema } from './core/schema.js';
+export { designJsonSchema, getDesignJsonSchema } from './core/schema.js';
 export { createDesign, createBlock, createRow } from './core/defaults.js';
+/** Custom blocks (Phase 3): `defineBlocks([...])` -> pass as `blocks` to createEditor / renderHtml / renderPlainText / auditDesign. */
+export { defineBlocks, normalizeCustomBlock, parseIcon } from './core/blocks/custom.js';
+export type { CustomBlockDefinition, AttributeSpec, Attrs, CustomPanelField, CustomPanelSection, SafeHtml, CustomRenderCtx, CustomPlainTextCtx, CustomAuditCtx, BoxOptions, ButtonOptions, ImageOptions, DefineBlocksOptions } from './core/blocks/custom.js';
+export type { BlockRegistry, CompiledBlock, IconShape } from './core/blocks/custom-types.js';
+export { pickText } from './core/localize.js';
+export type { LocalizedText } from './core/localize.js';
+export { getBlockTypes } from './core/validate.js';
 // The sample is built from a starter template; the full template registry is the `mailcraft/templates` entry.
 export { createSampleDesign } from './templates/sample.js';
 export type * from './core/types.js';

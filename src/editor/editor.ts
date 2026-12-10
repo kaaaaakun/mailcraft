@@ -44,6 +44,13 @@ import { createShortcutsHelp } from './shortcuts-help.js';
 import { createCommandPalette } from './command-palette.js';
 import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
+import { createEditorBlocks } from './blocks.js';
+import { defineBlocks, type CustomBlockDefinition } from '../core/blocks/custom.js';
+import type { BlockRegistry } from '../core/blocks/custom-types.js';
+
+/** `blocks` option: a registry as it is, definitions compiled (invalid ones throw, like `defineBlocks`). */
+const isRegistry = (b: unknown): b is BlockRegistry => typeof b === 'object' && b !== null && (b as { __mcRegistry?: unknown }).__mcRegistry === true;
+const toRegistry = (b: unknown): BlockRegistry | undefined => (Array.isArray(b) ? defineBlocks(b as CustomBlockDefinition[]) : isRegistry(b) ? b : undefined);
 import { createMergeTags } from './merge-tags.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import { createGallery, type EditorTemplatesOption } from './gallery.js';
@@ -107,6 +114,13 @@ export interface EditorOptions {
   onAudit?: (issues: AuditIssue[]) => void;
   /** Called when the undo history changes (new step, undo, redo, jump, `loadDesign`); not for keystrokes merged into one step. */
   onHistoryChange?: (history: EditorHistory) => void;
+  /**
+   * Custom blocks (plugins): `defineBlocks([...])` or the definitions themselves. They appear in the palette, `+`, `/`,
+   * list view and properties panel, and render on the canvas; pass the same registry to `renderHtml` / `renderPlainText` /
+   * `auditDesign` on the server. Plugin blocks of a design without their definition here are kept (shown as "missing plugin").
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each definition has its own attrs type (see defineBlocks)
+  blocks?: BlockRegistry | readonly CustomBlockDefinition<any>[];
   /**
    * Merge tags (personalization) offered by the text toolbar's `{ }` button, by typing the opening delimiter (`{{`) in a text
    * or heading, and next to the button label / link URL / preheader fields. A list or an Unlayer-style object, nested groups
@@ -181,6 +195,7 @@ export type EditorLiveOptions = Partial<Pick<EditorOptions, 'statusBar' | 'messa
  */
 export function createEditor(container: HTMLElement, input: EditorOptions = {}): EditorInstance {
   const options: EditorOptions = { ...input }; // own copy: setOptions changes it
+  const blockRegistry = toRegistry(options.blocks);
   const store = new EditorStore(options.design ? normalizeDesign(options.design) : createDesign());
   let userTheme: Partial<MailcraftTheme> = mergeThemeInput({}, options.theme);
   const collapsed = new Set<string>(); // panel sections the user collapsed (kept across panel re-renders)
@@ -203,6 +218,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     state: { device: 'desktop', preview: false, focusTextId: null, focusOverride: null },
     i18n: createI18n(options.locale, options.messages),
     t: (k, p) => ctx.i18n.t(k, p),
+    blocks: createEditorBlocks(blockRegistry, () => ctx.i18n),
   };
   const t = ctx.t;
   container.replaceChildren(root);
@@ -221,7 +237,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
   const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
-  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples() });
+  const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, { ...o, blocks: ctx.blocks.registry }), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples() });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
   let revisionsUi: RevisionsUi | null = null;
@@ -264,7 +280,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: media.enabled() ? (id: string) => media.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -329,7 +345,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const api: EditorInstance = {
     getDesign: () => structuredClone(store.design),
     loadDesign: (d) => { store.replace(normalizeDesign(d)); autosave.markSaved(); rvUi.onLoaded(); },
-    exportHtml: (opts) => renderHtml(store.design, opts),
+    exportHtml: (opts) => renderHtml(store.design, { ...opts, blocks: ctx.blocks.registry }),
     undo: () => store.undo(),
     redo: () => store.redo(),
     getHistory: () => history.history(),

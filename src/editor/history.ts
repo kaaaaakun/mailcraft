@@ -1,5 +1,5 @@
 import type { HistoryLabel, Selection } from '../core/store.js';
-import type { Block, BlockType, Design, Row } from '../core/types.js';
+import type { Block, Design, Row } from '../core/types.js';
 import type { MessageKey } from '../i18n/index.js';
 import { h } from './dom.js';
 import { BLOCK_LABEL } from './panel.js';
@@ -7,7 +7,7 @@ import type { EditorCtx } from './context.js';
 
 // ---------- labels: inferred centrally from the change (no call site has to pass one) ----------
 
-const L = (key: MessageKey, name?: MessageKey): HistoryLabel => (name ? { key, name } : { key });
+const L = (key: MessageKey, name?: string): HistoryLabel => (name ? { key, name } : { key });
 
 interface Loc { block: Block; col: string; index: number }
 function indexBlocks(d: Design): Map<string, Loc> {
@@ -22,7 +22,7 @@ const sameContent = (a: unknown, b: unknown) => {
 };
 
 /** Property name -> label of a change to it (blocks, rows and body share the names). */
-function propLabel(prop: string, name: MessageKey): HistoryLabel {
+function propLabel(prop: string, name: string): HistoryLabel {
   switch (prop) {
     case 'color': case 'backgroundColor': case 'contentBackgroundColor': return L('histChangeColor');
     case 'text': return L('histEditText');
@@ -42,6 +42,9 @@ const firstDiff = (a: object, b: object) => Object.keys({ ...a, ...b }).find((k)
  * then the first changed property ("Change color", "Edit text" ...). `selection` disambiguates swaps (moves act on the selection).
  * Pure; used as `store.labeler`, so every existing `store.change` call is labeled without touching its call site.
  */
+/** Label name of a block type: the built-in's i18n key, a plugin type itself (resolved by `formatLabel`), else "block". */
+const labelName = (type: string): string => (BLOCK_LABEL as Record<string, MessageKey | undefined>)[type] ?? (type.includes('/') ? type : 'histBlock');
+
 export function inferLabel(before: Design, after: Design, selection: Selection = { kind: 'body' }): HistoryLabel {
   const bRowIds = new Set(before.rows.map((r) => r.id));
   const aRowIds = new Set(after.rows.map((r) => r.id));
@@ -51,7 +54,7 @@ export function inferLabel(before: Design, after: Design, selection: Selection =
   const aB = indexBlocks(after);
   const addedBlocks = [...aB.values()].filter((l) => !bB.has(l.block.id));
   const removedBlocks = [...bB.values()].filter((l) => !aB.has(l.block.id));
-  const blockName = (b: Block) => BLOCK_LABEL[b.type] ?? 'histBlock';
+  const blockName = (b: Block) => labelName(b.type);
 
   if (addedRows.length && !removedRows.length) {
     const row = addedRows[0];
@@ -109,15 +112,16 @@ export function inferLabel(before: Design, after: Design, selection: Selection =
  * Callers pass it as `store.change(fn, { label })` where the difference alone would be misread (paste looks like an add,
  * cut like a delete, a swap names either block, an upload looks like an image change, a repeated default block like a duplicate).
  */
-export function itemLabel(key: MessageKey, kind: 'row' | 'block', type?: BlockType): HistoryLabel {
-  return { key, name: kind === 'row' || !type ? 'rowName' : BLOCK_LABEL[type] };
+export function itemLabel(key: MessageKey, kind: 'row' | 'block', type?: string): HistoryLabel {
+  return { key, name: kind === 'row' || !type ? 'rowName' : labelName(type) };
 }
 
 /** A label as display text in the current language (`null` -> the generic "Edit"). */
-export function formatLabel(t: EditorCtx['t'], label: HistoryLabel | null, locale?: string): string {
+export function formatLabel(t: EditorCtx['t'], label: HistoryLabel | null, locale?: string, blockName?: (type: string) => string): string {
   if (label === null) return t('histEdit');
   if (typeof label === 'string') return label;
-  let name = label.name ? t(label.name as MessageKey) : undefined;
+  // a custom block's label stores its type ("acme/card"); translated through the editor's block types
+  let name = label.name ? (label.name.includes('/') ? (blockName?.(label.name) ?? label.name) : t(label.name as MessageKey)) : undefined;
   // English reads "Add button" / "Delete row": lower-case a capitalized noun (not acronyms such as "HTML") mid-sentence
   if (name && /^en\b/i.test(locale ?? '') && name.length > 1 && name !== name.toUpperCase()) name = name[0].toLowerCase() + name.slice(1);
   return t(label.key as MessageKey, name !== undefined ? { name } : undefined);
@@ -148,7 +152,7 @@ export function createHistory(ctx: EditorCtx, deps: { announce(msg: string): voi
 
   const history = (): EditorHistory => {
     const s = store.getHistory();
-    return { entries: s.entries.map((e) => ({ label: formatLabel(t, e.label, ctx.i18n.locale), time: e.time })), index: s.index };
+    return { entries: s.entries.map((e) => ({ label: formatLabel(t, e.label, ctx.i18n.locale, (ty) => ctx.blocks.name(ty)), time: e.time })), index: s.index };
   };
   const fmtTime = (ms: number) => {
     try { return new Intl.DateTimeFormat(ctx.i18n.locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(ms); } catch { return new Date(ms).toLocaleTimeString(); }

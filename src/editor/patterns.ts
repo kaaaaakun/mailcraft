@@ -79,7 +79,7 @@ export function createPatterns(ctx: EditorCtx) {
     if (docs.has(key)) { const v = docs.get(key)!; docs.delete(key); docs.set(key, v); return v; }
     let doc: string | null = null;
     try {
-      const html = renderHtml({ ...store.design, rows });
+      const html = renderHtml({ ...store.design, rows }, { blocks: ctx.blocks.registry });
       doc = html.length <= MAX_THUMB_DOC ? buildPreviewDoc(html) : null;
     } catch { doc = null; }
     docs.set(key, doc);
