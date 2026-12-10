@@ -92,6 +92,7 @@ export interface EditorOptions {
   mergeTags?: MergeTagsInput;
   /** Delimiters for tags without a `value` and for the typed trigger: `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%`, or `{ open, close }`. */
   mergeTagSyntax?: MergeTagSyntax;
+  /**
    * Templates for the template gallery ("Start from a template", `openTemplateGallery()`): a list, or a loader called the
    * first time the gallery opens, e.g. `() => import('mailcraft/templates').then((m) => m.starterTemplates)`. Without it the
    * gallery and its entry points are not shown. The editor itself bundles no templates.
