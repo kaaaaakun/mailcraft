@@ -64,6 +64,10 @@ export interface MediaUploadOptions {
  */
 export interface MediaAdapter {
   list(params: MediaListParams): Promise<MediaListResult>;
+  /**
+   * Must honor `opts.signal`: stop and reject (ideally with `MediaError('aborted')`) when it aborts. An upload that
+   * ignores it keeps one of the 4 concurrent upload slots until it settles, even after the user cancelled it.
+   */
   upload(file: File, opts: MediaUploadOptions): Promise<MediaAsset>;
   delete?(id: string): Promise<void>;
   update?(id: string, patch: { alt?: string }): Promise<MediaAsset | void>;
@@ -73,7 +77,7 @@ export const MEDIA_ERROR_CODES = ['unsupported_type', 'too_large', 'unauthorized
 export type MediaErrorCode = (typeof MEDIA_ERROR_CODES)[number];
 
 export class MediaError extends Error {
-  constructor(public code: MediaErrorCode, message = code) { super(message); this.name = 'MediaError'; }
+  constructor(public code: MediaErrorCode, message: string = code) { super(message); this.name = 'MediaError'; }
 }
 /** Any thrown value -> a known code (`AbortError` -> `aborted`, unknown -> `failed`). */
 export function mediaErrorCode(e: unknown): MediaErrorCode {
@@ -92,14 +96,30 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 
 /** Control / bidi-override characters are dropped from names (they could disguise a file name). */
 // eslint-disable-next-line no-control-regex
 const cleanName = (s: string) => s.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').trim();
+/**
+ * An adapter / picker id as stored in `ImageBlock.assetId`, or `undefined` (not stored) when it is empty, longer than
+ * `MEDIA_LIMITS.id` or contains control / bidi-override characters. Rejected rather than cleaned: two distinct ids must
+ * never become the same `assetId`. The same rule as the design normalizer and the JSON Schema `pattern`.
+ */
+// eslint-disable-next-line no-control-regex
+const BAD_ID = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/;
+export const cleanAssetId = (id: unknown): string | undefined => (typeof id === 'string' && id && id.length <= MEDIA_LIMITS.id && !BAD_ID.test(id) ? id : undefined);
 
 /**
- * A stored asset's URL: `safeImgSrc`, and no merge tags (`{{…}}`). Image URLs in a design may contain merge tags (filled
- * in per recipient by the sending system), but a library asset is a permanent file: a tag there would be resolved by
- * the ESP into a different, recipient-dependent URL (issue #69).
+ * Merge-tag syntaxes of the common sending systems: `{{tag}}` (Handlebars / Liquid output, most ESPs), `{% … %}`
+ * (Liquid tags), `*|TAG|*` (Mailchimp) and `%%tag%%` (Salesforce Marketing Cloud / ExactTarget). Linear checks only.
+ */
+export function hasMergeTag(s: string): boolean {
+  return s.includes('{{') || s.includes('}}') || s.includes('{%') || s.includes('%}') || /\*\|[^|*]*\|\*/.test(s) || /%%[^%\s]+%%/.test(s);
+}
+
+/**
+ * A stored asset's URL: `safeImgSrc`, and no merge tags (`hasMergeTag`). Image URLs in a design may contain merge tags
+ * (filled in per recipient by the sending system), but a library asset is a permanent file: a tag there would be
+ * resolved by the ESP into a different, recipient-dependent URL (issue #69).
  */
 function assetUrl(raw: string): string {
-  return raw.includes('{{') || raw.includes('}}') ? '' : safeImgSrc(raw);
+  return hasMergeTag(raw) ? '' : safeImgSrc(raw);
 }
 
 /**

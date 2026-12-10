@@ -271,6 +271,8 @@ export const ja: Messages = {
   mediaNoSelection: '画像を選ぶと詳細が表示されます。',
   mediaDims: '{w} × {h} px',
   mediaInserted: '画像を設定しました: {name}',
+  mediaImageSet: '画像を設定しました。',
+  mediaSelectFailed: '選んだ画像を使えませんでした。',
   mediaGrid: '画像',
   mediaKeysHint: '矢印で移動・Enter で使う・Esc で閉じる',
   histChooseImage: '画像を選択',
