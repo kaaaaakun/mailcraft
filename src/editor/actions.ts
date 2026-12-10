@@ -1,6 +1,6 @@
 import { createBlock, createRow } from '../core/defaults.js';
 import { duplicateBlock, duplicateRow, findBlock, findColumn, insertBlock, insertRow, removeBlock, removeRow, shiftBlock, shiftRow } from '../core/ops.js';
-import type { Block, BlockType, Design } from '../core/types.js';
+import type { Block, BlockType, Design, Row } from '../core/types.js';
 import { BLOCK_LABEL } from './panel.js';
 import { itemKey } from './focus.js';
 import type { HistoryLabel } from '../core/store.js';
@@ -142,6 +142,30 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     return row;
   }
 
+  /**
+   * Insert ready-made rows (a saved section: fresh ids already) at `at` as one undo step `label`, select the first row,
+   * scroll it into view and announce `name`.
+   */
+  function insertRowsAt(rows: Row[], at: InsertAt, opts: InsertOptions & { name: string }) {
+    if (!rows.length) return null;
+    store.change((d) => {
+      const where = resolveAt(d, at);
+      let index = d.rows.length;
+      if (where.kind === 'row') index = where.index;
+      else { const c = findColumn(d, where.colId); if (c) index = d.rows.indexOf(c.row) + 1; }
+      rows.forEach((r, i) => insertRow(d, index + i, r));
+    }, { label: opts.label ?? itemLabel('histAdd', 'row') });
+    const first = rows[0];
+    if (opts.focus) state.focusOverride = itemKey(first.id);
+    store.select({ kind: 'row', id: first.id });
+    reveal(first.id);
+    const all = store.design.rows;
+    announce(t('annInserted', { name: opts.name, n: all.findIndex((r) => r.id === first.id) + 1, total: all.length }));
+    return first;
+  }
+  /** Where a palette click would insert (after the selection, else at the end). */
+  const clickAt = () => clickTarget(store.design);
+
   /** Palette click: right after the selected block (or after the selected row, else at the end), then scroll to it. */
   const addBlockByClick = (type: BlockType) => insertBlockAt(type, clickTarget(store.design));
   /** Palette click: a new row after the selected row / the selected block's row, else at the end. */
@@ -201,6 +225,6 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     store.select({ kind: 'body' });
   }
 
-  return { labels, itemName, positionOf, insertBlockAt, insertRowAt, reveal, addBlockByClick, addRowByClick, selectBlock, deleteItem, duplicateItem, moveItem, selectParentRow, deselect };
+  return { labels, itemName, positionOf, insertBlockAt, insertRowAt, insertRowsAt, clickAt, reveal, addBlockByClick, addRowByClick, selectBlock, deleteItem, duplicateItem, moveItem, selectParentRow, deselect };
 }
 export type Actions = ReturnType<typeof createActions>;

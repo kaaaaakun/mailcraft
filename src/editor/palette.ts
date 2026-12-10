@@ -5,11 +5,12 @@ import { BLOCK_ICON, BLOCK_LABEL, LAYOUTS, layoutPreview } from './panel.js';
 import type { Actions } from './actions.js';
 import type { Dnd } from './dnd.js';
 import type { EditorCtx, Payload } from './context.js';
+import type { Sections } from './sections-ui.js';
 
 const BLOCK_TYPES: BlockType[] = ['text', 'heading', 'image', 'button', 'divider', 'spacer', 'html'];
 
 /** The "add" tiles of the left sidebar: content blocks and row layouts. Click adds, drag drops onto the canvas. */
-export function createPalette(ctx: EditorCtx, deps: { actions: Pick<Actions, 'addBlockByClick' | 'addRowByClick'>; dnd: Pick<Dnd, 'begin' | 'clearDrag'> }) {
+export function createPalette(ctx: EditorCtx, deps: { actions: Pick<Actions, 'addBlockByClick' | 'addRowByClick'>; dnd: Pick<Dnd, 'begin' | 'clearDrag'>; sections?: Pick<Sections, 'renderPaletteGroup'> }) {
   const { t } = ctx;
   const { addBlockByClick, addRowByClick } = deps.actions;
   const { begin, clearDrag } = deps.dnd;
@@ -34,7 +35,8 @@ export function createPalette(ctx: EditorCtx, deps: { actions: Pick<Actions, 'ad
     return h('div', { class: 'mc-panel-inner' },
       h('p', { class: 'mc-hint' }, t('paletteRowsHint')),
       h('div', { class: 'mc-palette mc-palette-rows' }, ...LAYOUTS.map((l) =>
-        paletteItem(layoutPreview(l.ratios), l.ratios.join(' : '), { 'data-row-layout': l.ratios.join(':') }, { kind: 'new-row', ratios: l.ratios }, () => addRowByClick(l.ratios), l.ratios.length === 1 ? t('columnCount1') : t('columnsCount', { n: l.ratios.length })))));
+        paletteItem(layoutPreview(l.ratios), l.ratios.join(' : '), { 'data-row-layout': l.ratios.join(':') }, { kind: 'new-row', ratios: l.ratios }, () => addRowByClick(l.ratios), l.ratios.length === 1 ? t('columnCount1') : t('columnsCount', { n: l.ratios.length })))),
+      deps.sections?.renderPaletteGroup() ?? null);
   }
 
   return { renderContentTab, renderRowsTab };
