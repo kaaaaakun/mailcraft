@@ -375,7 +375,7 @@ for (const mode of ['light', 'dark']) {
     await q.addInitScript((d) => { if (!sessionStorage.getItem('__kept')) localStorage.setItem('mailcraft-demo-design', JSON.stringify(d)); sessionStorage.setItem('__kept', '1'); }, D9);
     await q.goto(BASE); await q.waitForSelector('.mc-root'); await tick(q, 400);
     const sheet0 = await q.evaluate(() => document.querySelector('.mc-root').dataset.sheet);
-    await q.evaluate(({ id, top }) => {
+    await q.evaluate(({ id, top, frac }) => {
       const el = document.querySelector(`.mc-block[data-id="${id}"]`);
       let sc = el.parentElement; while (sc && !(/(auto|scroll)/.test(getComputedStyle(sc).overflowY) && sc.scrollHeight > sc.clientHeight)) sc = sc.parentElement;
       (sc ?? document.scrollingElement).scrollTop += el.getBoundingClientRect().top - (top - 48) + frac; // (a fractional offset on purpose; DPR 3 like a phone)
