@@ -8,18 +8,18 @@
 
 | 状態 | 項目(PR) |
 | --- | --- |
-| ✅ 規約・文書 | #7 作業規約 / #11 デザイン要件 / #13 #14 本ロードマップ |
+| ✅ 規約・文書 | #7 作業規約 / #11 デザイン要件 / #13 #14 本ロードマップ / #73 進捗の更新(テーマの追補 #12 を含む) |
 | ✅ Phase 0 土台 | 0-3 + 0-5 エディタ・スタイル分割(#20)/ 0-6 render 分割 + 2-1 ゴールデン(#15)/ 0-7 ブロック登録表(#39)/ CJS 型 `.d.cts`(#51) |
-| ✅ Phase 1 編集 UX | 1-1 インサーター(#30)/ 1-2 スラッシュ(#50、ソフトキーボード対応 #61、a11y・IME #67)/ 1-3 履歴ラベル(#36、明示ラベル #49)/ 1-4 書式バー(#27)/ 1-5 プレビュー(#28)/ 1-6 リスト表示(#26、#31)/ 1-7 クリップボード(#24)/ 1-8 タッチ・ボトムシート(#35) |
+| ✅ Phase 1 編集 UX | 1-1 インサーター(#30)/ 1-2 スラッシュ(#50、ソフトキーボード対応 #61、a11y・IME #67)/ 1-3 履歴ラベル(#36、明示ラベル #49)/ 1-4 書式バー(#27)/ 1-5 プレビュー(#28)/ 1-6 リスト表示(#26、#31)/ 1-7 クリップボード(#24)/ 1-8 タッチ・ボトムシート(#35)/ ブロックツールバーのはみ出し(#43、#53) |
 | ✅ Phase 2 書き出し | 2-2 Outlook(#18)/ 2-3 プレーンテキスト(#25)/ 2-4 送信前チェック(#29、UI #37)/ 2-5 ダーク + 2-6 書き出しオプション(#19)/ 修正 #54 #58 #60 |
 | ✅ Phase 4 の一部 | スターターテンプレート 8 種(#34、#45)/ 4-4 テンプレートギャラリー(#57) |
 | ✅ Phase 5 第 1 段 | 5-1(+ 5-3 の UI)メディアライブラリ: `MediaAdapter` / ダイアログ / iframe 中継 / S3 例(#64) |
-| ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21) |
+| ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21)/ 7-1 React ラッパー `mailcraft/react`(#66) |
 | ✅ 品質 | #40 #46 #56(テストの安定化・no-op の移動を履歴に残さない) |
-| 🔄 レビュー中 | #53 ブロックツールバーのはみ出し(#43)/ #62 カスタムブロック API 第 1 段(3-1)/ #66 React ラッパー(7-1)/ #68 マージタグ UI(6-1) |
+| 🔄 レビュー中 | #62 カスタムブロック API 第 1 段(3-1)/ #68 マージタグ UI(6-1)/ #76 保存セクション(4-2 第 1 段)/ #78 React の `media` / `sections`(#75) |
 | ⏳ 未着手 | 0-1 eslint / 0-2 ts-stricter / 0-4 ci-lint-e2e / 1-9 revisions / 3-2〜3-5 / 4-1〜4-3, 4-5, 4-6 / 5-2 参考サーバー / 5-4 MinIO E2E / 5-5 / 6-2〜6-5 / 7-2〜7-5 |
 
-> 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。レビュー中の PR が触るファイル(`chrome.ts` #53、`core/blocks` #62、`merge-tags` 関連と `panel.ts` #68)は、そのマージまで大きく触らない。
+> 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。レビュー中の PR が触るファイル(`core/blocks` #62、`merge-tags` 関連と `panel.ts` #68)は、そのマージまで大きく触らない。
 
 ## 目次
 
@@ -99,7 +99,7 @@
 | --- | --- | --- | --- | --- | --- |
 | ブロックの種類 | ✅ 15 種(Button, Carousel, Columns, Divider, Form, Heading, HTML, Image, Menu, Paragraph, Social, Table, Text, Timer, Video)[U2] | コアブロック多数 | 🟨 7 種(text, heading, image, button, divider, spacer, html) | **大** | 3-5 |
 | 行・列 | ✅ Columns ツール、デバイス別に隠す [U3] | Columns / Group | ✅ 1〜4 列、比率、モバイルで縦積み | 小(デバイス別非表示が無い) | 3-5 / 6-3 |
-| 保存ブロック・同期ブロック | ✅ User Saved Blocks / Synced Blocks / `registerProvider('blocks')` [U15] | ✅ 同期 / 非同期パターン [W7] | ❌ | **大** | 4-2, 4-3 |
+| 保存ブロック・同期ブロック | ✅ User Saved Blocks / Synced Blocks / `registerProvider('blocks')` [U15] | ✅ 同期 / 非同期パターン [W7] | 🟨 保存セクション(非同期。ホストの `sections` アダプタ、インサーター / パレット / スラッシュから挿入)。同期は未着手 | **大** | 4-2, 4-3 |
 | テンプレート | ✅ テンプレート管理・権限・多言語 [U16] | テーマのテンプレート / パターンディレクトリ | 🟨 組み込みテンプレート 8 種(en / ja、`starterTemplates`)+ ギャラリー UI(#57、ホスト提供の `templates`) | **大** | 4-4 |
 | グローバルスタイル | 🟨 本文設定(フォント等)[U4] | ✅ `theme.json`、スタイルバリエーション [W9][W10] | 🟨 本文の背景・幅・フォント・プリヘッダー | 中 | 4-1, 4-5 |
 | 画像アップロード | ✅ `registerCallback('image')` で進捗・エラー [U20] | Media Library | ✅ `imageUploader` / `registerCallback('image')`、`media` アダプタ経由(#64) | 小 | 5-1 |
@@ -141,7 +141,7 @@
 | エディタの見た目 | ✅ 4 テーマ + カスタムテーマ [U26] | — | ✅ ライト / ダーク / アクセント、#8 でブランドカラー | 小 | — |
 | 多言語(UI) | ✅ 30 言語 + `translations` [U27] | ✅ `@wordpress/i18n` | 🟨 en / ja + 辞書の差し替え | 小(言語数) | 3-4 |
 | RTL | ✅ `textDirection` [U4] | ✅ | 🟨 `exportHtml({ dir })`(#19)。エディタ UI の RTL は未 | 中 | 2-6 |
-| React / Vue / Angular | ✅ React(MIT)/ Vue / Angular [U29] | — | 🔄 `mailcraft/react`(#66 レビュー中)。埋め込み SDK(#16)でどの FW からも使える | 中 | 7-1 |
+| React / Vue / Angular | ✅ React(MIT)/ Vue / Angular [U29] | — | ✅ `mailcraft/react`(#66)。埋め込み SDK(#16)でどの FW からも使える | 中 | 7-1 |
 | AI | ✅ AI Assistant、テンプレートインポート、MCP [U31] 💰 | 🟨 プラグイン | 🟨 `docs/for-ai.md`・`llms.txt`・JSON Schema のみ | 中 | 7-3, 7-4 |
 | ランタイム依存 / 自己ホスト | ❌ Unlayer のクラウドから読み込む | ✅ 自己ホスト | ✅ **依存 0・自己ホスト・オフライン可** | **Mailcraft が先行** | — |
 
@@ -407,7 +407,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 4-1 | `feat/global-styles` | Design JSON に `styles`(WordPress の `theme.json` 相当): ブランド色パレット、見出し / 本文 / ボタンの既定スタイル、フォント(Web フォント + フォールバック)。新規ブロックはこれを使い、色ピッカーにスウォッチ表示 | `src/core/types.ts`(`styles` 追加), `validate.ts`, `schema.ts`, `src/core/defaults.ts`, `src/editor/controls/color.ts` | 3-2 | `styles` を変えると「既定値のままの」ブロックが一括で追従(上書き済みは維持)(U5, U13, U14) | G4-A |
-| 4-2 | `feat/patterns` | **パターン**(複数行の部品。非同期 = 挿入後は独立)。`registerPattern({ name, title, category, design })`、挿入ポップオーバーに「パターン」タブ、選択中の行を「パターンとして保存」→ ホストの `patterns` アダプタへ | `src/core/patterns.ts`(新), `src/editor/inserter.ts`(タブ追加) | 1-1, 3-1 | ID は挿入時に振り直す。ホスト未設定なら組み込みパターンのみ | G4-B |
+| 4-2 🔄 | `feat/patterns` | **パターン**(複数行の部品。非同期 = 挿入後は独立)。`registerPattern({ name, title, category, design })`、挿入ポップオーバーに「パターン」タブ、選択中の行を「パターンとして保存」→ ホストの `patterns` アダプタへ | `src/core/patterns.ts`(新), `src/editor/inserter.ts`(タブ追加) | 1-1, 3-1 | ID は挿入時に振り直す。ホスト未設定なら組み込みパターンのみ。2026-12-10: まずユーザーの保存セクション(`sections: SectionsAdapter`、パレット / インサーター / スラッシュ、iframe 中継)を `feat/saved-sections` で実装。組み込みパターン(`registerPattern`)は後続 | G4-B |
 | 4-3 | `feat/synced-blocks` | **同期パターン**(旧 reusable block): フッターなどを 1 か所で更新すると全メールに反映。`{ type: 'ref', refId }` + ホストの取得アダプタ。書き出し時に展開 | `src/core/types.ts`(ref 追加), `render/`(展開), `src/editor/canvas.ts`(ロック表示) | 4-2 | 循環参照・取得失敗時の表示。編集は「同期を解除して編集」か「元を編集」の 2 択 | G4-B(4-2 の後) |
 | 4-4 ✅ #57 | `feat/template-gallery` | テンプレートギャラリーのモーダル(カテゴリ・検索・プレビュー)。`templates` アダプタ(ホスト提供)+ 組み込みテンプレート数点 | `src/editor/gallery.ts`(新), `styles/gallery.css`, `demo/` | 1-5(プレビュー部品を再利用) | 空キャンバスから「テンプレートから始める」へ導線(U10)。組み込みテンプレートは PR #34 で同梱(`mailcraft/templates`、8 種)。2026-12-10: オーナーから判断を委ねられたオーケストレーターが、スターターテンプレートの採用とサンプルの差し替えを決定(PR #34)。サンプルの差し替えは独立したコミットなので、revert で戻せる。このタスクではギャラリー UI と空キャンバスの導線を作る | G4-C |
 | 4-5 | `feat/style-variations` | `styles` のプリセット切り替え(WordPress のスタイルバリエーション) | `src/editor/style-variations.ts`(新) | 4-1 | 切替は 1 回の undo で戻せる | G4-A(4-1 の後) |
@@ -440,7 +440,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 7-0 ✅ #16 #21 | `feat/embed-sdk` | Unlayer 互換の初期化 API(`init` 相当)、iframe 埋め込み、postMessage ブリッジ(`loadDesign` / `exportHtml` / イベント) | SDK の新規ファイル(詳細は当該 PR) | — | 当該 PR の受け入れ条件に従う。7-1 はこの SDK の上に乗せる | 単独 |
-| 7-1 🔄 #66 | `feat/react-wrapper` | `mailcraft/react`: `<MailcraftEditor ref onReady onChange design … />`。React は **peerDependency**(コアは依存 0 のまま) | `packages/react/*`(新) または `src/react/*` + 別エントリ, `vite.config.ts`, `package.json` exports | 3-4, 7-0 | StrictMode の二重マウントで二重生成しない。SSR で import しても落ちない | G7-A |
+| 7-1 ✅ #66 | `feat/react-wrapper` | `mailcraft/react`: `<MailcraftEditor ref onReady onChange design … />`。React は **peerDependency**(コアは依存 0 のまま) | `packages/react/*`(新) または `src/react/*` + 別エントリ, `vite.config.ts`, `package.json` exports | 3-4, 7-0 | StrictMode の二重マウントで二重生成しない。SSR で import しても落ちない | G7-A |
 | 7-2 | `feat/headless-entry` | `mailcraft/core`(DOM 不要: `renderHtml` / `renderText` / `validateDesign` / `auditDesign` / registry)を別エントリで | `package.json` exports, `vite.config.ts` | 2-4 | Node 単体で import でき、`document` を参照しない(テストで保証) | G7-A(7-1 と exports を共有するので順番) |
 | 7-3 | `feat/mcp-server` | MCP サーバー(`tools/mcp/`): `create_design` / `add_block` / `update_block` / `render_html` / `audit_design` / `list_blocks`。`designJsonSchema` と `docs/for-ai.md` を流用 | `tools/mcp/*`(新) | 7-2 | Claude 等から「ニュースレターを作って」→ 監査 0 エラーの HTML まで到達。サーバーはキー等を持たない | G7-B |
 | 7-4 | `feat/ai-hooks` | エディタ内 AI は **ホスト提供のコールバック** で: `ai: { rewrite(text, tone), altText(imageUrl), generateSection(prompt) }`。ベンダー非依存 | `src/editor/ai.ts`(新), `text-toolbar.ts`(メニュー追加) | 1-4 | 未指定なら UI を出さない。生成結果は必ず `normalizeDesign` / サニタイザを通る | G7-B |
@@ -596,3 +596,5 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | 2026-12-10 | 0-7 を実施: 実際のファイル構成(`src/core/blocks/*`)に合わせて行を更新し、Phase 3 に公開 API 案(下書き)を追加 |
 | 2026-12-10 | #17 対応と進捗の更新: 進捗表をマージ済み(#15〜#64)(#67 まで、#57 を含む)、レビュー中(#53 #62 #66 #68)の実態に合わせ、各 Phase の表に ✅ / 🔄 と PR 番号を付けた。0-2 と `render*` の所有(グループ A 完了で解消)、0-6 の依存、1-3 × 1-5 の `toolbar.ts`(§6.1 と波 3)、5-4 を `chore/minio-e2e` にして波 7b に配置、波 7 の依存の注記、§4.1 の図に後から増えたモジュール、5-1 の依存表記と第 2 段の範囲 |
 | 2026-12-10 | #57(4-4 テンプレートギャラリー)のマージを反映: 進捗表の Phase 4 行・差分表のテンプレート行・4-4 行を ✅ にし、レビュー中の一覧から外した |
+| 2026-12-10 | 4-2 の第 1 段(保存セクション)を `feat/saved-sections` で実装: 差分表の保存ブロック行を 🟨 に、4-2 行に経緯を追記 |
+| 2026-12-10 | #53 / #66 / #73 のマージを反映: 進捗表(Phase 1・Phase 7・規約文書)と差分表の React 行・7-1 行を ✅ にし、レビュー中の一覧を #62 #68 #76 #78 に更新 |

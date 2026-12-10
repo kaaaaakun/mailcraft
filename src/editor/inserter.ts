@@ -1,4 +1,4 @@
-import type { BlockType } from '../core/types.js';
+import type { BlockType, Row } from '../core/types.js';
 import { locales, type MessageKey } from '../i18n/index.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
@@ -17,7 +17,7 @@ import { SHEET_BREAKPOINT } from './layout.js';
  */
 
 export type InserterTab = 'blocks' | 'rows' | 'patterns';
-export type InserterGroup = 'blocks' | 'rows';
+export type InserterGroup = 'blocks' | 'rows' | 'sections';
 
 /** One insertable thing. `keywords` are matched in every language regardless of the UI locale (EN + JA incl. kana readings). */
 export interface InserterItem {
@@ -27,6 +27,12 @@ export interface InserterItem {
   keywords: string[];
   blockType?: BlockType;
   ratios?: number[];
+  /** Saved section (group `sections`): fresh copies of its rows for each insertion (sections-ui.ts). */
+  rows?(): Row[];
+  /** One-line hint in the inline (slash) list, e.g. the section's category. */
+  hint?: string;
+  /** Visual for the grid tile (a thumbnail); default the block icon / layout preview. */
+  visual?(): Node;
 }
 
 export interface InserterOpenOptions {
@@ -155,7 +161,7 @@ export function inserterItems(t: EditorCtx['t']): InserterItem[] {
 // ---------- popover ----------
 
 const NARROW = SHEET_BREAKPOINT; // default sheet breakpoint when the editor does not pass the host's `layout.breakpoints.sheet`
-const COLS: Record<InserterGroup, number> = { blocks: 3, rows: 2 }; // grid columns (must match inserter.css)
+const COLS: Record<InserterGroup, number> = { blocks: 3, rows: 2, sections: 2 }; // grid columns (must match inserter.css)
 /** One-line hints shown in the inline (slash) list. Block types without one (e.g. registered later) show the label only. */
 const HINTS: Partial<Record<BlockType, MessageKey>> = {
   text: 'slashHintText', heading: 'slashHintHeading', image: 'slashHintImage', button: 'slashHintButton',
@@ -192,9 +198,17 @@ export function visibleViewport(): { top: number; bottom: number; left: number; 
 }
 
 export function createInserter(ctx: EditorCtx, deps: {
-  actions: Pick<Actions, 'insertBlockAt' | 'insertRowAt'>;
+  actions: Pick<Actions, 'insertBlockAt' | 'insertRowAt' | 'insertRowsAt'>;
+  /** More items (saved sections, group `sections`): searchable everywhere, listed in the Patterns tab. Undefined: the tab says "soon". */
+  extraItems?(): InserterItem[];
+  /** Label of the `sections` group / the Patterns tab when there are extra items. */
+  extraLabel?(): string;
+  /** Shown in the Patterns tab when `extraItems` returns nothing (a hint how to save one). */
+  extraEmpty?(): string;
   /** The host's `layout.breakpoints.sheet` (0 = never a sheet). Default: `SHEET_BREAKPOINT`. */
   sheetBreakpoint?(): number;
+  /** Called on each `open()` (saved sections refresh their list). */
+  onOpen?(): void;
 }) {
   const { t } = ctx;
   const { root, canvasWrap } = ctx.dom;
@@ -229,10 +243,10 @@ export function createInserter(ctx: EditorCtx, deps: {
   };
 
   function visibleItems(): InserterItem[] {
-    const all = inserterItems(t);
+    const all = [...inserterItems(t), ...(deps.extraItems?.() ?? [])];
     if (query.trim().replace(/^\/+/, '')) return searchItems(all, query);
     if (opts.inline) return all;
-    if (tab === 'patterns') return [];
+    if (tab === 'patterns') return all.filter((i) => i.group === 'sections');
     return all.filter((i) => i.group === tab);
   }
 
@@ -243,15 +257,16 @@ export function createInserter(ctx: EditorCtx, deps: {
     if (opts.inline) {
       // one row per option: icon (or the row layout's preview), label and a short hint, like a completion list
       const hintKey = item.blockType ? HINTS[item.blockType] : undefined;
+      const hint = hintKey ? t(hintKey) : item.hint;
       return h('div', {
         class: 'mc-ins-opt mc-ins-opt-row' + (i === active ? ' on' : ''), role: 'option', id: `${uid}-o${i}`, 'aria-selected': String(i === active), 'data-ins-item': item.id,
         'on:mousedown': (e: Event) => e.preventDefault(),
         'on:click': () => choose(item),
         'on:mousemove': () => { if (active !== i) setActive(i, false); },
-      }, h('span', { class: 'mc-ins-opt-ico' }, item.blockType ? icon(BLOCK_ICON[item.blockType], 18) : layoutPreview(item.ratios ?? [1])),
-      h('span', { class: 'mc-ins-opt-text' }, h('span', { class: 'mc-ins-opt-label' }, item.label), hintKey ? h('span', { class: 'mc-ins-opt-hint' }, t(hintKey)) : null));
+      }, h('span', { class: 'mc-ins-opt-ico' }, item.blockType ? icon(BLOCK_ICON[item.blockType], 18) : item.rows ? icon('rows', 18) : layoutPreview(item.ratios ?? [1])),
+      h('span', { class: 'mc-ins-opt-text' }, h('span', { class: 'mc-ins-opt-label' }, item.label), hint ? h('span', { class: 'mc-ins-opt-hint' }, hint) : null));
     }
-    const visual = item.blockType ? icon(BLOCK_ICON[item.blockType], 24) : layoutPreview(item.ratios ?? [1]);
+    const visual = item.visual ? item.visual() : item.blockType ? icon(BLOCK_ICON[item.blockType], 24) : layoutPreview(item.ratios ?? [1]);
     return h('div', {
       class: 'mc-ins-opt' + (i === active ? ' on' : ''), role: 'option', id: `${uid}-o${i}`, 'aria-selected': String(i === active), 'data-ins-item': item.id,
       // keep focus in the search box (the option is chosen on click)
@@ -274,25 +289,26 @@ export function createInserter(ctx: EditorCtx, deps: {
       b.tabIndex = on ? 0 : -1;
     }
     const list = h('div', { class: 'mc-ins-list', role: 'listbox', id: `${uid}-list`, 'aria-label': searching ? t('insResults', { n: results.length }) : t(tab === 'rows' ? 'insTabRows' : 'insTabBlocks') });
-    if (!searching && tab === 'patterns') {
-      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, icon('sparkle', 22), h('p', {}, t('insPatternsSoon'))), list);
+    if (!searching && tab === 'patterns' && !results.length) {
+      body.replaceChildren(h('div', { class: 'mc-ins-empty' }, icon('sparkle', 22), h('p', {}, deps.extraEmpty ? deps.extraEmpty() : t('insPatternsSoon'))), list);
     } else if (!results.length) {
       // the query is user text: always via a text node (h() never parses strings as HTML)
       // (the empty listbox stays: `aria-controls` of the combobox always points at it)
       body.replaceChildren(h('div', { class: 'mc-ins-empty' }, h('p', {}, t('insNoResults', { q: query.trim() }))), list);
     } else {
       let i = 0;
-      for (const g of ['blocks', 'rows'] as InserterGroup[]) {
+      const groupLabel = (g: InserterGroup) => (g === 'sections' ? deps.extraLabel?.() ?? t('insTabPatterns') : t(g === 'rows' ? 'insTabRows' : 'insTabBlocks'));
+      for (const g of ['blocks', 'rows', 'sections'] as InserterGroup[]) {
         const items = results.filter((r) => r.group === g);
         if (!items.length) continue;
-        const grid = h('div', { class: opts.inline ? 'mc-ins-list1' : `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': t(g === 'rows' ? 'insTabRows' : 'insTabBlocks') });
-        if (searching) list.append(h('div', { class: 'mc-ins-group', 'aria-hidden': 'true' }, t(g === 'rows' ? 'insTabRows' : 'insTabBlocks')));
+        const grid = h('div', { class: opts.inline ? 'mc-ins-list1' : `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': groupLabel(g) });
+        if (searching) list.append(h('div', { class: 'mc-ins-group', 'aria-hidden': 'true' }, groupLabel(g)));
         for (const item of items) grid.append(optionEl(item, i++));
         list.append(grid);
       }
       body.replaceChildren(list);
     }
-    body.setAttribute('aria-label', searching ? t('insResults', { n: results.length }) : t(tab === 'rows' ? 'insTabRows' : tab === 'patterns' ? 'insTabPatterns' : 'insTabBlocks'));
+    body.setAttribute('aria-label', searching ? t('insResults', { n: results.length }) : tab === 'patterns' ? (deps.extraLabel?.() ?? t('insTabPatterns')) : t(tab === 'rows' ? 'insTabRows' : 'insTabBlocks'));
     countEl.textContent = searching ? t('insResults', { n: results.length }) : '';
     srEl.textContent = !searching ? '' : results.length ? t('insResults', { n: results.length }) : t('insNoResults', { q: query.trim() });
     input.setAttribute('aria-expanded', String(results.length > 0));
@@ -410,6 +426,7 @@ export function createInserter(ctx: EditorCtx, deps: {
     if (opts.insert) opts.insert(item);
     else if (item.blockType) deps.actions.insertBlockAt(item.blockType, where, { focus: true });
     else if (item.ratios) deps.actions.insertRowAt(item.ratios, where, { focus: true });
+    else if (item.rows) deps.actions.insertRowsAt(item.rows(), where, { focus: true, name: item.label, label: t('histInsertSection', { name: item.label }) });
     done?.(item);
   }
 
@@ -469,6 +486,7 @@ export function createInserter(ctx: EditorCtx, deps: {
   /** Open (or re-target) the popover for an insertion at `at`. */
   function open(target: InsertAt, o: InserterOpenOptions = {}) {
     if (pop) close({ cancelled: true, restoreFocus: false }); // re-targeting cancels the previous request (its onCancel runs)
+    deps.onOpen?.();
     at = target;
     opts = { focusSearch: true, ...o };
     tab = o.tab ?? 'blocks';
@@ -594,6 +612,8 @@ export function createInserter(ctx: EditorCtx, deps: {
 
   return {
     open, close: () => close({ cancelled: true }), isOpen, setQuery, handleKey,
+    /** Re-list the options (extra items changed while open); keeps the query and the active option. */
+    refresh: () => { if (pop) renderBody(); },
     /** Id of the element holding the options (for `aria-controls` on an outside combobox). */
     controlsId: `${uid}-list`,
     /** The current insertion target (undefined when closed). */
