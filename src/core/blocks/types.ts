@@ -58,7 +58,16 @@ export interface BlockDefinition<T extends Block = Block> {
   render(b: T, x: ExportCtx | undefined, trustedHtml: boolean): string;
   /** Lines of the text/plain version ([] = nothing). */
   plainText(b: T, env: PlainTextEnv): string[];
+  /**
+   * What the exported markup shows WITHOUT its own color, so it inherits the dark-mode defaults (issue #59): `text` =
+   * text that takes the inherited color (Custom HTML, image alt text shown when images are blocked), `link` = links
+   * without an inline color (judged on the markup as exported, i.e. sanitized). Required, so that a new block type
+   * cannot be forgotten; return `{}` when everything carries its own color.
+   */
+  inheritsColor(b: T): InheritedColors;
 }
+
+export interface InheritedColors { text?: boolean; link?: boolean }
 
 /** Helper for authoring a definition with the block type narrowed. */
 export const defineBlock = <T extends Block>(def: BlockDefinition<T>): BlockDefinition<T> => def;

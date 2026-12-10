@@ -37,6 +37,9 @@ export const imageBlock = defineBlock<ImageBlock>({
     if (!alt && !link) return [];
     return env.line([alt ? `[${alt}]` : '', link].filter(Boolean).join(' '));
   },
+  // The alt text is what Outlook / Gmail with images off show: it takes the inherited color, and inside the image
+  // link (no inline color) the link color.
+  inheritsColor: (b) => ({ text: !!b.alt.trim(), link: !!b.alt.trim() && !!b.href }),
 });
 
 /** JSON Schema of the block (only `designJsonSchema` uses it; a separate export so renderers do not bundle it). */
