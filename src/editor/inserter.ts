@@ -296,11 +296,10 @@ export function createInserter(ctx: EditorCtx, deps: {
 
   function renderBody() {
     if (!pop || !body || !input || !tabsEl || !countEl || !srEl) return;
-    // in display order (grouped: blocks, rows, patterns, sections; ranked within a group), so the active index, the
+    // in display order (GROUP_ORDER: blocks, rows, sections, patterns; ranked within a group), so the active index, the
     // option ids and Enter all point at the same item
-    const GROUPS: InserterGroup[] = ['blocks', 'rows', 'patterns', 'sections'];
     const vis = visibleItems();
-    results = GROUPS.flatMap((g) => vis.filter((r) => r.group === g));
+    results = GROUP_ORDER.flatMap((g) => vis.filter((r) => r.group === g));
     if (active >= results.length) active = results.length - 1;
     const searching = !!query.trim().replace(/^\/+/, '') || !!opts.inline;
     tabsEl.hidden = searching;

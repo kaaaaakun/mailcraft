@@ -76,6 +76,15 @@ section = 'desktop';
   const added = after.filter((id) => !before.includes(id));
   check('insert: the pattern rows with fresh ids at the end', added.length === 4 && new Set(after).size === after.length, { added: added.length });
   check('one undo step "Insert pattern: Product grid"', (await p.getAttribute('[data-action=undo]', 'aria-label')) === 'Undo: Insert pattern: Product grid');
+  // the 2 x 2 grid with its image slots (#84): two columns side by side, an empty image placeholder per product
+  const grid = await p.evaluate((id) => {
+    const row = document.querySelector(`.mc-canvas .mc-row[data-id="${id}"]`);
+    row.scrollIntoView({ block: 'start' });
+    const cols = [...row.querySelectorAll('.mc-col')].map((c) => c.getBoundingClientRect());
+    return { slots: row.querySelectorAll('.mc-img-ph').length, sideBySide: cols.length >= 2 && Math.abs(cols[0].top - cols[1].top) < 2 && cols[1].left > cols[0].right - 1 };
+  }, added[1]);
+  check('product grid: two columns side by side with an image slot each (#84)', grid.slots === 2 && grid.sideBySide, grid);
+  await p.mouse.move(5, 5);
   await shot(p, '02-inserted-product-grid');
   await p.click('[data-action=undo]');
   await p.waitForTimeout(200);
