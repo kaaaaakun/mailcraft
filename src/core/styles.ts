@@ -26,6 +26,7 @@ export const isSafeFontName = (v: unknown): v is string => isSafeFontFamily(v) &
  * `https://` + a plain host (no credentials / port) + an optional path / query, with nothing that would need escaping in
  * an attribute (no quotes, angle brackets, backslash, backtick, control characters or spaces). Group 1 is the host.
  */
+// eslint-disable-next-line no-control-regex
 const FONT_URL = /^https:\/\/([a-z0-9.-]+)(?:[/?#][^"'<>\\`\u0000- \u007f]*)?$/i;
 
 /** The stylesheet URL of a web font, or '' when it may not be used: FONT_URL shape, host on the allow-list (exact). */
@@ -53,7 +54,7 @@ export function normalizeStyles(raw: unknown, c: Ctx, path = 'body.styles'): Des
     if (!isObj(o)) { bad(g); continue; }
     const r: Obj = {};
     for (const k of keys.split(' ')) {
-      const range = (LIMITS as Record<string, readonly [number, number]>)[k];
+      const range = (LIMITS as Partial<Record<string, readonly [number, number]>>)[k];
       const v = range ? fNum(c, o, k, `${path}.${g}`, range, NaN, k !== 'lineHeight') : fColor(c, o, k, `${path}.${g}`, '');
       if (v === v && v !== '') r[k] = v; // (NaN / '': absent or invalid)
     }
