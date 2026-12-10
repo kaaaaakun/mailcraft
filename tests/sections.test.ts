@@ -367,13 +367,14 @@ describe('saved sections UI', () => {
     expect(after.toLowerCase()).toContain('#fef3c7');
   });
 
-  it('custom (vendor/name) blocks in a section: currently dropped when the section is validated (documented behavior until #62)', () => {
+  it('custom (vendor/name) blocks in a section are kept as data (#62: plugin blocks survive validation, unknown keys too)', () => {
     const rows = twoRows();
-    rows[0].columns[0].blocks.push({ id: 'x', type: 'acme/countdown', props: { until: '2026-12-31' } } as never);
+    rows[0].columns[0].blocks.push({ id: 'x', type: 'acme/countdown', props: { until: '2026-12-31' }, attrs: { until: '2026-12-31' } } as never);
     const s = sanitizeSection({ id: 'a', name: 'With custom block', rows })!;
     expect(s).not.toBeNull();
-    expect(JSON.stringify(s.rows)).not.toContain('acme/countdown');
-    expect(s.rows[0].columns[0].blocks.length).toBe(twoRows()[0].columns[0].blocks.length);
+    const kept = s.rows[0].columns[0].blocks.at(-1) as unknown as Record<string, unknown>;
+    expect(kept).toMatchObject({ type: 'acme/countdown', props: { until: '2026-12-31' }, attrs: { until: '2026-12-31' } });
+    expect(s.rows[0].columns[0].blocks.length).toBe(twoRows()[0].columns[0].blocks.length + 1);
   });
 
   it('My sections is fetched again each time it is shown (Rows tab, inserter): changed data appears', async () => {
