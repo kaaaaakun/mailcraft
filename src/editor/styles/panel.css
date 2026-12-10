@@ -20,6 +20,7 @@
 .mc-field textarea{font-family:ui-monospace,Menlo,monospace;font-size:12px;resize:vertical}
 .mc-field input:focus,.mc-field select:focus,.mc-field textarea:focus{outline:none;border-color:var(--mc-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--mc-accent) 22%,transparent);background:var(--mc-panel)}
 .mc-field input[type=file]{width:100%;font-size:12px;color:var(--mc-muted)}
+.mc-field input:disabled,.mc-field select:disabled,.mc-field textarea:disabled{background:var(--mc-disabled-bg);color:var(--mc-disabled-text);cursor:not-allowed}
 .mc-num{display:flex;gap:10px;align-items:center}
 .mc-num input[type=range]{flex:1;accent-color:var(--mc-accent);min-width:0}
 .mc-num input[type=number]{width:62px!important;flex:none}

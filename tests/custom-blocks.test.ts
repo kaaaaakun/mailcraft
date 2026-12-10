@@ -211,6 +211,45 @@ describe('custom blocks: island content is sanitized (review attacks)', () => {
     expect(html).not.toContain('<!--[if mso]><![endif]');
     expect((html.match(/<!--\[if mso\]>/g) ?? []).length).toBe((html.match(/<!\[endif\]-->/g) ?? []).length);
   });
+  // re-review minor 1: tags opened in a single mso() / notMso() leaked their sanitizer-added closing tags outside the condition
+  it('unbalanced tags in mso() / notMso() content are rejected (the block renders empty, later blocks stay in the column)', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const trusted of [false, true]) {
+      for (const r of [
+        (_a: Record<string, string>, c: C) => c.mso(c.html`<table><tr><td>`),
+        (_a: Record<string, string>, c: C) => c.html`<p>x</p>${c.notMso(c.html`<div><p>open`)}`,
+        (_a: Record<string, string>, c: C) => c.mso(c.html`</td></tr></table>`),
+      ]) {
+        err.mockClear();
+        const html = renderHtml(design(), { blocks: reg(r, trusted) });
+        expect(err).toHaveBeenCalled();
+        const conds = (h: string) => (h.match(/<!--\[if !?mso\]>/g) ?? []).length;
+        expect(conds(html)).toBe(conds(renderHtml(withBlock({ type: 'evil/none', attrs: {} } as never), { blocks: reg(r, trusted) })));
+        expect(html).not.toContain('open');
+      }
+    }
+    err.mockRestore();
+  });
+  it('a ghost table split over two mso() calls (open ... close) is fine', () => {
+    const blocks = reg((_a, c) => c.html`${c.mso(c.html`<table role="presentation"><tr><td width="300">`)}<p>col</p>${c.mso(c.html`</td></tr></table>`)}`);
+    const html = renderHtml(design(), { blocks });
+    expect(html).toMatch(/<!--\[if mso\]><table role="presentation"><tr><td width="300"><!\[endif\]--><p>col<\/p><!--\[if mso\]><\/td><\/tr><\/table><!\[endif\]-->/);
+  });
+  // re-review minor 2: island content ending inside a tag / attribute carried the closing island into the attribute
+  it('island content that ends inside a tag or attribute is rejected; tokens moved into a tag are dropped', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const r of [
+      (_a: Record<string, string>, c: C) => c.html`${c.mso(c.html`<a title="`)}x`,
+      (_a: Record<string, string>, c: C) => c.html`${c.box({}, c.html`<img alt="`)}x`,
+      (_a: Record<string, string>, c: C) => c.html`${c.notMso(c.html`<a title=">`)}x`,
+    ]) {
+      err.mockClear();
+      const html = renderHtml(design(), { blocks: reg(r) });
+      expect(err).toHaveBeenCalled();
+      expect(html).not.toMatch(/title="[^"]*(endif|<table)/);
+    }
+    err.mockRestore();
+  });
   it('trusted types keep their mso markup unsanitized (host decision)', () => {
     const blocks = reg((_a, c) => c.mso(c.html`<table><tr><td style="mso-line-height-rule:exactly">x</td></tr></table>`), true);
     expect(renderHtml(design(), { blocks })).toContain('mso-line-height-rule:exactly');
@@ -223,5 +262,13 @@ describe('custom blocks: unknown top-level keys of plugin blocks are kept (JSON)
     const b = d.rows[0].columns[0].blocks[0] as unknown as Record<string, unknown>;
     expect(b).toMatchObject({ id: 'k1', type: 'other/thing', extra: { a: [1, 'b'] }, attrs: { n: 1 } });
     expect('v' in b).toBe(false);
+  });
+});
+
+describe('custom blocks: audit ignores preserved top-level keys (re-review nit)', () => {
+  it('a plugin block with a top-level `dark` key does not trigger the whole-design dark-mode check', () => {
+    const d = withBlock({ type: 'acme/product-card', attrs: { name: 'Hat' }, dark: { color: '#ffffff' } } as never);
+    const codes = auditDesign(d, { blocks: defineBlocks([productCard]) }).map((i) => i.code);
+    expect(codes).not.toContain('dark-ignored');
   });
 });

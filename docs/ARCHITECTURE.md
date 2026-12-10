@@ -49,6 +49,7 @@ Design
 | `src/core/store.ts` | 状態 + undo/redo(JSON スナップショット方式)。各ステップにラベル(`HistoryLabel`)と時刻、`goTo(index)`(連続 undo/redo を 1 回の通知で)、`subscribeHistory`、ラベル推定のフック `labeler` |
 | `src/editor/history.ts` | undo ステップのラベル推定 `inferLabel(before, after, selection)`(差分から「ボタンを追加」「行を削除」「色を変更」…。呼び出し側は何も渡さなくてよい)、表示用の翻訳 `formatLabel`、ツールバーの履歴ボタンとポップオーバー(listbox) |
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
+| `src/react/index.ts` | `mailcraft/react`(React バインディング、`MailcraftEditor` / `useMailcraft`)。埋め込み SDK の上に載せ、コアは **パッケージ `mailcraft` から import**(ビルドモード `lib-react` で `mailcraft` / `react` を external)するので、コアの複製もメインバンドルへの影響もない(`tests/bundle-react.test.ts`)。エディタはエフェクトで作るので SSR では空のコンテナだけ。`media` / `sections` アダプタは作成ごとに 1 つの安定したラッパー(`latestAdapter`。呼び出しは常に最新の props のアダプタへ)にして渡し、作り直しの判定には任意メソッドの有無だけを使う。ソースでは tsconfig の `paths` と vitest の `alias` で `mailcraft` → `src/index.ts` |
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
 | `src/core/sanitize-html.ts` | DOM 非依存の allow-list HTML サニタイザ `sanitizeHtml(html, 'rich' \| 'html')`。トークナイズして allow-list のタグ・属性・CSS だけを再シリアライズする。属性値の文字参照は HTML 仕様どおりに decode してから検証する(`&num=20` のような `;` なしの参照は decode しない)。`rich` は text ブロック用、`html` は Custom HTML ブロック用(table 等も保持)。html ブロックで除去されるもの(MSO 条件コメント、`<style>`、`class`/`id`、`cid:` や相対 URL、`*\|UNSUB\|*` 形式のマージタグ等)は README の Security notes を参照 |
 | `src/core/sanitize.ts` | `sanitizeRichText`(エディタ canvas 用の公開名)。中身は `sanitizeHtml` への委譲で DOM 非依存。canvas と export は同じ実装を通る |
@@ -59,7 +60,7 @@ Design
 | `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
 | `src/editor/context.ts` | モジュール共有の型: `EditorCtx`(store / options / DOM / 共有状態 / `t`)、`Payload`、`DropTarget` |
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |
-| `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置) |
+| `src/editor/chrome.ts` | 選択中ブロック / 行の浮動ツールバー(操作ボタンと、はみ出し・重なりを避ける配置)。ブロックより幅が広くなる狭い列では副次操作(親の行を選択・上下移動・複製・削除)を「…」メニュー(WAI-ARIA menu button、`data-act` はそのまま)へ畳む。配置は選択時にレイアウトを一切動かさない: ①他ブロックにも文字にも触れない場所(上 → 下 → 左端 → ブロック内の四隅)、②文字に触れない場所(隣の余白は可)、③どこも文字に囲まれているときだけ「…」に畳んで背景だけ半透明(アイコンは不透明でコントラスト 3:1 以上。ホバー / フォーカスで背景も不透明)で最も文字を隠さない位置。はみ出し判定は実際に見えている帯(`visibleArea()`: スマホの固定ツール帯とボトムシートを除く)で行い、帯の外に隠れるだけの空き場所なら広いツールバーを畳む代わりにキャンバスを少しスクロールする(選択・再描画時のみ。ユーザーのスクロール中はしない)。スマホで「…」メニューが収まらないときはボトムシートを peek に下げる(`deps.makeRoom`)、それでも足りなければキャンバスをスクロール(#43) |
 | `src/editor/dnd.ts` | D&D。マウスは HTML5 D&D(パレット・ハンドル・OS からの画像ファイル)、タッチ / ペンは Pointer Events(長押しで持ち上げ・ハンドルは即時・ゴースト・端での自動スクロール・Esc / キャンセル)。ドロップ位置の計算(`targetAt`)とインジケーターは両方で共通。内部ドラッグの開始 / 終了を入力に関係なく root の `mc:dragstart`(`{ payload, input: 'html5' \| 'pointer' }`)/ `mc:dragend` で通知する |
 | `src/editor/keyboard.ts` | ショートカット(undo/redo、Esc、Delete、Alt+↑↓、矢印 / Home / End / Enter、Ctrl/Cmd+C/X/V/D、`?`)。キー入力・`copy`/`cut`/`paste` イベントの「どのエディタの・どこからの操作か」の判定(`scopeOf`)もここ |
 | `src/editor/clipboard.ts` | ブロック / 行のコピー・切り取り・貼り付け。`text/plain` の JSON 封筒 `{"mailcraft":1,"kind","data"}` の生成と、信頼しない入力としての解析(`parseClip`: サイズ上限 → JSON → `validateDesign` → 再サニタイズ → ID 振り直し)、選択位置への挿入(`insertClip`)、Clipboard API が拒否されたときのメモリ内クリップボード |
@@ -405,18 +406,20 @@ Design
 ```
  brand.normal ──► 無彩色寄りの階調 (OKLCH: 色相は保持 / 彩度は上限付き / 明度だけ再配置)
                     └─► --mc-bg / --mc-panel / --mc-border / --mc-text / --mc-muted
- brand.primary ─► --mc-accent (+ contrast / soft / line / hover / active / ink / focus-ring)
+ brand.primary ─► --mc-accent (+ contrast / soft / line / hover / active / ink / focus-ring / outline)
  brand.secondary► --mc-secondary-* (行 chrome・タイルの hover 面・アイコン色 --mc-icon)
         mode 'light' | 'dark' ─ 同じ 3 色から明度だけ変えて再導出
 ```
 
 - **色空間**: 明度のずらし・混色は OKLab / OKLCH(知覚的に均等)。sRGB に収まらない場合は彩度を下げて収めます(色相・明度は保持)。
-- **コントラスト**: `onPrimary` / `onSecondary` は白か黒のうち AA(4.5:1)を満たす方(どちらも満たせない場合は高い方)。hover/active は文字色から遠ざける向きにずらすので、文字とのコントラストは下がりません。ダークでは primary/secondary をパネル上で 4.5:1 になるまで明るくします。ライトでは指定色をそのまま使い、パネル上で見えにくい(< 3:1)場合は `warnings` に出します。
+- **コントラスト**: `onPrimary` / `onSecondary` は白か黒のうち AA(4.5:1)を満たす方(どちらも満たせない場合は高い方)。hover/active は文字色から遠ざける向きにずらすので、文字とのコントラストは下がりません。ダークでは primary/secondary をパネル上で 4.5:1 になるまで明るくします。ライトでは指定色をそのまま使い、パネル上で見えにくい(< 3:1)場合は `warnings` に出します。ただし **選択枠とフォーカスリング** は `--mc-accent-outline` / `--mc-secondary-outline`(パネル上で 3:1 になるまで暗く / 明るくした色。WCAG 1.4.11)を使うので、黄色などの明るい primary でも選択中のブロックが見えます(#12)。アクセント(`accent`、brand なし)だけを指定したときも両方を導出します(行の色はアクセントと同じなので、`--mc-secondary-outline` はアクセントの補正色)。補正はパネル基準ですが、選択枠はメール本文の上に描かれる(ダークのエディタでも本文は明るいことが多い)ので、枠の内側に 1px のハロー(`--mc-outline-halo`、既定はパネル色)を重ねた 2 色リングにしています。背景が明るくても暗くても、枠かハローのどちらかが見えます。
 - **優先順位**: 明示キー(`background` / `panel` / `text` ...)> brand からの導出 > light/dark プリセット。`brand` も `accent` も無いときは従来どおりプリセットそのままで、`--mc-*` の追加変数は書きません(CSS 側のフォールバックが `--mc-secondary: var(--mc-accent)` なので見た目は従来と同じ)。
 - **`accent` エイリアス**: `accent` は `brand.primary` の別名で、`mergeThemeInput` が「後の呼び出しで指定した方が勝つ」よう累積します。1 回の patch に両方ある場合は記述順に関係なく `brand.primary` が勝ちます。
 - **`accent` の後方互換**: `brand` 未使用時の `accent` は従来どおり `--mc-accent` にそのまま書きます(ダークでも明るくしない)。`steelblue` / `oklch()` / `var(--x)` / `#rrggbbaa`(アルファ付きのまま)も従来どおり効きます。`parseColor` で読める形式なら派生トークン(hover / active / focus-ring / AA の accentContrast)も作り、読めない形式なら派生だけ省いて CSS の `color-mix()` フォールバックに任せ、`warnings` に `accentNotDerived` を出します。
 - **入力の検証**: `brand.*` は `parseColor` で検証し、不正値は無視して前の値を保持します(例外は投げません)。素通しする `accent` は `isSafeCssColor`(`;` `{` `}` `<` `>` バックスラッシュ・制御文字を拒否し、ブラウザでは `CSS.supports('color', v)` も要求)を通ったものだけで、書き込みは常に `style.setProperty` 経由です。拒否した値は `deriveTheme` が `invalidColor` として報告し、`mergeThemeInput` は前の値を保持します。`setTheme` / `createEditor` は `mergeThemeInput` を通ります。`{ mode: undefined }` は mode を消して light プリセットに戻します。
-- 既知の未対応: hover/active/disabled のトークンは用意しましたが、コンポーネントの CSS はまだ多くが参照していません(CSS は別作業の担当範囲のため)。
+- **状態トークン**: `--mc-accent-hover` / `-active`、`--mc-secondary-hover` / `-active`、`--mc-disabled-bg` / `-text`、`--mc-accent-outline` / `--mc-secondary-outline` は `base.css` に `color-mix()` のフォールバックがあり、ブランド指定時は `deriveTheme` の値で上書きされます。使っている所: 塗りのボタン(ツールバーの「プレビュー終了」、書式バーの適用)の hover / active、行ガターの hover、パネルの無効な入力欄、選択枠と全フォーカスリング(行の選択・フォーカス、インサーターの行ボタン、ギャラリー、ショートカット一覧を含め、生の `--mc-accent` / `--mc-secondary` で outline を描く規則はありません。テストで検査)。パレットのタイルの hover 影は secondary 系です。
+- **往復**: `setTheme(getTheme())` は何も変えません。解決済みテーマは元の入力を `input`(素のオブジェクト)として持ち、`mergeThemeInput` は解決済みテーマ(`vars` と `palette` を持つ)を見分けると `input` を使ってマージします。`input` は `structuredClone` / JSON / `postMessage` を経ても残るので、保存したテーマを後で戻しても、導出色(secondary やダークで明るくした primary)が入力に変わることはありません(値は通常どおり検証します)。`input` を持たない古い解決済みテーマだけは、見えている値(mode / radius / font と、brand モードなら brand 3 色・それ以外は accent)から復元します。
+- **既存キーの検証**: `background` / `panel` / `border` / `text` / `muted` / `accentContrast` / `accentSoft` も `parseColor` か `isSafeCssColor` を通った値だけを使います。`mergeThemeInput` は前の値を保持し、`deriveTheme` は `invalidColor` 警告を出して導出値に戻します。
 
 ## 送信前チェック (`auditDesign`) ✅
 

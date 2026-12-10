@@ -265,9 +265,11 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const bodyDark = !!(d.body.dark?.backgroundColor || d.body.dark?.contentBackgroundColor);
   const scheme = (SCHEMES as readonly unknown[]).includes(ro.colorScheme) ? (ro.colorScheme as string) : bodyDark ? 'light dark' : 'light';
   const darkOn = scheme === 'light dark';
-  const hasBlockDark = d.rows.some((r) => r.dark || r.columns.some((c) => c.blocks.some((b) => 'dark' in b && b.dark)));
+  // plugin blocks keep unknown top-level keys as data (PR #62): only built-in blocks' `dark` means dark-mode colors
+  const builtInDark = (b: Block) => !b.type.includes('/') && 'dark' in b && !!b.dark;
+  const hasBlockDark = d.rows.some((r) => r.dark || r.columns.some((c) => c.blocks.some((b) => builtInDark(b))));
   if (!darkOn && (hasBlockDark || bodyDark)) {
-    const r = d.rows.findIndex((row) => row.dark || row.columns.some((c) => c.blocks.some((b) => 'dark' in b && b.dark)));
+    const r = d.rows.findIndex((row) => row.dark || row.columns.some((c) => c.blocks.some((b) => builtInDark(b))));
     add('dark-ignored', bodyDark || r < 0 ? 'body' : `rows[${r}]`, { scheme }, r >= 0 && !bodyDark ? { rowId: d.rows[r].id } : {});
   }
 

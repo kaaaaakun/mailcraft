@@ -274,18 +274,67 @@ class Builder {
     if (typeof v === 'object' && this.made.has(v)) return this.made.get(v)!;
     return esc(v);
   }
+  /** Conditional kind of each island (by its open index): only `mso` / `notMso` islands have one. */
+  readonly kinds: (Cond | undefined)[] = [];
   /** Trusted helper markup `open` + `close` around (sanitized) `content`. */
-  island(open: string, content?: SafeHtml, close = ''): SafeHtml {
+  island(open: string, content?: SafeHtml, close = '', kind?: Cond): SafeHtml {
+    const body = content ? this.str(content) : '';
+    // the close token must land in text position: content that ends inside a tag / attribute would carry it into one
+    if (endsInTag(body)) throw new TypeError('mailcraft: island content cannot end inside a tag or attribute');
     const i = this.islands.push(open, close) - 2;
-    return this.safe(`${this.token}${i}_${content ? this.str(content) : ''}${this.token}${i + 1}_`);
+    this.kinds[i] = kind;
+    return this.safe(`${this.token}${i}_${body}${this.token}${i + 1}_`);
+  }
+  /**
+   * Tags opened in `mso()` content must be closed in `mso()` content (the same or a later call, e.g. a ghost table split
+   * over two calls), likewise for `notMso()`. Otherwise the sanitizer closes them after the conditional comment, where
+   * the closing tags are live in every client and close the wrapper table.
+   */
+  checkConditionals(s: string): void {
+    const re = new RegExp(`${this.token}(\\d+)_`, 'g');
+    const open: (Cond | undefined)[] = [];
+    const text: Record<Cond, string> = { mso: '', notMso: '' };
+    let last = 0;
+    const add = (seg: string) => { for (let k = open.length - 1; k >= 0; k--) if (open[k]) { text[open[k]!] += seg; return; } };
+    for (const m of s.matchAll(re)) {
+      add(s.slice(last, m.index));
+      last = m.index! + m[0].length;
+      if (+m[1] % 2 === 0) open.push(this.kinds[+m[1]]); else open.pop();
+    }
+    for (const k of ['mso', 'notMso'] as const) {
+      if (!tagsBalanced(text[k])) throw new TypeError(`mailcraft: tags opened in ${k}() content must be closed in ${k}() content (see docs/PLUGINS.md)`);
+    }
   }
   finish(s: string): string {
     const re = new RegExp(`${this.token}(\\d+)_`, 'g');
     const at = new Map<number, number>();
-    for (const m of s.matchAll(re)) if (!at.has(+m[1])) at.set(+m[1], m.index!);
+    for (const m of s.matchAll(re)) {
+      // a token inside a tag / attribute value (the sanitizer moved it there) never becomes markup: its pair is dropped
+      const i = m.index!;
+      if (s.lastIndexOf('<', i) > s.lastIndexOf('>', i)) continue;
+      if (!at.has(+m[1])) at.set(+m[1], i);
+    }
     const ok = (n: number) => { const o = n - (n % 2); return at.has(o) && at.has(o + 1) && at.get(o)! < at.get(o + 1)!; };
-    return s.replace(re, (_, n: string) => (ok(+n) ? this.islands[+n] ?? '' : ''));
+    // only the first text-position occurrence of a token is replaced; copies are removed
+    return s.replace(re, (_, n: string, off: number) => (ok(+n) && at.get(+n) === off ? this.islands[+n] ?? '' : ''));
   }
+}
+
+type Cond = 'mso' | 'notMso';
+/** A complete tag (quoted attribute values may contain `<` / `>`). */
+const TAG_RE = /<(\/?)([a-zA-Z][\w:-]*)(?:[^"'>]|"[^"]*"|'[^']*')*?(\/?)>/g;
+/** `s` ends inside a tag or attribute value (an unterminated `<x ...`). */
+const endsInTag = (s: string) => /<[a-zA-Z/!?]/.test(s.replace(TAG_RE, ''));
+const VOIDS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+function tagsBalanced(h: string): boolean {
+  const st: string[] = [];
+  for (const m of h.matchAll(TAG_RE)) {
+    const name = m[2].toLowerCase();
+    if (m[3] || VOIDS.has(name)) continue;
+    if (!m[1]) st.push(name);
+    else if (st.pop() !== name) return false;
+  }
+  return st.length === 0;
 }
 
 const isInsideTag = (s: string) => s.lastIndexOf('<') > s.lastIndexOf('>');
@@ -336,8 +385,8 @@ function renderCtx(bd: Builder, x: ExportCtx | undefined, width: number): Custom
     },
     box,
     // only the comment markers are islands: the content is sanitized with the rest (unless the host trusts the type)
-    mso: (content) => bd.island('<!--[if mso]>', noComment(bd, content), '<![endif]-->'),
-    notMso: (content) => bd.island('<!--[if !mso]><!-->', noComment(bd, content), '<!--<![endif]-->'),
+    mso: (content) => bd.island('<!--[if mso]>', noComment(bd, content), '<![endif]-->', 'mso'),
+    notMso: (content) => bd.island('<!--[if !mso]><!-->', noComment(bd, content), '<!--<![endif]-->', 'notMso'),
     export: !!x,
     width,
     fontFamily: x?.fontFamily ?? '',
@@ -392,6 +441,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
       const r = def.render(attrsOf(b) as never, renderCtx(bd, x, x?.width ?? canvasWidth));
       if (!r || typeof r !== 'object' || !bd.made.has(r)) throw new TypeError('render must return ctx.html`...` (or a ctx helper result)');
       out = bd.made.get(r)!;
+      bd.checkConditionals(out);
     } catch (e) {
       if (typeof console !== 'undefined') console.error(`mailcraft: render of "${type}" failed`, e);
       return '';

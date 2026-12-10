@@ -65,7 +65,7 @@ flowchart LR
 | `button(o)` | 組み込みと同じボタン(Outlook 用 VML、ダーク色つき) |
 | `image(o)` | 組み込みと同じ画像(Outlook 用のピクセル幅、リンク) |
 | `box(o, content)` | 背景色・文字色・余白・角丸のセル(ダーク色つき) |
-| `mso(c)` / `notMso(c)` | Outlook(Word エンジン)だけに見せる / 隠す。**中身は通常どおりサニタイズ**され(信頼された type を除く)、中に `<!--` / `-->` / `<![endif]` があると例外(条件コメントを抜け出せないように)。`mso(button(…))` のような入れ子も可 |
+| `mso(c)` / `notMso(c)` | Outlook(Word エンジン)だけに見せる / 隠す。**中身は通常どおりサニタイズ**され(信頼された type を除く)、中に `<!--` / `-->` / `<![endif]` があると例外(条件コメントを抜け出せないように)。`mso(button(…))` のような入れ子も可。**`mso()` の中で開いたタグは `mso()` の中で閉じる**(ゴースト表のように 2 回の `mso()` に分けて開き / 閉じるのは可、`notMso()` も同様)。釣り合わないと例外(サニタイザが補う閉じタグが条件コメントの外に出て、周りの表を閉じてしまうため) |
 | `export` / `width` / `fontFamily` | 書き出し中か(キャンバスでは false)、使える幅(px)、メールのフォント |
 
 ## 安全モデル 🔒
@@ -95,7 +95,9 @@ flowchart TB
   **中身は島に入らず、本文と一緒にサニタイズ** されます。そのため、中身でイベント属性や引用符なしの属性を使っても除去 / 正規化されます。
   島のトークンは描画ごとの乱数(`crypto.getRandomValues`)です。属性値やユーザー入力で偽造しても差し戻されません。開きと閉じの一方が
   サニタイズで消えた組は両方とも捨てるので、条件コメントが開いたまま残ることもありません。
-- `ctx.html` の中で、タグや属性の位置に `SafeHtml`(配列の中も含む)を入れると例外になります。
+- `ctx.html` の中で、タグや属性の位置に `SafeHtml`(配列の中も含む)を入れると例外になります。`box` / `mso` / `notMso` の中身が
+  タグや属性値の途中で終わる(`c.mso(c.html\`<a title="\`)` など)場合も例外です。さらに、サニタイズ後にタグの内側へ移った島の
+  トークンは差し戻さず、その組ごと捨てます(島のマークアップが属性値に入ることはありません)。
 - **素通しはホストが決めます**: `defineBlocks(defs, { trustedBlocks: ['acme/legacy'] })`。ブロック自身が「信頼して」と宣言する手段は
   ありません。信頼された type では `mso` / `notMso` の中身もサニタイズしません(コメント記号の検査だけは残ります)。
 - 属性は render の前に必ず正規化します。`url` は `http(s)` / `mailto` / `tel` / `#` / `/path` / `{{merge_tag}}` 以外なら既定値に、
@@ -127,6 +129,7 @@ flowchart TB
 | モード | 登録する場所 |
 | --- | --- |
 | `isolation: 'none'`(既定) | `mailcraft.init({ …, blocks })`(ホストのページで `defineBlocks`) |
+| React(`mailcraft/react`、`mode="inline"`) | `<MailcraftEditor blocks={registry}>`。レジストリは作成時に読む。**同じ type・version・信頼の新しいレジストリ**(描画のたびに `defineBlocks` した場合など)では作り直さない。type の追加 / 削除、`version` や `trustedBlocks` の変更で作り直す(デザインは引き継ぐ)。モジュールの最上位か `useMemo` で作るのがおすすめ。`mode="iframe"` では無視(フレーム側で `startFrame({ blocks })`) |
 | `isolation: 'iframe'` | **フレーム側のページ** で `mailcraft.startFrame({ allowedOrigins, blocks })`。関数は postMessage を越えられないため。ホストにプラグインのコードは不要で、`exportHtml` / `audit` はフレーム内のレジストリで動く |
 
 ```html

@@ -166,7 +166,8 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     // state line: loading / error (+ retry) / empty / no results
     if (loading) stateEl.replaceChildren(h('span', { class: 'mc-spin', 'aria-hidden': 'true' }), h('span', {}, t('mediaLoading')));
     else if (error) stateEl.replaceChildren(icon('warn', 16), h('span', {}, t(errKey(error))), h('button', { type: 'button', class: 'mc-ml-btn', 'data-ml': 'retry', 'on:click': () => void load(items.length === 0) }, t('mediaRetry')));
-    else if (!items.length) stateEl.replaceChildren(h('span', {}, query ? t('mediaNoResults', { q: query }) : t('mediaEmpty')));
+    // "No images yet" would contradict an upload in progress (the tile above): it waits until the uploads are done
+    else if (!items.length && (query || !uploads.size)) stateEl.replaceChildren(h('span', {}, query ? t('mediaNoResults', { q: query }) : t('mediaEmpty')));
     else stateEl.replaceChildren();
     stateEl.hidden = !stateEl.childNodes.length;
     moreBtn.hidden = done || loading || !!error || !items.length;
@@ -289,6 +290,7 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     uploads.set(key, { ac, tile });
     uploadsEl.append(tile);
     uploadsEl.hidden = false;
+    renderGrid(); // hides the empty-library message while this uploads
     let pct = 0;
     const res = await deps.upload.uploadFile(file, {
       signal: ac.signal,
@@ -318,12 +320,14 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     if (!res.ok && res.error === 'uploadErrAborted') {
       tile.remove();
       uploadsEl.hidden = !uploadsEl.children.length;
+      renderGrid();
       deps.announce(res.message);
       if (hadFocus) fileBtn().focus({ preventScroll: true });
       return;
     }
     // failed: keep the tile with the message (dismissable)
     const msg = res.ok ? t('uploadErrFailed', { name: file.name }) : res.message;
+    renderGrid();
     tile.classList.add('mc-ml-up-err');
     tile.replaceChildren(icon('warn', 14), h('span', { class: 'mc-ml-up-name' }, msg),
       h('button', { type: 'button', class: 'mc-ml-x', 'data-ml': 'dismiss', 'aria-label': t('mediaClose'), title: t('mediaClose'), 'on:click': () => { tile.remove(); uploadsEl.hidden = !uploadsEl.children.length; fileBtn().focus({ preventScroll: true }); } }, '×'));

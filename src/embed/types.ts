@@ -30,11 +30,11 @@ export interface MailcraftSerializableOptions {
   theme?: Partial<MailcraftTheme>;
   appearance?: MailcraftAppearance;
   layout?: MailcraftLayoutInput;
-  /** `false` hides the status bar (selection breadcrumb) under the canvas. Default `true`. */
+  /** `false` hides the status bar (selection breadcrumb) under the canvas (`'false'` too, e.g. from untyped config). Default `true`. */
   statusBar?: boolean;
   /** Largest image the editor accepts (bytes, default 5 MB, PNG/JPEG/GIF/WebP). In iframe mode the host re-checks it. */
   maxImageBytes?: number;
-  /** Debounce for `design:updated`, in ms. Default 300. `0` emits on every change (still async). */
+  /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
   /**
    * Templates for the template gallery ("Start from a template" on an empty canvas, `openTemplateGallery()`), e.g.
@@ -44,6 +44,12 @@ export interface MailcraftSerializableOptions {
    */
   templates?: readonly EditorTemplate[];
 }
+
+/**
+ * Creation options that `setOptions` changes in place (the design, selection and undo history stay). Absent keys are
+ * left alone; a key set to `undefined` restores the default.
+ */
+export type MailcraftLiveOptions = Partial<Pick<MailcraftSerializableOptions, 'statusBar' | 'messages' | 'maxImageBytes' | 'updateDebounceMs'>>;
 
 export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
   /** Unlayer's `displayMode`. Only `'email'` is supported; anything else throws. */
@@ -203,6 +209,8 @@ export interface MailcraftInstance {
   /** Unlayer-style: `setAppearance({ theme: 'dark' })`. */
   setAppearance(appearance: MailcraftAppearance): Promise<void>;
   setLayout(layout: MailcraftLayoutInput): Promise<void>;
+  /** Change `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` without re-creating the editor. */
+  setOptions(opts: MailcraftLiveOptions): Promise<void>;
   getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
   /** Run the pre-send checks (`auditDesign`) on the current design, e.g. before `exportHtml`. Messages are plain text. */
   audit(opts?: AuditCallOptions): Promise<AuditResult>;

@@ -2,30 +2,24 @@
 
 > 作成: 2026-12-10 / 状態: **提案(🟡 オーナー未承認)**。この文書は計画であり、ここに書いた API 名・PR 名はすべて仮です。
 > 実装に入る前に、§7「オーナー判断が必要な論点」を確認してください(設計判断は WORKFLOW.md §7、運用上の確認範囲は WORKFLOW.md §6)。
-> 前提: PR **#10**(エディタ操作の修正・a11y)はマージ済みとみなします(#8 ブランドカラー・#9 レンダラ堅牢化はマージ済み)。
+> 前提: #8 ブランドカラー・#9 レンダラ堅牢化・#10 エディタ操作の修正はマージ済み。下の進捗表は 2026-12-10 時点の実際の PR に合わせています。
 
 ### 進捗状況(2026-12-10 時点)
 
-| 状態 | 項目 |
+| 状態 | 項目(PR) |
 | --- | --- |
-| ✅ マージ済み | #7 作業規約 / #8 ブランドカラー / #9 レンダラ堅牢化・検証 / #11 デザイン要件 / #13 本ロードマップ初版 |
-| 🔄 レビュー中 | #10 エディタ操作の修正・a11y |
-| 🚧 着手中(別エージェント) | **Phase 2 グループ A**: 0-6 split-render → 2-1 golden → 2-2 export-outlook → 2-5 export-dark-mode → 2-6 export-options(`src/core/render*` を所有) |
-| 🚧 着手中(別エージェント) | **埋め込み SDK** `feat/embed-sdk`(Unlayer 互換の初期化・iframe 埋め込み・postMessage ブリッジ)。§5 Phase 7 の 7-0 |
-| ✅ マージ済み | **1-5 preview-iframe**(#28) |
-| 🔄 PR 作成済み | **preview-checks**(`feat/preview-checks`。プレビューのプレーンテキストタブ(2-3 の `renderPlainText`)と送信前チェックの UI(2-4 の `auditDesign`: キャンバスのバッジ・チェックタブ・問題箇所へ移動・ライブ再計算・`editor.audit()`・SDK の `audit()`)) |
-| 🔄 PR 作成済み | **0-3 split-editor + 0-5 split-styles**(`refactor/split-editor`。1 本にまとめた。分割後のファイル一覧は ARCHITECTURE.md「エディタのモジュール構成」) |
-| 🔄 PR 作成済み | **1-6 list-view**(`feat/list-view`。左サイドバーの「リスト表示」タブ + キャンバス下のパンくず) |
-| 🔄 PR 作成済み | **1-7 clipboard-shortcuts**(`feat/clipboard-shortcuts`。ブロック / 行のコピー・切り取り・貼り付け、`Ctrl/Cmd+D`、Esc の段階的な解除、`?` のショートカット一覧) |
-| 🔄 PR 作成済み | **1-3 history-labels**(`feat/history-labels`。undo ステップのラベル(差分から自動推定)、undo/redo の tooltip、履歴ポップオーバーで任意の時点へ移動、`onHistoryChange` / `getHistory()` / `goToHistory()`、埋め込み SDK の `history:changed`) |
-| 🔄 PR 作成済み | **1-4 text-toolbar**(`feat/text-toolbar`。浮動書式バー・リンクポップオーバー・プレースホルダ。U3 / U4 に対応) |
-| ✅ マージ済み | **1-1 block-inserter**(#30) |
-| 🔄 PR 作成済み | **1-2 slash-command**(`feat/slash-command`。テキストの行頭 / 空のブロックで `/` → キャレット位置の挿入一覧、ライブ絞り込み、空なら置き換え・それ以外は直後へ、IME 対応、undo ラベル。インサーターのシート幅をホストの `layout.breakpoints.sheet` に合わせる(#47)) |
-| 🔄 PR 作成済み | **1-8 layout-touch**(`feat/layout-touch`。狭い stacked のボトムシート、compact のパレット・フライアウト、タッチ / ペンの Pointer Events D&D) |
-| 🔄 PR 作成済み | **4-4 template-gallery**(`feat/template-gallery`。テンプレートギャラリーのモーダル / 390px ボトムシート、検索・カテゴリ・ライブサムネイル・大きなプレビュー、置き換え前の確認と undo 1 回、`templates` オプション(配列 / ローダー)・`openTemplateGallery()`・空キャンバスの「テンプレートから始める」・SDK の `templates` / `openTemplateGallery()`。U10 を解消) |
-| ⏳ 未着手 | 上記以外 |
+| ✅ 規約・文書 | #7 作業規約 / #11 デザイン要件 / #13 #14 本ロードマップ |
+| ✅ Phase 0 土台 | 0-3 + 0-5 エディタ・スタイル分割(#20)/ 0-6 render 分割 + 2-1 ゴールデン(#15)/ 0-7 ブロック登録表(#39)/ CJS 型 `.d.cts`(#51) |
+| ✅ Phase 1 編集 UX | 1-1 インサーター(#30)/ 1-2 スラッシュ(#50、ソフトキーボード対応 #61、a11y・IME #67)/ 1-3 履歴ラベル(#36、明示ラベル #49)/ 1-4 書式バー(#27)/ 1-5 プレビュー(#28)/ 1-6 リスト表示(#26、#31)/ 1-7 クリップボード(#24)/ 1-8 タッチ・ボトムシート(#35) |
+| ✅ Phase 2 書き出し | 2-2 Outlook(#18)/ 2-3 プレーンテキスト(#25)/ 2-4 送信前チェック(#29、UI #37)/ 2-5 ダーク + 2-6 書き出しオプション(#19)/ 修正 #54 #58 #60 |
+| ✅ Phase 4 の一部 | スターターテンプレート 8 種(#34、#45)/ 4-4 テンプレートギャラリー(#57) |
+| ✅ Phase 5 第 1 段 | 5-1(+ 5-3 の UI)メディアライブラリ: `MediaAdapter` / ダイアログ / iframe 中継 / S3 例(#64) |
+| ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21) |
+| ✅ 品質 | #40 #46 #56(テストの安定化・no-op の移動を履歴に残さない) |
+| 🔄 レビュー中 | #53 ブロックツールバーのはみ出し(#43)/ #62 カスタムブロック API 第 1 段(3-1)/ #66 React ラッパー(7-1)/ #68 マージタグ UI(6-1) |
+| ⏳ 未着手 | 0-1 eslint / 0-2 ts-stricter / 0-4 ci-lint-e2e / 1-9 revisions / 3-2〜3-5 / 4-1〜4-3, 4-5, 4-6 / 5-2 参考サーバー / 5-4 MinIO E2E / 5-5 / 6-2〜6-5 / 7-2〜7-5 |
 
-> 着手中の項目が所有するファイル(`src/core/render*`、埋め込み SDK の新規ファイル)を他の PR で触らないこと。
+> 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。レビュー中の PR が触るファイル(`chrome.ts` #53、`core/blocks` #62、`merge-tags` 関連と `panel.ts` #68)は、そのマージまで大きく触らない。
 
 ## 目次
 
@@ -79,24 +73,25 @@
 
 凡例: ✅ ある / 🟨 一部ある / ❌ 無い。「Unlayer」列は公式ドキュメント(docs v1.531.0、2026-12 時点)で確認した内容で、[U1] などは §8 の参考リンク番号です。💰 は Unlayer の有料プランの機能です(プランの境界は [U30] で再確認してください)。
 「WordPress」列は Gutenberg のどの考え方に当たるかを示します。「Phase」はこの文書の §5 で対応する作業項目です。
+「Mailcraft 現状」列は 2026-12-10 の進捗更新で実装済みの PR 番号を付けました。「差」列は初版時点の評価のまま(優先順位付けの記録として残す)です。
 
 ### 2.1 編集体験(ゴール B 寄り)
 
 | 機能 | Unlayer | WordPress(Gutenberg) | Mailcraft 現状 | 差 | Phase |
 | --- | --- | --- | --- | --- | --- |
 | ブロック挿入(パレット) | ✅ 左右どちらかに固定できるツールパネル [U6] | Inserter(ブロック / パターン / メディアのタブ)[W1] | ✅ 左パレット(7 種)+ クリック追加 | 小 | — |
-| その場で挿入(`+` / `/`) | ❌(ドキュメントに記載なし) | ✅ `+` ボタンと `/` の挿入 [W2] | ❌ | **大** | 1-1, 1-2 |
+| その場で挿入(`+` / `/`) | ❌(ドキュメントに記載なし) | ✅ `+` ボタンと `/` の挿入 [W2] | ✅ `+` インサーター(#30)と `/` スラッシュ(#50) | **大** | 1-1, 1-2 |
 | コマンドパレット | ❌ | ✅ Ctrl/Cmd+K [W1] | ❌ | 中 | 1-7 の後(将来) |
-| アウトライン(リストビュー) | ❌ | ✅ List View / Document Overview [W3] | ❌ | **大** | 1-6 |
-| 書式バー(文字の近く) | ✅ テキスト編集時のツールバー(※ドキュメント上の出典は未確認) | ✅ ブロックツールバー | 🟨 書式は右パネルのみ、リンクは `prompt` | **大** | 1-4 |
+| アウトライン(リストビュー) | ❌ | ✅ List View / Document Overview [W3] | ✅ リスト表示 + パンくず(#26) | **大** | 1-6 |
+| 書式バー(文字の近く) | ✅ テキスト編集時のツールバー(※ドキュメント上の出典は未確認) | ✅ ブロックツールバー | ✅ 浮動書式バー・リンクポップオーバー(#27) | **大** | 1-4 |
 | undo / redo | ✅ `undo()` / `redo()` / `canUndo()` [U14] | ✅ | ✅ スナップショット 100 段 | 小 | — |
-| 履歴の一覧・リビジョン | ❌(バージョン履歴の記載なし)[U14] | ✅ Revisions + Autosave [W12] | ❌(`onChange` のみ) | 中 | 1-3, 1-9 |
+| 履歴の一覧・リビジョン | ❌(バージョン履歴の記載なし)[U14] | ✅ Revisions + Autosave [W12] | 🟨 ラベル付き履歴 + 履歴ポップオーバー(#36 #49)。リビジョン API(1-9)は未 | 中 | 1-3, 1-9 |
 | キーボードショートカット | ❌(記載なし) | ✅ 一覧あり(Shift+Alt+H)[W4] | ✅ #10 で大幅改善。1-7 で `?` の一覧ダイアログ(OS 別表記) | 小 | 1-7 |
 | コピー&ペースト(ブロック) | ✅ 複製 | ✅ | ✅ 1-7 でブロック / 行のコピー・切り取り・貼り付け(別タブ・別エディタ間も可)、`Ctrl/Cmd+D` | 中 | 1-7 |
 | ブロックのロック / 権限 | ✅ Selectable / Draggable / Deletable / Locked など [U18] 💰 | ✅ `templateLock` / `lock` [W11] | ❌ | 中 | 4-6 |
 | 共同編集・コメント | ✅ 行・ブロック単位のコメント [U19] 💰 | ✅ Notes(WP 7.x)[W1] | ❌ | 中(将来) | 7-5 |
 | 狭い画面・タッチ | 🟨 | 🟨 | ✅ 1-8 でボトムシート・compact のフライアウト・タッチ D&D | 中 | 1-8 |
-| アクセシビリティ | ❌(記載なし) | ✅ ガイドラインあり [W15] | 🟨 #10 で roving tabindex・aria-live | 中 | 1-x 全般 |
+| アクセシビリティ | ❌(記載なし) | ✅ ガイドラインあり [W15] | 🟨 #10 の roving tabindex・aria-live に加え、各ダイアログのフォーカストラップ、スラッシュの autocomplete ARIA(#67) | 中 | 1-x 全般 |
 
 ### 2.2 コンテンツ(ブロック・テンプレート・メディア)
 
@@ -105,17 +100,17 @@
 | ブロックの種類 | ✅ 15 種(Button, Carousel, Columns, Divider, Form, Heading, HTML, Image, Menu, Paragraph, Social, Table, Text, Timer, Video)[U2] | コアブロック多数 | 🟨 7 種(text, heading, image, button, divider, spacer, html) | **大** | 3-5 |
 | 行・列 | ✅ Columns ツール、デバイス別に隠す [U3] | Columns / Group | ✅ 1〜4 列、比率、モバイルで縦積み | 小(デバイス別非表示が無い) | 3-5 / 6-3 |
 | 保存ブロック・同期ブロック | ✅ User Saved Blocks / Synced Blocks / `registerProvider('blocks')` [U15] | ✅ 同期 / 非同期パターン [W7] | ❌ | **大** | 4-2, 4-3 |
-| テンプレート | ✅ テンプレート管理・権限・多言語 [U16] | テーマのテンプレート / パターンディレクトリ | 🟨 組み込みテンプレート 8 種(en / ja、`starterTemplates`)+ ギャラリー UI(4-4、ホスト提供の `templates`) | **大** | 4-4 |
+| テンプレート | ✅ テンプレート管理・権限・多言語 [U16] | テーマのテンプレート / パターンディレクトリ | 🟨 組み込みテンプレート 8 種(en / ja、`starterTemplates`)+ ギャラリー UI(#57、ホスト提供の `templates`) | **大** | 4-4 |
 | グローバルスタイル | 🟨 本文設定(フォント等)[U4] | ✅ `theme.json`、スタイルバリエーション [W9][W10] | 🟨 本文の背景・幅・フォント・プリヘッダー | 中 | 4-1, 4-5 |
-| 画像アップロード | ✅ `registerCallback('image')` で進捗・エラー [U20] | Media Library | ✅ `imageUploader`(#10 で検証付き) | 小 | 5-1 |
-| メディアライブラリ | ✅ `selectImage` コールバック、File Manager、S3 [U21][U22] 💰 | ✅ Media Library、Openverse [W13] | 🚧 `media: MediaAdapter` + ライブラリのダイアログ(検索・追加読み込み・進捗 / キャンセル・alt・削除・シート)、iframe 越しの中継、S3 署名付き URL の例(5-1 第 1 段)。参考サーバー・`assetId`・画像編集は未 | 中 | 5-x |
+| 画像アップロード | ✅ `registerCallback('image')` で進捗・エラー [U20] | Media Library | ✅ `imageUploader` / `registerCallback('image')`、`media` アダプタ経由(#64) | 小 | 5-1 |
+| メディアライブラリ | ✅ `selectImage` コールバック、File Manager、S3 [U21][U22] 💰 | ✅ Media Library、Openverse [W13] | ✅ 第 1 段(#64): `media: MediaAdapter` + ライブラリのダイアログ(検索・追加読み込み・進捗 / キャンセル・alt・削除・シート)、iframe 越しの中継、S3 署名付き URL の例。参考サーバー・`assetId`・画像編集は未 | 中 | 5-x |
 | 画像エディタ・ストック画像 | ✅ 切り抜き・リサイズ・効果 / ストック [U22] 💰 | 🟨 画像の切り抜き | ❌ | 中 | 5-5 |
 
 ### 2.3 動的コンテンツ
 
 | 機能 | Unlayer | WordPress | Mailcraft 現状 | 差 | Phase |
 | --- | --- | --- | --- | --- | --- |
-| マージタグ | ✅ 入れ子、サンプル値、繰り返し(`rules.repeat`)、オートコンプリート [U9] | (ブロックバインディング) | 🟨 HTML ブロックで `{{...}}` が通るだけ。UI 無し | **大** | 6-1 |
+| マージタグ | ✅ 入れ子、サンプル値、繰り返し(`rules.repeat`)、オートコンプリート [U9] | (ブロックバインディング) | 🟨 `{{...}}` は本文・URL で通る。チップ表示・挿入 UI・サンプル値は #68 でレビュー中 | **大** | 6-1 |
 | 表示条件 | ✅ `setDisplayConditions`(行を `{% if %}` で囲む)[U10] 💰 | (Visibility 系プラグイン) | ❌ | **大** | 6-3 |
 | デザインタグ | ✅ `[[name]]` をエディタ内だけで置換 [U11] | — | ❌ | 小 | 6-1 の後 |
 | 特殊リンク・リンク種別 | ✅ `specialLinks`、URL / メール / 電話 / SMS / ファイル [U12] | — | 🟨 URL のみ(mailto / tel は通る) | 中 | 6-2 |
@@ -125,12 +120,12 @@
 | 機能 | Unlayer | WordPress | Mailcraft 現状 | 差 | Phase |
 | --- | --- | --- | --- | --- | --- |
 | HTML 書き出し | ✅ `exportHtml`(cleanup / minify / `outlookSupport` 既定 ON / `inlineStyles` / mergeTags)[U7] | — | ✅ table + インライン style、レスポンシブ、プリヘッダー | — | — |
-| Outlook(MSO / VML) | ✅ `outlookSupport` [U7] | — | ❌ MSO 条件コメント・VML ボタン・px 幅の img が無い | **大** | 2-2 |
-| ダークモード対応 | ❌(記載なし) | — | ❌ `color-scheme` meta 無し | 中 | 2-5 |
+| Outlook(MSO / VML) | ✅ `outlookSupport` [U7] | — | ✅ ゴーストテーブル・VML ボタン・px 幅の img(#18) | **大** | 2-2 |
+| ダークモード対応 | ❌(記載なし) | — | ✅ `color-scheme`、ダーク時の色(#19 #54 #60) | 中 | 2-5 |
 | プレーンテキスト | ✅ `exportPlainText` [U8] | — | ✅ `renderPlainText`(2-3) | 中 | 2-3 |
 | 画像 / PDF / ZIP 書き出し | ✅ Cloud API 経由 [U13] 💰 | — | ❌ | 小(ホスト側で可能) | 対象外 |
 | AMP | ✅ Carousel [U2] | — | ❌ | 小 | 対象外 |
-| 送信前チェック(監査) | ✅ `audit()`、alt 不足・リンク不足、`setValidator` で追加 [U17] 💰 | — | 🔄 `auditDesign`(2-4)+ エディタのバッジ・チェックタブ・`editor.audit()`(preview-checks PR) | 小 | 2-4 |
+| 送信前チェック(監査) | ✅ `audit()`、alt 不足・リンク不足、`setValidator` で追加 [U17] 💰 | — | ✅ `auditDesign`(#29)+ バッジ・チェックタブ・`editor.audit()`(#37) | 小 | 2-4 |
 | プレビュー | ✅ desktop / tablet / mobile、`previewHtml` 差し替え、実クライアントのスクショ(有料)[U23] | ✅ プレビュー | ✅ 書き出し HTML を sandbox iframe で(desktop / tablet / mobile + 回転、ダーク表示シミュレーション、102KB 警告、プレーンテキストタブ) | 小 | 1-5 |
 | テスト送信 | ✅ サーバー API [U24] | — | ❌ | 中 | 6-4 |
 | 構造の検証(安全性) | — | — | ✅ `validateDesign` / `normalizeDesign` / JSON Schema / サニタイザ(#9) | **Mailcraft が先行** | — |
@@ -139,14 +134,14 @@
 
 | 機能 | Unlayer | WordPress | Mailcraft 現状 | 差 | Phase |
 | --- | --- | --- | --- | --- | --- |
-| カスタムツール(ブロック) | ✅ `registerTool`(Viewer / Exporter / Head / property groups)[U5] 💰 | ✅ `registerBlockType` + `block.json` [W5][W6] | ❌ | **大** | 3-1 |
+| カスタムツール(ブロック) | ✅ `registerTool`(Viewer / Exporter / Head / property groups)[U5] 💰 | ✅ `registerBlockType` + `block.json` [W5][W6] | 🔄 カスタムブロック API 第 1 段(#62 レビュー中) | **大** | 3-1 |
 | カスタムプロパティエディタ | ✅ `registerPropertyEditor` [U5] | ✅ Block Supports / InspectorControls | ❌ | **大** | 3-2 |
 | フック・フィルタ | 🟨 イベント(`design:updated` など)とコールバック | ✅ `addFilter` / `addAction`、SlotFill [W8] | 🟨 `onChange` / `onLayoutChange` のみ | **大** | 3-3 |
 | カスタム CSS / JS | ✅ `customCSS` / `customJS` [U25] 💰 | ✅ | 🟨 CSS 変数のテーマ | 小 | — |
 | エディタの見た目 | ✅ 4 テーマ + カスタムテーマ [U26] | — | ✅ ライト / ダーク / アクセント、#8 でブランドカラー | 小 | — |
 | 多言語(UI) | ✅ 30 言語 + `translations` [U27] | ✅ `@wordpress/i18n` | 🟨 en / ja + 辞書の差し替え | 小(言語数) | 3-4 |
-| RTL | ✅ `textDirection` [U4] | ✅ | ❌ | 中 | 2-6 |
-| React / Vue / Angular | ✅ React(MIT)/ Vue / Angular [U29] | — | ❌(バニラ JS のみ) | 中 | 7-1 |
+| RTL | ✅ `textDirection` [U4] | ✅ | 🟨 `exportHtml({ dir })`(#19)。エディタ UI の RTL は未 | 中 | 2-6 |
+| React / Vue / Angular | ✅ React(MIT)/ Vue / Angular [U29] | — | 🔄 `mailcraft/react`(#66 レビュー中)。埋め込み SDK(#16)でどの FW からも使える | 中 | 7-1 |
 | AI | ✅ AI Assistant、テンプレートインポート、MCP [U31] 💰 | 🟨 プラグイン | 🟨 `docs/for-ai.md`・`llms.txt`・JSON Schema のみ | 中 | 7-3, 7-4 |
 | ランタイム依存 / 自己ホスト | ❌ Unlayer のクラウドから読み込む | ✅ 自己ホスト | ✅ **依存 0・自己ホスト・オフライン可** | **Mailcraft が先行** | — |
 
@@ -278,6 +273,7 @@ flowchart LR
  │   ├─ text-toolbar.ts   ★新  浮動書式バー + リンクポップオーバー
  │   ├─ preview.ts        ★新  iframe プレビュー (desktop / mobile / dark)
  │   ├─ list-view.ts      ★新  アウトライン
+ │   ├─ slash.ts / history.ts / checks.ts / bottom-sheet.ts / media-library.ts   ★新 (1-2 / 1-3 / 2-4 / 1-8 / 5-1)
  │   ├─ panel.ts / controls/*.ts ★分割  プロパティ部品 (color, number, align …) = カスタムプロパティエディタの土台
  │   └─ styles/*.css      ★分割
  └─ i18n/
@@ -300,12 +296,12 @@ flowchart LR
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0-1 | `chore/eslint` | ESLint(flat config + typescript-eslint の type-aware ルール)を devDependency で導入。`npm run lint` を追加 | `package.json`, `package-lock.json`, `eslint.config.js`(新), 既存の違反修正は **自動修正できる範囲のみ** | #8 #10 マージ | `npm run lint` が 0 error。ランタイム依存は 0 のまま(`dependencies` 無し)。CI への追加は 0-4 で行う | G0-A |
-| 0-2 | `chore/ts-stricter` | `noUncheckedIndexedAccess` / `exactOptionalPropertyTypes` / `noImplicitOverride` / `noFallthroughCasesInSwitch` を有効化し、出た型エラーを直す | `tsconfig.json`, `src/core/*`(型修正のみ) | 0-1 | typecheck 通過。`src/core` の公開型(`dist/index.d.ts`)に互換性のない変更が無い | G0-A(0-1 の後) |
-| 0-3 | `refactor/split-editor` 🔄 | `editor.ts`(約 860 行)を分割。ロジックは移動のみ。**実際の分割**: `context.ts`(共有の型・状態)/ `canvas.ts` / `chrome.ts`(選択中ブロックの浮動ツールバー)/ `dnd.ts` / `keyboard.ts` / `focus.ts` / `actions.ts`(当初案の `selection.ts`。追加・削除・移動・選択のコマンド)/ `sidebar.ts` / `palette.ts` / `toolbar.ts` / `text-edit.ts` / `image-upload.ts` / `notices.ts` / `layout-controller.ts`。0-5 と同じ PR | `src/editor/editor.ts` → 新ファイル群 | 0-1 | 既存の jsdom テスト・`tests/e2e/*-real.mjs` が全て無変更で通る。`editor.ts` は 250 行以下 | G0-B(単独で先に) |
+| 0-2 | `chore/ts-stricter` | `noUncheckedIndexedAccess` / `exactOptionalPropertyTypes` / `noImplicitOverride` / `noFallthroughCasesInSwitch` を有効化し、出た型エラーを直す | `tsconfig.json`, `src/core/*`(型修正のみ。`src/core/render*` を含む: グループ A は完了済みなので衝突しない。着手前に origin/main を merge) | 0-1 | typecheck 通過。`src/core` の公開型(`dist/index.d.ts`)に互換性のない変更が無い | G0-A(0-1 の後) |
+| 0-3 ✅ #20 | `refactor/split-editor` | `editor.ts`(約 860 行)を分割。ロジックは移動のみ。**実際の分割**: `context.ts`(共有の型・状態)/ `canvas.ts` / `chrome.ts`(選択中ブロックの浮動ツールバー)/ `dnd.ts` / `keyboard.ts` / `focus.ts` / `actions.ts`(当初案の `selection.ts`。追加・削除・移動・選択のコマンド)/ `sidebar.ts` / `palette.ts` / `toolbar.ts` / `text-edit.ts` / `image-upload.ts` / `notices.ts` / `layout-controller.ts`。0-5 と同じ PR | `src/editor/editor.ts` → 新ファイル群 | 0-1 | 既存の jsdom テスト・`tests/e2e/*-real.mjs` が全て無変更で通る。`editor.ts` は 250 行以下 | G0-B(単独で先に) |
 | 0-4 | `chore/ci-lint-e2e` | CI に `npm run lint` を追加。E2E 用の共通ヘルパー(`tests/e2e/lib.mjs`: ブラウザパス解決・JSON Lines ログ・スクショ)と `npm run e2e` | `.github/workflows/ci.yml`, `tests/e2e/lib.mjs`(新), `package.json` scripts | 0-1 | CI 緑。e2e スクリプトが `CHROME` / `BASE_URL` を共通で受け取る。ワークフロー変更の確認範囲は WORKFLOW.md §6 に従う。`permissions:` の拡大・シークレットの追加はしない | G0-C |
-| 0-5 | `refactor/split-styles` 🔄 | `styles.css` を役割別に分割(REQUIREMENTS-design.md の P4 と同一)。**0-3 と同じ PR**(`refactor/split-editor`)で実施: `styles/index.css`(`@import` の順 = カスケード順)+ `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` | `src/editor/styles.css` → `src/editor/styles/*.css` | — | 見た目のピクセル差分なし(e2e のスクショ比較) | G0-C |
-| 0-6 | `refactor/split-render` | `render.ts` を `render/document.ts` / `render/row.ts` / `render/blocks/*.ts` に分割(出力文字列は 1 バイトも変えない) | `src/core/render.ts` → `src/core/render/*` | 0-2 | サンプル + fixture の `renderHtml` 出力がスナップショットと完全一致 | G0-B と並列可(core のみ) |
-| 0-7 | `refactor/block-registry-internal` | ブロックごとの分岐(`BLOCK_ICON` / `BLOCK_LABEL` / panel の switch / render の switch / defaults / validate / schema / plaintext)を **内部の登録表** に集約。公開はまだしない。audit・canvas・palette は後続(ARCHITECTURE「ブロックの登録表」) | `src/core/blocks/*`(新: `registry.ts` / `types.ts` / `fields.ts` / 種類ごとの定義), `src/core/ids.ts`(新), `src/core/defaults.ts`, `src/core/validate.ts`, `src/core/schema.ts`, `src/core/render/blocks/*`, `src/core/render/plaintext.ts`, `src/editor/panel.ts` | 0-3, 0-6 | 組み込みブロックを 1 種足す手順が「定義ファイル `src/core/blocks/<type>.ts`(定義 + `<type>Schema`)1 つ + `BUILTIN_BLOCKS` に 1 行 + `BLOCK_SCHEMAS` と `BLOCK_PANELS`(`src/editor/block-panels.ts`)に 1 項目ずつ(+ `types.ts` の型と i18n の表示名)」になる。後の 2 つは忘れるとコンパイルエラー。出力は不変、renderHtml だけのバンドルは main + 3% 以内。全テスト通過 | 単独 |
+| 0-5 ✅ #20 | `refactor/split-styles` | `styles.css` を役割別に分割(REQUIREMENTS-design.md の P4 と同一)。**0-3 と同じ PR**(`refactor/split-editor`)で実施: `styles/index.css`(`@import` の順 = カスケード順)+ `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` | `src/editor/styles.css` → `src/editor/styles/*.css` | — | 見た目のピクセル差分なし(e2e のスクショ比較) | G0-C |
+| 0-6 ✅ #15 | `refactor/split-render` | `render.ts` を `render/document.ts` / `render/row.ts` / `render/blocks/*.ts` に分割(出力文字列は 1 バイトも変えない) | `src/core/render.ts` → `src/core/render/*` | —(当初は 0-2 の後の予定だったが、#15 で 0-2 を待たずに実施) | サンプル + fixture の `renderHtml` 出力がスナップショットと完全一致 | G0-B と並列可(core のみ) |
+| 0-7 ✅ #39 | `refactor/block-registry-internal` | ブロックごとの分岐(`BLOCK_ICON` / `BLOCK_LABEL` / panel の switch / render の switch / defaults / validate / schema / plaintext)を **内部の登録表** に集約。公開はまだしない。audit・canvas・palette は後続(ARCHITECTURE「ブロックの登録表」) | `src/core/blocks/*`(新: `registry.ts` / `types.ts` / `fields.ts` / 種類ごとの定義), `src/core/ids.ts`(新), `src/core/defaults.ts`, `src/core/validate.ts`, `src/core/schema.ts`, `src/core/render/blocks/*`, `src/core/render/plaintext.ts`, `src/editor/panel.ts` | 0-3, 0-6 | 組み込みブロックを 1 種足す手順が「定義ファイル `src/core/blocks/<type>.ts`(定義 + `<type>Schema`)1 つ + `BUILTIN_BLOCKS` に 1 行 + `BLOCK_SCHEMAS` と `BLOCK_PANELS`(`src/editor/block-panels.ts`)に 1 項目ずつ(+ `types.ts` の型と i18n の表示名)」になる。後の 2 つは忘れるとコンパイルエラー。出力は不変、renderHtml だけのバンドルは main + 3% 以内。全テスト通過 | 単独 |
 
 ```
  #8 #10 マージ
@@ -323,14 +319,14 @@ flowchart LR
 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1-1 | `feat/block-inserter` 🔄 | ブロック間・空の列・行間にホバーで出る **`+` ボタン** と、検索付きの **挿入ポップオーバー**(ブロック / 行レイアウト / 将来のパターン タブ)。クリック追加は「選択中ブロックの直後」に入れ、追加後は **スクロールして選択** | `src/editor/inserter.ts`(新), `src/editor/canvas.ts`(`+` の差し込み), `styles/inserter.css`(新。`styles/index.css` に `@import` 1 行), i18n キー追加 | 0-3, 0-5, 0-7 | マウスだけ・キーボードだけ(`Tab`→`Enter`、矢印で候補選択、`Esc` で閉じる)の両方で 7 種のブロックと 1〜4 列の行を挿入できる。390px でも挿入位置が画面内に表示される(U1, U2)。e2e 追加 | G1-A |
-| 1-2 | `feat/slash-command` | テキストの **行頭(または空のブロック)で `/`** を打つと 1-1 のインサーターをキャレット位置の一覧で開き、`/ima` のように絞り込み → Enter で **空のブロックなら置き換え、文字があれば直後へ挿入**(Gutenberg と同じ。分割はしない。見出しは対象外) | `src/editor/richtext.ts`, `src/editor/inserter.ts`(API 追加のみ) | 1-1 | IME 変換中は発火しない。`/` の後に Esc で文字がそのまま残る。日本語(`/がぞう` → 画像)でも検索できる | G1-A(1-1 の後) |
-| 1-3 | `feat/history-labels` | undo の各ステップに **ラベル**(「ボタンを追加」「行を削除」)を付け、ツールバーの undo/redo の tooltip と **履歴ポップオーバー**(一覧からその時点へ戻る)に出す。`onChange` に加え `onHistoryChange` を追加 | `src/core/store.ts`, `src/editor/toolbar.ts`(0-3 で分離した部分), i18n | 0-3 | 100 ステップの上限・800ms の coalesce を維持。ラベルは en / ja 両方。既存 API 互換 | G1-B |
-| 1-4 | `feat/text-toolbar` 🔄 | テキスト選択時の **浮動書式バー**(B / I / U / リンク / 文字色 / 揃え / マージタグ挿入の差し込み口)。リンクは `window.prompt` をやめ **ポップオーバー**(URL 検証メッセージ、新しいタブ、解除)。空のテキストは **プレースホルダ表示**(本文に初期文言を入れない) | `src/editor/text-toolbar.ts`(新), `src/editor/richtext.ts`, `src/editor/text-edit.ts`(テキストブロックの編集・貼り付け), `src/editor/panel.ts` の書式セクション(削除 or 縮小), 初期文言(実体は `src/i18n/{en,ja}.ts` の `defaultText`。`createBlock` が受け取る), `styles/text-toolbar.css` | 0-3, 0-5 | ツールバーはブロック外にはみ出さず、スクロールで追従。キーボード(`Ctrl+B/I/U/K`)対応。プレースホルダ文字は書き出し HTML に出ない(U3, U4) | G1-B |
-| 1-5 | `feat/preview-iframe` | プレビューを **書き出し HTML を iframe(`sandbox`)で表示** する方式に変更。幅プリセット(デスクトップ 600+ / タブレット / モバイル 375)、**ダーク表示シミュレーション**、プレーンテキスト表示タブ(2-3 の後)、HTML サイズ表示(102KB 警告) | `src/editor/preview.ts`(新), `src/editor/toolbar.ts`, `styles/preview.css`(新) | 0-3, 0-5 | モバイル幅で `stackOnMobile` の行が縦積みになることを iframe 内で確認できる(U6)。iframe は `sandbox` で script 不可 | G1-C |
-| 1-6 | `feat/list-view` | **リストビュー**(行 → 列 → ブロックのツリー)とステータスバーの **パンくず**。ツリーで選択・ドラッグ並べ替え・名前表示 | `src/editor/list-view.ts`(新), `src/editor/statusbar.ts`(新), `styles/list-view.css`(新), `editor.ts`(組み立てに数行) | 0-3, 0-5 | キーボードで WAI-ARIA tree として操作できる。キャンバスとの選択同期(U8) | G1-C |
-| 1-7 | `feat/clipboard-shortcuts` 🔄 | ブロック / 行の **コピー&ペースト**(`Ctrl+C/V`、Design JSON 断片をクリップボードへ。別エディタ間でも可)、`Ctrl+D` 複製、`?` で **ショートカット一覧** | `src/editor/keyboard.ts`, `src/editor/shortcuts-help.ts`(新) | 0-3 | 貼り付けたブロックは ID を振り直し、`normalizeDesign` を通る(不正 JSON を拒否)。テキスト編集中は通常のコピペ | G1-A と並列可(keyboard.ts のみ) |
-| 1-8 | `feat/layout-touch` 🔄 | 狭い画面: プロパティの **ボトムシート**、compact の **フライアウト**、**Pointer Events の DnD**(REQUIREMENTS-design O1〜O4 / P9) | `src/editor/layout.ts`, `src/editor/layout-controller.ts`, `src/editor/dnd.ts`(+ `palette.ts` の dragstart), `styles/layout.css` | 0-3, 0-5 | 390px で「追加 → 選択 → プロパティ変更」が縦スクロールなしで完結(U9)。タッチで並べ替えできる | G1-D |
+| 1-1 ✅ #30 | `feat/block-inserter` | ブロック間・空の列・行間にホバーで出る **`+` ボタン** と、検索付きの **挿入ポップオーバー**(ブロック / 行レイアウト / 将来のパターン タブ)。クリック追加は「選択中ブロックの直後」に入れ、追加後は **スクロールして選択** | `src/editor/inserter.ts`(新), `src/editor/canvas.ts`(`+` の差し込み), `styles/inserter.css`(新。`styles/index.css` に `@import` 1 行), i18n キー追加 | 0-3, 0-5, 0-7 | マウスだけ・キーボードだけ(`Tab`→`Enter`、矢印で候補選択、`Esc` で閉じる)の両方で 7 種のブロックと 1〜4 列の行を挿入できる。390px でも挿入位置が画面内に表示される(U1, U2)。e2e 追加 | G1-A |
+| 1-2 ✅ #50 | `feat/slash-command` | テキストの **行頭(または空のブロック)で `/`** を打つと 1-1 のインサーターをキャレット位置の一覧で開き、`/ima` のように絞り込み → Enter で **空のブロックなら置き換え、文字があれば直後へ挿入**(Gutenberg と同じ。分割はしない。見出しは対象外) | `src/editor/richtext.ts`, `src/editor/inserter.ts`(API 追加のみ) | 1-1 | IME 変換中は発火しない。`/` の後に Esc で文字がそのまま残る。日本語(`/がぞう` → 画像)でも検索できる | G1-A(1-1 の後) |
+| 1-3 ✅ #36 | `feat/history-labels` | undo の各ステップに **ラベル**(「ボタンを追加」「行を削除」)を付け、ツールバーの undo/redo の tooltip と **履歴ポップオーバー**(一覧からその時点へ戻る)に出す。`onChange` に加え `onHistoryChange` を追加 | `src/core/store.ts`, `src/editor/toolbar.ts`(0-3 で分離した部分), i18n | 0-3 | 100 ステップの上限・800ms の coalesce を維持。ラベルは en / ja 両方。既存 API 互換 | G1-B |
+| 1-4 ✅ #27 | `feat/text-toolbar` | テキスト選択時の **浮動書式バー**(B / I / U / リンク / 文字色 / 揃え / マージタグ挿入の差し込み口)。リンクは `window.prompt` をやめ **ポップオーバー**(URL 検証メッセージ、新しいタブ、解除)。空のテキストは **プレースホルダ表示**(本文に初期文言を入れない) | `src/editor/text-toolbar.ts`(新), `src/editor/richtext.ts`, `src/editor/text-edit.ts`(テキストブロックの編集・貼り付け), `src/editor/panel.ts` の書式セクション(削除 or 縮小), 初期文言(実体は `src/i18n/{en,ja}.ts` の `defaultText`。`createBlock` が受け取る), `styles/text-toolbar.css` | 0-3, 0-5 | ツールバーはブロック外にはみ出さず、スクロールで追従。キーボード(`Ctrl+B/I/U/K`)対応。プレースホルダ文字は書き出し HTML に出ない(U3, U4) | G1-B |
+| 1-5 ✅ #28 | `feat/preview-iframe` | プレビューを **書き出し HTML を iframe(`sandbox`)で表示** する方式に変更。幅プリセット(デスクトップ 600+ / タブレット / モバイル 375)、**ダーク表示シミュレーション**、プレーンテキスト表示タブ(2-3 の後)、HTML サイズ表示(102KB 警告) | `src/editor/preview.ts`(新), `src/editor/toolbar.ts`, `styles/preview.css`(新) | 0-3, 0-5 | モバイル幅で `stackOnMobile` の行が縦積みになることを iframe 内で確認できる(U6)。iframe は `sandbox` で script 不可 | G1-C |
+| 1-6 ✅ #26 | `feat/list-view` | **リストビュー**(行 → 列 → ブロックのツリー)とステータスバーの **パンくず**。ツリーで選択・ドラッグ並べ替え・名前表示 | `src/editor/list-view.ts`(新), `src/editor/statusbar.ts`(新), `styles/list-view.css`(新), `editor.ts`(組み立てに数行) | 0-3, 0-5 | キーボードで WAI-ARIA tree として操作できる。キャンバスとの選択同期(U8) | G1-C |
+| 1-7 ✅ #24 | `feat/clipboard-shortcuts` | ブロック / 行の **コピー&ペースト**(`Ctrl+C/V`、Design JSON 断片をクリップボードへ。別エディタ間でも可)、`Ctrl+D` 複製、`?` で **ショートカット一覧** | `src/editor/keyboard.ts`, `src/editor/shortcuts-help.ts`(新) | 0-3 | 貼り付けたブロックは ID を振り直し、`normalizeDesign` を通る(不正 JSON を拒否)。テキスト編集中は通常のコピペ | G1-A と並列可(keyboard.ts のみ) |
+| 1-8 ✅ #35 | `feat/layout-touch` | 狭い画面: プロパティの **ボトムシート**、compact の **フライアウト**、**Pointer Events の DnD**(REQUIREMENTS-design O1〜O4 / P9) | `src/editor/layout.ts`, `src/editor/layout-controller.ts`, `src/editor/dnd.ts`(+ `palette.ts` の dragstart), `styles/layout.css` | 0-3, 0-5 | 390px で「追加 → 選択 → プロパティ変更」が縦スクロールなしで完結(U9)。タッチで並べ替えできる | G1-D |
 | 1-9 | `feat/autosave-revisions-hook` | ホストに保存を任せる **リビジョン API**: `onAutosave(design, meta)`(debounce)、`revisions: { list, load }` アダプタ、未保存時の離脱警告オプション | `src/editor/revisions.ts`(新), `src/index.ts`(export 1 行) | 1-3 | アダプタ未指定なら何もしない(後方互換)。デモでは localStorage 実装 | G1-B(1-3 の後) |
 
 ```
@@ -349,12 +345,12 @@ flowchart LR
 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 2-1 | `test/email-golden` | 書き出しの **ゴールデンファイル** テスト(fixture デザイン → HTML)、サイズ予算(サンプル < 102KB)、HTML の構文検査 | `tests/render-golden.test.ts`(新), `tests/fixtures/*.json`(新) | 0-6 | 以降の 2-x がすべてこのテストで差分を見せる | 先頭(単独) |
-| 2-2 | `feat/export-outlook` | **MSO 対応**: 列を `<!--[if mso]>` のゴーストテーブルで固定幅に、ボタンを **VML `v:roundrect`**(bulletproof)、`<img width="px">` を列幅から計算、`xmlns:v/o`・`OfficeDocumentSettings`(PixelsPerInch 96)、`mso-line-height-rule` | `src/core/render/row.ts`, `render/blocks/button.ts`, `render/blocks/image.ts`, `render/mso.ts`(新), `render/document.ts`(head のみ) | 2-1 | Outlook 2016+ 相当で列が崩れない(手動確認手順を docs に)。サニタイザが MSO コメントを **書き出し側の生成物としてのみ** 出す(ユーザー入力からは引き続き除去) | G2-A |
-| 2-3 | `feat/export-plaintext` | `renderText(design)`: プレーンテキスト版(見出し・リンク URL・ボタン → `[ラベル](URL)` 形式) | `src/core/render/text.ts`(新), `src/index.ts`(export 1 行) | 0-6 | マルチパートメール用に十分な可読性。fixture で確認 | G2-B |
-| 2-4 | `feat/design-audit`(🔄 コア `auditDesign` の PR 作成済み。UI は 1-5 プレビューの担当) | `auditDesign(design)` → `{ level, code, path, message }[]`: alt 不足・空 / `#` リンク・初期文言の残り・プリヘッダー空・102KB 超過予測・低コントラスト文字・画像幅未指定。エディタに **送信前チェック** パネル(件数バッジ、クリックで該当ブロック選択) | `src/core/audit.ts`(新), `src/editor/audit-panel.ts`(新), i18n | 0-6(UI 部分は 0-3) | コアは DOM 非依存で Node から使える。各チェックに単体テスト(U4, U12) | G2-B |
-| 2-5 | `feat/export-dark-mode` | `<meta name="color-scheme" content="light dark">` / `supported-color-schemes`、行・ブロック単位の **ダーク時の色**(任意)を `@media (prefers-color-scheme: dark)` と `[data-ogsc]` で出す | `src/core/render/document.ts`, `src/core/types.ts`(任意フィールド追加), `validate.ts`, `schema.ts` | 2-2(document.ts の head を共有するため後) | 既存デザインの出力はダーク指定が無ければ head 以外不変。Apple Mail / Outlook.com で確認手順 | G2-A(2-2 の後) |
-| 2-6 | `feat/export-options` | `exportHtml({ title, lang, dir, minify, headHtml })`、`<html lang>` をロケール / 指定値から設定、minify オプション | `src/core/render/document.ts`, `src/editor/editor.ts`(引数の受け渡し) | 2-5 | `lang` 既定はデザインの言語(未指定なら `en` のまま=互換) | G2-A(最後) |
+| 2-1 ✅ #15 | `test/email-golden` | 書き出しの **ゴールデンファイル** テスト(fixture デザイン → HTML)、サイズ予算(サンプル < 102KB)、HTML の構文検査 | `tests/render-golden.test.ts`(新), `tests/fixtures/*.json`(新) | 0-6 | 以降の 2-x がすべてこのテストで差分を見せる | 先頭(単独) |
+| 2-2 ✅ #18 | `feat/export-outlook` | **MSO 対応**: 列を `<!--[if mso]>` のゴーストテーブルで固定幅に、ボタンを **VML `v:roundrect`**(bulletproof)、`<img width="px">` を列幅から計算、`xmlns:v/o`・`OfficeDocumentSettings`(PixelsPerInch 96)、`mso-line-height-rule` | `src/core/render/row.ts`, `render/blocks/button.ts`, `render/blocks/image.ts`, `render/mso.ts`(新), `render/document.ts`(head のみ) | 2-1 | Outlook 2016+ 相当で列が崩れない(手動確認手順を docs に)。サニタイザが MSO コメントを **書き出し側の生成物としてのみ** 出す(ユーザー入力からは引き続き除去) | G2-A |
+| 2-3 ✅ #25 | `feat/export-plaintext` | `renderText(design)`: プレーンテキスト版(見出し・リンク URL・ボタン → `[ラベル](URL)` 形式) | `src/core/render/text.ts`(新), `src/index.ts`(export 1 行) | 0-6 | マルチパートメール用に十分な可読性。fixture で確認 | G2-B |
+| 2-4 ✅ #29 #37 | `feat/design-audit`(コアは #29、UI は #37) | `auditDesign(design)` → `{ level, code, path, message }[]`: alt 不足・空 / `#` リンク・初期文言の残り・プリヘッダー空・102KB 超過予測・低コントラスト文字・画像幅未指定。エディタに **送信前チェック** パネル(件数バッジ、クリックで該当ブロック選択) | `src/core/audit.ts`(新), `src/editor/audit-panel.ts`(新), i18n | 0-6(UI 部分は 0-3) | コアは DOM 非依存で Node から使える。各チェックに単体テスト(U4, U12) | G2-B |
+| 2-5 ✅ #19 | `feat/export-dark-mode` | `<meta name="color-scheme" content="light dark">` / `supported-color-schemes`、行・ブロック単位の **ダーク時の色**(任意)を `@media (prefers-color-scheme: dark)` と `[data-ogsc]` で出す | `src/core/render/document.ts`, `src/core/types.ts`(任意フィールド追加), `validate.ts`, `schema.ts` | 2-2(document.ts の head を共有するため後) | 既存デザインの出力はダーク指定が無ければ head 以外不変。Apple Mail / Outlook.com で確認手順 | G2-A(2-2 の後) |
+| 2-6 ✅ #19 | `feat/export-options` | `exportHtml({ title, lang, dir, minify, headHtml })`、`<html lang>` をロケール / 指定値から設定、minify オプション | `src/core/render/document.ts`, `src/editor/editor.ts`(引数の受け渡し) | 2-5 | `lang` 既定はデザインの言語(未指定なら `en` のまま=互換) | G2-A(最後) |
 
 ```
  0-6 split-render ─> 2-1 golden ─┬─ G2-A: 2-2 outlook ─> 2-5 dark ─> 2-6 options   (render/document.ts を順番に)
@@ -365,7 +361,7 @@ flowchart LR
 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 3-1 | `feat/register-block` | 0-7 の登録表を公開: `registerBlock({ type, title, icon, category, defaults, render, validate, controls, keywords, i18n })`。Design JSON を `version: 2` にし **未知のブロックを捨てずに保持**(マイグレーション `1 → 2`) | `src/core/registry.ts`, `src/core/types.ts`, `validate.ts`, `schema.ts`, `src/index.ts` | Phase 0・2-1・1-1・1-2(`+` / `/` に出すため) | カスタムブロックがパレット・`/`・`+`・書き出し・監査に自動で出る。未登録の type を読み込んでも消えない(安全なプレースホルダ表示)。`render` の戻り値もサニタイズ可能(オプション) | G3-A |
+| 3-1 🔄 #62 | `feat/register-block`(実際は `feat/custom-blocks` 第 1 段) | 0-7 の登録表を公開: `registerBlock({ type, title, icon, category, defaults, render, validate, controls, keywords, i18n })`。Design JSON を `version: 2` にし **未知のブロックを捨てずに保持**(マイグレーション `1 → 2`) | `src/core/registry.ts`, `src/core/types.ts`, `validate.ts`, `schema.ts`, `src/index.ts` | Phase 0・2-1・1-1・1-2(`+` / `/` に出すため) | カスタムブロックがパレット・`/`・`+`・書き出し・監査に自動で出る。未登録の type を読み込んでも消えない(安全なプレースホルダ表示)。`render` の戻り値もサニタイズ可能(オプション) | G3-A |
 | 3-2 | `feat/property-controls` | プロパティ部品を公開: `color` / `number` / `align` / `text` / `url` / `select` / `toggle` / `image` / `padding`。`registerControl(name, factory)` で独自エディタ(Unlayer の custom property editor 相当) | `src/editor/controls/*.ts`(panel.ts から抽出), `src/editor/panel.ts` | 0-7 | 組み込みブロックのパネルもこの部品だけで組まれている | G3-A(3-1 と別ファイル) |
 | 3-3 | `feat/hooks` | `addFilter` / `addAction`(`@wordpress/hooks` と同じ考え方、依存なしの自作): `render.block`, `render.document`, `editor.blockAdded`, `palette.items`, `audit.checks` など | `src/core/hooks.ts`(新), 呼び出し点(1 行ずつ) | 3-1 | フィルタの例外はエディタを落とさず `onError` へ。優先度順に実行 | G3-B |
 | 3-4 | `feat/plugin-bundle` | `createEditor({ plugins: [ { name, blocks, controls, filters, messages } ] })` でまとめて登録。プラグインの i18n 辞書をマージ | `src/editor/plugins.ts`(新), `src/i18n/index.ts` | 3-1〜3-3 | サンプルプラグイン(例: 「カウントダウン画像」)を `demo/` に同梱し e2e で確認 | 単独 |
@@ -418,27 +414,27 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | 4-1 | `feat/global-styles` | Design JSON に `styles`(WordPress の `theme.json` 相当): ブランド色パレット、見出し / 本文 / ボタンの既定スタイル、フォント(Web フォント + フォールバック)。新規ブロックはこれを使い、色ピッカーにスウォッチ表示 | `src/core/types.ts`(`styles` 追加), `validate.ts`, `schema.ts`, `src/core/defaults.ts`, `src/editor/controls/color.ts` | 3-2 | `styles` を変えると「既定値のままの」ブロックが一括で追従(上書き済みは維持)(U5, U13, U14) | G4-A |
 | 4-2 | `feat/patterns` | **パターン**(複数行の部品。非同期 = 挿入後は独立)。`registerPattern({ name, title, category, design })`、挿入ポップオーバーに「パターン」タブ、選択中の行を「パターンとして保存」→ ホストの `patterns` アダプタへ | `src/core/patterns.ts`(新), `src/editor/inserter.ts`(タブ追加) | 1-1, 3-1 | ID は挿入時に振り直す。ホスト未設定なら組み込みパターンのみ | G4-B |
 | 4-3 | `feat/synced-blocks` | **同期パターン**(旧 reusable block): フッターなどを 1 か所で更新すると全メールに反映。`{ type: 'ref', refId }` + ホストの取得アダプタ。書き出し時に展開 | `src/core/types.ts`(ref 追加), `render/`(展開), `src/editor/canvas.ts`(ロック表示) | 4-2 | 循環参照・取得失敗時の表示。編集は「同期を解除して編集」か「元を編集」の 2 択 | G4-B(4-2 の後) |
-| 4-4 | `feat/template-gallery` | テンプレートギャラリーのモーダル(カテゴリ・検索・プレビュー)。`templates` アダプタ(ホスト提供)+ 組み込みテンプレート数点 | `src/editor/gallery.ts`(新), `styles/gallery.css`, `demo/` | 1-5(プレビュー部品を再利用) | 空キャンバスから「テンプレートから始める」へ導線(U10)。組み込みテンプレートは PR #34 で同梱(`mailcraft/templates`、8 種)。2026-12-10: オーナーから判断を委ねられたオーケストレーターが、スターターテンプレートの採用とサンプルの差し替えを決定(PR #34)。サンプルの差し替えは独立したコミットなので、revert で戻せる。このタスクではギャラリー UI と空キャンバスの導線を作る | G4-C |
+| 4-4 ✅ #57 | `feat/template-gallery` | テンプレートギャラリーのモーダル(カテゴリ・検索・プレビュー)。`templates` アダプタ(ホスト提供)+ 組み込みテンプレート数点 | `src/editor/gallery.ts`(新), `styles/gallery.css`, `demo/` | 1-5(プレビュー部品を再利用) | 空キャンバスから「テンプレートから始める」へ導線(U10)。組み込みテンプレートは PR #34 で同梱(`mailcraft/templates`、8 種)。2026-12-10: オーナーから判断を委ねられたオーケストレーターが、スターターテンプレートの採用とサンプルの差し替えを決定(PR #34)。サンプルの差し替えは独立したコミットなので、revert で戻せる。このタスクではギャラリー UI と空キャンバスの導線を作る | G4-C |
 | 4-5 | `feat/style-variations` | `styles` のプリセット切り替え(WordPress のスタイルバリエーション) | `src/editor/style-variations.ts`(新) | 4-1 | 切替は 1 回の undo で戻せる | G4-A(4-1 の後) |
 | 4-6 | `feat/content-locking` | ブロック / 行の **ロック**(移動不可・削除不可・内容のみ編集可。Gutenberg の `templateLock` 相当)。テンプレート作成者と利用者の役割分担 | `src/core/types.ts`(`lock` 追加), `src/editor/keyboard.ts`, `dnd.ts`, `canvas.ts`(ロック表示) | 3-1 | ロック中の操作は UI・キーボード・API すべてで拒否され、理由が aria-live で通知される | G4-C |
 
 ### Phase 5 — メディアライブラリ(S3)
 
-要件は [`docs/requirements/image-storage.md`](requirements/image-storage.md)(v3)。そこでの PR 案をそのまま採用します。
+要件は [`docs/requirements/image-storage.md`](requirements/image-storage.md)(v4)。PR の切り方は実装に合わせて 5-1 と 5-3 を 1 本にまとめました。
 
 | ID | PR(仮) | 触るファイル | 依存 | 並列 |
 | --- | --- | --- | --- | --- |
-| 5-1 🚧 | `feat/media-library`(第 1 段: `MediaAdapter` / `media` + ダイアログ + 埋め込み中継。5-3 の UI も前倒しで含む。要件書の `ImageStorage` 名・`assetId`・HTTP クライアントは次段) | `src/editor/storage/*`(新), `src/core/types.ts`(`assetId` 任意項目), `src/index.ts` | #9 #10(済), 1-4 との順番調整(`panel.ts` の画像欄) | G5-A |
+| 5-1 ✅ #64(第 1 段) | `feat/media-library`(`MediaAdapter` / `media` + ダイアログ + iframe 中継 + S3 例。5-3 の UI も含む。名前は要件書 v4 で `MediaAdapter` に決定)。**第 2 段**: `assetId`(`src/core/types.ts` の任意項目)・HTTP クライアント `createHttpMediaAdapter`・`onSelectImage`・#69 | 第 1 段: `src/editor/media*.ts`, `src/embed/media-proxy.ts`, `src/editor/image-upload.ts`。第 2 段: `src/core/types.ts` ほか | #9 #10 #27(1-4)マージ済み。第 2 段は types.ts の直列(波 7)に入る | G5-A |
 | 5-2 | `feat/image-storage-server` | `server/` のみ(参考サーバー + MinIO compose + 適合スイート) | なし | **G5-A と並列(server/ のみ)** |
-| 5-3 | `feat/image-library-modal` | `src/editor/media-library.ts`(新), i18n, `demo/` | 5-1 | 単独 |
-| 5-4 | `ci/minio-e2e` | `.github/workflows/*`(非必須ジョブ、オーナー承認済み。`ci/` 接頭辞が WORKFLOW.md §1 に無い間は `chore/minio-e2e` とする) | 5-2 | 単独 |
+| 5-3 ✅ #64 | (5-1 第 1 段に統合)`src/editor/media-library.ts`, i18n, `demo/` | 5-1 | — |
+| 5-4 | `chore/minio-e2e` | `.github/workflows/*`(非必須ジョブ、オーナー承認済み。権限・シークレットは追加しない) | 5-2 | 単独(波 7b) |
 | 5-5 | `feat/image-editor` | 切り抜き・リサイズ・フォーカルポイント(canvas で処理しアップロード経路に流す) | 5-3 | 単独(将来) |
 
 ### Phase 6 — マージタグ・表示条件・特殊リンク
 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 6-1 | `feat/merge-tags` | `mergeTags`(入れ子・サンプル値付き)オプション。書式バーの挿入メニュー、キャンバスでは **チップ表示**、プレビューではサンプル値で置換。出力構文は設定可能(`{{name}}` / `*|FNAME|*` / Liquid) | `src/core/merge-tags.ts`(新), `src/editor/text-toolbar.ts`(メニュー追加), `sanitize-html.ts`(チップの保存形式を allow-list) | 1-4 | ボタンのラベル・リンク URL・件名/プリヘッダーにも挿入できる。`*|UNSUB|*` 形式が URL として通る設定 | G6-A |
+| 6-1 🔄 #68 | `feat/merge-tags`(実際は `feat/merge-tags-ui`) | `mergeTags`(入れ子・サンプル値付き)オプション。書式バーの挿入メニュー、キャンバスでは **チップ表示**、プレビューではサンプル値で置換。出力構文は設定可能(`{{name}}` / `*|FNAME|*` / Liquid) | `src/core/merge-tags.ts`(新), `src/editor/text-toolbar.ts`(メニュー追加), `sanitize-html.ts`(チップの保存形式を allow-list) | 1-4 | ボタンのラベル・リンク URL・件名/プリヘッダーにも挿入できる。`*|UNSUB|*` 形式が URL として通る設定 | G6-A |
 | 6-2 | `feat/special-links` | 配信停止・ブラウザで表示などの **特殊リンク** をリンクポップオーバーの候補に出す(ホスト定義) | `src/editor/link-popover.ts` | 1-4 | 未定義なら表示しない | G6-A(6-1 と別ファイル) |
 | 6-3 | `feat/display-conditions` | 行に **表示条件**(`{ label, before, after }` = 例 `{% if vip %}` / `{% endif %}`)。ホストが条件一覧を提供。キャンバスにバッジ、プレビューで ON/OFF | `src/core/types.ts`(`row.condition`), `render/row.ts`, `validate.ts`, `src/editor/controls/condition.ts`(新) | 3-2 | 条件文字列は **ホスト提供のものだけ** を出力(エディタ利用者が任意の文字列を書けない設定が既定) | G6-B |
 | 6-4 | `feat/send-test-hook` | ツールバーに「テスト送信」: `onSendTest({ html, text, subject })` をホストが実装 | `src/editor/toolbar.ts` | 2-3 | 未指定ならボタンを出さない | G6-B |
@@ -448,8 +444,8 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 7-0 | `feat/embed-sdk` 🚧 | **着手中(別エージェント)**。Unlayer 互換の初期化 API(`init` 相当)、iframe 埋め込み、postMessage ブリッジ(`loadDesign` / `exportHtml` / イベント) | SDK の新規ファイル(詳細は当該 PR) | — | 当該 PR の受け入れ条件に従う。7-1 はこの SDK の上に乗せる | 単独 |
-| 7-1 | `feat/react-wrapper` | `mailcraft/react`: `<MailcraftEditor ref onReady onChange design … />`。React は **peerDependency**(コアは依存 0 のまま) | `packages/react/*`(新) または `src/react/*` + 別エントリ, `vite.config.ts`, `package.json` exports | 3-4, 7-0 | StrictMode の二重マウントで二重生成しない。SSR で import しても落ちない | G7-A |
+| 7-0 ✅ #16 #21 | `feat/embed-sdk` | Unlayer 互換の初期化 API(`init` 相当)、iframe 埋め込み、postMessage ブリッジ(`loadDesign` / `exportHtml` / イベント) | SDK の新規ファイル(詳細は当該 PR) | — | 当該 PR の受け入れ条件に従う。7-1 はこの SDK の上に乗せる | 単独 |
+| 7-1 🔄 #66 | `feat/react-wrapper` | `mailcraft/react`: `<MailcraftEditor ref onReady onChange design … />`。React は **peerDependency**(コアは依存 0 のまま) | `packages/react/*`(新) または `src/react/*` + 別エントリ, `vite.config.ts`, `package.json` exports | 3-4, 7-0 | StrictMode の二重マウントで二重生成しない。SSR で import しても落ちない | G7-A |
 | 7-2 | `feat/headless-entry` | `mailcraft/core`(DOM 不要: `renderHtml` / `renderText` / `validateDesign` / `auditDesign` / registry)を別エントリで | `package.json` exports, `vite.config.ts` | 2-4 | Node 単体で import でき、`document` を参照しない(テストで保証) | G7-A(7-1 と exports を共有するので順番) |
 | 7-3 | `feat/mcp-server` | MCP サーバー(`tools/mcp/`): `create_design` / `add_block` / `update_block` / `render_html` / `audit_design` / `list_blocks`。`designJsonSchema` と `docs/for-ai.md` を流用 | `tools/mcp/*`(新) | 7-2 | Claude 等から「ニュースレターを作って」→ 監査 0 エラーの HTML まで到達。サーバーはキー等を持たない | G7-B |
 | 7-4 | `feat/ai-hooks` | エディタ内 AI は **ホスト提供のコールバック** で: `ai: { rewrite(text, tone), altText(imageUrl), generateSection(prompt) }`。ベンダー非依存 | `src/editor/ai.ts`(新), `text-toolbar.ts`(メニュー追加) | 1-4 | 未指定なら UI を出さない。生成結果は必ず `normalizeDesign` / サニタイザを通る | G7-B |
@@ -469,6 +465,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | **1-1** | | | | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **1-2** | | | | ⚠️ 1-1 に依存 | ✅ | ⚠️ `richtext.ts` を共有 → 1-4 の後 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **1-4** | | | | | ✅ | — | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **1-3** | | | | | — | ✅ | ⚠️ `toolbar.ts` を共有 → 後発が origin/main を merge(実際は #36 → #28 の順でマージ済み) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **2-2** | | | | | | | | | | — | ✅ | ✅ |
 
 ### 6.2 推奨する同時実行の組(エージェント 3〜4 体の想定)
@@ -476,14 +473,17 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 ```
  波 1 (Phase 0): [0-1 eslint] → 並列 { 0-2 ts-stricter , 0-3 split-editor , 0-5 split-styles }
  波 2          : 並列 { 0-4 ci-lint-e2e , 0-6 split-render } → 0-7 block-registry-internal
- ※ Phase 2 グループ A(0-6 → 2-1 → 2-2 → 2-5 → 2-6)は 🚧 別エージェントが着手中。下の波ではその順番を前提にしている
- 波 3 (P1+P2)  : 並列 { 1-1 inserter , 1-3 history , 1-5 preview , 2-1 golden }
+ ※ 波 1〜5b は完了(0-1 / 0-2 / 0-4 / 1-9 を除く)。Phase 2 グループ A(0-6 → 2-1 → 2-2 → 2-5 → 2-6)も完了
+ 波 3 (P1+P2)  : 並列 { 1-1 inserter , 1-3 history , 2-1 golden } → 1-5 preview(1-3 と `toolbar.ts` を共有するため後発)
  波 4          : 並列 { 1-4 text-toolbar , 1-6 list-view , 2-2 outlook , 2-3 plaintext }
  波 5          : 並列 { 1-2 slash (1-4 の後: richtext.ts) , 1-7 clipboard , 1-8 layout-touch , 1-9 revisions , 2-4 audit , 2-5 dark }
  波 5b         : 2-6 export-options (2-5 の後: render/document.ts)
  波 6 (P3)     : 3-1 register-block ‖ 3-2 controls → 3-3 hooks → 3-4 plugins → 並列 { 3-5 blocks-* … }
- 波 7 (P4-6)   : 並列 { 4-2 patterns , 4-4 gallery , 4-5 style-variations , 5-2 server , 5-3 media-modal , 6-1 merge-tags , 6-2 special-links , 6-4 send-test }
-               + 直列(src/core/types.ts を触る): 4-1 global-styles → 4-3 synced → 4-6 locking → 5-1 storage-api → 6-3 conditions
+ 波 7 (P4-6)   : 並列 { 4-2 patterns , 4-4 gallery , 4-5 style-variations , 5-2 server , 6-1 merge-tags , 6-2 special-links , 6-4 send-test }
+               + 直列(src/core/types.ts を触る): 4-1 global-styles → 4-3 synced → 4-6 locking → 5-1 第 2 段 (assetId) → 6-3 conditions
+               ※「並列」は同じ波の中でファイルが重ならないという意味で、各項目の **依存欄は引き続き守る**
+                 (例: 4-5 は 4-1 の後、4-3 は 4-2 の後、6-2 は 1-4 の後)
+ 波 7b         : 5-4 minio-e2e (5-2 の後。ワークフローを触るのはこの 1 本だけ)
                  (順番は入れ替えてよいが、同時に 2 本を開かない。前の PR のマージ後に origin/main を merge してから着手)
  波 8 (P7)     : 7-1 react → 7-2 headless ‖ 7-3 mcp ‖ 7-4 ai-hooks
 ```
@@ -599,3 +599,5 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | 2026-12-10 | #13 レビュー対応: 進捗状況(Phase 2 グループ A・埋め込み SDK が着手中)を追加、波とファイル所有の矛盾(1-2/1-4 の `richtext.ts`、Phase 4〜6 の `types.ts`)を解消、§6.1 の表を修正、0-3 に `toolbar.ts`、1-4 の初期文言の場所、3-1 の依存、2-6 の波、ワークフロー変更の確認範囲の参照先(WORKFLOW.md §6)、監査スクリプトのブラウザパス・ログのキー名、画像 06 を追加 |
 | 2026-12-10 | 0-3 / 0-5 を `refactor/split-editor` 1 本で実施。分割後の実ファイル名(`selection.ts` → `actions.ts`、`chrome.ts` / `palette.ts` / `text-edit.ts` などを追加)に §4.1・0-3・0-5・1-1・1-4・1-5・1-6・1-8 の所有範囲を合わせた |
 | 2026-12-10 | 0-7 を実施: 実際のファイル構成(`src/core/blocks/*`)に合わせて行を更新し、Phase 3 に公開 API 案(下書き)を追加 |
+| 2026-12-10 | #17 対応と進捗の更新: 進捗表をマージ済み(#15〜#64)(#67 まで、#57 を含む)、レビュー中(#53 #62 #66 #68)の実態に合わせ、各 Phase の表に ✅ / 🔄 と PR 番号を付けた。0-2 と `render*` の所有(グループ A 完了で解消)、0-6 の依存、1-3 × 1-5 の `toolbar.ts`(§6.1 と波 3)、5-4 を `chore/minio-e2e` にして波 7b に配置、波 7 の依存の注記、§4.1 の図に後から増えたモジュール、5-1 の依存表記と第 2 段の範囲 |
+| 2026-12-10 | #57(4-4 テンプレートギャラリー)のマージを反映: 進捗表の Phase 4 行・差分表のテンプレート行・4-4 行を ✅ にし、レビュー中の一覧から外した |
