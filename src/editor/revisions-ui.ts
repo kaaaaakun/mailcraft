@@ -478,6 +478,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
   function close(restoreFocus = true) {
     if (!el) return;
     listAbort?.abort(); loadAbort?.abort();
+    designs.clear(); // whole designs: not kept while the dialog is closed (re-fetched on the next open)
     ro?.disconnect(); ro = null;
     document.removeEventListener('focusin', onFocusIn, true);
     window.removeEventListener('blur', onWindowBlur);

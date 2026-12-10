@@ -102,7 +102,7 @@ const { html } = await ref.current!.exportHtml();
  props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
  props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
  props: mergeTags/mergeTagSyntax ────────▶ setMergeTags(作り直さない)
- props: media / sections(アダプタ)─────▶ 毎回新しいオブジェクトでも作り直さない(呼び出しは常に最新のアダプタへ)
+ props: media / sections / revisions(アダプタ)、autosave の関数 ─▶ 毎回新しいオブジェクトでも作り直さない(呼び出しは常に最新のアダプタへ)
  props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates / patterns の id、media / sections の有無と任意メソッド(delete / update / rename)の有無、live prop を undefined に戻す
         ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
             (作業内容は引き継ぐ。undo 履歴だけリセット)
@@ -205,6 +205,8 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `setOptions({ statusBar, messages, maxImageBytes, updateDebounceMs })` | `Promise` | 作成時オプションを作り直さずに変更(デザイン・選択・undo 履歴はそのまま)。指定したキーだけ変わり、`undefined` は既定値に戻す。`updateDebounceMs` を変えると保留中の `design:updated` は先に送られる |
 | `audit({ subject?, locale?, disable?, placeholders? })` | `Promise<{ issues, counts }>` | 送信前チェック(`auditDesign`)を現在のデザインに実行。`exportHtml` の前に呼んでエラーがあれば止める、などに使う。メッセージはプレーンテキスト(`textContent` で表示)。postMessage 越しでは上記 4 項目だけが通る。`createEditor().audit()` は `AuditIssue[]` を返すが、SDK は `exportHtml`(エディタは文字列、SDK は `{ html, design, warnings }`)と同じく結果をオブジェクト `{ issues, counts }` で返す |
 | `openTemplateGallery()` | `Promise<void>` | テンプレートギャラリーを開く(`templates` オプションがなければ何もしない)。適用は undo 1 回で戻せ、`design:updated` が発火する |
+| `openRevisions()` | `Promise<void>` | 版の履歴ダイアログを開く(`revisions` が無ければ何もしない)。復元は undo 1 回で戻せる |
+| `saveNow()` | `Promise<void>` | `autosave.save` を今すぐ呼ぶ(reason `'manual'`)。失敗すると reject |
 | `showPreview('desktop' \| 'mobile' \| { device })` / `hidePreview()` | | 書き出し HTML を `sandbox=""` の iframe でオーバーレイ表示(スクリプト不可)。Esc で閉じる |
 | `on(ev, fn)` → `off()` / `off(ev, fn)` | | `addEventListener` / `removeEventListener` は別名 |
 | `registerCallback('image', fn)` / `unregisterCallback('image')` | | 下記 |
@@ -231,6 +233,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `html:exported` | `{ html, design, warnings }` | `exportHtml` の完了時 |
 | `layout:changed` | `{ layout }` | ペイン配置(wide / compact / stacked)の切替時 |
 | `history:changed` | `{ history }` | undo 履歴の変化時(新しい手順・undo・redo・移動・読み込み)。`history` は `getHistory()` と同じ形。連続入力でまとめられた変更では発火しない |
+| `save:status` | `{ status, savedAt }` | 自動保存の状態の変化(`autosave` 指定時)。`status` は `idle` / `pending` / `saving` / `saved` / `error` |
 | `error` | `{ message }` | 起動失敗・不正メッセージの破棄など、呼び出し元に返せないエラー |
 
 `design:updated` の `type`(Unlayer と同じ名前)。デバウンス中に複数の変更があった場合は、上の行ほど優先して 1 つを報告します。
@@ -347,6 +350,56 @@ sequenceDiagram
 | 能力 | `init` で `{ delete, rename }` を通知。無い操作はフレーム側に出さない |
 | 上限 | 200 件、1 セクション 20 行・JSON 2 MB、名前 120 文字、カテゴリ 60 文字、`query` 200 文字、`id` 200 文字、`opId` は `[A-Za-z0-9_-]{1,64}` |
 | 戻り値・保存内容 | ホスト側 **とフレーム側の両方** で検証・無害化(フレームが乗っ取られても、ホストのアダプタには検証済みの行しか届かない)。エラーは **コードだけ** |
+
+### 3.7 自動保存と版の履歴(`autosave` / `revisions`)
+
+```js
+const editor = mailcraft.init({
+  id: 'editor-container',
+  isolation: 'iframe', frameUrl: 'https://editor.example.com/frame.html',
+  autosave: {
+    save: (design, { reason, time }) => myApi.saveDraft(design), // reason: 'idle' | 'hidden' | 'manual'
+    recover: () => myApi.loadDraft(),   // 任意: { design, savedAt? } | null
+    discard: () => myApi.deleteDraft(), // 任意
+    warnUnsaved: true,                  // 未保存のままホストのページを離れるときに確認
+    onStatus: (s) => showSaveState(s),  // 'save:status' イベントと同じ
+  },
+  revisions: {
+    list: ({ signal }) => myApi.listVersions(signal),     // { items: [{ id, createdAt, label?, author? }] }
+    load: (id, { signal }) => myApi.getVersion(id, signal), // { design }
+    save: ({ design, label }) => myApi.createVersion({ design, label }), // 任意
+    delete: (id) => myApi.deleteVersion(id), // 任意
+  },
+});
+await editor.saveNow();     // ホストの「保存」ボタンから(reason 'manual')
+await editor.openRevisions();
+editor.addEventListener('save:status', ({ status, savedAt }) => {}); // idle / pending / saving / saved / error
+```
+
+- 型・エラーコード・上限は README「Autosave & versions」。どちらも無ければ状態表示・下書きバナー・「版の履歴…」は出ません。
+- 関数は **常にホストのページで動きます**。iframe モードではフレームが `autosave:*` / `revisions:*` で頼み、フレームへは「どの関数があるか」と `debounceMs` だけが渡ります。
+- `warnUnsaved` は iframe モードではホスト側の SDK が `save:status` を見て処理します(フレームの `beforeunload` はホストのページ離脱を止められないため)。ページを閉じる直前の `'hidden'` 保存は postMessage を経由するため届かないことがあります。確実に残したい場合は `design:updated` でホスト側にも控えを取ってください。
+
+```mermaid
+sequenceDiagram
+    participant F as Frame (エディタ + createAutosaveProxy / createRevisionsProxy)
+    participant H as Host (createRevisionsHost + あなたの関数)
+    H->>F: req init { options, autosave: { recover, discard, debounceMs }, revisions: { save, delete } }
+    F->>H: req autosave:recover
+    H-->>F: res { draft } (sanitizeDraftResult 済み)
+    F->>H: req autosave:save { design, reason, time }
+    Note over H: sanitizeStoredDesign: 検証・テキスト / HTML の無害化・5 MB 上限
+    F-->>H: event save:status { status, savedAt }
+    F->>H: req revisions:list { opId } / revisions:load { opId, id }
+    F->>H: req revisions:save { design, label } / revisions:delete { id }
+    F->>H: req revisions:abort { opId } (一覧・読み込みの中断)
+```
+
+| 項目 | 約束 |
+| --- | --- |
+| 許可リスト | Frame → Host: `autosave:save` `autosave:recover` `autosave:discard` `revisions:list` `revisions:load` `revisions:save` `revisions:delete` `revisions:abort`。関数が無ければエラー応答。Frame → Host のイベントに `save:status`(ホストで既知の状態だけ通す) |
+| 上限 | 一覧 200 件、デザイン JSON 5 MB、ラベル 120 文字、作成者 80 文字、`id` 200 文字、`opId` は `[A-Za-z0-9_-]{1,64}` |
+| 戻り値・保存内容 | ホスト側 **とフレーム側の両方** で検証・無害化。エラーは **コードだけ** |
 
 ## 4. postMessage プロトコル(iframe モード)
 

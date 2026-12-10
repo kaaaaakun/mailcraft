@@ -359,10 +359,10 @@ describe('autosave / versions over the embed SDK', () => {
     const ap = createAutosaveProxy(peer, autosaveCaps(auto)!);
     expect(ap.discard).toBeUndefined();
     const evil = sample();
-    (evil.rows[1]!.columns[0]!.blocks.find((b) => b.type === 'text') as { html: string }).html = '<p>x<img src=x onerror="alert(1)"></p>';
+    (evil.rows[1].columns[0].blocks.find((b) => b.type === 'text') as { html: string }).html = '<p>x<img src=x onerror="alert(1)"></p>';
     await ap.save(evil, { reason: 'manual', time: 1 });
-    expect(saved[0]!.reason).toBe('manual');
-    expect(JSON.stringify(saved[0]!.design)).not.toContain('onerror');
+    expect(saved[0].reason).toBe('manual');
+    expect(JSON.stringify(saved[0].design)).not.toContain('onerror');
     expect(await host.handle('autosave:save', { design: 'nope' })).toEqual({ error: 'invalid' });
     expect(JSON.stringify((await ap.recover!())!.design)).toContain('draft');
 

@@ -105,8 +105,9 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     if (e === 'save:status') {
       // (from the frame: untrusted shape) only a known status and a finite time are passed on
       const raw = d as Partial<SaveState>;
-      if (!SAVE_STATUSES.includes(raw.status as SaveStatus)) return;
-      const s: SaveState = { status: raw.status as SaveStatus, savedAt: typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : null };
+      const status = SAVE_STATUSES.find((x) => x === raw.status);
+      if (!status) return;
+      const s: SaveState = { status, savedAt: typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : null };
       saveStatus = s.status;
       try { opts.autosave?.onStatus?.(s); } catch { /* host callback */ }
       events.emit('save:status', s);
@@ -200,8 +201,8 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     getLayout: () => call('getLayout'),
     setMergeTags: (mergeTags, syntax) => call<void>('setMergeTags', { mergeTags, ...(syntax !== undefined ? { syntax } : {}) }),
     openTemplateGallery: () => call<void>('openTemplateGallery'),
-    openRevisions: () => call<void>('openRevisions'),
-    saveNow: () => call<void>('saveNow'),
+    openRevisions: async () => { await call('openRevisions'); },
+    saveNow: async () => { await call('saveNow'); },
     audit: (o) => call<AuditResult>('audit', { opts: o ? { subject: o.subject, locale: o.locale, disable: o.disable, placeholders: o.placeholders } : {} }),
 
     showPreview: async (arg) => {

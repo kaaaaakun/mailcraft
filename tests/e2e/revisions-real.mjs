@@ -42,7 +42,8 @@ async function fresh({ vp = { width: 1400, height: 900 }, q = '?lang=en', touch 
   const p = await c.newPage(); p.setDefaultTimeout(6000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  if (init) await p.addInitScript(init.fn, init.arg);
+  // (init scripts also run in the sandboxed preview frames, where storage throws: guarded)
+  if (init) await p.addInitScript(`try { (${init.fn.toString()})(${JSON.stringify(init.arg ?? null)}); } catch { /* sandboxed frame */ }`);
   await p.goto(`${BASE}/dist-demo/index.html${q}`);
   await p.waitForSelector('.mc-root');
   await p.waitForTimeout(250);
@@ -51,8 +52,9 @@ async function fresh({ vp = { width: 1400, height: 900 }, q = '?lang=en', touch 
 
 const status = (p) => p.evaluate(() => { const s = document.querySelector('.mc-save'); return s ? { state: s.dataset.state, text: s.textContent, hidden: s.hidden } : null; });
 const editText = async (p, text) => {
-  const t = p.locator('.mc-canvas [data-block-type=text] [contenteditable]').first();
-  await t.click();
+  const id = await p.evaluate(() => window.mailcraftEditor.getDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((b) => b.type === 'text').id);
+  await p.locator(`.mc-canvas .mc-block[data-id="${id}"]`).click();
+  await p.locator('.mc-block.selected [contenteditable=true]').click();
   await p.keyboard.press('End');
   await p.keyboard.type(text);
   await p.locator('.mc-canvas-wrap').click({ position: { x: 10, y: 10 } });
@@ -214,8 +216,11 @@ section = 'embed';
   const sv = await p.evaluate(() => window.__log.find((l) => l.event === 'revisions:save'));
   check('Save version crosses to the host adapter', sv?.label === 'From the frame', sv);
   check('the frame lists it', (await fr.locator('.mc-rv-name').allTextContents()).includes('From the frame'));
-  await p.waitForTimeout(300);
+  await fr.locator('.mc-rv').press('Escape');
+  await p.evaluate(() => window.editor.openRevisions()); // reopened: the preview is fetched again
+  await p.waitForTimeout(600);
   check('load crosses for the preview', (await logs()).includes('revisions:load'));
+  check('… and the preview shows in the frame', (await fr.locator('.mc-gl-pane iframe[sandbox=""]').count()) === 1);
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }
