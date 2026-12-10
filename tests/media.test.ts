@@ -367,7 +367,7 @@ describe('embed: media over postMessage', () => {
   /** Host and proxy connected directly (the Peer transport itself is covered in embed.test.ts). */
   function wire(adapter: MediaAdapter, maxImageBytes = 1000) {
     let proxy!: ReturnType<typeof createMediaProxy>;
-    const host = createMediaHost(adapter, { maxImageBytes, emit: (_e, d) => proxy.onProgress(d) });
+    const host = createMediaHost(adapter, { maxImageBytes: () => maxImageBytes, emit: (_e, d) => proxy.onProgress(d) });
     const peer = { request: <T>(method: string, params: Record<string, unknown> = {}) => host.handle(method, params) as Promise<T> };
     proxy = createMediaProxy(peer as never, { delete: !!adapter.delete, update: !!adapter.update });
     return { host, proxy: proxy.adapter };

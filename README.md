@@ -94,6 +94,7 @@ interface EditorInstance {
   setLayout(layout: MailcraftLayoutInput): void;  // merge a partial layout, applied live
   getLayout(): MailcraftLayout;
   getResolvedLayout(): 'wide' | 'compact' | 'stacked';
+  setOptions(o: { statusBar?; messages?; maxImageBytes? }): void; // in place: design, selection, undo history stay; undefined = default
   openTemplateGallery(): void;                    // needs the `templates` option
   destroy(): void;
 }
@@ -336,7 +337,7 @@ Copy `node_modules/mailcraft/dist/mailcraft.umd.cjs` and `mailcraft.css` to your
 
 ### Unlayer-style embed SDK (`mailcraft.init`)
 
-An adapter over `createEditor` with an API that feels familiar to Unlayer users: `mailcraft.init({ id, displayMode, appearance, locale })`, `loadDesign`, `saveDesign(cb)`, `exportHtml(cb)` (also promise-based), `addEventListener('editor:ready' | 'design:loaded' | 'design:updated')` (debounced; `{ type, design }` with Unlayer's `type` names), `registerCallback('image', (file, done) => ...)`, `setAppearance`, `setLocale`, `showPreview`, `undo` / `redo`. Optional `isolation: 'iframe'` runs the editor in an iframe (same or another origin) over a versioned, origin-checked postMessage protocol (only a frame on a *separate origin* is a security boundary; srcdoc / same-origin frames isolate CSS only). Errors are `MailcraftError` with a stable `code`. In the UMD build the global is available as both `Mailcraft` and `mailcraft`.
+An adapter over `createEditor` with an API that feels familiar to Unlayer users: `mailcraft.init({ id, displayMode, appearance, locale })`, `loadDesign`, `saveDesign(cb)`, `exportHtml(cb)` (also promise-based), `addEventListener('editor:ready' | 'design:loaded' | 'design:updated')` (debounced; `{ type, design }` with Unlayer's `type` names), `registerCallback('image', (file, done) => ...)`, `setAppearance`, `setLocale`, `setOptions` (status bar, dictionaries, image limit, debounce, without re-creating), `showPreview`, `undo` / `redo`. Optional `isolation: 'iframe'` runs the editor in an iframe (same or another origin) over a versioned, origin-checked postMessage protocol (only a frame on a *separate origin* is a security boundary; srcdoc / same-origin frames isolate CSS only). Errors are `MailcraftError` with a stable `code`. In the UMD build the global is available as both `Mailcraft` and `mailcraft`.
 
 ```html
 <script src="mailcraft.umd.js"></script>
@@ -348,6 +349,34 @@ An adapter over `createEditor` with an API that feels familiar to Unlayer users:
 ```
 
 Guide (Japanese, with diagrams, the protocol and an Unlayer migration table): [docs/EMBEDDING.md](docs/EMBEDDING.md). Demo: `examples/embed.html`.
+
+### React (`mailcraft/react`)
+
+The counterpart of Unlayer's `react-email-editor`. `react` / `react-dom` (>= 18) are optional peer dependencies; apps that do not import `mailcraft/react` ship nothing of it, and the React entry imports the core from `mailcraft` instead of bundling a copy (~2.5 KB gzip).
+
+```tsx
+import { useRef } from 'react';
+import { MailcraftEditor, type MailcraftEditorApi } from 'mailcraft/react';
+import 'mailcraft/style.css';
+
+export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: Design) => void }) {
+  const editor = useRef<MailcraftEditorApi>(null);
+  return (
+    <>
+      <button onClick={() => editor.current?.exportHtml(({ html }) => send(html))}>Export</button>
+      <MailcraftEditor ref={editor} design={initial} onChange={onSave} locale="ja" style={{ height: '80vh' }} />
+    </>
+  );
+}
+```
+
+- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
+- **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `openTemplateGallery` (with the `templates` prop), `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
+- **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
+- **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
+- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), the ids of `templates`, and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: every edit since that `onChange` is lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`), and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (also on unmount, then up to 2 s after it). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
+- **StrictMode / SSR / Next.js:** each mount creates and its cleanup destroys its own instance (StrictMode's double mount leaves one editor). Nothing touches `window` at import or during render; on the server the component renders its empty container (`npm run check:react-ssr` checks the built ESM + CJS in plain Node). The built files start with `'use client'` for the App Router.
+- **Example:** `examples/react` (Vite + React, `npm run build:examples`). Migration table from `react-email-editor`: [docs/EMBEDDING.md §5](docs/EMBEDDING.md#5-unlayer-からの移行).
 
 ## Pre-send checklist (audit)
 
