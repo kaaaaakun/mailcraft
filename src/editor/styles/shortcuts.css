@@ -18,7 +18,7 @@
 /* search (registry-driven help): one row per shortcut, still laid out by the dl grid */
 .mc-sc-searchbar{padding:10px 16px 0}
 .mc-sc-search{width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--mc-border);border-radius:var(--mc-radius);background:var(--mc-input);color:var(--mc-text);font:13px/1.4 var(--mc-font)}
-.mc-sc-search:focus-visible{outline:2px solid var(--mc-focus-ring,var(--mc-accent));outline-offset:1px}
+.mc-sc-search:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
 .mc-sc-row{display:contents}
 .mc-sc-row[hidden],.mc-sc-group[hidden]{display:none}
 .mc-sc-empty{grid-column:1/-1;margin:12px 0;color:var(--mc-muted);font-size:13px}
