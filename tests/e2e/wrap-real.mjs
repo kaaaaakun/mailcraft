@@ -42,7 +42,7 @@ async function fresh(vp) {
   const p = await ctx.newPage(); p.setDefaultTimeout(5000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  await p.addInitScript((d) => { try { localStorage.setItem('mailcraft-demo-design', d); } catch {} }, JSON.stringify(design));
+  await p.addInitScript((d) => { try { localStorage.setItem('mailcraft-demo-design', d); } catch { /* storage unavailable */ } }, JSON.stringify(design));
   await p.goto(BASE + '?lang=en');
   await p.waitForSelector('.mc-root');
   await p.waitForTimeout(300);
@@ -151,7 +151,7 @@ for (const vp of [{ width: 1400, height: 1000 }, { width: 390, height: 860 }]) {
     for (const vp of [{ width: 390, height: 860 }, { width: 1400, height: 1000 }]) {
       const c2 = await b.newContext({ viewport: vp });
       const p2 = await c2.newPage();
-      await p2.addInitScript((d) => { try { localStorage.setItem('mailcraft-demo-design', d); } catch {} }, JSON.stringify(tpl.create({ locale: 'en' })));
+      await p2.addInitScript((d) => { try { localStorage.setItem('mailcraft-demo-design', d); } catch { /* storage unavailable */ } }, JSON.stringify(tpl.create({ locale: 'en' })));
       await p2.goto(BASE + '?lang=en');
       await p2.waitForSelector('.mc-canvas .mc-block');
       await p2.waitForTimeout(300);

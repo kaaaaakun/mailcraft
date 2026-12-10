@@ -31,7 +31,7 @@ function wrapRun(run: string): string {
   let last = 0;
   for (const m of run.matchAll(TAG_RE)) {
     out += SPAN(run.slice(last, m.index)) + m[0];
-    last = m.index! + m[0].length;
+    last = m.index + m[0].length;
   }
   return out + SPAN(run.slice(last));
 }
