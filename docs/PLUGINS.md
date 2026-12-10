@@ -22,6 +22,11 @@ auditDesign(design, { blocks });
 
 ![コマンドパレットに出たカスタムブロック](images/plugins/custom-block-command-palette.png)
 
+`text` / `url` / `textarea` のフィールドには、組み込みのフィールドと同じ差し込みタグの `{ }` ボタンが付きます(エディタに `mergeTags`
+があるとき。フィールドごとに `mergeTags: false` で外せます。サンプルの商品カードは画像 URL で外しています)。
+
+![カスタムブロックのフィールドで差し込みタグを選ぶ](images/plugins/custom-block-merge-tags.png)
+
 ## 全体像
 
 ```mermaid
@@ -163,5 +168,5 @@ flowchart TB
 - 単体: `tests/custom-blocks.test.ts`(描画・島・VML・往復保持・migrate・プレーンテキスト・監査・サニタイズ / trusted・トークン偽造・
   定義エラー・アイコン・レジストリの独立性・inheritsColor)、`tests/custom-blocks-editor.test.ts`(パレット・キャンバス・書き出し・差し込みタグの `{ }` ボタン・
   プラグイン無し・「+」検索・埋め込みの警告・スキーマ)、`tests/shortcuts.test.ts`(⌘K に出る・組み込みの後・Enter で挿入)。
-- 実ブラウザ: `tests/e2e/custom-blocks-real.mjs`(パレット → 追加 → パネル編集 → キャンバス / 書き出し、履歴ラベル、「+」「/」、⌘K(英語 / 日本語の title で検索 → Enter)、
+- 実ブラウザ: `tests/e2e/custom-blocks-real.mjs`(パレット → 追加 → パネル編集 → キャンバス / 書き出し、履歴ラベル、「+」「/」、⌘K(英語 / 日本語の title で検索 → Enter)、フィールドの `{ }` で差し込みタグを挿入、
   リスト表示・パンくず、日本語、プラグイン無しのプレースホルダと保持、migrate)。結果は JSON Lines でも残します。
