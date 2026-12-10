@@ -80,6 +80,7 @@ describe('geometry', () => {
     expect(editedName('https://cdn.example/a-edited.png', 'image/png')).toBe('a-edited.png');
     expect(editedName('data:image/png;base64,AA', 'image/webp')).toBe('image-edited.webp');
     expect(editedName('https://x/%E2%80%AEgnp.exe', 'image/png')).toBe('gnp-edited.png');
+    expect(editedName('https://cdn.example/8203-abc.jpeg', 'image/jpeg', 'Beach 2026.JPG')).toBe('Beach 2026-edited.jpg');
   });
 });
 
@@ -108,7 +109,8 @@ function stubSource(o: { width?: number; height?: number; type?: string; fail?: 
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     fetches.push({ url, init });
     if (o.fail) throw new TypeError('Failed to fetch (CORS)');
-    return new Response(new Blob([new Uint8Array(64)], { type: o.type ?? 'image/jpeg' }), { status: 200 });
+    const blob = new Blob([new Uint8Array(64)], { type: o.type ?? 'image/jpeg' }); // jsdom's Blob: not a body Node's Response knows
+    return { ok: true, status: 200, blob: async () => blob } as unknown as Response;
   }));
   vi.stubGlobal('createImageBitmap', vi.fn(async (_b: Blob, opts: unknown) => { bitmapCalls.push(opts); return { width: o.width ?? 1600, height: o.height ?? 900, close: vi.fn() }; }));
   return { bitmapCalls, fetches };
@@ -130,7 +132,7 @@ describe('image editor dialog', () => {
   const key = (target: HTMLElement, k: string, shift = false) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey: shift, bubbles: true, cancelable: true }));
   async function openEditor() {
     q<HTMLButtonElement>('.mc-panel [data-image-edit]')!.click();
-    await until(() => !!q('[data-ie="apply"]') && !q<HTMLButtonElement>('[data-ie="apply"]')!.disabled);
+    await until(() => !!q('[data-ie="apply"]') && !q<HTMLButtonElement>('[data-ie="apply"]')!.disabled).catch((e: unknown) => { throw new Error(`${String(e)}: ${q('.mc-ie')?.textContent ?? 'no dialog'}`); });
   }
   const cropLabel = () => q('[data-ie="crop"]')!.getAttribute('aria-label')!;
 
@@ -218,7 +220,7 @@ describe('image editor dialog', () => {
     await until(() => !q('.mc-ie'));
     const calls = ctxs.at(-1)!.calls;
     expect(calls).not.toContain('fill=#ffffff');
-    expect(calls.slice(-4)).toEqual(['translate(-0,-0)', 'translate(300,0)', 'rotate(1.571)', 'drawImage(object,0,0)']);
+    expect(calls.slice(-4)).toEqual(['translate(0,0)', 'translate(300,0)', 'rotate(1.571)', 'drawImage(object,0,0)']);
     expect(img().src).toMatch(/^data:image\/png;base64,/); // no media / imageUploader: a data URL
   });
 
@@ -229,8 +231,8 @@ describe('image editor dialog', () => {
     await openEditor();
     q('[data-ie="apply"]')!.click();
     await until(() => !q('.mc-ie'));
-    expect(blobs.map((b) => b.quality)).toEqual([0.85, 0.7, 0.55, 0.55, 0.55, 0.55]);
-    expect(blobs.at(-1)!.w).toBeLessThan(blobs[0].w);
+    // 1200×675 at 0.85 / 0.7 / 0.55, then 80 % and 64 % of the size at 0.55: 768×432 is the first under 2,000 B
+    expect(blobs.map((b) => [b.w, b.h, b.quality])).toEqual([[1200, 675, 0.85], [1200, 675, 0.7], [1200, 675, 0.55], [960, 540, 0.55], [768, 432, 0.55]]);
     // impossible: error, dialog stays, design unchanged
     stubCanvas({ sizeOf: () => 10_000_000 });
     q('.mc-canvas .mc-block[data-id="img"]')!.click();

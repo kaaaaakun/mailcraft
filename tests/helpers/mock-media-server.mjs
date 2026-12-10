@@ -117,7 +117,7 @@ export async function startMockMediaServer() {
       const id = String(body.id);
       const a = { id, url: `${m.origin}/public/${id}.${p.type.split('/')[1]}`, name: p.name, size: p.size, type: p.type, createdAt: new Date().toISOString(), bytes };
       m.assets.unshift(a);
-      const { bytes: _b, ...out } = a; // eslint-disable-line no-unused-vars
+      const { bytes: _b, ...out } = a;
       return json(res, 200, out);
     }
     if (req.method === 'GET' && sub === '/') {

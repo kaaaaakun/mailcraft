@@ -64,7 +64,7 @@ describe('ImageBlock.assetId (F12)', () => {
     };
     const pattern = find(designJsonSchema);
     expect(pattern).toBeTruthy();
-    const re = new RegExp(pattern as string, 'u');
+    const re = new RegExp(pattern!, 'u');
     for (const id of ['1765000000000-AbC_d-123', 'cms/42', '写真-1']) {
       expect(re.test(id)).toBe(true);
       expect(validateDesign(design({ assetId: id })).errors).toEqual([]);
@@ -230,6 +230,23 @@ describe('editor: assetId, onSelectImage and the library leftovers', () => {
       expect(el.contains(active)).toBe(true);
       expect(active.matches('.mc-panel [data-media-open]')).toBe(true); // the (possibly re-rendered) trigger
     }
+    // the picker hid its overlay with display:none (or removed it) while its button kept the focus: restored
+    for (const hide of ['display', 'remove', 'hidden'] as const) {
+      const overlay = document.createElement('div');
+      const okBtn = document.createElement('button');
+      overlay.append(okBtn);
+      document.body.append(overlay);
+      mount({ onSelectImage: async () => {
+        okBtn.focus();
+        if (hide === 'display') overlay.style.display = 'none'; else if (hide === 'hidden') overlay.hidden = true; else overlay.remove();
+        return null;
+      } });
+      q<HTMLButtonElement>('.mc-panel [data-media-open]')!.focus();
+      q<HTMLButtonElement>('.mc-panel [data-media-open]')!.click();
+      await tick();
+      expect(document.activeElement!.matches('.mc-panel [data-media-open]'), hide).toBe(true);
+      overlay.remove();
+    }
     // the host moved focus to one of its own fields: not stolen back
     const field = document.createElement('input');
     document.body.append(field);
@@ -240,7 +257,7 @@ describe('editor: assetId, onSelectImage and the library leftovers', () => {
     expect(img().src).toBe('https://x.example/b.png');
     expect(document.activeElement).toBe(field);
     // a picker that moved focus somewhere inside the editor on purpose is left alone
-    mount({ onSelectImage: async () => { q<HTMLElement>('.mc-canvas .mc-block[data-id="img"]')!.focus(); return null; } });
+    mount({ onSelectImage: async () => { q('.mc-canvas .mc-block[data-id="img"]')!.focus(); return null; } });
     q<HTMLButtonElement>('.mc-panel [data-media-open]')!.click();
     await tick();
     expect(document.activeElement!.matches('.mc-canvas .mc-block[data-id="img"]')).toBe(true);
@@ -337,7 +354,7 @@ describe('onSelectImage over postMessage', () => {
     const host = createSelectHost(hook);
     const calls: [string, Record<string, unknown>][] = [];
     const peer = { request: <T>(method: string, params: Record<string, unknown> = {}) => { calls.push([method, params]); return host.handle(method, params) as Promise<T>; } };
-    return { host, calls, hook: createSelectProxy(peer as never) };
+    return { host, calls, hook: createSelectProxy(peer) };
   }
   const ctx = (signal = new AbortController().signal): SelectImageContext => ({ blockId: 'img', src: 'https://a/b.png', alt: 'x', assetId: 'id1', columnWidth: 300, signal });
 
@@ -367,12 +384,20 @@ describe('onSelectImage over postMessage', () => {
     document.body.append(frame);
     const host = createSelectHost(async () => { frame.focus(); return null; }, () => frame);
     expect(await host.handle('image:select', { opId: 'a1' })).toEqual({ selection: null, refocus: document.activeElement === frame });
+    // a hidden picker button that kept the focus counts as "no focus"
+    const overlay = document.createElement('div');
+    const okBtn = document.createElement('button');
+    overlay.append(okBtn);
+    document.body.append(overlay);
+    await wire(async () => { okBtn.focus(); overlay.style.display = 'none'; return null; }).hook(ctx());
+    expect(focus).toHaveBeenCalledTimes(3);
+    overlay.remove();
     const field = document.createElement('input');
     document.body.append(field);
     const w = wire(async () => { field.focus(); return { src: 'https://cms/p.png' }; });
     await w.hook(ctx());
     expect(document.activeElement).toBe(field);
-    expect(focus).toHaveBeenCalledTimes(2); // not again
+    expect(focus).toHaveBeenCalledTimes(3); // not again
     frame.remove(); field.remove();
     focus.mockRestore();
   });

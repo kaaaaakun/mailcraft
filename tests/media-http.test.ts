@@ -14,6 +14,7 @@ let m: MockMediaServer;
 beforeEach(async () => { m = await startMockMediaServer(); });
 afterEach(async () => { await m.close(); });
 
+const urlOf = (u: RequestInfo | URL) => (typeof u === 'string' ? u : u instanceof URL ? u.href : u.url);
 const codeOf = async (p: Promise<unknown>): Promise<MediaErrorCode | 'resolved'> => {
   try { await p; return 'resolved'; } catch (e) { expect(e).toBeInstanceOf(MediaError); return (e as MediaError).code; }
 };
@@ -169,7 +170,7 @@ describe('createHttpMediaAdapter: errors', () => {
       // a custom fetch that follows redirects anyway: the answer is refused
       const followed = createHttpMediaAdapter({ baseUrl: m.baseUrl, fetch: async (u, i) => {
         expect(i?.redirect).toBe('error');
-        const r = await fetch(String(u).replace(m.baseUrl, evil.baseUrl), { ...i, redirect: 'follow' });
+        const r = await fetch(urlOf(u).replace(m.baseUrl, evil.baseUrl), { ...i, redirect: 'follow' });
         Object.defineProperty(r, 'redirected', { value: true });
         return r;
       } });
@@ -191,8 +192,8 @@ describe('createHttpMediaAdapter: errors', () => {
       // loopback (local MinIO) is fine on an https page; anything else needs allowInsecure
       const sent: string[] = [];
       const fakeStorage = (o: { allowInsecure?: boolean }) => createHttpMediaAdapter({ baseUrl: m.baseUrl, ...o, fetch: async (u, i) => {
-        if (String(u).startsWith(m.origin)) return fetch(u, i);
-        sent.push(String(u));
+        if (urlOf(u).startsWith(m.origin)) return fetch(u, i);
+        sent.push(urlOf(u));
         return new Response(null, { status: 204 });
       } });
       for (const [host, o] of [['localhost:9100', {}], ['127.0.0.1:9100', {}], ['[::1]:9100', {}], ['storage.example.com', { allowInsecure: true }]] as const) {
@@ -251,7 +252,7 @@ describe('createHttpMediaAdapter: auth', () => {
 
   it('credentials: same-origin by default for the API, configurable; omit for storage', async () => {
     const seen: [string, RequestCredentials | undefined][] = [];
-    const a = createHttpMediaAdapter({ baseUrl: m.baseUrl, credentials: 'include', fetch: (u, i) => { seen.push([String(u).includes('/storage/') ? 'storage' : 'api', i?.credentials]); return fetch(u, i); } });
+    const a = createHttpMediaAdapter({ baseUrl: m.baseUrl, credentials: 'include', fetch: (u, i) => { seen.push([urlOf(u).includes('/storage/') ? 'storage' : 'api', i?.credentials]); return fetch(u, i); } });
     await a.upload(imageFile('a.png'), {});
     expect(seen).toEqual([['api', 'include'], ['storage', 'omit'], ['api', 'include']]);
   });

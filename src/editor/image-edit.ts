@@ -64,10 +64,11 @@ export function canEditSrc(src: string | undefined): boolean {
   return /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|gif|webp);)/i.test(src.trim());
 }
 
-/** File name for the edited copy: the source's base name (from the URL path) + `-edited`. */
-export function editedName(src: string, type: string): string {
+/** File name for the edited copy: the asset's name when known (else the URL path's base name) + `-edited`. */
+export function editedName(src: string, type: string, name?: string): string {
   let base = 'image';
-  if (!/^data:/i.test(src)) {
+  if (name?.trim()) base = name.trim().replace(/\.[a-z0-9]{1,5}$/i, '');
+  else if (!/^data:/i.test(src)) {
     try {
       const last = new URL(src, 'https://x.invalid/').pathname.split('/').pop() ?? '';
       base = decodeURIComponent(last).replace(/\.[a-z0-9]{1,5}$/i, '');
@@ -157,6 +158,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
   let inerted: HTMLElement[] = [];
   let blockId = '';
   let srcUrl = '';
+  let srcName: string | undefined;
   let source: EditSource | null = null;
   let loadAc: AbortController | null = null;
   let busy = false;
@@ -369,8 +371,8 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
   const showError = (msg: string) => { errEl.replaceChildren(h('p', { class: 'mc-upload-error' }, icon('warn', 14), h('span', {}, msg))); };
 
   // ---------------------------------------------------------------- open / apply / close
-  /** Open the editor for image block `id`, editing `src` (default: the block's own image). */
-  async function open(id: string, src?: string) {
+  /** Open the editor for image block `id`, editing `src` (default: the block's own image); `name` names the copy. */
+  async function open(id: string, src?: string, name?: string) {
     const loc = findBlock(store.design, id);
     if (!loc || loc.block.type !== 'image' || !settings().enabled) return;
     const s = (src ?? loc.block.src).trim();
@@ -378,7 +380,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     if (el) close(false);
     const a = document.activeElement as HTMLElement | null;
     opener = a && a !== document.body ? a : null;
-    blockId = id; srcUrl = s;
+    blockId = id; srcUrl = s; srcName = name;
     rotation = 0; ratio = null; focal = { x: 0.5, y: 0.5 }; focalOn = false; retina = true; busy = false;
     columnPx = Math.max(1, Math.round(columnWidthOf(store.design, id)));
     displayWidth = Math.max(1, Math.round(columnPx * (loc.block.widthPercent || 100) / 100));
@@ -452,7 +454,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     }
     if (!el) return;
     const type = blob.type || outType; // a browser without WebP encoding falls back to PNG: name it accordingly
-    const file = new File([blob], editedName(srcUrl, type), { type });
+    const file = new File([blob], editedName(srcUrl, type, srcName), { type });
     const res = await deps.upload.uploadFile(file);
     if (!el) return; // closed / destroyed meanwhile: do not touch the design
     if (!res.ok) { done(res.message); return; }
@@ -494,7 +496,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
   }
 
   return {
-    open: (id: string, src?: string) => void open(id, src),
+    open: (id: string, src?: string, name?: string) => void open(id, src, name),
     close: () => close(),
     isOpen: () => !!el,
     enabled: () => settings().enabled,

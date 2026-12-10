@@ -43,6 +43,7 @@
 
 - 本文に **目的 / 変更点 / 検証結果 / 互換性 / 既知の制限** を書く。
 - 次がローカルで通ること: `npm run typecheck` / `npm test` / `npm run build` / `npm run build:lib`。
+- 次も通ること(lint 基盤。CI への組み込みはオーナー作業 #52 待ち): `npm run lint:install`(初回のみ)→ `npm run lint` / `npm run knip`。詳細は §9。
 - CI が緑(`.github/workflows/ci.yml` は上記 4 つを `npm ci` の後に実行する)。
 - UI 変更は実ブラウザで確認し、スクリーンショットを載せる(ドキュメントのみ・UI に影響しない PR は不要)。
 - README / `docs/ARCHITECTURE.md` など関連ドキュメントを更新する。
@@ -158,3 +159,29 @@ GitHub Issue(label: `design` / `discussion`)で議論し、オーナーの決定
 - プレビュー(`vite preview`)のポートはエージェントごとに分ける。
 - 実ブラウザ検証は `playwright-core`(Chromium)。`package.json` には含まれないので、必要なときだけ `npm i --no-save playwright-core` で入れる。
   `tests/e2e/*.mjs` は Chromium の `executablePath` をスクリプト内で指定している(例: `~/.cache/ms-playwright/…`)ため、環境に合わせて書き換える。使い方は各スクリプト冒頭のコメントを参照。
+
+## 9. lint / 整形 / 未使用コードの検出
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run lint:install` | `tools/lint/` の依存を入れる(初回・`tools/lint/package-lock.json` 更新時) |
+| `npm run lint` | ESLint(typescript-eslint `strictTypeChecked` + `stylisticTypeChecked`、HTML シンク禁止)。既存の違反はベースライン `tools/lint/eslint-suppressions.json` で抑止し、**新しい違反だけ**エラーにする |
+| `npm run knip` | 未使用のファイル・export・依存(`knip.json`)。既存の指摘は `ignoreIssues` に列挙 |
+| `npm run format:check` | Prettier の確認(`.prettierrc.json`)。**整形コミットはまだ入っていないので現状は失敗する**。整形はオーケストレーターと調整して最後に 1 コミットで行う |
+
+- **なぜ `tools/lint/` に分けるか**: プロジェクトは TypeScript 7(Go 実装、`tsc` のみで JS API なし)でビルド・型チェックする。typescript-eslint の型付き lint は TypeScript の JS API が必要で、対応範囲は `>=4.8.4 <6.1.0`。ルートに入れると peer 依存が衝突する(ERESOLVE)ため、ESLint 一式と TypeScript 6 を `tools/lint/` の別 `node_modules` に置き、設定ファイル `tools/lint/eslint.config.js` からそれらを解決する。typescript-eslint が TS 7 に対応したらルートへ戻す。
+- **HTML シンク**: `innerHTML` / `outerHTML` への代入、`insertAdjacentHTML`、`document.write` は禁止(`no-restricted-syntax`)。許可するのは `eslint.config.js` の許可リストに理由付きで載せたファイルだけ(サニタイザ / レンダラの出力、静的な SVG)。許可リストを増やすときはレビューで理由を確認する。
+- **ベースラインの扱い**: 違反を直したら `npm run lint -- --prune-suppressions` で件数を減らしてコミットする(直した分が残っているとエラーになる)。新しいコードの違反をベースラインに足す(`--suppress-all`)のは禁止。修正 PR は領域ごとに小さく分け、進行中の PR がマージされてから出す。
+- **tsconfig**: `noImplicitOverride` / `noImplicitReturns` / `noFallthroughCasesInSwitch` を有効化済み(違反 0)。`noUncheckedIndexedAccess`(現状 約 850 件、src 166 件。#87)は src を `!` で埋めず、ガード・`.at()` での絞り込みで直す後続 PR で有効化する。`exactOptionalPropertyTypes`(67 件)は公開オプション型に `| undefined` を足す必要があり(`setOptions({ x: undefined })` で既定に戻す仕様など)、`.d.ts` が変わる API 変更なので別 PR で判断する。`noPropertyAccessFromIndexSignature` は `dot-notation` と衝突するため採用しない。
+- **CI への追加**(オーナー作業。トークンに `workflow` 権限が無い。#52): `npm ci` の後に次を足す。
+
+  ```yaml
+      - run: npm run lint:install
+      - run: npm run lint
+      - run: npm run knip
+      # 整形コミットの後で:
+      # - run: npm run format:check
+  ```
+
+- **CI に入るまでの確認**(#52 が入るまで): lint / knip は CI で走らないため、レビュアーは承認前に **PR を現在の `origin/main` へマージした状態(merge-tree)** で `npm run lint` と `npm run knip` を実行し、結果をレビューに書く。PR 単体で通っていても、先にマージされた PR との組み合わせで赤になることがある(#80 / #74 のマージ後に main で 57 件)。
+

@@ -50,12 +50,20 @@ describe('bundle size: starter templates tree-shake', () => {
   // painted-luminance dark defaults). Issue #59 (`inherits` + per-block `inheritsColor`) adds ~250 B gzip, within the
   // tolerance (13,559 B at 2c8dd82 + #60).
   //
-  // Re-baselined at #82 (the 3 % tolerance was used up: 2 B left): main 847a7b6 and 1fae9a9 (#68) measure 13,597 B gzip; #82 adds
+  // #82 alone (before #74; the 3 % tolerance was used up: 2 B left): main 847a7b6 and 1fae9a9 (#68) measure 13,597 B gzip; #82 adds
   // F12 `ImageBlock.assetId` (`optStr` reader + its message, +113 B) and the control / bidi-override check that keeps
   // the normalizer, the JSON Schema `pattern` and the editor's `cleanAssetId` in agreement (+14 B) = 36,546 B minified /
   // 13,724 B gzip. Since 13,313: #59 `inherits` ~+250 B, later render fixes to 13,597, #82 +127 B. The content checks
   // below (no panel declarations / schema text) are unchanged and still pass.
-  const RENDER_ONLY_GZIP_BASELINE = 13_724;
+  //
+  // Re-baselined in PR #74 (issue #70, long URLs / words): render/wrap.ts scans each block's output and wraps only the long
+  // unbroken runs in a break-all span (a cell-wide `overflow-wrap:anywhere` would be smaller but broke amounts / merge tags
+  // in narrow two-column rows, see the PR review), with a linear scanner (no regex backtracking on unclosed markup).
+  // Measured on main 1fae9a9 + this PR: 37,326 B minified / 14,127 B gzip (main alone: 36,208 B / 13,597 B, so +530 B gzip).
+  //
+  // Re-measured on the merged tree (main 1a13180 with #74 + #82): 37,664 B minified / 14,258 B gzip = main's 14,127 B
+  // + #82's assetId reader and control / bidi check (+131 B gzip on top of #74's wrap scanner).
+  const RENDER_ONLY_GZIP_BASELINE = 14_258;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

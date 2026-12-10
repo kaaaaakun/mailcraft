@@ -36,7 +36,7 @@ export interface MediaLibraryDeps {
   /** The host's `layout.breakpoints.sheet` (0 = never a sheet). */
   sheetBreakpoint?(): number;
   /** Opens the image editor on asset `src` for block `id` (the result becomes a new asset). */
-  editImage?(id: string, src: string): void;
+  editImage?(id: string, src: string, name?: string): void;
   canEditImage?(src: string): boolean;
 }
 
@@ -195,7 +195,7 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     const meta = [a.width && a.height ? t('mediaDims', { w: a.width, h: a.height }) : '', a.size ? formatBytes(a.size) : ''].filter(Boolean).join(' · ');
     const actions = h('div', { class: 'mc-ml-actions' },
       h('button', { type: 'button', class: 'mc-ml-btn mc-ml-primary', 'data-ml': 'use', 'on:click': () => use(a.id) }, t('mediaUse')));
-    if (deps.editImage && deps.canEditImage?.(a.url)) actions.append(h('button', { type: 'button', class: 'mc-ml-btn', 'data-ml': 'edit', 'on:click': () => { const id = blockId; close(false); deps.editImage!(id, a.url); } }, icon('crop', 14), h('span', {}, t('ieEdit'))));
+    if (deps.editImage && deps.canEditImage?.(a.url)) actions.append(h('button', { type: 'button', class: 'mc-ml-btn', 'data-ml': 'edit', 'on:click': () => { const id = blockId; close(false); deps.editImage!(id, a.url, a.name); } }, icon('crop', 14), h('span', {}, t('ieEdit'))));
     if (adapter()?.delete) actions.append(h('button', { type: 'button', class: 'mc-ml-btn mc-ml-danger', 'data-ml': 'delete', 'on:click': () => { confirming = true; renderDetail(); detail.querySelector<HTMLElement>('[data-ml="delete-yes"]')?.focus(); } }, t('mediaDelete')));
     const parts: (HTMLElement | null)[] = [
       h('div', { class: 'mc-ml-preview' }, h('img', { src: a.url, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' })),
