@@ -53,6 +53,12 @@ export interface ImageBlock extends BlockBase {
   /** 1-100, width relative to the column. */
   widthPercent: number;
   align: Align;
+  /**
+   * Optional: the id of the media-library asset `src` came from (`MediaAsset.id`). Set when an image is chosen from the
+   * library, uploaded through a `MediaAdapter` or returned with an id by `onSelectImage`; removed when the URL is typed.
+   * Never rendered. Used to tell that an asset is in use before deleting it. At most 200 characters.
+   */
+  assetId?: string;
 }
 
 export interface ButtonBlock extends BlockBase {

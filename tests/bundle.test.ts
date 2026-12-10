@@ -50,6 +50,12 @@ describe('bundle size: starter templates tree-shake', () => {
   // painted-luminance dark defaults). Issue #59 (`inherits` + per-block `inheritsColor`) adds ~250 B gzip, within the
   // tolerance (13,559 B at 2c8dd82 + #60).
   //
+  // #82 alone (before #74; the 3 % tolerance was used up: 2 B left): main 847a7b6 and 1fae9a9 (#68) measure 13,597 B gzip; #82 adds
+  // F12 `ImageBlock.assetId` (`optStr` reader + its message, +113 B) and the control / bidi-override check that keeps
+  // the normalizer, the JSON Schema `pattern` and the editor's `cleanAssetId` in agreement (+14 B) = 36,546 B minified /
+  // 13,724 B gzip. Since 13,313: #59 `inherits` ~+250 B, later render fixes to 13,597, #82 +127 B. The content checks
+  // below (no panel declarations / schema text) are unchanged and still pass.
+  //
   // Re-baselined in PR #74 (issue #70, long URLs / words): render/wrap.ts scans each block's output and wraps only the long
   // unbroken runs in a break-all span (a cell-wide `overflow-wrap:anywhere` would be smaller but broke amounts / merge tags
   // in narrow two-column rows, see the PR review), with a linear scanner (no regex backtracking on unclosed markup).
@@ -60,12 +66,19 @@ describe('bundle size: starter templates tree-shake', () => {
   // itself (`defineBlocks`, ctx helpers, island builder, icon parser) is NOT in this bundle (checked below).
   // Measured on main 1a13180 + this PR: 37,709 B minified / 14,291 B gzip (main alone: 37,326 B / 14,127 B, so +164 B gzip).
   //
+  // Re-measured on the merged tree (main 88352ba with #74 + #62, plus #82): 38,047 B minified / 14,421 B gzip = main's
+  // 14,291 B + #82's ImageBlock.assetId reader and the control / bidi check (+130 B gzip).
+  // #94 / #96 (PR #95): merge tags atomic in wrap.ts (presets, `{{{x}}}`, `{{{{raw}}}}`, custom delimiters via
+  // `mergeTagSyntax`, found with indexOf), no unbounded regex loops: main bd9605e 38,047 B / 14,421 B gzip -> 39,061 B / 14,781 B (+360 B gzip).
+  //
   // Re-baselined in the global-styles PR (ROADMAP 4-1): renderHtml reads only `body.styles.fonts` (validate.ts
   // `normalizeForExport` -> styles.ts `exportStyles`; the palette / block-default validator and the editor parts stay out,
   // since the defaults are written into blocks at insert time), emits the web-font `<link>` (https + host allow-list,
   // `webFontUrl`) hidden from Outlook, and leaves the web font out of Outlook's font stacks (`withoutWebFonts`).
-  // Measured on main 34884dc + this PR: 38,994 B minified / 14,775 B gzip (main alone: 37,709 B / 14,291 B, so +484 B).
-  const RENDER_ONLY_GZIP_BASELINE = 14_775;
+  // Measured on main f3b0d50 + this PR: 40,345 B minified / 15,266 B gzip (main alone: 39,061 B / 14,781 B, so +485 B).
+  // What remains is what any web-font support needs on the render path: validating the font entries (shape of the https URL,
+  // family name), the host allow-list check, the `<link>` markup and the Outlook stack without the web fonts.
+  const RENDER_ONLY_GZIP_BASELINE = 15_266;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

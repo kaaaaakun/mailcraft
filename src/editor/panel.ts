@@ -1,3 +1,4 @@
+import { cleanAssetId, type MediaAsset } from './media.js';
 import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
 import { isSafeFontName, restyleDesign, STYLE_LIMITS, stylesOf, webFontUrl } from '../core/styles.js';
@@ -18,7 +19,7 @@ export interface PanelContext {
   store: EditorStore;
   i18n: I18n;
   /** Validates (type / size), uploads and reports a localized error instead of throwing. */
-  upload: (file: File) => Promise<UploadResult>;
+  upload: (file: File) => Promise<UploadResult & { asset?: MediaAsset }>;
   /** Screen-reader announcement (aria-live). */
   announce?: (message: string) => void;
   /** Titles of accordion sections the user collapsed (kept across re-renders). */
@@ -195,7 +196,13 @@ export function renderPanel(pctx: PanelContext, view: 'props' | 'body'): HTMLEle
   const root = h('div', { class: 'mc-panel-inner' });
 
   const setBlock = (id: string, key: string, v: unknown) =>
-    store.change((d) => { const loc = findBlock(d, id); if (loc) (loc.block as any)[key] = v; }, { render: 'canvas', coalesceKey: `b:${id}:${key}` });
+    store.change((d) => {
+      const loc = findBlock(d, id);
+      if (!loc) return;
+      (loc.block as any)[key] = v;
+      // a typed / pasted URL is no longer the library asset (F12)
+      if (key === 'src' && loc.block.type === 'image') delete loc.block.assetId;
+    }, { render: 'canvas', coalesceKey: `b:${id}:${key}` });
   const setBlockPad = (id: string, k: keyof Padding, v: number) =>
     store.change((d) => { const loc = findBlock(d, id); if (loc) loc.block.padding[k] = v; }, { render: 'canvas', coalesceKey: `bp:${id}:${k}` });
 
@@ -451,7 +458,11 @@ function uploadField(ctx: PanelContext, id: string, key: string, set: (id: strin
     input.removeAttribute('aria-busy');
     input.value = ''; // allow picking the same file again
     if (!res.ok) { showError(res.message); return; }
-    set(id, key, res.src);
+    const asset = res.asset;
+    if (asset && key === 'src') {
+      // uploaded to the media library: keep its id with the URL (F12), one undo step
+      ctx.store.change((d) => { const loc = findBlock(d, id); if (loc?.block.type === 'image') { loc.block.src = res.src; const aid = cleanAssetId(asset.id); if (aid) loc.block.assetId = aid; else delete loc.block.assetId; } }, { render: 'canvas' });
+    } else set(id, key, res.src);
     ctx.store.select(ctx.store.selection); // refresh panel
   });
   const lib = ctx.openMedia ? h('button', { type: 'button', class: 'mc-btn-secondary mc-media-open', 'data-media-open': id, 'on:click': () => ctx.openMedia!(id) }, icon('image', 14), h('span', {}, t('mediaChoose'))) : null;
