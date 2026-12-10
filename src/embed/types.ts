@@ -14,6 +14,7 @@ import type { Messages } from '../i18n/index.js';
 import type { MailcraftLayout, MailcraftLayoutInput, ResolvedLayout } from '../editor/layout.js';
 import type { MailcraftTheme } from '../editor/theme.js';
 import type { EditorTemplate } from '../editor/gallery.js';
+import type { EditorPattern } from '../editor/patterns.js';
 
 export type { ValidationError };
 
@@ -44,6 +45,12 @@ export interface MailcraftSerializableOptions {
    * tags (strings) and a validated design. Without it the gallery is not shown.
    */
   templates?: readonly EditorTemplate[];
+  /**
+   * Patterns for the inserter's Patterns tab and the slash menu, e.g. `starterPatterns` from `mailcraft/templates`. Like
+   * `templates`, each one is reduced to plain data before crossing (`create()` called once with `locale`); the editor side
+   * keeps id / name / description / category / tags and validated, sanitized rows (at most 200 patterns).
+   */
+  patterns?: readonly EditorPattern[];
 }
 
 /**

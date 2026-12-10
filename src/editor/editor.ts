@@ -19,6 +19,7 @@ import { createImageUpload } from './image-upload.js';
 import { createMediaLibrary } from './media-library.js';
 import type { MediaAdapter } from './media.js';
 import { createSections } from './sections-ui.js';
+import { createPatterns, type EditorPattern } from './patterns.js';
 import type { SectionsAdapter } from './sections.js';
 import { createImagePicker, type SelectImageHook } from './select-image.js';
 import { createToolbar } from './toolbar.js';
@@ -68,6 +69,11 @@ export interface EditorOptions {
    * The answer is validated like any input (`src` must be http(s), root-relative, a merge tag or an image data URL).
    */
   onSelectImage?: SelectImageHook;
+  /**
+   * Patterns: ready-made groups of rows for the inserter's Patterns tab and the slash menu, e.g. `starterPatterns` from
+   * `mailcraft/templates`. Per editor (no global registry); inserting gives fresh copies as one undo step. See `EditorPattern`.
+   */
+  patterns?: readonly EditorPattern[];
   /** Largest accepted image file in bytes (checked before `imageUploader` / FileReader run). Default 5 MB. Allowed types: PNG, JPEG, GIF, WebP. */
   maxImageBytes?: number;
   /** Editor chrome theme (not the email content). Partial values are merged over the light or dark preset. */
@@ -208,9 +214,11 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd, sections: sections.enabled() ? sections : undefined }), listView });
   const status = createStatusbar(ctx, { announce: notice.announce });
   if (options.statusBar !== false) center.append(status.el);
+  const patterns = createPatterns(ctx);
   const inserter = createInserter(ctx, {
     actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
-    ...(sections.enabled() ? { extraItems: sections.inserterItems, extraLabel: () => t('secMy'), extraEmpty: () => t('secEmpty'), onOpen: () => void sections.refresh() } : {}),
+    ...(sections.enabled() || patterns.enabled() ? { extraItems: () => [...patterns.inserterItems(), ...sections.inserterItems()] } : {}),
+    ...(sections.enabled() ? { extraLabel: () => t('secMy'), extraEmpty: () => t('secEmpty'), onOpen: () => void sections.refresh() } : {}),
   });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
