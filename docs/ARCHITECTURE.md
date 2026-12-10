@@ -534,6 +534,25 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
 - **画像**: `<img width="px">` を「列幅 - ブロックの左右 padding」× `widthPercent` で計算(Outlook は % の width を無視して原寸で出すため)。他のクライアント向けに `style="width:%;max-width:px;height:auto;display:block"`、`border="0"`。
 - **ボタン**: Outlook には VML `<v:roundrect>`(角丸・塗り・全体がクリック可能)を `<!--[if mso]>` で、他のクライアントには従来の HTML ボタンを `<!--[if !mso]><!-->` で出す。VML は固定幅が必要なので、文字幅を見積もって(CJK は 1em、他は 0.62em)列幅を上限に決める。`arcsize` = 角丸半径 / 短辺(上限 50%)。色は VML が読める `#rrggbb` に変換。
 - **スペーサー**: Outlook は div の height を無視するので `<td height>` の table。
+- **長い URL・単語(issue #70、`render/wrap.ts`)**: 書き出し時、ブロックの HTML のうち**空白を含まない 30 文字以上の連続**だけを
+  `<span style="word-break:break-all;">` で包む(`breakLongRuns`)。タグ・属性値(`href` など)・コメント(`<!--[if mso]>` を含む)・
+  `<style>` / `<script>` の中は触らない。CJK 文字は連続を区切る(もともと文字間で折り返せるので日本語は無変更)。差し込みタグ
+  (`{{x}}` / `*|X|*` / `%%x%%`)は span の外に残すので途中で切れない。`&nbsp;` も U+00A0 と同じく区切り。走査は線形(`<` ごとに sticky 正規表現 / `indexOf` で閉じを 1 回探す。閉じられないタグ・引用符・コメント・style 等があればそこから先は手を付けない)。`trustedHtml: true` の Custom HTML は約束どおり素通し(span を足さない)。ブロックの `<td>` には `overflow-wrap:break-word` を付ける。
+  ```
+  セル全体に overflow-wrap:anywhere(初版)       長い連続だけ span(現行)
+  ┌──────────┬────────┐                     ┌────────────┬───────┐
+  │ Item      │ $12,345.│ ← 最小幅が縮み       │ Item        │$12,345.67│ ← 列は中身の幅
+  │           │ 67      │   金額が途中で折返し │             │          │
+  └──────────┴────────┘                     └────────────┴───────┘
+  ```
+  `anywhere` / `word-break:break-word` をセルに付けると、そのセル内の**すべての語**の min-content が縮むため、スマホ幅で 2 列の行が
+  中身に合わせて広がらなくなり、金額(`$12,345.67`)や差し込みタグが途中で折り返された(PR #74 レビュー)。`overflow-wrap:break-word`
+  は min-content を変えないので、短い語の挙動は従来と同じ。キャンバスは `.mc-block-content{overflow-wrap:break-word;min-width:0}`
+  (列幅が固定なので break-word で足りる)。ゴールデン `long-words` が 3 列 + 長い URL / 単語、e2e `wrap-real` が受注明細・ニュースレター
+  テンプレートの 375 / 320px で main と同じ表示になることを確認する。
+  - **メールクライアント(caniemail、実機未確認)**: Outlook for Windows は `word-break` を対応と記載(`overflow-wrap` は不明)。
+    Gmail Web は長い語に 30 文字ごとの `<wbr>` を自前で入れる。Apple Mail / iOS Mail、Gmail アプリ、Outlook.com / macOS / モバイル、
+    Samsung などは `word-wrap:break-word` を既定で当てる。長い URL はリンクの文字にせず、短い文言にリンクを付けるのが確実。
 - キャンバス(`renderBlockContent` に書き出しコンテキストを渡さない場合)は従来どおりのシンプルなマークアップのまま。
 
 ### セキュリティ上の約束
