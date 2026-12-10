@@ -10,7 +10,7 @@
   --mc-icon:var(--mc-muted);--mc-icon-hover:var(--mc-accent);--mc-accent-ink:var(--mc-accent);
   --mc-accent-hover:color-mix(in srgb,var(--mc-accent) 88%,#000);--mc-accent-active:color-mix(in srgb,var(--mc-accent) 80%,#000);
   --mc-secondary-hover:color-mix(in srgb,var(--mc-secondary) 88%,#000);--mc-secondary-active:color-mix(in srgb,var(--mc-secondary) 80%,#000);
-  --mc-accent-outline:var(--mc-accent);--mc-secondary-outline:var(--mc-secondary);
+  --mc-accent-outline:var(--mc-accent);--mc-secondary-outline:var(--mc-secondary);--mc-outline-halo:var(--mc-panel);
   --mc-disabled-bg:color-mix(in srgb,var(--mc-text) 8%,var(--mc-panel));--mc-disabled-text:color-mix(in srgb,var(--mc-text) 42%,var(--mc-panel));
   display:flex;flex-direction:column;height:100%;min-height:480px;background:var(--mc-bg);color:var(--mc-text);
   font:13px/1.45 var(--mc-font);outline:none;box-sizing:border-box;-webkit-font-smoothing:antialiased}

@@ -35,7 +35,7 @@
 .mc-row:hover>.mc-ins-row>.mc-ins-rbtn,.mc-ins-near>.mc-ins-rbtn,.mc-ins-rbtn:hover,.mc-ins-rbtn:focus-visible,.mc-ins-on>.mc-ins-rbtn{opacity:1;pointer-events:auto}
 .mc-ins-rbtn:hover{transform:scale(1.15)}
 .mc-ins-row:has(>.mc-ins-rbtn:hover)>.mc-ins-line,.mc-ins-row.mc-ins-on>.mc-ins-line{opacity:1}
-.mc-ins-rbtn:focus-visible{outline:2px solid var(--mc-secondary);outline-offset:2px}
+.mc-ins-rbtn:focus-visible{outline:2px solid var(--mc-secondary-outline);outline-offset:2px}
 /* the `+` in the selected block's / row's floating toolbar (keyboard + touch entry point) */
 .mc-chrome .mc-chrome-ins{margin-left:2px;box-shadow:-1px 0 0 rgba(255,255,255,.3);border-radius:0 4px 4px 0;width:28px}
 /* while anything is being dragged, the inserter never takes part in hit-testing (drop targets stay exactly as before) */

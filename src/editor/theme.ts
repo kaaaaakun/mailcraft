@@ -94,6 +94,12 @@ export interface ResolvedTheme extends MailcraftTheme {
   /** CSS custom properties written on the editor root (`--mc-*`). */
   vars: Record<string, string>;
   warnings: ThemeWarning[];
+  /**
+   * The theme input this was derived from (a plain copy that survives `structuredClone` / JSON). `setTheme` /
+   * `mergeThemeInput` use it when given a resolved theme, so `setTheme(getTheme())` is a no-op even after the theme was
+   * saved as JSON or sent through `postMessage`: derived colors (secondary, dark-mode lifts) never become inputs.
+   */
+  input: Partial<MailcraftTheme>;
 }
 
 const FONT = "Inter, -apple-system, 'Segoe UI', Roboto, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', Meiryo, sans-serif";
@@ -302,6 +308,9 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
     // Selection outline / focus: the brand color as is when it stands out on the panel, else darkened (light) or lifted
     // (dark) until it reaches 3:1 (WCAG 1.4.11), so e.g. a yellow primary still shows which block is selected (#12).
     vars['--mc-accent-outline'] = hex(ensureContrast(pc, panelRgb, 3));
+    // Without brand colors the row (secondary) color is the accent, so its outline is the same corrected color; brand mode
+    // overrides it below with the corrected secondary.
+    vars['--mc-secondary-outline'] = vars['--mc-accent-outline'];
   }
   if (brandMode) {
     Object.assign(vars, {
@@ -324,14 +333,21 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
   const resolved: ResolvedTheme = {
     mode: dark ? 'dark' : 'light', accent, accentContrast, accentSoft, background, panel, border, text, muted, radius, fontFamily,
     brand: { primary: palette.primary, secondary: palette.secondary, normal: palette.normal },
-    palette, vars, warnings,
+    palette, vars, warnings, input: plainInput(input),
   };
-  resolvedInputs.set(resolved, { ...input, ...(input.brand ? { brand: { ...input.brand } } : {}) });
   return resolved;
 }
 
-/** The input each resolved theme was derived from (for `setTheme(getTheme())` round trips). */
-const resolvedInputs = new WeakMap<object, Partial<MailcraftTheme>>();
+/** A plain, clone-safe copy of a theme input (own known keys only, `brand` copied). */
+function plainInput(input: Partial<MailcraftTheme>): Partial<MailcraftTheme> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (v === undefined || k === 'input') continue;
+    if (k === 'brand') { if (v && typeof v === 'object') out.brand = { ...(v as BrandColors) }; continue; }
+    if (typeof v === 'string' || typeof v === 'number') out[k] = v;
+  }
+  return out as Partial<MailcraftTheme>;
+}
 
 function isResolvedTheme(v: object): v is ResolvedTheme {
   const r = v as Record<string, unknown>;
@@ -339,13 +355,14 @@ function isResolvedTheme(v: object): v is ResolvedTheme {
 }
 
 /**
- * The theme input behind a resolved theme: exact when it came from `deriveTheme` in this realm; otherwise (e.g. a structured
- * clone) rebuilt from what it shows: mode / radius / font, and brand colors only if brand mode was on (it then has
+ * The theme input behind a resolved theme: its `input` field when present (also after a structured clone or JSON round
+ * trip; the values are still validated by `mergeThemeInput`). Without it (a resolved theme from an older version), it is
+ * rebuilt from what it shows: mode / radius / font, and brand colors only if brand mode was on (it then has
  * `--mc-secondary`), else the accent if it is not the preset's. Derived neutrals are not carried over.
  */
 function inputOfResolved(r: ResolvedTheme): Partial<MailcraftTheme> {
-  const exact = resolvedInputs.get(r);
-  if (exact) return { ...exact, ...(exact.brand ? { brand: { ...exact.brand } } : {}) };
+  const given = (r as { input?: unknown }).input;
+  if (given && typeof given === 'object' && !Array.isArray(given)) return plainInput(given as Partial<MailcraftTheme>);
   const mode = r.mode === 'dark' ? 'dark' : 'light';
   const preset = mode === 'dark' ? darkTheme : defaultTheme;
   const out: Partial<MailcraftTheme> = { mode };

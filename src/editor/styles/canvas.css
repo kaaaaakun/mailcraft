@@ -38,10 +38,14 @@
 .mc-row.selected>.mc-row-gutter{background:var(--mc-secondary);opacity:1}
 .mc-preview .mc-row-gutter{display:none}
 .mc-block:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:-2px}
-.mc-row:focus-visible{outline:2px solid var(--mc-secondary);outline-offset:-2px}
+.mc-row:focus-visible{outline:2px solid var(--mc-secondary-outline);outline-offset:-2px}
 .mc-row:focus:not(:focus-visible),.mc-block:focus:not(:focus-visible){outline-color:transparent}
 .mc-block.selected:focus:not(:focus-visible){outline-color:var(--mc-accent-outline)}
-.mc-row.selected:focus:not(:focus-visible){outline-color:var(--mc-secondary)}
+.mc-row.selected:focus:not(:focus-visible){outline-color:var(--mc-secondary-outline)}
+/* Two-tone ring: a 1px halo in the panel color just inside the selection / focus outline, so the ring stays visible on any email
+   backdrop (light body in a dark editor, dark hero in a light one); the outline itself is >= 3:1 against the panel (#12). */
+.mc-block.selected::after,.mc-block:focus-visible::after,.mc-row.selected::after,.mc-row:focus-visible::after{content:"";position:absolute;inset:2px;border:1px solid var(--mc-outline-halo);pointer-events:none;z-index:3}
+.mc-preview .mc-block::after,.mc-preview .mc-row::after{content:none}
 .mc-chrome button:focus-visible,.mc-chrome .mc-handle:focus-visible{outline:2px solid var(--mc-accent-contrast);outline-offset:-2px}
 .mc-chrome-row button:focus-visible,.mc-chrome-row .mc-handle:focus-visible{outline-color:var(--mc-secondary-contrast)}
 .mc-empty-col{display:flex;align-items:center;justify-content:center;gap:6px;margin:8px;padding:22px 8px;border:1.5px dashed color-mix(in srgb,var(--mc-accent) 40%,#cfd4dc);color:var(--mc-accent);background:color-mix(in srgb,var(--mc-accent) 4%,#fff);text-align:center;font-size:12px;border-radius:6px;font-family:var(--mc-font)}

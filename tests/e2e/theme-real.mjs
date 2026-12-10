@@ -113,6 +113,53 @@ const contrastIn = (p, a, c) => p.evaluate(([x, y]) => {
   check('no page errors', errors.length === 0, errors);
 }
 
+// review of #73: row outline / row focus ring in accent-only mode, two-tone halo, JSON round trip of a dark brand
+for (const c of ['#facc15', '#67e8f9', '#ffffff']) {
+  for (const theme of [{ accent: c }, { brand: { primary: c } }]) {
+    const { p, errors } = await open(theme);
+    await p.click('.mc-canvas .mc-row >> nth=1', { position: { x: 4, y: 4 } }).catch(() => {});
+    await p.evaluate(() => { const r = document.querySelectorAll('.mc-canvas .mc-row')[1]; r.querySelector('.mc-row-gutter')?.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await p.waitForTimeout(150);
+    const sel = await p.evaluate(() => { const r = document.querySelector('.mc-row.selected'); return r && { outline: getComputedStyle(r).outlineColor, halo: getComputedStyle(r, '::after').borderTopColor, panel: getComputedStyle(document.querySelector('.mc-panel')).backgroundColor }; });
+    await p.keyboard.press('Shift');
+    await p.evaluate(() => { const r = document.querySelectorAll('.mc-canvas .mc-row')[2]; r.tabIndex = r.tabIndex < 0 ? 0 : r.tabIndex; r.focus(); });
+    const foc = await p.evaluate(() => { const r = document.activeElement; return { fv: r.matches(':focus-visible'), outline: getComputedStyle(r).outlineColor, panel: getComputedStyle(document.querySelector('.mc-panel')).backgroundColor }; });
+    const rs = sel ? await contrastIn(p, sel.outline, sel.panel) : 0;
+    const rf = await contrastIn(p, foc.outline, foc.panel);
+    check(`${JSON.stringify(theme)}: row selection outline >= 3:1 with a panel-color halo`, sel && rs >= 3 && sel.halo === sel.panel, { ...sel, ratio: rs });
+    check(`${JSON.stringify(theme)}: row focus ring >= 3:1`, foc.fv && rf >= 3, { ...foc, ratio: rf });
+    if (c === '#facc15' && 'accent' in theme) {
+      await p.screenshot({ path: `${OUT}/03-yellow-accent-row-selected.png` });
+      if (SHOTS) await p.screenshot({ path: `${SHOTS}/03-yellow-accent-row-selected.png` });
+    }
+    check('no page errors', errors.length === 0, errors);
+    await p.context().close();
+  }
+}
+{
+  const { p, errors } = await open({ mode: 'dark', brand: { primary: '#facc15' } });
+  await p.click('.mc-canvas .mc-block >> nth=3');
+  await p.waitForTimeout(200);
+  const r = await p.evaluate(() => { const blk = document.querySelector('.mc-block.selected'); return { outline: getComputedStyle(blk).outlineColor, halo: getComputedStyle(blk, '::after').borderTopColor, content: '' }; });
+  const ratio = await contrastIn(p, r.outline, r.halo);
+  check('dark + yellow: block selection is a two-tone ring (outline vs halo >= 3:1), visible on light email content', ratio >= 3, { ...r, ratio });
+  await p.screenshot({ path: `${OUT}/04-dark-yellow-two-tone.png` });
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/04-dark-yellow-two-tone.png` });
+  const rt = await p.evaluate(() => {
+    const t = Mailcraft.createEditor(document.createElement('div'), { theme: { mode: 'dark', brand: { primary: '#111111' } } });
+    const ref = Mailcraft.createEditor(document.createElement('div'), { theme: { mode: 'dark', brand: { primary: '#111111' } } });
+    const before = JSON.stringify(t.getTheme().vars);
+    t.setTheme(JSON.parse(JSON.stringify(t.getTheme())));
+    const same = before === JSON.stringify(t.getTheme().vars);
+    t.setTheme({ mode: 'light' }); ref.setTheme({ mode: 'light' });
+    const out = { same, accent: t.getTheme().vars['--mc-accent'], equalAfterSwitch: JSON.stringify(t.getTheme().vars) === JSON.stringify(ref.getTheme().vars) };
+    t.destroy(); ref.destroy();
+    return out;
+  });
+  check('dark #111111 brand: JSON round trip is a no-op and a later switch to light keeps #111111', rt.same && rt.accent === '#111111' && rt.equalAfterSwitch, rt);
+  check('no page errors', errors.length === 0, errors);
+}
+
 await b.close();
 server.close();
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASS', `(log: ${LOG})`);

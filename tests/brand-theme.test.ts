@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createEditor, darkTheme, defaultTheme, deriveTheme, checkContrast, mergeThemeInput, type MailcraftTheme } from '../src';
+import { createEditor, darkTheme, defaultTheme, deriveTheme, checkContrast, mergeThemeInput, type MailcraftTheme, type ResolvedTheme } from '../src';
 import { contrastRatio, parseColor } from '../src/editor/color';
 
 const BRANDS: Array<[string, string, string]> = [
@@ -293,6 +293,64 @@ describe('issue #12 follow-ups', () => {
     expect(plain.accent).toBe('#e11d48');
   });
 
+  it('round trip through structuredClone / JSON is a no-op for partial and dark brand themes (review of #73)', () => {
+    const starts: Partial<MailcraftTheme>[] = [
+      { brand: { primary: '#facc15' } },
+      { mode: 'dark', brand: { primary: '#111111' } },
+      { brand: { primary: '#4f46e5', normal: '#475467' } },
+      { accent: '#e11d48', radius: 4 },
+      {},
+    ];
+    const copies: [string, (t: ResolvedTheme) => unknown][] = [
+      ['direct', (t) => t],
+      ['structuredClone', (t) => structuredClone(t)],
+      ['JSON', (t) => JSON.parse(JSON.stringify(t))],
+    ];
+    for (const start of starts) {
+      for (const [how, copy] of copies) {
+        const ed = createEditor(el, { theme: start });
+        const ref = createEditor(document.body.appendChild(document.createElement('div')), { theme: start });
+        const vars = ed.getTheme().vars;
+        ed.setTheme(copy(ed.getTheme()) as ResolvedTheme);
+        expect(ed.getTheme().vars, `${how} ${JSON.stringify(start)}`).toEqual(vars);
+        expect(ed.getTheme().input).toEqual(ref.getTheme().input);
+        // a later mode switch matches the same switch done without the round trip (the brand color is not rewritten)
+        for (const mode of ['light', 'dark'] as const) {
+          ed.setTheme({ mode }); ref.setTheme({ mode });
+          expect(ed.getTheme().vars, `${how} ${JSON.stringify(start)} -> ${mode}`).toEqual(ref.getTheme().vars);
+        }
+        ed.destroy(); ref.destroy();
+      }
+    }
+    const dark = createEditor(el, { theme: { mode: 'dark', brand: { primary: '#111111' } } });
+    dark.setTheme(JSON.parse(JSON.stringify(dark.getTheme())));
+    dark.setTheme({ mode: 'light' });
+    expect(dark.getTheme().vars['--mc-accent']).toBe('#111111');
+    dark.destroy();
+  });
+
+  it('input on a resolved theme is a plain copy and is still validated when given back', () => {
+    const t = deriveTheme({ brand: { primary: '#facc15' }, radius: 6 });
+    expect(t.input).toEqual({ brand: { primary: '#facc15' }, radius: 6 });
+    const forged = { ...structuredClone(t), input: { panel: '</style><b>', brand: { primary: 'javascript:x' }, accent: '#123456' } };
+    const m = mergeThemeInput({}, forged as unknown as Partial<MailcraftTheme>);
+    expect(m.panel).toBeUndefined();
+    expect(m.brand?.primary).toBeUndefined();
+    expect(m.accent).toBe('#123456');
+  });
+
+  it('outline tokens reach >= 3:1 on the panel for light brand / accent colors, rows and focus rings included', () => {
+    for (const c of ['#facc15', '#67e8f9', '#ffffff']) {
+      for (const input of [{ brand: { primary: c } }, { accent: c }, { brand: { primary: '#1d4ed8', secondary: c } }] as Partial<MailcraftTheme>[]) {
+        const t = deriveTheme(input);
+        expect(contrastRatio(t.vars['--mc-accent-outline'], t.panel), JSON.stringify(input)).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(t.vars['--mc-secondary-outline'], t.panel), JSON.stringify(input)).toBeGreaterThanOrEqual(3);
+      }
+    }
+    const darkAccent = deriveTheme({ mode: 'dark', accent: '#111111' });
+    expect(contrastRatio(darkAccent.vars['--mc-secondary-outline'], darkAccent.panel)).toBeGreaterThanOrEqual(3);
+  });
+
   it('a yellow primary keeps a visible selection outline in light mode (>= 3:1 on the panel)', () => {
     for (const primary of ['#facc15', '#ffeb3b', '#fde047']) {
       const t = deriveTheme({ brand: { primary } });
@@ -325,5 +383,15 @@ describe('issue #12 follow-ups', () => {
       expect(css).toMatch(new RegExp(`var\\(--mc-${tok}\\)`));
     }
     expect(css).toMatch(/\.mc-item:hover\{[^}]*color-mix\(in srgb,var\(--mc-secondary\)/);
+    // every selection / focus outline in the editor uses a corrected token, never the raw brand color
+    const all = fs.readFileSync('src/editor/styles/index.css', 'utf8').match(/@import ['"]\.\/([\w-]+\.css)['"]/g)!
+      .map((i) => fs.readFileSync(`src/editor/styles/${i.match(/\.\/([\w-]+\.css)/)![1]}`, 'utf8')).join('\n');
+    expect(all).not.toMatch(/[{;\s]outline(-color)?:[^;}]*var\(--mc-(accent|secondary)\)/);
+    for (const sel of ['.mc-row:focus-visible{', '.mc-row.selected:focus:not(:focus-visible){', '.mc-ins-rbtn:focus-visible{']) {
+      expect(all.slice(all.indexOf(sel)).split('}')[0]).toMatch(/var\(--mc-secondary-outline\)/);
+    }
+    // two-tone ring: a halo in the panel color inside the outline, independent of the email backdrop
+    expect(all).toMatch(/--mc-outline-halo:var\(--mc-panel\)/);
+    expect(all).toMatch(/\.mc-block\.selected::after,[^{]*\{[^}]*border:1px solid var\(--mc-outline-halo\)/);
   });
 });
