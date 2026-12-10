@@ -475,7 +475,7 @@ const notice: CustomBlockDefinition<{ text: string; tone: string }> = {
 };
 
 const blocks = defineBlocks([notice]);   // validated, frozen; per editor / per render (no global registration)
-createEditor(el, { blocks });            // palette, "+", "/", list view, properties panel, canvas
+createEditor(el, { blocks });            // palette, "+", "/", ⌘K command palette, list view, properties panel, canvas
 renderHtml(design, { blocks });          // same output on the server; also renderPlainText / auditDesign
 ```
 
