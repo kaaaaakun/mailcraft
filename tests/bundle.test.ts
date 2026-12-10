@@ -52,9 +52,9 @@ describe('bundle size: starter templates tree-shake', () => {
   //
   // Re-baselined in PR #74 (issue #70, long URLs / words): render/wrap.ts scans each block's output and wraps only the long
   // unbroken runs in a break-all span (a cell-wide `overflow-wrap:anywhere` would be smaller but broke amounts / merge tags
-  // in narrow two-column rows, see the PR review). Measured on main 7ce39ff + this PR: 36,835 B minified / 13,913 B gzip
-  // (+354 B gzip over main's 13,559 B).
-  const RENDER_ONLY_GZIP_BASELINE = 13_913;
+  // in narrow two-column rows, see the PR review), with a linear scanner (no regex backtracking on unclosed markup).
+  // Measured on main 1fae9a9 + this PR: 37,326 B minified / 14,127 B gzip (main alone: 36,208 B / 13,597 B, so +530 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 14_127;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

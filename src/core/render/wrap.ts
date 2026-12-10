@@ -23,7 +23,8 @@ const RUN_RE = new RegExp(`[^\\s\\u2E80-\\u9FFF\\uAC00-\\uD7AF\\uF900-\\uFAFF\\u
 const TAG_RE = /\{\{[^{}]*\}\}|\*\|[^|]*\|\*|%%[^%\s]*%%/g;
 const SPAN = (s: string) => (s ? `<span style="word-break:break-all;">${s}</span>` : '');
 const NBSP_RE = /(&nbsp;|&#160;|&#x0*a0;)/i;
-const RAW = ['style', 'script', 'title', 'textarea'];
+// one tag from a "<" (sticky): it cannot run past the next "<" outside quotes, so a failed attempt costs only its own length
+const TAG_AT = /<([a-zA-Z/!?][^\s/>"'<]*)(?:[^"'<>]|"[^"]*"|'[^']*')*>/y;
 
 function wrapRun(run: string): string {
   let out = '';
@@ -37,58 +38,41 @@ function wrapRun(run: string): string {
 
 const wrapText = (text: string) => text.split(NBSP_RE).map((p, i) => (i % 2 ? p : p.replace(RUN_RE, wrapRun))).join('');
 
-/** End (exclusive) of the tag starting at `lt` (`<x ...>`), honoring quoted attribute values; -1 when it never closes. */
-function tagEnd(html: string, lt: number): number {
-  let prev = '';
-  for (let j = lt + 1; j < html.length; j++) {
-    const ch = html[j];
-    if (ch === '>') return j + 1;
-    if ((ch === '"' || ch === "'") && prev === '=') {
-      const q = html.indexOf(ch, j + 1);
-      if (q < 0) return -1;
-      j = q;
-      prev = ch;
-      continue;
-    }
-    if (ch !== ' ' && ch !== '\t' && ch !== '\n' && ch !== '\r') prev = ch;
-  }
-  return -1;
-}
-
 /** `html` with every long unbroken run of text wrapped so it can break (see above). Fast path: returned as is when no run. */
 export function breakLongRuns(html: string): string {
   RUN_RE.lastIndex = 0;
   if (!RUN_RE.test(html)) return html;
-  let lower = '';
   let out = '';
   let text = ''; // pending text segment
+  let lower = ''; // lower-cased copy, made once on the first raw-text element
   let i = 0;
-  const n = html.length;
-  while (i < n) {
-    const lt = html.indexOf('<', i);
-    if (lt < 0) { text += html.slice(i); i = n; break; }
+  for (let lt; (lt = html.indexOf('<', i)) >= 0;) {
     text += html.slice(i, lt);
-    const c = html[lt + 1] ?? '';
-    if (!/[a-zA-Z/!?]/.test(c)) { text += '<'; i = lt + 1; continue; } // a literal "<" in text
-    let end: number;
+    let end = -1;
     if (html.startsWith('<!--', lt)) {
-      const close = html.indexOf('-->', lt + 4);
-      end = close < 0 ? -1 : close + 3;
+      end = html.indexOf('-->', lt + 4);
+      if (end >= 0) end += 3;
     } else {
-      end = tagEnd(html, lt);
-      const name = /^<([a-zA-Z]+)/.exec(html.slice(lt, lt + 12))?.[1]?.toLowerCase();
-      if (end > 0 && name && RAW.includes(name)) {
-        lower ||= html.toLowerCase();
-        const close = lower.indexOf(`</${name}`, end);
-        const gt = close < 0 ? -1 : html.indexOf('>', close);
-        end = gt < 0 ? -1 : gt + 1;
+      TAG_AT.lastIndex = lt;
+      const m = TAG_AT.exec(html);
+      if (!m) {
+        // a literal "<" in text (sanitized output escapes it); otherwise a tag that never closes
+        if (!/[a-zA-Z/!?]/.test(html[lt + 1] ?? '')) { text += '<'; i = lt + 1; continue; }
+      } else {
+        end = TAG_AT.lastIndex;
+        const raw = m[1].toLowerCase();
+        if (/^(style|script|title|textarea)$/.test(raw)) {
+          // its content is not text: skip to the closing tag (one search; none = cannot close)
+          const close = (lower ||= html.toLowerCase()).indexOf(`</${raw}`, end);
+          end = close < 0 ? -1 : html.indexOf('>', close) + 1 || -1;
+        }
       }
     }
     out += wrapText(text);
     text = '';
-    if (end < 0) { out += html.slice(lt); i = n; break; } // cannot close it: leave the rest untouched
+    if (end < 0) return out + html.slice(lt); // cannot close it: leave the rest untouched
     out += html.slice(lt, end);
     i = end;
   }
-  return out + wrapText(text);
+  return out + wrapText(text + html.slice(i));
 }

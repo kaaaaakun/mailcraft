@@ -44,7 +44,7 @@ describe('breakLongRuns (issue #70, PR #74 review)', () => {
   });
   it('linear time on malformed markup (PR #74 review: the regex version was quadratic)', () => {
     const time = (s: string) => { const t0 = performance.now(); breakLongRuns(s); return performance.now() - t0; };
-    for (const unit of ['<a', '<!--', '<style>', '<a title="', '<p>' + 'x'.repeat(31) + ' ', '{{' + 'y'.repeat(31), '*|' + 'z'.repeat(31)]) {
+    for (const unit of ['<a', '<!--', '<style>', '<style></style>' + 'w'.repeat(31) + ' ', '<a<a<!--x-->', '<a title="', '<p>' + 'x'.repeat(31) + ' ', '{{' + 'y'.repeat(31), '*|' + 'z'.repeat(31)]) {
       const small = unit.repeat(Math.ceil(10_000 / unit.length));
       const big = unit.repeat(Math.ceil(160_000 / unit.length));
       time(small); // warm up
