@@ -182,7 +182,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const history = createHistory(ctx, { announce: notice.announce });
   const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history });
   const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
-  const chrome = createChrome(ctx, { actions });
+  const chrome = createChrome(ctx, { actions, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }), listView });
