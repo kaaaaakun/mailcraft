@@ -8,6 +8,7 @@
 |---|---|---|
 | v4 | 2026-12-10 | ✅ **名前を `MediaAdapter` / `EditorOptions.media` に決定**(旧案 `ImageStorage` / `imageStorage`)。将来の動画・ファイルも扱えるよう画像に限らない名前にした。まだ公開前なので別名(alias)は設けない。関連: `createMemoryImageStorage` → `createMemoryMediaAdapter`、`createHttpImageStorage` → `createHttpMediaAdapter`(未実装)、`ImageAsset` → `MediaAsset`、`capabilities` は廃止し任意メソッド(`delete` / `update`)の有無で判定。第 1 段は PR #64(アダプタ API・ダイアログ・iframe 中継・S3 例) |
 | v5 | 2026-12-11 | 第 2 段(ライブラリ側): ✅ F12 `ImageBlock.assetId`、✅ F13 `onSelectImage`(inline + iframe 中継 `image:select`)、✅ `createHttpMediaAdapter`(プロトコル v1 のクライアント。ローカルの模擬サーバー `tests/helpers/mock-media-server.mjs` で単体テストと実ブラウザ E2E `tests/e2e/media-stage2-real.mjs`)。マージタグは `{{ }}` `{% %}` `*\|…\|*` `%%…%%` を拒否。**参考サーバー `server/` と MinIO E2E は未着手(次段)** |
+| v7 | 2026-12-11 | 画像の簡易編集(ROADMAP 5-5、`EditorOptions.imageEditor`): 切り抜き(自由 + 1:1 / 16:9 / 4:3 / 3:2)・90° 回転・注目点(任意)・表示幅と Retina 用の 2 倍画素。ブラウザの canvas で処理し、結果は **新しい画像** として既存のアップロード経路へ(元画像は残す)。`maxImageBytes` を超えたら品質→寸法の順に下げ、それでも超えたら明示エラー。出力は JPEG / PNG、WebP は `{ webp: true }` のときだけ(Outlook 対策で既定オフ)。EXIF の向きを反映。読み込みは `mode: cors`・認証情報なし・リファラなし(CORS 非対応のサーバーの画像は編集不可と表示)。キーボード(矢印 / Shift)・タッチ(44px ハンドル)・390px シート・1 回の undo・日英 |
 | v3 | 2026-12-10 | MinIO E2E の非必須ジョブ承認、削除方式をホスト選択に |
 
 ## 0. 決定済み事項
@@ -67,7 +68,7 @@
 - ホスト向けイベント `onImageUploaded` / `onImageDeleted` (監査・DB 連携)
 
 ### Won't (v1 ではやらない)
-フォルダ / タグ / トリミング等の画像編集 / ストックフォト / 外部 URL 取り込み (SSRF 対策が必要になるため) / サムネイル生成 / 重複検出
+フォルダ / タグ / 高度な画像編集(フィルタ・文字入れ。簡易な切り抜き・回転は v7 で対応) / ストックフォト / 外部 URL 取り込み (SSRF 対策が必要になるため) / サムネイル生成 / 重複検出
 
 ## 3. 非機能要件
 

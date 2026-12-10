@@ -81,6 +81,8 @@ interface EditorOptions {
   mergeTags?: MergeTagsInput;                    // see Merge tags
   mergeTagSyntax?: 'curly' | 'mailchimp' | 'percent' | { open: string; close: string }; // default 'curly' ({{x}})
   templates?: EditorTemplate[] | (() => EditorTemplate[] | Promise<EditorTemplate[]>); // template gallery, see below
+  autosave?: AutosaveOptions;                    // save / recover / discard hooks, see Autosave & versions
+  revisions?: RevisionsAdapter;                  // saved versions (list / load / save? / delete?), see Autosave & versions
 }
 
 interface EditorInstance {
@@ -101,6 +103,9 @@ interface EditorInstance {
   setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): void; // replace the offered tags (design untouched)
   setOptions(o: { statusBar?; messages?; maxImageBytes? }): void; // in place: design, selection, undo history stay; undefined = default
   openTemplateGallery(): void;                    // needs the `templates` option
+  openRevisions(): void;                          // Versions dialog, needs the `revisions` option
+  saveNow(): Promise<void>;                       // autosave.save now (reason 'manual')
+  getSaveState(): SaveState;                      // { status: 'idle' | 'pending' | 'saving' | 'saved' | 'error', savedAt }
   destroy(): void;
 }
 ```
@@ -647,7 +652,7 @@ createEditor(el, { media });
 - Errors are `{error: {code, message}}`; the code becomes a `MediaError` (the message is never shown), unknown codes fall back to the HTTP status. Progress comes from XHR (monotonic); cancel aborts it. The storage upload is sent without your API headers and without cookies; `credentials` for the API is `'same-origin'` unless you set it. `fetch` can be injected.
 - GET / DELETE send no `Content-Type`, so they need no CORS preflight for that. The bucket's CORS only needs `POST` / `PUT` from your origin.
 - API calls never follow redirects (`redirect: 'error'`): a protocol-v1 endpoint has no reason to redirect, and following one would re-send custom auth headers (`X-Api-Key` …) to another origin. On an `https:` page an `http:` upload URL fails early with a clear message (loopback hosts are allowed for local MinIO; `allowInsecure: true` for other development setups).
-- Ids become `ImageBlock.assetId` only when they have at most 200 characters and no control or bidi-override characters; other ids are not stored (never rewritten, so two ids cannot collide). This is the same rule as the design normalizer and the JSON Schema `pattern`. With `onSelectImage`, your picker should hand focus back when it closes; if it was left on `body`, the editor returns it to the "Choose" button. Focus that the host moved somewhere on purpose is never taken.
+- Ids become `ImageBlock.assetId` only when they have at most 200 characters and no control or bidi-override characters; other ids are not stored (never rewritten, so two ids cannot collide). This is the same rule as the design normalizer and the JSON Schema `pattern`. With `onSelectImage`, your picker should hand focus back when it closes; if it was left nowhere (`body`, a removed, hidden or inert element), the editor returns it to the "Choose" button. It checks when the picker answers and again until 300 ms later (for pickers that fade out); a picker that takes longer to close should return focus itself. Focus that the host moved somewhere visible on purpose is never taken.
 - A reference server is not part of this release; [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js) shows the bucket lifecycle rule for `incoming/` and the server's side of the flow.
 
 ### Remembering the asset: `ImageBlock.assetId`
@@ -676,6 +681,35 @@ The answer is validated like any input (`src` must be http(s), root-relative, a 
 
 ![Media Library](docs/images/media/01-desktop-selected.png)
 
+### Image editing lite
+
+**Edit image** (in the image properties, and on the selected asset in the Media Library) opens a dialog that works in
+the browser, with no server and no extra dependency:
+
+- **Crop:** free, or the presets 1:1, 16:9, 4:3 and 3:2. You can drag the box or its corners with the mouse or by touch.
+  The handles are 44 px targets. From the keyboard, arrow keys move the box or the focused corner (Shift moves 10 %).
+- **Rotate** 90° left or right. The EXIF orientation of the photo is applied first.
+- **Focal point** (optional): the presets keep this point in the picture.
+- **Display width** and **2× pixels** for sharp images on high-resolution screens. The output is never upscaled.
+- **Format:** JPEG or PNG. PNG stays PNG, which keeps transparency. WebP is offered only with `imageEditor: { webp: true }`,
+  because Outlook desktop does not show WebP.
+
+**Apply** encodes the result with a canvas and uploads it as a **new** image, through `media` (a new asset), then
+`imageUploader`, else as a data URL. The original is never changed. If the file is over `maxImageBytes`, the editor
+first lowers the JPEG / WebP quality, then makes the image smaller. If it still does not fit, it says so and changes
+nothing. Changing `src`, `assetId` and the width is **one** undo step ("Edit image"). Only images the browser may read
+can be edited: your storage must send `Access-Control-Allow-Origin` for `GET`. Otherwise the dialog explains this and
+suggests uploading the file again. Images whose URL contains a merge tag cannot be edited. Pass `imageEditor: false` to
+hide the feature.
+
+```ts
+createEditor(el, { media, imageEditor: { webp: true } }); // default: on, JPEG / PNG only
+```
+
+| Crop (keyboard / mouse) | 390 px, touch, Japanese | Rotated, in `isolation: 'iframe'` |
+| --- | --- | --- |
+| ![Edit image: 1:1 crop](docs/images/media/10-image-edit-crop.png) | ![Edit image at 390 px](docs/images/media/12-image-edit-390-ja.png) | ![Edit image, rotated](docs/images/media/13-image-edit-iframe-rotated.png) |
+
 ## Saved sections
 
 Pass a `sections` adapter and users can keep their own building blocks, WordPress "patterns" style: select a row, choose **Save as section…** in its properties, give it a name (and optionally a category) and tick any other rows to include. Saved sections show up under **My sections** in the inserter's Patterns tab (and in its search), in the Rows palette (click to insert after the selection, rename, delete with a confirmation) and in the slash menu (`/footer`). Inserting makes fresh copies with new ids, as **one** undo step ("Insert section: Footer"); later edits never change the saved section. Thumbnails are the section's exported HTML in `sandbox=""` iframes (inert, built near the viewport, at most 24 live). Without `sections` the feature is hidden.
@@ -702,6 +736,66 @@ createEditor(el, { sections });   // or createMemorySectionsAdapter({ initial, o
 
 ![Save as section](docs/images/sections/01-save-dialog.png)
 ![My sections in the inserter](docs/images/sections/02-inserter-my-sections.png)
+
+## Autosave & versions
+
+Two optional host hooks. Nothing is stored by the editor itself: you decide where (your API, IndexedDB, ...).
+
+**`autosave`**: the editor calls `save(design, { reason, time })`:
+- after a quiet time (`debounceMs`, default 1.5 s, reason `'idle'`);
+- when the page is hidden or closed (`'hidden'`);
+- on `saveNow()` (`'manual'`).
+
+Saves follow a few rules:
+- Only one save runs at a time. A change made during a save is saved right after it.
+- An unchanged design is not saved again. `loadDesign` counts as saved.
+- The status bar shows *Unsaved changes* / *Saving…* / *Saved 10:42*, or *Not saved* with **Retry**. `onStatus` and `getSaveState()` report the same states, e.g. when `statusBar: false`.
+- `warnUnsaved: true` makes the browser ask before the page is left while a change is not saved.
+
+**Draft recovery.** With `recover()`, the editor asks for the stored draft on start. If it differs from the canvas, a banner above the canvas offers **Restore** (one undo step, "Restore draft") or **Discard** (calls `discard()`).
+- The comparison is by content, not by clock.
+- It runs again after a later `loadDesign`, so hosts that load their copy once the editor is ready still get the offer.
+- Until the user decides, idle saves wait so the draft is not overwritten. Page hide, `saveNow()` and `destroy()` still save, with `meta.draftPending: true`: store that design without touching the draft.
+- `destroy()` saves a pending change once more (fire-and-forget), so an unmount or route change loses nothing.
+- `meta.id` is the same for a retry of the same content, so your server can drop duplicates.
+
+**`revisions`**: named, restorable versions. The History popover gets a **Versions…** entry, and `openRevisions()` opens the same dialog. The dialog:
+- lists versions, newest first;
+- previews them in a `sandbox=""` iframe;
+- restores one as **one undo step** ("Restore version: Before launch");
+- saves the current design under a name and deletes with a confirmation, when the adapter has `save` / `delete`.
+
+It is fully keyboard-driven (arrows / Home / End in the list, focus trap, Esc). At 390 px it is a bottom sheet with list → detail → back.
+
+```ts
+import { createEditor, RevisionError, type AutosaveOptions, type RevisionsAdapter } from 'mailcraft';
+
+const autosave: AutosaveOptions = {
+  save: (design, { reason }) => api.saveDraft(design, { keepalive: reason === 'hidden' }),
+  recover: () => api.loadDraft(),            // -> { design, savedAt? } | null (optional)
+  discard: () => api.deleteDraft(),          // optional
+  warnUnsaved: true,
+};
+const revisions: RevisionsAdapter = {
+  list: ({ signal }) => api.listVersions(signal),        // -> { items: { id, createdAt, label?, author? }[] }
+  load: (id, { signal }) => api.getVersion(id, signal),  // -> { design }
+  save: ({ design, label }) => api.createVersion({ design, label }), // optional -> { id, createdAt, label? }
+  delete: (id) => api.deleteVersion(id),                 // optional
+};
+createEditor(el, { autosave, revisions }); // createMemoryRevisionsAdapter({ initial, onChange, max }) for a quick test
+```
+
+- Everything coming back is untrusted:
+  - Designs (drafts, versions) are validated like `loadDesign`, their text / HTML blocks are sanitized, and they are capped at 5 MB.
+  - Labels and authors are plain text, with control / bidi characters removed, rendered with `textContent`.
+  - `REVISION_LIMITS` caps a list at 200 versions, a label at 120 characters, an author at 80 and an id at 200.
+- Throw `new RevisionError(code)` (`too_large`, `invalid`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) to get a translated message; server messages are never shown.
+- React: `autosave` / `revisions` props (always the latest functions; adding / removing optional methods, `debounceMs` or `warnUnsaved` recreates the editor with the design kept — the old editor saves a pending change, and only the first editor calls `recover()`), plus `saveNow()` / `openRevisions()` on the ref.
+- Embed SDK: the same options, `saveNow()` / `openRevisions()` and the `save:status` event. With `isolation: 'iframe'` the hooks stay in the host page and the frame reaches them over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.7).
+- The demo keeps the draft, the saved design and up to 20 versions in `localStorage` (`demo/revisions-local.ts`, `?autosave=0` turns it off).
+
+![Versions dialog](docs/images/revisions/03-versions-dialog.png)
+![Draft recovery banner (ja, dark)](docs/images/revisions/02-draft-banner-ja-dark.png)
 
 ## Patterns
 
