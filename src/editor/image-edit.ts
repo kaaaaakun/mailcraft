@@ -38,8 +38,10 @@ export interface EncodeJob { rotation: Rotation; crop: Rect; width: number; heig
 
 export interface ImageEditDeps {
   upload: Pick<ImageUpload, 'uploadFile' | 'maxImageBytes'>;
-  announce(msg: string): void;
-  sheetBreakpoint?(): number;
+  announce: (msg: string) => void;
+  /** Toast for results the user is no longer looking at (e.g. a save dropped because the design was replaced). */
+  showNotice?: (msgs: string[]) => void;
+  sheetBreakpoint?: () => number;
   /** Load + decode (tests inject a fake; jsdom has no canvas). */
   decode?: (src: string, signal: AbortSignal) => Promise<EditSource>;
   /** Draw + encode (tests inject a fake). */
@@ -52,6 +54,8 @@ export interface ImageEditDeps {
 export const MAX_SOURCE_BYTES = 40 * 1024 * 1024;
 export const MAX_SOURCE_PIXELS = 40_000_000;
 const SHEET_DEFAULT = 600;
+/** Delay before a keyboard crop / focal change is announced (one announcement per burst of arrow presses). */
+const ANNOUNCE_MS = 400;
 const FORMATS = { 'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/webp': 'WebP' } as const;
 type OutType = keyof typeof FORMATS;
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -74,9 +78,72 @@ export function editedName(src: string, type: string, name?: string): string {
       base = decodeURIComponent(last).replace(/\.[a-z0-9]{1,5}$/i, '');
     } catch { /* keep "image" */ }
   }
+  // controls, bidi marks / overrides / isolates (LRM, RLM, ALM, U+202A–U+202E, U+2066–U+2069), line / paragraph separators,
+  // path and reserved characters; then at most 80 code points (never half a surrogate pair)
   // eslint-disable-next-line no-control-regex
-  base = base.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩/\\:*?"<>|]/g, '').trim().slice(0, 80) || 'image';
+  base = Array.from(base.replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069/\\:*?"<>|]/g, '').trim()).slice(0, 80).join('').trim() || 'image';
   return `${base.replace(/-edited$/, '')}-edited.${EXT[type] ?? 'png'}`;
+}
+
+/**
+ * Pixel size from the file header (PNG IHDR, GIF screen, JPEG SOFn, WebP VP8 / VP8L / VP8X), read before decoding so that a
+ * decompression bomb (a small file with huge dimensions) is refused without allocating its pixels. null = not found.
+ */
+export function headerSize(b: Uint8Array): Size | null {
+  const u16be = (i: number) => (b[i] << 8) | b[i + 1];
+  const u16le = (i: number) => b[i] | (b[i + 1] << 8);
+  const u24le = (i: number) => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16);
+  const u32be = (i: number) => ((b[i] << 24) >>> 0) + ((b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]);
+  const ascii = (i: number, n: number) => String.fromCharCode(...b.subarray(i, i + n));
+  if (b.length >= 24 && b[0] === 0x89 && ascii(1, 3) === 'PNG' && ascii(12, 4) === 'IHDR') return { w: u32be(16), h: u32be(20) };
+  if (b.length >= 10 && ascii(0, 4) === 'GIF8') return { w: u16le(6), h: u16le(8) };
+  if (b.length >= 30 && ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
+    const kind = ascii(12, 4);
+    if (kind === 'VP8X') return { w: u24le(24) + 1, h: u24le(27) + 1 };
+    if (kind === 'VP8L' && b[20] === 0x2f) { const v = b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24); return { w: (v & 0x3fff) + 1, h: ((v >>> 14) & 0x3fff) + 1 }; }
+    if (kind === 'VP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return { w: u16le(26) & 0x3fff, h: u16le(28) & 0x3fff };
+    return null;
+  }
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1];
+      if (m === 0xff) { i++; continue; } // fill byte
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; } // no length
+      if (m === 0xd9 || m === 0xda) return null; // end / scan before a frame header
+      // SOF0–SOF15 except DHT (C4), JPG (C8), DAC (CC)
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: u16be(i + 7), h: u16be(i + 5) };
+      const len = u16be(i + 2);
+      if (len < 2) return null;
+      i += 2 + len;
+    }
+  }
+  return null;
+}
+
+/** Read the response body, refusing more than `max` bytes (Content-Length first, then while streaming). */
+async function readCapped(res: Response, max: number, signal: AbortSignal): Promise<Blob> {
+  const declared = Number(res.headers.get('content-length'));
+  const type = res.headers.get('content-type') ?? '';
+  if (declared > max) { void res.body?.cancel().catch(() => undefined); throw new EditError('ieTooBig'); }
+  if (!res.body) {
+    const blob = await res.blob();
+    if (blob.size > max) throw new EditError('ieTooBig');
+    return blob;
+  }
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    if (signal.aborted) { void reader.cancel().catch(() => undefined); throw new DOMException('Aborted', 'AbortError'); }
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) { void reader.cancel().catch(() => undefined); throw new EditError('ieTooBig'); }
+    parts.push(value);
+  }
+  return new Blob(parts as BlobPart[], { type: type.split(';')[0].trim() });
 }
 
 async function defaultDecode(src: string, signal: AbortSignal): Promise<EditSource> {
@@ -84,14 +151,17 @@ async function defaultDecode(src: string, signal: AbortSignal): Promise<EditSour
   try {
     const res = await fetch(src, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', signal });
     if (!res.ok) throw new EditError('ieLoadFailed');
-    blob = await res.blob();
+    blob = await readCapped(res, MAX_SOURCE_BYTES, signal);
   } catch (e) {
     if (signal.aborted) throw e;
+    if (e instanceof EditError) throw e;
     throw new EditError('ieLoadFailed');
   }
-  if (blob.size > MAX_SOURCE_BYTES) throw new EditError('ieTooBig');
   const type = blob.type.toLowerCase();
   if (!/^image\/(png|jpeg|gif|webp)$/.test(type)) throw new EditError('ieLoadFailed');
+  // refuse oversized dimensions before decoding (the JPEG frame header may sit after a large EXIF / ICC segment)
+  const head = headerSize(new Uint8Array(await blob.slice(0, 256 * 1024).arrayBuffer()));
+  if (head && head.w * head.h > MAX_SOURCE_PIXELS) throw new EditError('ieTooBig');
   let image: CanvasImageSource, width: number, height: number, close: (() => void) | undefined;
   try {
     if (typeof createImageBitmap === 'function') {
@@ -162,6 +232,8 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
   let source: EditSource | null = null;
   let loadAc: AbortController | null = null;
   let busy = false;
+  /** The save in progress (encode + upload): Cancel / Escape / × / backdrop abort it. */
+  let saveAc: AbortController | null = null;
   let rotation: Rotation = 0;
   let ratio: number | null = null;
   let crop: Rect = { x: 0, y: 0, w: 1, h: 1 };
@@ -224,6 +296,13 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     info.textContent = t('ieOutput', { w: o.width, h: o.height, d: o.displayWidth });
   }
   function setCrop(r: Rect) { crop = r; renderBox(); }
+  /** Keyboard changes: screen readers do not re-read a focused element's label, so say the new size (debounced). */
+  let sayTimer: ReturnType<typeof setTimeout> | undefined;
+  function saySoon(msg: () => string) {
+    clearTimeout(sayTimer);
+    sayTimer = setTimeout(() => { if (isOpen()) deps.announce(msg()); }, ANNOUNCE_MS);
+  }
+  const sayCrop = () => { saySoon(() => t('ieCropArea', { w: crop.w, h: crop.h })); };
 
   // ---------------------------------------------------------------- pointer (mouse / touch / pen)
   function drag(e: PointerEvent, onMove: (dx: number, dy: number) => void) {
@@ -258,6 +337,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     e.preventDefault();
     const r = img();
     setCrop(moveRect(crop, d[0] * keyStep(r.w, e.shiftKey), d[1] * keyStep(r.h, e.shiftKey), r));
+    sayCrop();
   }
   function onHandleKey(e: KeyboardEvent, c: Corner) {
     const d = arrow(e.key);
@@ -266,6 +346,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     e.stopPropagation();
     const r = img();
     setCrop(resizeRect(crop, c, d[0] * keyStep(r.w, e.shiftKey), d[1] * keyStep(r.h, e.shiftKey), r, ratio));
+    sayCrop();
   }
   function onMarkerKey(e: KeyboardEvent) {
     const d = arrow(e.key);
@@ -273,12 +354,13 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     e.preventDefault();
     const step = e.shiftKey ? 0.1 : 0.02;
     setFocal({ x: focal.x + d[0] * step, y: focal.y + d[1] * step });
+    saySoon(() => t('ieFocalMarker', { x: Math.round(focal.x * 100), y: Math.round(focal.y * 100) }));
   }
 
   const FOCUSABLE = 'button:not(:disabled):not([hidden]), input:not(:disabled), select:not(:disabled), [tabindex="0"]';
   function onKeydown(e: KeyboardEvent) {
     e.stopPropagation(); // the editor's shortcuts never act behind the dialog
-    if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); if (!busy) close(); return; }
+    if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); close(); return; }
     if (e.key === 'Tab' && el) {
       const list = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((n) => !n.closest('[hidden]'));
       if (!list.length) return;
@@ -357,16 +439,16 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
       ctx.options.media ? h('p', { class: 'mc-ml-muted' }, t('ieKeepsOriginal')) : null,
       errEl, statusEl,
       h('div', { class: 'mc-ml-actions' },
-        h('button', { type: 'button', class: 'mc-ml-btn', 'data-ie': 'cancel', 'on:click': () => { if (!busy) close(); } }, t('ieCancel')),
+        h('button', { type: 'button', class: 'mc-ml-btn', 'data-ie': 'cancel', 'on:click': () => { close(); } }, t('ieCancel')),
         applyBtn));
     const titleId = `${uid}-title`;
     const dialog = h('div', { class: 'mc-ml mc-ie', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'on:keydown': onKeydown },
       h('div', { class: 'mc-ml-head' },
         h('h2', { class: 'mc-ml-title', id: titleId }, icon('crop', 18), h('span', {}, t('ieTitle'))),
         h('span', { style: 'flex:1' }),
-        h('button', { type: 'button', class: 'mc-ml-x mc-ie-close', 'data-ie': 'close', 'aria-label': t('mediaClose'), title: t('mediaClose'), 'on:click': () => { if (!busy) close(); } }, '×')),
+        h('button', { type: 'button', class: 'mc-ml-x mc-ie-close', 'data-ie': 'close', 'aria-label': t('mediaClose'), title: t('mediaClose'), 'on:click': () => { close(); } }, '×')),
       h('div', { class: 'mc-ie-body' }, stage, controls));
-    const backdrop = h('div', { class: 'mc-ml-backdrop', 'on:click': () => { if (!busy) close(); } });
+    const backdrop = h('div', { class: 'mc-ml-backdrop', 'on:click': () => { close(); } });
     return h('div', { class: 'mc-ml-layer mc-ie-layer' + (isSheet() ? ' mc-ml-sheet' : '') }, backdrop, dialog);
   }
 
@@ -426,6 +508,12 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     const loc = findBlock(store.design, blockId);
     if (loc?.block.type !== 'image') { close(); return; }
     busy = true;
+    const ac = new AbortController();
+    saveAc = ac;
+    /** The design being edited: `setDesign` / `loadDesign` replace the object (changes mutate it in place). */
+    const design = store.design;
+    // a disabled button loses focus (to <body>, outside the dialog's key handling): keep it on Cancel, which stops the save
+    if (document.activeElement === applyBtn) el.querySelector<HTMLElement>('[data-ie="cancel"]')?.focus({ preventScroll: true });
     applyBtn.disabled = true;
     errEl.replaceChildren();
     statusEl.textContent = t('ieSaving');
@@ -434,10 +522,13 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     const out = outputSize(crop, displayWidth, retina);
     let quality = outType === 'image/png' ? 1 : 0.85, scale = 1;
     let blob: Blob;
+    /** Still the save the user is waiting for (not cancelled, dialog not closed or reopened). */
+    const current = () => !ac.signal.aborted && saveAc === ac && isOpen();
     const done = (msg?: string) => {
+      if (!current()) return;
       busy = false;
-      if (!el) return;
-      el.removeAttribute('aria-busy');
+      saveAc = null;
+      el?.removeAttribute('aria-busy');
       applyBtn.disabled = false;
       statusEl.textContent = '';
       if (msg) { showError(msg); deps.announce(msg); }
@@ -446,6 +537,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
       for (;;) {
         const w = Math.max(1, Math.round(out.width * scale)), hh = Math.max(1, Math.round(out.height * scale));
         blob = await encode(source, { rotation, crop, width: w, height: hh, type: outType, quality });
+        if (!current()) return;
         if (blob.size <= max) break;
         const next = shrinkStep(outType, quality, scale);
         if (!next) { done(t('ieTooLarge', { max: formatBytes(max) })); return; }
@@ -455,12 +547,23 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
       done(t('ieEncodeFailed'));
       return;
     }
-    if (!isOpen()) return;
     const type = blob.type || outType; // a browser without WebP encoding falls back to PNG: name it accordingly
     const file = new File([blob], editedName(srcUrl, type, srcName), { type });
-    const res = await deps.upload.uploadFile(file);
-    if (!isOpen()) return; // closed / destroyed meanwhile: do not touch the design
+    // `media.upload` gets the signal; an `imageUploader` cannot be aborted, so stop waiting for it on cancel
+    const aborted = new Promise<null>((res) => { ac.signal.addEventListener('abort', () => res(null), { once: true }); });
+    const res = await Promise.race([deps.upload.uploadFile(file, { signal: ac.signal }), aborted]);
+    if (!res || !current()) return; // cancelled / closed / destroyed meanwhile: do not touch the design
     if (!res.ok) { done(res.message); return; }
+    if (store.design !== design) {
+      // the host replaced the design during the upload: a block with the same id is not the image that was edited
+      saveAc = null;
+      busy = false;
+      close();
+      const msg = t('ieDesignChanged');
+      deps.announce(msg);
+      deps.showNotice?.([msg]);
+      return;
+    }
     const shown = Math.min(out.displayWidth, Math.round(out.width * scale));
     const columnNow = columnWidthOf(store.design, blockId);
     store.change((d) => {
@@ -471,14 +574,18 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
       if (aid) l.block.assetId = aid; else delete l.block.assetId;
       l.block.widthPercent = fitWidthPercent(shown, columnNow);
     }, { label: { key: 'histEditImage' } });
+    saveAc = null;
     busy = false;
     close();
     deps.announce(t('ieDone'));
   }
 
-  function close(restoreFocus = true) {
+  /** `quiet`: no "cancelled" announcement (destroy). */
+  function close(restoreFocus = true, quiet = false) {
     if (!el) return;
     loadAc?.abort(); loadAc = null;
+    if (saveAc) { saveAc.abort(); saveAc = null; if (!quiet) deps.announce(t('ieSaveCanceled')); } // nothing was applied
+    clearTimeout(sayTimer);
     source?.close?.(); source = null;
     busy = false;
     document.removeEventListener('focusin', onFocusIn, true);
@@ -504,6 +611,6 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     isOpen: () => !!el,
     enabled: () => settings().enabled,
     canEdit: canEditSrc,
-    destroy: () => close(false),
+    destroy: () => close(false, true),
   };
 }

@@ -251,7 +251,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
-  const imageEditor = createImageEditor(ctx, { upload, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
+  const imageEditor = createImageEditor(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, editImage: (id, src, name) => imageEditor.open(id, src, name), canEditImage: (src) => imageEditor.enabled() && imageEditor.canEdit(src) });
   const picker = createImagePicker(ctx, { library: media, announce: notice.announce, showNotice: notice.showNotice }, () => options.onSelectImage);
   const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });

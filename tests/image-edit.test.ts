@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, createMemoryMediaAdapter, type EditorInstance, type MediaAsset } from '../src';
-import { canEditSrc, editedName } from '../src/editor/image-edit';
+import { canEditSrc, editedName, headerSize, MAX_SOURCE_BYTES } from '../src/editor/image-edit';
 import { ASPECTS, applyAspect, fitAspect, keyStep, moveRect, outputSize, resizeRect, rotateBy, rotatedSize, shrinkStep, MIN_CROP } from '../src/editor/image-edit-geometry';
 import type { Design, ImageBlock } from '../src/core/types';
 
@@ -81,6 +81,30 @@ describe('geometry', () => {
     expect(editedName('data:image/png;base64,AA', 'image/webp')).toBe('image-edited.webp');
     expect(editedName('https://x/%E2%80%AEgnp.exe', 'image/png')).toBe('gnp-edited.png');
     expect(editedName('https://cdn.example/8203-abc.jpeg', 'image/jpeg', 'Beach 2026.JPG')).toBe('Beach 2026-edited.jpg');
+    // bidi marks (LRM / RLM / ALM), line / paragraph separators; at most 80 code points, never half a surrogate pair
+    expect(editedName('', 'image/png', 'a\u200eb\u200fc\u061cd\u2028e\u2029f\u202eg\u2067h')).toBe('abcdefgh-edited.png');
+    const emoji = editedName('', 'image/png', 'x' + '😀'.repeat(100));
+    expect(Array.from(emoji.replace('-edited.png', ''))).toHaveLength(80);
+    expect(emoji).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+  });
+
+  it('pixel size from the file header (PNG / GIF / JPEG / WebP), before any decoding', () => {
+    const png = new Uint8Array(24); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x3e, 0x80, 0, 0, 0x3e, 0x80]);
+    expect(headerSize(png)).toEqual({ w: 16000, h: 16000 });
+    const gif = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x40, 0x1f, 0x20, 0x03]);
+    expect(headerSize(gif)).toEqual({ w: 8000, h: 800 });
+    // JPEG: SOI, an APP1 segment to skip, a fill byte, then SOF2 (progressive)
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 6, 1, 2, 3, 4, 0xff, 0xff, 0xc2, 0, 17, 8, 0x1b, 0x58, 0x2e, 0xe0, 3, 0, 0, 0, 0, 0, 0]);
+    expect(headerSize(jpeg)).toEqual({ w: 12000, h: 7000 });
+    expect(headerSize(new Uint8Array([0xff, 0xd8, 0xff, 0xc4, 0, 4, 0, 0, 0xff, 0xda, 0, 0, 0, 0]))).toBeNull(); // DHT then scan: no frame
+    expect(headerSize(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 1, 0, 0, 0, 0, 0, 0]))).toBeNull(); // bad length
+    const ascii = (x: string) => Array.from(x, (c) => c.charCodeAt(0));
+    const riff = (kind: string, body: number[]) => { const b = new Uint8Array(30); b.set(ascii('RIFF')); b.set(ascii('WEBP'), 8); b.set(ascii(kind), 12); b.set(body, 20); return b; };
+    expect(headerSize(riff('VP8X', [0, 0, 0, 0, 0x3f, 0x1f, 0, 0x3f, 0x1f, 0]))).toEqual({ w: 8000, h: 8000 });
+    expect(headerSize(riff('VP8 ', [0, 0, 0, 0x9d, 0x01, 0x2a, 0x40, 0x1f, 0x20, 0x03]))).toEqual({ w: 8000, h: 800 });
+    const v = (8000 - 1) | ((800 - 1) << 14);
+    expect(headerSize(riff('VP8L', [0x2f, v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255]))).toEqual({ w: 8000, h: 800 });
+    expect(headerSize(new Uint8Array(64))).toBeNull();
   });
 });
 
@@ -103,17 +127,34 @@ function stubCanvas(opts: { sizeOf?: (w: number, h: number, type: string, q: num
   });
   return { ctxs, blobs };
 }
-function stubSource(o: { width?: number; height?: number; type?: string; fail?: boolean } = {}) {
+function stubSource(o: { width?: number; height?: number; type?: string; fail?: boolean; bytes?: Uint8Array; headers?: Record<string, string>; chunks?: number[] } = {}) {
   const bitmapCalls: unknown[] = [];
   const fetches: { url: string; init?: RequestInit }[] = [];
+  const read: { chunks: number; cancelled: boolean } = { chunks: 0, cancelled: false };
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     fetches.push({ url, init });
     if (o.fail) throw new TypeError('Failed to fetch (CORS)');
-    const blob = new Blob([new Uint8Array(64)], { type: o.type ?? 'image/jpeg' }); // jsdom's Blob: not a body Node's Response knows
-    return { ok: true, status: 200, blob: async () => blob } as unknown as Response;
+    const type = o.type ?? 'image/jpeg';
+    const headers = new Headers({ 'content-type': type, ...o.headers });
+    // a streamed body: `chunks` = sizes of the chunks (default: one chunk with `bytes`)
+    const sizes = o.chunks ?? [o.bytes?.length ?? 64];
+    let i = 0;
+    const body = {
+      getReader: () => ({
+        read: async () => {
+          if (i >= sizes.length) return { done: true, value: undefined };
+          read.chunks++;
+          const n = sizes[i++];
+          return { done: false, value: i === 1 && o.bytes ? o.bytes : new Uint8Array(n) };
+        },
+        cancel: async () => { read.cancelled = true; },
+      }),
+      cancel: async () => { read.cancelled = true; },
+    };
+    return { ok: true, status: 200, headers, body } as unknown as Response; // jsdom's Blob: not a body Node's Response knows
   }));
   vi.stubGlobal('createImageBitmap', vi.fn(async (_b: Blob, opts: unknown) => { bitmapCalls.push(opts); return { width: o.width ?? 1600, height: o.height ?? 900, close: vi.fn() }; }));
-  return { bitmapCalls, fetches };
+  return { bitmapCalls, fetches, read };
 }
 
 describe('image editor dialog', () => {
@@ -297,5 +338,112 @@ describe('image editor dialog', () => {
     await until(() => !q('.mc-ie'));
     expect(media.assets.map((a) => a.name)).toEqual(['lib1-edited.jpg', 'lib1.jpg']);
     expect(img().src).toBe(media.assets[0].url);
+  });
+
+  it('a decompression bomb is refused from its header, before decoding; oversized bodies stop at the cap', async () => {
+    stubCanvas();
+    const png = new Uint8Array(64); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x3e, 0x80, 0, 0, 0x3e, 0x80]);
+    let s = stubSource({ type: 'image/png', bytes: png });
+    mount();
+    q<HTMLButtonElement>('.mc-panel [data-image-edit]')!.click();
+    await until(() => !!q('.mc-ie-err')?.textContent);
+    expect(q('.mc-ie-err')!.textContent).toMatch(/too large/i);
+    expect(s.bitmapCalls).toHaveLength(0); // never decoded
+    // Content-Length over the cap: refused without reading the body
+    q('[data-ie="cancel"]')!.click();
+    vi.unstubAllGlobals();
+    s = stubSource({ headers: { 'content-length': String(MAX_SOURCE_BYTES + 1) } });
+    q<HTMLButtonElement>('.mc-panel [data-image-edit]')!.click();
+    await until(() => !!q('.mc-ie-err')?.textContent);
+    expect(q('.mc-ie-err')!.textContent).toMatch(/too large/i);
+    expect(s.read.chunks).toBe(0);
+    expect(s.read.cancelled).toBe(true);
+    // no Content-Length: the stream is cancelled as soon as it passes the cap
+    q('[data-ie="cancel"]')!.click();
+    vi.unstubAllGlobals();
+    const chunk = 8 * 1024 * 1024;
+    s = stubSource({ chunks: Array<number>(20).fill(chunk) });
+    q<HTMLButtonElement>('.mc-panel [data-image-edit]')!.click();
+    await until(() => !!q('.mc-ie-err')?.textContent);
+    expect(q('.mc-ie-err')!.textContent).toMatch(/too large/i);
+    expect(s.read.chunks).toBe(Math.floor(MAX_SOURCE_BYTES / chunk) + 1);
+    expect(s.read.cancelled).toBe(true);
+    expect(s.bitmapCalls).toHaveLength(0);
+  });
+
+  it('a save that never finishes can be cancelled (Escape / × / Cancel / backdrop); nothing changes', async () => {
+    stubCanvas();
+    stubSource();
+    let calls = 0;
+    mount({ imageUploader: () => { calls++; return new Promise<string>(() => undefined); } });
+    const before = img().src;
+    for (const how of ['escape', 'x', 'cancel', 'backdrop'] as const) {
+      await openEditor();
+      q<HTMLButtonElement>('[data-ie="apply"]')!.focus();
+      q('[data-ie="apply"]')!.click();
+      await until(() => calls > 0 && q('.mc-ie-layer')!.getAttribute('aria-busy') === 'true' && q('.mc-ie [role="status"]')!.textContent.includes('Cancel stops it'));
+      const n = calls;
+      expect(document.activeElement!.getAttribute('data-ie')).toBe('cancel'); // not lost to <body> with the disabled Apply
+      if (how === 'escape') key(document.activeElement as HTMLElement, 'Escape');
+      else if (how === 'x') q('[data-ie="close"]')!.click();
+      else if (how === 'cancel') q('[data-ie="cancel"]')!.click();
+      else q('.mc-ie-layer .mc-ml-backdrop')!.click();
+      expect(q('.mc-ie'), how).toBeNull();
+      expect(qa('[inert]'), how).toHaveLength(0);
+      expect(q('.mc-live')!.textContent).toContain('Nothing was changed');
+      expect(calls).toBe(n);
+      calls = 0;
+    }
+    expect(img().src).toBe(before);
+    expect(ed!.getHistory().entries).toHaveLength(0);
+  });
+
+  it('cancel aborts the media adapter upload; a late result is ignored', async () => {
+    stubCanvas();
+    stubSource();
+    let signal: AbortSignal | undefined;
+    let finish: (a: MediaAsset) => void = () => undefined;
+    const media = { list: async () => ({ items: [] }), upload: (_f: File, o: { signal?: AbortSignal }) => { signal = o.signal; return new Promise<MediaAsset>((res) => { finish = res; }); } };
+    mount({ media });
+    await openEditor();
+    q('[data-ie="apply"]')!.click();
+    await until(() => !!signal);
+    key(q('[data-ie="crop"]')!, 'Escape');
+    expect(signal!.aborted).toBe(true);
+    finish({ id: 'late', url: 'https://cdn.example/late.jpg', name: 'late.jpg' }); // an adapter that ignores the abort
+    await tick(10);
+    expect(img().src).toBe('https://cdn.example/photo.jpg');
+  });
+
+  it('the design replaced during the upload: the result is dropped with a notice', async () => {
+    stubCanvas();
+    stubSource();
+    let finish: (u: string) => void = () => undefined;
+    mount({ imageUploader: () => new Promise<string>((res) => { finish = res; }) });
+    await openEditor();
+    q('[data-ie="apply"]')!.click();
+    await tick(20);
+    ed!.loadDesign(design({ src: 'https://cdn.example/other.jpg' })); // same block id, another image
+    finish('https://cdn.example/edited.jpg');
+    await until(() => !q('.mc-ie'));
+    expect(img().src).toBe('https://cdn.example/other.jpg');
+    expect(q('.mc-notice')!.textContent).toContain('design was replaced');
+  });
+
+  it('keyboard crop / focal changes are announced once per burst', async () => {
+    stubCanvas();
+    stubSource();
+    mount();
+    await openEditor();
+    const live = q('.mc-live')!;
+    const box = q('[data-ie="crop"]')!;
+    key(q('[data-corner="se"]')!, 'ArrowLeft'); key(q('[data-corner="se"]')!, 'ArrowLeft'); key(q('[data-corner="se"]')!, 'ArrowUp');
+    const early = live.textContent;
+    await tick(450);
+    expect(live.textContent).not.toBe(early);
+    expect(live.textContent).toContain('1568 × 891 px');
+    key(box, 'ArrowRight');
+    await tick(450);
+    expect(live.textContent).toContain('1568 × 891 px');
   });
 });

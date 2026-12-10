@@ -703,6 +703,12 @@ can be edited: your storage must send `Access-Control-Allow-Origin` for `GET`. O
 suggests uploading the file again. Images whose URL contains a merge tag cannot be edited. Pass `imageEditor: false` to
 hide the feature.
 
+While it saves, **Cancel**, **Escape**, **×** and the backdrop still work: they stop the save (`media.upload` gets an
+aborted `signal`; a slow `imageUploader` is no longer waited for) and nothing changes. If the host replaces the design
+(`loadDesign`) during the upload, the result is not applied and a notice says so. Sources larger than 40 MB or 40 million
+pixels are refused: the size is checked from `Content-Length` and while downloading, the pixel size from the file header
+(PNG / GIF / JPEG / WebP) before anything is decoded.
+
 ```ts
 createEditor(el, { media, imageEditor: { webp: true } }); // default: on, JPEG / PNG only
 ```

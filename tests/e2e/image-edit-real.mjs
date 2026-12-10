@@ -39,6 +39,7 @@ const page = (q) => `<!doctype html><html lang="${q.get('locale') ?? 'en'}"><hea
   if (q.get('media')) opts.media = M.createHttpMediaAdapter({ baseUrl: ${JSON.stringify('__API__')} });
   if (q.get('max')) opts.maxImageBytes = Number(q.get('max'));
   if (q.get('webp')) opts.imageEditor = { webp: true };
+  if (q.get('hang')) opts.imageUploader = () => new Promise(() => {}); // an uploader that never settles
   window.editor = M.createMailcraft ? M.createMailcraft(opts) : M.init(opts);
   window.getDesign = () => new Promise((r) => window.editor.saveDesign(r));
 </script></body></html>`;
@@ -230,9 +231,41 @@ section = 'maxImageBytes';
   const tiny = await open({ src: 'photo', max: '1000' });
   await openEditor(tiny.ed);
   await tiny.ed.locator('[data-ie="apply"]').click();
-  await tiny.ed.locator('.mc-ie-err p').waitFor();
+  await tiny.ed.locator('.mc-ie-err p').waitFor({ timeout: 30000 }); // many encode passes: slow on a loaded machine
   check('impossible: a clear error, the dialog stays, nothing changes', (await tiny.ed.locator('.mc-ie-err').textContent()).includes('1000 B') && (await imageBlock(tiny.p)).src === original.url, await tiny.ed.locator('.mc-ie-err').textContent());
   await tiny.ctx.close();
+}
+
+// ------------------------------------------------------------ review M1 / m1: a hung save can be cancelled; a bomb is refused from its header
+section = 'cancel-and-bomb';
+{
+  const { p, ctx, errors, ed } = await open({ src: 'photo', hang: '1' });
+  for (const how of ['Escape', 'close', 'cancel']) {
+    await openEditor(ed);
+    await ed.locator('[data-ie="apply"]').click();
+    await ed.locator('.mc-ie-layer[aria-busy="true"]').waitFor();
+    const status = await ed.locator('.mc-ie [role="status"]').textContent();
+    const t0 = Date.now();
+    if (how === 'Escape') await p.keyboard.press('Escape');
+    else await ed.locator(`[data-ie="${how}"]`).click();
+    await ed.locator('.mc-ie').waitFor({ state: 'detached', timeout: 2000 }).catch(() => undefined);
+    const inert = await ed.locator('[inert]').count();
+    check(`a save that never finishes: ${how} leaves the dialog at once, editor usable, nothing changed`, (await ed.locator('.mc-ie').count()) === 0 && inert === 0 && (await imageBlock(p)).src === original.url && /Cancel/.test(status), { ms: Date.now() - t0, inert, status });
+  }
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+
+  // 16000 × 16000 PNG header (about 1 GB of pixels if decoded) on a small file
+  const bomb = Buffer.alloc(4096);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x3e, 0x80, 0, 0, 0x3e, 0x80]).copy(bomb);
+  srcs.set('bomb', seed('bomb.png', bomb, 'image/png').url);
+  const bp = await open({ src: 'bomb' });
+  const t1 = Date.now();
+  await bp.ed.locator('.mc-panel [data-image-edit]').click();
+  await bp.ed.locator('.mc-ie-err p').waitFor();
+  check('a decompression bomb is refused from its header, quickly', /too large/i.test(await bp.ed.locator('.mc-ie-err').textContent()) && Date.now() - t1 < 1500, { ms: Date.now() - t1 });
+  check('no page errors', bp.errors.length === 0, bp.errors);
+  await bp.ctx.close();
 }
 
 // ------------------------------------------------------------ 390 px, touch, Japanese
