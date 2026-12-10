@@ -6,7 +6,6 @@ import type { EditorCtx } from './context.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import type { InserterItem } from './inserter.js';
-import { BLOCK_LABEL } from './panel.js';
 import { buildPreviewDoc } from './preview.js';
 import {
   cleanSectionText, cloneSectionRows, sanitizeDraft, sanitizeSection, sanitizeSectionList, sectionErrorCode,
@@ -120,7 +119,7 @@ export function createSections(ctx: EditorCtx, deps: {
     if (docs.has(key)) { const v = docs.get(key)!; docs.delete(key); docs.set(key, v); return v; }
     let doc: string | null = null;
     try {
-      const html = renderHtml({ ...store.design, rows: s.rows });
+      const html = renderHtml({ ...store.design, rows: s.rows }, { blocks: ctx.blocks.registry });
       doc = html.length <= MAX_THUMB_DOC ? buildPreviewDoc(html) : null;
     } catch { doc = null; }
     docs.set(key, doc);
@@ -270,7 +269,7 @@ export function createSections(ctx: EditorCtx, deps: {
   };
 
   function summary(r: Row): string {
-    const types = r.columns.flatMap((c) => c.blocks.map((b) => t(BLOCK_LABEL[b.type])));
+    const types = r.columns.flatMap((c) => c.blocks.map((b) => ctx.blocks.name(b.type))); // plugin types by their title
     if (!types.length) return t('secEmptyBlocks');
     return types.slice(0, 4).join(', ') + (types.length > 4 ? ', …' : '');
   }

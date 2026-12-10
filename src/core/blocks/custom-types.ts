@@ -1,0 +1,46 @@
+/**
+ * Types of a compiled custom-block registry (`defineBlocks`, custom.ts). Type-only, so the render path (renderHtml,
+ * renderPlainText, auditDesign) can accept `{ blocks }` without bundling the plugin machinery.
+ */
+import type { Ctx } from './fields.js';
+import type { ExportCtx } from '../render/shared.js';
+import type { CustomBlock } from '../types.js';
+import type { PlainTextEnv } from './types.js';
+import type { AttributeSpec, CustomPanelSection, LocalizedText } from './custom.js';
+
+/** One allow-listed SVG shape of a custom icon. */
+export interface IconShape { tag: string; attrs: Record<string, string> }
+
+export interface CustomAuditFinding { severity: 'error' | 'warning' | 'info'; message: string }
+
+/** A checked, ready-to-use custom block definition. */
+export interface CompiledBlock {
+  readonly type: string;
+  readonly version: number;
+  /** The host listed it in `trustedBlocks` (output not sanitized). */
+  readonly trusted: boolean;
+  readonly title: LocalizedText;
+  readonly description?: LocalizedText;
+  readonly keywords: readonly string[];
+  /** A built-in icon name or allow-listed shapes. */
+  readonly icon: string | readonly IconShape[];
+  readonly panel: readonly CustomPanelSection[];
+  readonly attributes: Readonly<Record<string, AttributeSpec>>;
+  create(id: string): CustomBlock;
+  /** Migrated + normalized attrs (problems are recorded in `c`). */
+  attrs(b: CustomBlock, c?: Ctx, path?: string): Record<string, string | number | boolean>;
+  /** Block HTML (sanitized unless trusted). `x` only on export. */
+  html(b: CustomBlock, x: ExportCtx | undefined, canvasWidth?: number): string;
+  plainText(b: CustomBlock, env: PlainTextEnv): string[];
+  audit(b: CustomBlock, locale: string): CustomAuditFinding[];
+  /** Inherited colors the output relies on (dark-mode defaults); `{ text: true, link: true }` unless the plugin says otherwise. */
+  inheritsColor(b: CustomBlock): { text: boolean; link: boolean };
+}
+
+/** Custom blocks for one editor / one render call. Create it with `defineBlocks([...])`. */
+export interface BlockRegistry {
+  get(type: string): CompiledBlock | undefined;
+  /** Custom types in definition order. */
+  types(): string[];
+  readonly __mcRegistry: true;
+}
