@@ -7,6 +7,7 @@
     ?mode=srcdoc                    editor inside a same-origin srcdoc iframe built from scriptUrl + styleUrl
     &media=1                        Media Library with an adapter in the host page (proxied into the iframe)
     &sections=1                     Saved sections with an adapter in the host page (proxied into the iframe)
+    &revisions=1                    Autosave (to localStorage) + saved versions, hooks in the host page (proxied)
     &sendtest=1                     "Send test" with the hook in the host page (only @example.com; nothing is sent)
   See docs/EMBEDDING.md.
 -->
@@ -86,6 +87,26 @@
     };
   }
 
+  // ?revisions=1: autosave + saved versions with the hooks in THIS page (autosave:* / revisions:* requests). A real app
+  // saves to its own API. Every call is logged below.
+  let autosave, revisions;
+  if (q.get('revisions') === '1') {
+    autosave = {
+      save: (design, meta) => { log('autosave:save', { reason: meta.reason, rows: design.rows.length }); localStorage.setItem('mailcraft-embed-draft', JSON.stringify({ design, savedAt: meta.time })); },
+      recover: () => { const raw = localStorage.getItem('mailcraft-embed-draft'); log('autosave:recover', { found: !!raw }); return raw ? JSON.parse(raw) : null; },
+      discard: () => { log('autosave:discard', {}); localStorage.removeItem('mailcraft-embed-draft'); },
+      warnUnsaved: true,
+      onStatus: (s) => log('save:status', s),
+    };
+    const mem = Mailcraft.createMemoryRevisionsAdapter();
+    revisions = {
+      list: (p) => { log('revisions:list', {}); return mem.list(p); },
+      load: (id, p) => { log('revisions:load', { id }); return mem.load(id, p); },
+      save: (d) => { log('revisions:save', { label: d.label || null }); return mem.save(d); },
+      delete: (id) => { log('revisions:delete', { id }); return mem.delete(id); },
+    };
+  }
+
   // ?sendtest=1: "Send test" with the hooks in THIS page (sendTest:defaults / sendTest:send). Nothing is sent: a real app
   // calls its mail API. Only @example.com addresses are allowed (checked in the frame and again here).
   let sendTest;
@@ -103,6 +124,8 @@
   const editor = mailcraft.init({
     media,
     sections,
+    autosave,
+    revisions,
     sendTest,
     id: 'editor-container',
     displayMode: 'email',

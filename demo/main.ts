@@ -4,8 +4,10 @@ import { TEMPLATE_MERGE_TAGS } from '../src/templates/merge-tags';
 import { createIndexedDbMediaAdapter } from './media-idb';
 import { createLocalStorageSectionsAdapter } from './sections-local';
 import { starterPatterns } from '../src/templates/patterns';
+import { createLocalStorageAutosave, createLocalStorageRevisions, DESIGN_KEY } from './revisions-local';
 
-const KEY = 'mailcraft-demo-design';
+const KEY = DESIGN_KEY;
+const autosaveOn = new URLSearchParams(location.search).get('autosave') !== '0';
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* ignore */ }
 
@@ -92,7 +94,10 @@ const editor = createEditor($('editor'), {
   onLayoutChange: () => syncDemoUi(),
   // The template gallery's templates are loaded on first open (a separate chunk: the editor bundle carries no template copy).
   templates: () => import('../src/templates').then((m) => m.starterTemplates),
-  onChange: (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* ignore */ } },
+  // Autosave + crash recovery and saved versions in localStorage (demo/revisions-local.ts); `?autosave=0` keeps the old
+  // behaviour (every change written right away).
+  ...(autosaveOn ? { autosave: createLocalStorageAutosave(), revisions: createLocalStorageRevisions() } : {}),
+  onChange: (d) => { if (!autosaveOn) try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* ignore */ } },
 });
 
 (window as unknown as { mailcraftEditor: typeof editor }).mailcraftEditor = editor; // (for console experiments and the e2e scripts)

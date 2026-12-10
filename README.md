@@ -81,6 +81,8 @@ interface EditorOptions {
   mergeTags?: MergeTagsInput;                    // see Merge tags
   mergeTagSyntax?: 'curly' | 'mailchimp' | 'percent' | { open: string; close: string }; // default 'curly' ({{x}})
   templates?: EditorTemplate[] | (() => EditorTemplate[] | Promise<EditorTemplate[]>); // template gallery, see below
+  autosave?: AutosaveOptions;                    // save / recover / discard hooks, see Autosave & versions
+  revisions?: RevisionsAdapter;                  // saved versions (list / load / save? / delete?), see Autosave & versions
 }
 
 interface EditorInstance {
@@ -101,6 +103,9 @@ interface EditorInstance {
   setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): void; // replace the offered tags (design untouched)
   setOptions(o: { statusBar?; messages?; maxImageBytes? }): void; // in place: design, selection, undo history stay; undefined = default
   openTemplateGallery(): void;                    // needs the `templates` option
+  openRevisions(): void;                          // Versions dialog, needs the `revisions` option
+  saveNow(): Promise<void>;                       // autosave.save now (reason 'manual')
+  getSaveState(): SaveState;                      // { status: 'idle' | 'pending' | 'saving' | 'saved' | 'error', savedAt }
   destroy(): void;
 }
 ```
@@ -648,6 +653,65 @@ createEditor(el, { sections });   // or createMemorySectionsAdapter({ initial, o
 ![Save as section](docs/images/sections/01-save-dialog.png)
 ![My sections in the inserter](docs/images/sections/02-inserter-my-sections.png)
 
+## Autosave & versions
+
+Two optional host hooks. Nothing is stored by the editor itself: you decide where (your API, IndexedDB, ...).
+
+**`autosave`**: the editor calls `save(design, { reason, time })`:
+- after a quiet time (`debounceMs`, default 1.5 s, reason `'idle'`);
+- when the page is hidden or closed (`'hidden'`);
+- on `saveNow()` (`'manual'`).
+
+Saves follow a few rules:
+- Only one save runs at a time. A change made during a save is saved right after it.
+- An unchanged design is not saved again. `loadDesign` counts as saved.
+- The status bar shows *Unsaved changes* / *Saving…* / *Saved 10:42*, or *Not saved* with **Retry**. `onStatus` and `getSaveState()` report the same states, e.g. when `statusBar: false`.
+- `warnUnsaved: true` makes the browser ask before the page is left while a change is not saved.
+
+**Draft recovery.** With `recover()`, the editor asks for the stored draft on start. If it differs from the canvas, a banner above the canvas offers **Restore** (one undo step, "Restore draft") or **Discard** (calls `discard()`).
+- The comparison is by content, not by clock.
+- It runs again after a later `loadDesign`, so hosts that load their copy once the editor is ready still get the offer.
+- Until the user decides, idle saves wait so the draft is not overwritten. Page hide, `saveNow()` and `destroy()` still save, with `meta.draftPending: true`: store that design without touching the draft.
+- `destroy()` saves a pending change once more (fire-and-forget), so an unmount or route change loses nothing.
+- `meta.id` is the same for a retry of the same content, so your server can drop duplicates.
+
+**`revisions`**: named, restorable versions. The History popover gets a **Versions…** entry, and `openRevisions()` opens the same dialog. The dialog:
+- lists versions, newest first;
+- previews them in a `sandbox=""` iframe;
+- restores one as **one undo step** ("Restore version: Before launch");
+- saves the current design under a name and deletes with a confirmation, when the adapter has `save` / `delete`.
+
+It is fully keyboard-driven (arrows / Home / End in the list, focus trap, Esc). At 390 px it is a bottom sheet with list → detail → back.
+
+```ts
+import { createEditor, RevisionError, type AutosaveOptions, type RevisionsAdapter } from 'mailcraft';
+
+const autosave: AutosaveOptions = {
+  save: (design, { reason }) => api.saveDraft(design, { keepalive: reason === 'hidden' }),
+  recover: () => api.loadDraft(),            // -> { design, savedAt? } | null (optional)
+  discard: () => api.deleteDraft(),          // optional
+  warnUnsaved: true,
+};
+const revisions: RevisionsAdapter = {
+  list: ({ signal }) => api.listVersions(signal),        // -> { items: { id, createdAt, label?, author? }[] }
+  load: (id, { signal }) => api.getVersion(id, signal),  // -> { design }
+  save: ({ design, label }) => api.createVersion({ design, label }), // optional -> { id, createdAt, label? }
+  delete: (id) => api.deleteVersion(id),                 // optional
+};
+createEditor(el, { autosave, revisions }); // createMemoryRevisionsAdapter({ initial, onChange, max }) for a quick test
+```
+
+- Everything coming back is untrusted:
+  - Designs (drafts, versions) are validated like `loadDesign`, their text / HTML blocks are sanitized, and they are capped at 5 MB.
+  - Labels and authors are plain text, with control / bidi characters removed, rendered with `textContent`.
+  - `REVISION_LIMITS` caps a list at 200 versions, a label at 120 characters, an author at 80 and an id at 200.
+- Throw `new RevisionError(code)` (`too_large`, `invalid`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) to get a translated message; server messages are never shown.
+- React: `autosave` / `revisions` props (always the latest functions; adding / removing optional methods, `debounceMs` or `warnUnsaved` recreates the editor with the design kept — the old editor saves a pending change, and only the first editor calls `recover()`), plus `saveNow()` / `openRevisions()` on the ref.
+- Embed SDK: the same options, `saveNow()` / `openRevisions()` and the `save:status` event. With `isolation: 'iframe'` the hooks stay in the host page and the frame reaches them over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.7).
+- The demo keeps the draft, the saved design and up to 20 versions in `localStorage` (`demo/revisions-local.ts`, `?autosave=0` turns it off).
+
+![Versions dialog](docs/images/revisions/03-versions-dialog.png)
+![Draft recovery banner (ja, dark)](docs/images/revisions/02-draft-banner-ja-dark.png)
 ## Send test
 
 Pass `sendTest` and the toolbar gets **Send test**. The dialog collects recipients and a subject. The editor renders the email (HTML + plain text) and hands it to your `send()`; your server does the sending. Without `sendTest` there is no button.
@@ -674,7 +738,7 @@ createEditor(el, {
 - **No double sends:** after a send, the button waits 10 s. `idempotencyKey` is the same for a retry of the same attempt, so your server can drop duplicates.
 - **Errors:** throw `new SendTestError('rate_limited')` (`invalid_recipient`, `not_allowed`, `too_large`, `unauthorized`, `forbidden`, `rate_limited`, `network`, `failed`) for a translated message. Server messages are never shown.
 - **Other APIs:** `editor.openSendTest()` opens the dialog (also on the React ref and the embed SDK). The React `sendTest` prop always calls the latest functions.
-- **Iframe mode:** with `isolation: 'iframe'`, `send` stays in the host page, and recipients and sizes are checked again there ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.7).
+- **Iframe mode:** with `isolation: 'iframe'`, `send` stays in the host page, and recipients and sizes are checked again there ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.8).
 
 ![Send test dialog](docs/images/send-test/01-dialog.png)
 

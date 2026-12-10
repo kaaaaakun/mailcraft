@@ -9,7 +9,7 @@ import { isMacLike, shortcutText } from './shortcuts.js';
  * Top bar: undo / redo, desktop / mobile switch of the *editing* canvas, and Preview, which opens the iframe preview dialog
  * of the exported HTML (preview.ts). Re-rendered with the canvas.
  */
-export function createToolbar(ctx: EditorCtx, deps: { renderAll: () => void; openPreview: () => void; history: Pick<History, 'button'>; openHelp?: () => void; openPalette?: () => void; openSendTest?: () => void }) {
+export function createToolbar(ctx: EditorCtx, deps: { renderAll: () => void; openPreview: () => void; history: Pick<History, 'button' | 'canOpen'>; openHelp?: () => void; openPalette?: () => void; openSendTest?: () => void }) {
   const { store, state, t } = ctx;
   const { toolbar } = ctx.dom;
   let undoBtn: HTMLButtonElement;
@@ -70,7 +70,7 @@ export function createToolbar(ctx: EditorCtx, deps: { renderAll: () => void; ope
     const mac = isMacLike(); // keys from the shortcut registry: ⌘Z / ⌘⇧Z on Apple platforms
     set(undoBtn, store.canUndo, t('undo'), 'undoWith', store.undoLabel, shortcutText('undo', mac));
     set(redoBtn, store.canRedo, t('redo'), 'redoWith', store.redoLabel, shortcutText('redo', mac));
-    if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = store.getHistory().entries.length === 0;
+    if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = !deps.history.canOpen();
   }
   const unsubscribe = store.subscribeHistory(syncHistory);
 

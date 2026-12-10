@@ -15,7 +15,7 @@
  *   exactly that one, so the double mount leaves one live editor and no leaked listeners.
  * - Props after mount: `locale` / `theme` / `appearance` / `layout` / `mergeTags` (SDK setters) and `statusBar` / `messages` /
  *   `maxImageBytes` / `updateDebounceMs` (`setOptions`) are applied in place; callbacks (`onChange`, `imageUploader`, ...)
- *   and the `media` / `sections` adapters are read through refs (always the latest). Only `mode`, the iframe URLs / origin / attributes, and a live prop going
+ *   and the `media` / `sections` / `revisions` adapters and `autosave` functions are read through refs (always the latest). Only `mode`, the iframe URLs / origin / attributes, and a live prop going
  *   back to `undefined` (= default) recreate the editor; the current design is carried over (see RECREATE_KEYS).
  *   `design`: see `MailcraftReactOptions.design`.
  */
@@ -25,7 +25,7 @@ import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
   AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   BlockRegistry, MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
-  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, SendTestOptions, PreviewDevice, RenderOptions, ResolvedLayout,
+  MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, AutosaveOptions, RevisionsAdapter, SendTestOptions, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
 
 /** Saved-sections adapter of the `sections` prop: the core's `SectionsAdapter` (kept as an alias for compatibility). */
@@ -88,6 +88,13 @@ export interface MailcraftReactOptions {
    * Same rules as `media`: always the latest adapter; adding / removing it or its optional `delete` / `rename` recreates.
    */
   sections?: MailcraftReactSectionsAdapter;
+  /**
+   * Autosave + draft recovery (README "Autosave & versions"). The functions are always the latest props; adding /
+   * removing it, its optional `recover` / `discard`, or changing `debounceMs` / `warnUnsaved` recreates the editor.
+   */
+  autosave?: AutosaveOptions;
+  /** Saved versions adapter (README "Autosave & versions"). Same rules as `media` (optional `save` / `delete`). */
+  revisions?: RevisionsAdapter;
   /**
    * "Send test" hooks (README "Send test"). `send` / `defaultRecipients` / `rememberRecipients` / `subject` are always the
    * latest props; adding / removing it, or changing `allowedRecipients` / `maxRecipients`, recreates the editor.
@@ -153,6 +160,10 @@ export interface MailcraftEditorApi {
   setLayout(layout: MailcraftLayoutInput): Promise<void>;
   /** Open the template gallery (needs the `templates` prop). Applying a template is one undo step. */
   openTemplateGallery(): Promise<void>;
+  /** Open the Versions dialog (needs the `revisions` prop). */
+  openRevisions(): Promise<void>;
+  /** Save now through `autosave.save` (reason `'manual'`). */
+  saveNow(): Promise<void>;
   /** Open the "Send test" dialog (needs the `sendTest` prop). */
   openSendTest(): Promise<void>;
   /** SDK `setOptions` (in place). Props of the same names win at their next change. */
@@ -217,6 +228,23 @@ const capsOf = (a: object | undefined, optional: readonly string[]) =>
   (a ? optional.map((k) => typeof (a as Record<string, unknown>)[k] === 'function') : null);
 const MEDIA_OPTIONAL = ['delete', 'update'] as const;
 const SECTIONS_OPTIONAL = ['delete', 'rename'] as const;
+const AUTOSAVE_OPTIONAL = ['recover', 'discard'] as const;
+const REVISIONS_OPTIONAL = ['save', 'delete'] as const;
+/**
+ * `autosave` with its functions read from the latest props (like `latestAdapter`); the numbers / flags as at creation.
+ * `recover` only for the first editor: a re-created one starts from the previous editor's design (carried over, and
+ * saved by its `destroy()`), so offering the stored draft again would offer an older copy.
+ */
+function latestAutosave(get: () => AutosaveOptions | undefined, at: AutosaveOptions, first: boolean): AutosaveOptions {
+  const fns = latestAdapter(get, ['save'], AUTOSAVE_OPTIONAL, at);
+  if (!first) delete fns.recover;
+  return {
+    ...fns,
+    ...(at.debounceMs !== undefined ? { debounceMs: at.debounceMs } : {}),
+    ...(at.warnUnsaved !== undefined ? { warnUnsaved: at.warnUnsaved } : {}),
+    onStatus: (s) => { (get() ?? at).onStatus?.(s); },
+  };
+}
 /** `sendTest` with its functions read from the latest props; domains / cap as at creation (they are part of the key). */
 function latestSendTest(get: () => SendTestOptions | undefined, at: SendTestOptions): SendTestOptions {
   const cur = () => get() ?? at;
@@ -280,6 +308,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
   const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null,
     iframe ? null : registryKey(options.blocks),
     capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL),
+    capsOf(options.autosave, AUTOSAVE_OPTIONAL), options.autosave ? [options.autosave.debounceMs ?? null, options.autosave.warnUnsaved ?? null] : null, capsOf(options.revisions, REVISIONS_OPTIONAL),
     options.sendTest ? [options.sendTest.allowedRecipients ?? null, options.sendTest.maxRecipients ?? null] : null, rev]);
 
   const current = useCallback((): Promise<MailcraftInstance> => {
@@ -313,6 +342,8 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       setOptions: (o) => via((i) => i.setOptions(o)),
       setMergeTags: (m, syn) => via((i) => i.setMergeTags(m, syn)),
       openTemplateGallery: () => via((i) => i.openTemplateGallery()),
+      openRevisions: () => via((i) => i.openRevisions()),
+      saveNow: () => via((i) => i.saveNow()),
       openSendTest: () => via((i) => i.openSendTest()),
       getLayout: () => via((i) => i.getLayout()),
       showPreview: (d) => via((i) => i.showPreview(d)),
@@ -354,6 +385,8 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         imageUploader: o.imageUploader ? (f: File) => (opts.current.imageUploader ?? o.imageUploader!)(f) : undefined,
         media: o.media ? latestAdapter(() => opts.current.media, ['list', 'upload'], MEDIA_OPTIONAL, o.media) : undefined,
         sections: o.sections ? latestAdapter(() => opts.current.sections, ['list', 'save'], SECTIONS_OPTIONAL, o.sections) : undefined,
+        autosave: o.autosave ? latestAutosave(() => opts.current.autosave, o.autosave, first) : undefined,
+        revisions: o.revisions ? latestAdapter(() => opts.current.revisions, ['list', 'load'], REVISIONS_OPTIONAL, o.revisions) : undefined,
         sendTest: o.sendTest ? latestSendTest(() => opts.current.sendTest, o.sendTest) : undefined,
       };
       const init = (o.mode === 'iframe'

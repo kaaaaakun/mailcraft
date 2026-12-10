@@ -50,3 +50,5 @@ export { createMemorySectionsAdapter, SectionError, SECTION_ERROR_CODES, SECTION
 export { SendTestError, SEND_TEST_ERROR_CODES, SEND_TEST_LIMITS } from './editor/send-test.js';
 export type { SendTestOptions, SendTestRequest, SendTestErrorCode } from './editor/send-test.js';
 export type { SectionsAdapter, SavedSection, SectionDraft, SectionsListParams, SectionsListResult, SectionErrorCode, MemorySectionsOptions } from './editor/sections.js';
+export { createMemoryRevisionsAdapter, RevisionError, REVISION_ERROR_CODES, REVISION_LIMITS } from './editor/revisions.js';
+export type { AutosaveOptions, AutosaveMeta, AutosaveReason, AutosaveDraft, RevisionsAdapter, RevisionMeta, Revision, RevisionDraft, RevisionErrorCode, SaveState, SaveStatus, MemoryRevisionsOptions } from './editor/revisions.js';

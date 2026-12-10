@@ -13,6 +13,8 @@ import type { MediaAdapter } from '../editor/media.js';
 import { createMediaHost, mediaCaps } from './media-proxy.js';
 import type { SectionsAdapter } from '../editor/sections.js';
 import { createSectionsHost, sectionsCaps } from './sections-proxy.js';
+import type { AutosaveOptions, RevisionsAdapter } from '../editor/revisions.js';
+import { autosaveCaps, createRevisionsHost, revisionsCaps } from './revisions-proxy.js';
 import type { SendTestOptions } from '../editor/send-test.js';
 import { createSendTestHost, sendTestCaps } from './send-test-proxy.js';
 
@@ -34,6 +36,10 @@ export interface IframeHooks {
   media?: MediaAdapter;
   /** The host's saved-sections adapter: the frame reaches it through `sections:*` requests (sections-proxy.ts). */
   sections?: SectionsAdapter;
+  /** The host's autosave hooks: the frame reaches them through `autosave:*` requests (revisions-proxy.ts). */
+  autosave?: AutosaveOptions;
+  /** The host's saved-versions adapter: the frame reaches it through `revisions:*` requests (revisions-proxy.ts). */
+  revisions?: RevisionsAdapter;
   /** The host's "Send test" hooks: the frame reaches them through `sendTest:*` requests (send-test-proxy.ts). */
   sendTest?: SendTestOptions;
 }
@@ -114,6 +120,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
 
   const mediaHost = hooks.media ? createMediaHost(hooks.media, { maxImageBytes: () => resolveMaxBytes(init.maxImageBytes), emit: (event, data) => peer.emit(event, data) }) : null;
   const sectionsHost = hooks.sections ? createSectionsHost(hooks.sections) : null;
+  const revisionsHost = hooks.autosave || hooks.revisions ? createRevisionsHost(hooks.autosave, hooks.revisions) : null;
   const sendTestHost = hooks.sendTest && typeof hooks.sendTest.send === 'function' ? createSendTestHost(hooks.sendTest) : null;
   const peer: Peer = new Peer({
     channel,
@@ -139,6 +146,10 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
         if (!sectionsHost) throw new Error('no sections adapter');
         return sectionsHost.handle(method, params);
       }
+      if (method.startsWith('autosave:') || method.startsWith('revisions:')) {
+        if (!revisionsHost) throw new Error('no autosave / revisions hooks');
+        return revisionsHost.handle(method, params);
+      }
       if (method.startsWith('sendTest:')) {
         if (!sendTestHost) throw new Error('no sendTest hooks');
         return sendTestHost.handle(method, params);
@@ -154,7 +165,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   readyTimer = setTimeout(() => abort(new TimeoutError('ready', readyTimeoutMs)), readyTimeoutMs);
   const ready = Promise.race([
-    hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media), sections: sectionsCaps(hooks.sections), sendTest: sendTestCaps(hooks.sendTest) }, timeoutMs)),
+    hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media), sections: sectionsCaps(hooks.sections), autosave: autosaveCaps(hooks.autosave), revisions: revisionsCaps(hooks.revisions), sendTest: sendTestCaps(hooks.sendTest) }, timeoutMs)),
     aborted,
   ]).finally(() => clearTimeout(readyTimer));
   // A failed start leaves nothing listening: stop handling messages (the iframe stays until destroy()).
@@ -171,6 +182,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
       abort(new MailcraftError('destroyed', 'mailcraft: destroyed before the editor was ready'));
       mediaHost?.destroy();
       sectionsHost?.destroy();
+      revisionsHost?.destroy();
       peer.close();
       iframe.remove();
     },
