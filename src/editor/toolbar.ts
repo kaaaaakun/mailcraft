@@ -9,7 +9,7 @@ import { isMacLike, shortcutText } from './shortcuts.js';
  * Top bar: undo / redo, desktop / mobile switch of the *editing* canvas, and Preview, which opens the iframe preview dialog
  * of the exported HTML (preview.ts). Re-rendered with the canvas.
  */
-export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void; openPreview(): void; history: Pick<History, 'button' | 'canOpen'>; openHelp?(): void; openPalette?(): void }) {
+export function createToolbar(ctx: EditorCtx, deps: { renderAll: () => void; openPreview: () => void; history: Pick<History, 'button' | 'canOpen'>; openHelp?: () => void; openPalette?: () => void }) {
   const { store, state, t } = ctx;
   const { toolbar } = ctx.dom;
   let undoBtn: HTMLButtonElement;

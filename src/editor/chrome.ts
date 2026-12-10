@@ -108,13 +108,21 @@ export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
     scrollBy(btn, delta);
   }
 
-  /** Scroll the nearest scrolling ancestor of `el` (else the page) by `delta` px. */
+  /**
+   * Scroll the ancestors of `el` by `delta` px, nearest first: what one cannot take (a wrapper that overflows by a pixel or
+   * two, or one already at its end) goes to the next one, and the rest to the page. Note for embeds: when no ancestor
+   * inside the editor scrolls (a container that grows with its content), that is the host page.
+   */
   function scrollBy(el: HTMLElement, delta: number) {
-    for (let p: HTMLElement | null = el.parentElement; p; p = p.parentElement) {
+    let left = delta;
+    for (let p: HTMLElement | null = el.parentElement; p && Math.abs(left) >= 1; p = p.parentElement) {
       const oy = getComputedStyle(p).overflowY;
-      if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) { p.scrollTop += delta; return; }
+      if ((oy !== 'auto' && oy !== 'scroll') || p.scrollHeight <= p.clientHeight) continue;
+      const before = p.scrollTop;
+      p.scrollTop = before + left;
+      left -= p.scrollTop - before;
     }
-    document.scrollingElement?.scrollBy(0, delta);
+    if (Math.abs(left) >= 1) document.scrollingElement?.scrollBy(0, left);
   }
 
   /** The part of the canvas area that is actually visible (not under the sticky strip / bottom sheet on phones). */
@@ -264,14 +272,19 @@ export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
       chrome.classList.remove(...PLACE_CLASSES);
       chrome.classList.add(...p);
       const c = chrome.getBoundingClientRect();
-      const dy = c.top < band.top + 1 ? band.top + 1 - c.top : c.bottom > band.bottom - 1 ? band.bottom - 1 - c.bottom : 0; // move needed to fit vertically
+      // (less than 1px over counts as fitting: scrollTop and layout round, and a sub-pixel "overflow" left after a nudge must
+      // not flip the toolbar to the translucent fallback on the next placement)
+      const fit = (v: number) => (Math.abs(v) < 1 ? 0 : v);
+      const dy = fit(c.top < band.top + 1 ? band.top + 1 - c.top : c.bottom > band.bottom - 1 ? band.bottom - 1 - c.bottom : 0); // move needed to fit vertically
       const sideClip = c.left < band.left + 1 || c.right > band.right - 1;
-      const clip = Math.max(0, band.top + 1 - c.top) + Math.max(0, c.bottom - band.bottom + 1) + Math.max(0, band.left + 1 - c.left) + Math.max(0, c.right - band.right + 1);
+      const clip = fit(Math.max(0, band.top + 1 - c.top) + Math.max(0, c.bottom - band.bottom + 1) + Math.max(0, band.left + 1 - c.left) + Math.max(0, c.right - band.right + 1));
       return {
         p,
         clip,
         clipped: clip > 0,
         dy: sideClip ? NaN : dy,
+        h: c.height,
+        shown: Math.min(c.bottom, band.bottom) - Math.max(c.top, band.top), // visible height inside the band
         boxes: others.some((q) => hit(c, q)),
         covered: text.reduce((sum, q) => sum + area(c, q), 0),
       };
@@ -279,27 +292,37 @@ export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
     // When the block itself reaches under the strip / sheet / off screen, a spot that is only partly visible is accepted
     // (the most visible one), but covering text still is not.
     const partly = r.top < band.top || r.bottom > band.bottom;
-    const choose = (ms: typeof tries) => {
-      // (only clipped vertically: a spot past the left / right edge is never reachable by scrolling)
-      const least = (xs: typeof tries) => xs.filter((m) => Number.isFinite(m.dy)).sort((a, b) => a.clip - b.clip)[0];
-      return ms.find((m) => !m.clipped && !m.boxes && !m.covered) ?? ms.find((m) => !m.clipped && !m.covered)
-        ?? (partly ? least(ms.filter((m) => !m.boxes && !m.covered)) ?? least(ms.filter((m) => !m.covered)) : undefined);
+    const inBand = (ms: typeof tries) => ms.find((m) => !m.clipped && !m.boxes && !m.covered) ?? ms.find((m) => !m.clipped && !m.covered);
+    // Partly visible spot (only when the block itself reaches out of the band): at least half of the toolbar must show, so a
+    // spot entirely under the sheet / strip is never taken (#77). Only clipped vertically: a spot past the left / right edge
+    // is never reachable by scrolling.
+    const partial = (ms: typeof tries) => {
+      if (!partly) return undefined;
+      const least = (xs: typeof tries) => xs.filter((m) => Number.isFinite(m.dy) && m.shown >= m.h / 2).sort((a, b) => a.clip - b.clip)[0];
+      return least(ms.filter((m) => !m.boxes && !m.covered)) ?? least(ms.filter((m) => !m.covered));
     };
+    const choose = (ms: typeof tries) => inBand(ms) ?? partial(ms);
     const tries = places.map(measure);
-    const pick = choose(tries);
+    const pick = inBand(tries);
     if (pick) { chrome.classList.remove(...PLACE_CLASSES); chrome.classList.add(...pick.p); return; }
     // A free spot only hidden by the strip / sheet (or the screen edge): scroll the canvas a little so it shows, as long as the
     // block stays in the band — rather than folding a wide toolbar. Not on the user's own scrolling / resizing (`nudge` false).
     if (nudge && pointerHeld) nudgeLater = true; // never scroll under a finger / mouse that is still down (long press, drag)
     else if (nudge) {
-      const fits = tries.filter((m) => !m.boxes && !m.covered && Number.isFinite(m.dy) && m.dy && r.top + m.dy >= band.top && r.bottom + m.dy <= band.bottom)
-        .sort((a, b) => Math.abs(a.dy) - Math.abs(b.dy))[0];
+      // (a neighbour's padding is fine, as in the in-band tiers; spots touching no other block first)
+      // (whole pixels, one more than needed: a fractional scroll is rounded by scrollTop and could leave the spot 0.5px over)
+      const step = (dy: number) => Math.sign(dy) * (Math.ceil(Math.abs(dy)) + 1);
+      const fits = tries.filter((m) => !m.covered && Number.isFinite(m.dy) && m.dy && r.top + step(m.dy) >= band.top && r.bottom + step(m.dy) <= band.bottom)
+        .sort((a, b) => Number(a.boxes) - Number(b.boxes) || Math.abs(a.dy) - Math.abs(b.dy))[0];
       if (fits) {
-        scrollBy(el, -fits.dy);
+        scrollBy(el, -step(fits.dy));
         chrome.classList.remove(...PLACE_CLASSES); chrome.classList.add(...fits.p);
         return;
       }
     }
+    // (after the nudge: a block straddling the sheet's top edge scrolls up a little rather than keeping a half-hidden toolbar)
+    const half = partial(tries);
+    if (half) { chrome.classList.remove(...PLACE_CLASSES); chrome.classList.add(...half.p); return; }
     // no room at full width: fold to [handle][…][+] and try again; still nothing -> the spot that hides the least text, translucent
     chrome.dataset.squeezed = '1';
     setOverflow(chrome, true);
@@ -323,11 +346,30 @@ export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
   document.addEventListener('pointercancel', onPointerUp, true);
   let placeRaf = 0;
   const schedulePlace = () => { if (!placeRaf) placeRaf = requestAnimationFrame(() => { placeRaf = 0; placeChrome(false); }); };
-  canvasWrap.addEventListener('scroll', schedulePlace, { passive: true });
+  // Any scroller that moves the canvas (the canvas wrap on desktop, the stacked main area on phones, the host page): the
+  // toolbar follows the block. Scrolls that cannot move it (the properties panel, a list, another editor on the page) are
+  // ignored, so several editors / long designs do not re-place on every unrelated scroll; one placement per frame.
+  const onScroll = (e: Event) => {
+    const t = e.target;
+    if (t === document || (t instanceof Node && t.contains(canvas))) schedulePlace();
+  };
+  document.addEventListener('scroll', onScroll, { passive: true, capture: true });
+  // The bottom sheet moving (e.g. peek -> half right after a tap selects a block) changes the visible band: follow it while
+  // it animates, and once it has settled place again with the nudge allowed (#77: the toolbar was left under the sheet).
+  let sheetTimer: ReturnType<typeof setTimeout> | undefined;
+  const sheetObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+    if (!ctx.dom.root.hasAttribute('data-sheet')) return;
+    schedulePlace();
+    clearTimeout(sheetTimer);
+    sheetTimer = setTimeout(() => placeChrome(), 120);
+  }) : undefined;
+  sheetObserver?.observe(ctx.dom.panel);
 
   function destroy() {
     cancelAnimationFrame(placeRaf);
-    canvasWrap.removeEventListener('scroll', schedulePlace);
+    document.removeEventListener('scroll', onScroll, { capture: true });
+    sheetObserver?.disconnect();
+    clearTimeout(sheetTimer);
     document.removeEventListener('pointerdown', onPointerDown, true);
     document.removeEventListener('pointerup', onPointerUp, true);
     document.removeEventListener('pointercancel', onPointerUp, true);
