@@ -12,14 +12,14 @@
 | ✅ Phase 0 土台 | 0-3 + 0-5 エディタ・スタイル分割(#20)/ 0-6 render 分割 + 2-1 ゴールデン(#15)/ 0-7 ブロック登録表(#39)/ CJS 型 `.d.cts`(#51) |
 | ✅ Phase 1 編集 UX | 1-1 インサーター(#30)/ 1-2 スラッシュ(#50、ソフトキーボード対応 #61、a11y・IME #67)/ 1-3 履歴ラベル(#36、明示ラベル #49)/ 1-4 書式バー(#27)/ 1-5 プレビュー(#28)/ 1-6 リスト表示(#26、#31)/ 1-7 クリップボード(#24)/ 1-8 タッチ・ボトムシート(#35) |
 | ✅ Phase 2 書き出し | 2-2 Outlook(#18)/ 2-3 プレーンテキスト(#25)/ 2-4 送信前チェック(#29、UI #37)/ 2-5 ダーク + 2-6 書き出しオプション(#19)/ 修正 #54 #58 #60 |
-| ✅ Phase 4 の一部 | スターターテンプレート 8 種(#34、#45) |
+| ✅ Phase 4 の一部 | スターターテンプレート 8 種(#34、#45)/ 4-4 テンプレートギャラリー(#57) |
 | ✅ Phase 5 第 1 段 | 5-1(+ 5-3 の UI)メディアライブラリ: `MediaAdapter` / ダイアログ / iframe 中継 / S3 例(#64) |
 | ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21) |
 | ✅ 品質 | #40 #46 #56(テストの安定化・no-op の移動を履歴に残さない) |
-| 🔄 レビュー中 | #53 ブロックツールバーのはみ出し(#43)/ #57 テンプレートギャラリー(4-4)/ #62 カスタムブロック API 第 1 段(3-1)/ #66 React ラッパー(7-1)/ #68 マージタグ UI(6-1) |
+| 🔄 レビュー中 | #53 ブロックツールバーのはみ出し(#43)/ #62 カスタムブロック API 第 1 段(3-1)/ #66 React ラッパー(7-1)/ #68 マージタグ UI(6-1) |
 | ⏳ 未着手 | 0-1 eslint / 0-2 ts-stricter / 0-4 ci-lint-e2e / 1-9 revisions / 3-2〜3-5 / 4-1〜4-3, 4-5, 4-6 / 5-2 参考サーバー / 5-4 MinIO E2E / 5-5 / 6-2〜6-5 / 7-2〜7-5 |
 
-> 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。レビュー中の PR が触るファイル(`chrome.ts` #53、`gallery.ts` #57、`core/blocks` #62、`merge-tags` 関連と `panel.ts` #68)は、そのマージまで大きく触らない。
+> 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。レビュー中の PR が触るファイル(`chrome.ts` #53、`core/blocks` #62、`merge-tags` 関連と `panel.ts` #68)は、そのマージまで大きく触らない。
 
 ## 目次
 
@@ -100,7 +100,7 @@
 | ブロックの種類 | ✅ 15 種(Button, Carousel, Columns, Divider, Form, Heading, HTML, Image, Menu, Paragraph, Social, Table, Text, Timer, Video)[U2] | コアブロック多数 | 🟨 7 種(text, heading, image, button, divider, spacer, html) | **大** | 3-5 |
 | 行・列 | ✅ Columns ツール、デバイス別に隠す [U3] | Columns / Group | ✅ 1〜4 列、比率、モバイルで縦積み | 小(デバイス別非表示が無い) | 3-5 / 6-3 |
 | 保存ブロック・同期ブロック | ✅ User Saved Blocks / Synced Blocks / `registerProvider('blocks')` [U15] | ✅ 同期 / 非同期パターン [W7] | ❌ | **大** | 4-2, 4-3 |
-| テンプレート | ✅ テンプレート管理・権限・多言語 [U16] | テーマのテンプレート / パターンディレクトリ | 🟨 組み込みテンプレート 8 種(#34)。ギャラリー UI は #57 でレビュー中 | **大** | 4-4 |
+| テンプレート | ✅ テンプレート管理・権限・多言語 [U16] | テーマのテンプレート / パターンディレクトリ | 🟨 組み込みテンプレート 8 種(en / ja、`starterTemplates`)+ ギャラリー UI(#57、ホスト提供の `templates`) | **大** | 4-4 |
 | グローバルスタイル | 🟨 本文設定(フォント等)[U4] | ✅ `theme.json`、スタイルバリエーション [W9][W10] | 🟨 本文の背景・幅・フォント・プリヘッダー | 中 | 4-1, 4-5 |
 | 画像アップロード | ✅ `registerCallback('image')` で進捗・エラー [U20] | Media Library | ✅ `imageUploader` / `registerCallback('image')`、`media` アダプタ経由(#64) | 小 | 5-1 |
 | メディアライブラリ | ✅ `selectImage` コールバック、File Manager、S3 [U21][U22] 💰 | ✅ Media Library、Openverse [W13] | ✅ 第 1 段(#64): `media: MediaAdapter` + ライブラリのダイアログ(検索・追加読み込み・進捗 / キャンセル・alt・削除・シート)、iframe 越しの中継、S3 署名付き URL の例。参考サーバー・`assetId`・画像編集は未 | 中 | 5-x |
@@ -409,7 +409,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | 4-1 | `feat/global-styles` | Design JSON に `styles`(WordPress の `theme.json` 相当): ブランド色パレット、見出し / 本文 / ボタンの既定スタイル、フォント(Web フォント + フォールバック)。新規ブロックはこれを使い、色ピッカーにスウォッチ表示 | `src/core/types.ts`(`styles` 追加), `validate.ts`, `schema.ts`, `src/core/defaults.ts`, `src/editor/controls/color.ts` | 3-2 | `styles` を変えると「既定値のままの」ブロックが一括で追従(上書き済みは維持)(U5, U13, U14) | G4-A |
 | 4-2 | `feat/patterns` | **パターン**(複数行の部品。非同期 = 挿入後は独立)。`registerPattern({ name, title, category, design })`、挿入ポップオーバーに「パターン」タブ、選択中の行を「パターンとして保存」→ ホストの `patterns` アダプタへ | `src/core/patterns.ts`(新), `src/editor/inserter.ts`(タブ追加) | 1-1, 3-1 | ID は挿入時に振り直す。ホスト未設定なら組み込みパターンのみ | G4-B |
 | 4-3 | `feat/synced-blocks` | **同期パターン**(旧 reusable block): フッターなどを 1 か所で更新すると全メールに反映。`{ type: 'ref', refId }` + ホストの取得アダプタ。書き出し時に展開 | `src/core/types.ts`(ref 追加), `render/`(展開), `src/editor/canvas.ts`(ロック表示) | 4-2 | 循環参照・取得失敗時の表示。編集は「同期を解除して編集」か「元を編集」の 2 択 | G4-B(4-2 の後) |
-| 4-4 🔄 #57 | `feat/template-gallery` | テンプレートギャラリーのモーダル(カテゴリ・検索・プレビュー)。`templates` アダプタ(ホスト提供)+ 組み込みテンプレート数点 | `src/editor/template-gallery.ts`(新), `styles/gallery.css`, `demo/` | 1-5(プレビュー部品を再利用) | 空キャンバスから「テンプレートから始める」へ導線(U10)。組み込みテンプレートは PR #34 で同梱(`mailcraft/templates`、8 種)。2026-12-10: オーナーから判断を委ねられたオーケストレーターが、スターターテンプレートの採用とサンプルの差し替えを決定(PR #34)。サンプルの差し替えは独立したコミットなので、revert で戻せる。このタスクではギャラリー UI と空キャンバスの導線を作る | G4-C |
+| 4-4 ✅ #57 | `feat/template-gallery` | テンプレートギャラリーのモーダル(カテゴリ・検索・プレビュー)。`templates` アダプタ(ホスト提供)+ 組み込みテンプレート数点 | `src/editor/gallery.ts`(新), `styles/gallery.css`, `demo/` | 1-5(プレビュー部品を再利用) | 空キャンバスから「テンプレートから始める」へ導線(U10)。組み込みテンプレートは PR #34 で同梱(`mailcraft/templates`、8 種)。2026-12-10: オーナーから判断を委ねられたオーケストレーターが、スターターテンプレートの採用とサンプルの差し替えを決定(PR #34)。サンプルの差し替えは独立したコミットなので、revert で戻せる。このタスクではギャラリー UI と空キャンバスの導線を作る | G4-C |
 | 4-5 | `feat/style-variations` | `styles` のプリセット切り替え(WordPress のスタイルバリエーション) | `src/editor/style-variations.ts`(新) | 4-1 | 切替は 1 回の undo で戻せる | G4-A(4-1 の後) |
 | 4-6 | `feat/content-locking` | ブロック / 行の **ロック**(移動不可・削除不可・内容のみ編集可。Gutenberg の `templateLock` 相当)。テンプレート作成者と利用者の役割分担 | `src/core/types.ts`(`lock` 追加), `src/editor/keyboard.ts`, `dnd.ts`, `canvas.ts`(ロック表示) | 3-1 | ロック中の操作は UI・キーボード・API すべてで拒否され、理由が aria-live で通知される | G4-C |
 
@@ -594,4 +594,5 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | 2026-12-10 | #13 レビュー対応: 進捗状況(Phase 2 グループ A・埋め込み SDK が着手中)を追加、波とファイル所有の矛盾(1-2/1-4 の `richtext.ts`、Phase 4〜6 の `types.ts`)を解消、§6.1 の表を修正、0-3 に `toolbar.ts`、1-4 の初期文言の場所、3-1 の依存、2-6 の波、ワークフロー変更の確認範囲の参照先(WORKFLOW.md §6)、監査スクリプトのブラウザパス・ログのキー名、画像 06 を追加 |
 | 2026-12-10 | 0-3 / 0-5 を `refactor/split-editor` 1 本で実施。分割後の実ファイル名(`selection.ts` → `actions.ts`、`chrome.ts` / `palette.ts` / `text-edit.ts` などを追加)に §4.1・0-3・0-5・1-1・1-4・1-5・1-6・1-8 の所有範囲を合わせた |
 | 2026-12-10 | 0-7 を実施: 実際のファイル構成(`src/core/blocks/*`)に合わせて行を更新し、Phase 3 に公開 API 案(下書き)を追加 |
-| 2026-12-10 | #17 対応と進捗の更新: 進捗表をマージ済み(#15〜#64)(#67 まで)とレビュー中(#53 #57 #62 #66 #68)の実態に合わせ、各 Phase の表に ✅ / 🔄 と PR 番号を付けた。0-2 と `render*` の所有(グループ A 完了で解消)、0-6 の依存、1-3 × 1-5 の `toolbar.ts`(§6.1 と波 3)、5-4 を `chore/minio-e2e` にして波 7b に配置、波 7 の依存の注記、§4.1 の図に後から増えたモジュール、5-1 の依存表記と第 2 段の範囲 |
+| 2026-12-10 | #17 対応と進捗の更新: 進捗表をマージ済み(#15〜#64)(#67 まで、#57 を含む)、レビュー中(#53 #62 #66 #68)の実態に合わせ、各 Phase の表に ✅ / 🔄 と PR 番号を付けた。0-2 と `render*` の所有(グループ A 完了で解消)、0-6 の依存、1-3 × 1-5 の `toolbar.ts`(§6.1 と波 3)、5-4 を `chore/minio-e2e` にして波 7b に配置、波 7 の依存の注記、§4.1 の図に後から増えたモジュール、5-1 の依存表記と第 2 段の範囲 |
+| 2026-12-10 | #57(4-4 テンプレートギャラリー)のマージを反映: 進捗表の Phase 4 行・差分表のテンプレート行・4-4 行を ✅ にし、レビュー中の一覧から外した |
