@@ -1,8 +1,7 @@
 import { applyStyles, stylesOf } from '../core/styles.js';
 import { createBlock, createRow } from '../core/defaults.js';
 import { duplicateBlock, duplicateRow, findBlock, findColumn, insertBlock, insertRow, removeBlock, removeRow, shiftBlock, shiftRow } from '../core/ops.js';
-import type { Block, BlockType, Design, Row } from '../core/types.js';
-import { BLOCK_LABEL } from './panel.js';
+import type { Block, Design, Row } from '../core/types.js';
 import { itemKey } from './focus.js';
 import type { HistoryLabel } from '../core/store.js';
 import { itemLabel } from './history.js';
@@ -59,7 +58,7 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
   const itemName = (kind: ItemKind, id: string): string => {
     if (kind === 'row') return t('rowName');
     const loc = findBlock(store.design, id);
-    return loc ? t(BLOCK_LABEL[loc.block.type]) : t('rowName');
+    return loc ? ctx.blocks.name(loc.block.type) : t('rowName');
   };
 
   const positionOf = (id: string) => {
@@ -108,8 +107,9 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
   }
 
   /** Insert a new block at `at`, select it, scroll it into view and announce its position. */
-  function insertBlockAt(type: BlockType, at: InsertAt, opts: InsertOptions = {}): Block {
-    const block = applyStyles(createBlock(type, labels()), stylesOf(store.design)); // (global styles: new blocks match the email)
+  function insertBlockAt(type: string, at: InsertAt, opts: InsertOptions = {}): Block {
+    // (global styles: new blocks match the email)
+    const block = applyStyles(ctx.blocks.create(type, labels()) ?? createBlock('text', labels()), stylesOf(store.design));
     // explicit: a second default block next to an identical one would otherwise be inferred as "Duplicate"
     store.change((d) => {
       const where = resolveAt(d, at);
@@ -121,7 +121,7 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     if (opts.focus) state.focusOverride = itemKey(block.id); // consumed by the re-render that the selection below triggers
     selectBlock(block);
     reveal(block.id);
-    announce(t('annInserted', { name: t(BLOCK_LABEL[type]), ...positionOf(block.id) }));
+    announce(t('annInserted', { name: ctx.blocks.name(type), ...positionOf(block.id) }));
     return block;
   }
 
@@ -168,7 +168,7 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
   const clickAt = () => clickTarget(store.design);
 
   /** Palette click: right after the selected block (or after the selected row, else at the end), then scroll to it. */
-  const addBlockByClick = (type: BlockType) => insertBlockAt(type, clickTarget(store.design));
+  const addBlockByClick = (type: string) => insertBlockAt(type, clickTarget(store.design));
   /** Palette click: a new row after the selected row / the selected block's row, else at the end. */
   function addRowByClick(ratios: number[]) {
     const at = clickTarget(store.design);

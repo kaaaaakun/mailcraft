@@ -8,14 +8,20 @@ import { blockTypes, getBlockDef } from './blocks/registry.js';
 import { createBlock, FONT_FAMILIES } from './defaults.js';
 import { clampNum, isSafeFontFamily, toNumber } from './safe.js';
 import { normalizeStyles } from './styles.js';
-import type { Block, Column, Design, Padding, Row } from './types.js';
+import type { Block, BlockType, Column, CustomBlock, Design, Padding, Row } from './types.js';
+import { pad } from './ids.js';
+
+/** `vendor/name` (lowercase letters, digits, dashes). Same rule as `defineBlocks`. */
+export const CUSTOM_TYPE_RE = /^[a-z][a-z0-9-]{0,31}\/[a-z][a-z0-9-]{0,47}$/;
 
 export interface ValidationError { path: string; message: string }
 export interface ValidationResult { ok: boolean; errors: ValidationError[]; design?: Design }
 
 export { LIMITS, ALIGNS, newCtx };
-/** Registered block types (see core/blocks/registry.ts). */
+/** Built-in block types (see core/blocks/registry.ts). Fixed at load time: use `getBlockTypes(blocks)` to include custom blocks. */
 export const BLOCK_TYPES = blockTypes();
+/** Built-in block types followed by the custom ones of `blocks` (`defineBlocks`), in palette order. */
+export const getBlockTypes = (blocks?: { types(): string[] }): string[] => [...blockTypes(), ...(blocks?.types() ?? [])];
 
 const DEFAULT_FONT = FONT_FAMILIES['Sans-serif'];
 
@@ -28,11 +34,20 @@ export function normalizeBlock(raw: unknown, c: Ctx = newCtx(), path = 'block'):
   if (!isObj(raw)) { err(c, path, 'block must be an object; skipped'); return null; }
   const type = raw.type;
   const def = typeof type === 'string' ? getBlockDef(type) : undefined;
+  if (!def && typeof type === 'string' && CUSTOM_TYPE_RE.test(type)) {
+    // a plugin block: kept as it is (attrs are JSON-cleaned; the plugin's definition validates them when it renders),
+    // so a design never loses blocks of a plugin that is not loaded here
+    // a plain JSON copy (other top-level keys included, e.g. a newer plugin's), then the validated core fields
+    let o: Record<string, unknown> = {};
+    try { o = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>; } catch { /* cycles / BigInt: nothing kept but the core fields */ }
+    const { v, attrs, ...rest } = o;
+    return { ...rest, id: fId(c, raw, path, 'blk'), type: type as CustomBlock['type'], padding: fPadding(c, raw.padding, `${path}.padding`, pad(10, 20, 10, 20)), ...(Number.isInteger(v) && (v as number) > 0 ? { v: v as number } : {}), attrs: (isObj(attrs) ? attrs : {}) as CustomBlock['attrs'] };
+  }
   if (!def) {
     err(c, `${path}.type`, `unknown block type ${JSON.stringify(typeof type === 'string' ? type.slice(0, 40) : type)}; skipped`);
     return null;
   }
-  const d = createBlock(def.type);
+  const d = createBlock(def.type as BlockType);
   const id = fId(c, raw, path, 'blk');
   const padding = fPadding(c, raw.padding, `${path}.padding`, d.padding);
   return def.normalize(fieldReader(c, raw, path), { id, type: def.type, padding }, d);

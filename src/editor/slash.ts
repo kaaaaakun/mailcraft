@@ -1,7 +1,7 @@
 import { applyStyles, stylesOf } from '../core/styles.js';
 import { findBlock, insertBlock, insertRow, removeBlock, removeRow } from '../core/ops.js';
 import { sanitizeRichText } from '../core/sanitize.js';
-import { createBlock, createRow } from '../core/defaults.js';
+import { createRow } from '../core/defaults.js';
 import type { Block } from '../core/types.js';
 import type { Actions } from './actions.js';
 import type { EditorCtx } from './context.js';
@@ -125,7 +125,7 @@ export function createSlash(ctx: EditorCtx, deps: {
   function currentQuery(): string | null {
     if (!cur) return null;
     const sel = window.getSelection();
-    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+    if (!sel?.rangeCount || !sel.isCollapsed) return null;
     const caret = sel.getRangeAt(0);
     if (!cur.el.contains(caret.startContainer)) return null;
     const r = document.createRange();
@@ -135,7 +135,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     } catch { return null; }
     if (r.collapsed) return null; // the caret is at / before the slash
     const text = r.toString();
-    if (text[0] !== '/') return null;
+    if (!text.startsWith('/')) return null;
     const q = text.slice(1);
     if (q.length > MAX_QUERY || /[\r\n]/.test(q) || /^\s/.test(q) || /\s{2}/.test(q)) return null;
     if (r.cloneContents().querySelector?.('br')) return null; // a line break after the slash
@@ -213,7 +213,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     end();
     const empty = isEmptyRich(el);
     const html = empty ? '' : cleanRichHtml(sanitizeRichText(el.innerHTML));
-    const name = item.blockType ? BLOCK_LABEL[item.blockType] : 'rowName';
+    const name = item.blockType ? ((BLOCK_LABEL as Record<string, string | undefined>)[item.blockType] ?? item.blockType) : 'rowName'; // a plugin type is resolved by formatLabel
     let newId = '';
     let newBlock: Block | null = null;
     store.change((d) => {
@@ -222,7 +222,9 @@ export function createSlash(ctx: EditorCtx, deps: {
       if (loc.block.type === 'text') loc.block.html = html;
       const rowIndex = d.rows.indexOf(loc.row);
       if (item.blockType) {
-        const block = applyStyles(createBlock(item.blockType, { text: t('defaultText'), heading: t('defaultHeading'), button: t('defaultButton') }), stylesOf(d));
+        const created = ctx.blocks.create(item.blockType, { text: t('defaultText'), heading: t('defaultHeading'), button: t('defaultButton') });
+        if (!created) return;
+        const block = applyStyles(created, stylesOf(d));
         newBlock = block;
         newId = block.id;
         if (empty) { removeBlock(d, id); insertBlock(d, loc.column.id, loc.index, block); } else insertBlock(d, loc.column.id, loc.index + 1, block);
@@ -253,7 +255,7 @@ export function createSlash(ctx: EditorCtx, deps: {
       const rows = store.design.rows;
       return { n: rows.findIndex((x) => x.id === newId) + 1, total: rows.length };
     })();
-    deps.announce(t('annInserted', { name: item.rows ? item.label : t(name), ...total }));
+    deps.announce(t('annInserted', { name: item.rows ? item.label : item.blockType ? ctx.blocks.name(item.blockType) : t('rowName'), ...total }));
   }
 
   /** Text blocks only (headings are one plain line; a `/` there is just a character). Called by text-edit for each live editable. */
@@ -281,7 +283,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     };
     el.addEventListener('compositionend', (e) => {
       disarm();
-      if (!/[/／]/.test((e as CompositionEvent).data ?? '')) return;
+      if (!/[/／]/.test((e).data ?? '')) return;
       skipComposedSlash = true;
       const s = window.getSelection();
       armedAt = s?.rangeCount ? { node: s.anchorNode, offset: s.anchorOffset } : { node: null, offset: -1 };
@@ -292,7 +294,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     el.addEventListener('pointerdown', disarm);
     el.addEventListener('blur', disarm);
     el.addEventListener('input', (e) => {
-      const ie = e as InputEvent;
+      const ie = e;
       const composedSlash = skipComposedSlash && ie.inputType === 'insertText' && (ie.data === '/' || ie.data === '／');
       if (!ie.isComposing) disarm();
       if (cur && cur.el === el) {
@@ -302,7 +304,7 @@ export function createSlash(ctx: EditorCtx, deps: {
       }
       if (composedSlash || ie.isComposing || ie.inputType !== 'insertText' || ie.data !== '/') return;
       const sel = window.getSelection();
-      if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
+      if (!sel?.rangeCount || !sel.isCollapsed) return;
       const caret = sel.getRangeAt(0);
       const node = caret.startContainer;
       if (node.nodeType !== Node.TEXT_NODE || caret.startOffset < 1 || node.textContent?.[caret.startOffset - 1] !== '/') return;

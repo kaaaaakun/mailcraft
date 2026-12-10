@@ -1,20 +1,21 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditDesign, createBlock, createDesign, createEditor, createRow, renderHtml, validateDesign, type Block, type Design, type EditorInstance } from '../src';
 import { EditorStore } from '../src/core/store';
-import { applyStyles, webFontLinks, webFontUrl, withoutWebFonts, type DesignStyles } from '../src/core/styles';
+import { applyStyles, webFontLinks, webFontUrl, withoutWebFonts } from '../src/core/styles';
+import type { DesignStyles } from '../src/core/types';
 import { renderPanel } from '../src/editor/panel';
 import { createI18n } from '../src/i18n';
 
 const withStyles = (styles: unknown, more: (d: Design) => void = () => {}): Design => {
   const d = createDesign();
-  if (styles !== undefined) (d.body as unknown as Record<string, unknown>).styles = styles;
+  if (styles !== undefined) d.body.styles = styles as DesignStyles; // (raw input: validation is under test)
   const row = createRow([1]);
   row.columns[0].blocks.push(createBlock('text'), createBlock('heading'), createBlock('button'), { ...createBlock('html'), html: '<p>Plain custom HTML</p>' } as Block);
   d.rows.push(row);
   more(d);
   return d;
 };
-const stylesOfNormalized = (raw: unknown) => (validateDesign(withStyles(raw)).design!.body as { styles?: DesignStyles }).styles;
+const stylesOfNormalized = (raw: unknown) => validateDesign(withStyles(raw)).design!.body.styles;
 
 describe('global styles: normalize', () => {
   it('keeps valid values, drops invalid ones with an error, and leaves designs without styles unchanged', () => {
@@ -28,7 +29,7 @@ describe('global styles: normalize', () => {
       fonts: [{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter&display=swap' }, { family: 'Evil;}', url: 'https://fonts.googleapis.com/x' }, { family: 'X', url: 'http://fonts.googleapis.com/x' }, { family: 'Y', url: 'javascript:alert(1)' }],
     };
     const r = validateDesign(withStyles(raw));
-    const s = (r.design!.body as { styles?: DesignStyles }).styles;
+    const s = r.design!.body.styles;
     expect(s).toEqual({
       palette: [{ name: 'Navy blue', color: '#1e3a5f' }, { name: '', color: 'rgb(1,2,3)' }],
       text: { color: '#333', fontSize: 18, lineHeight: 4 },
@@ -104,7 +105,7 @@ describe('global styles: editor', () => {
     host = document.createElement('div');
     document.body.append(host);
     const d = createDesign();
-    (d.body as unknown as Record<string, unknown>).styles = STYLES;
+    d.body.styles = STYLES;
     ed = createEditor(host, { design: d, locale: 'en' });
     host.querySelector<HTMLElement>('[data-block-type="button"]')!.click();
     host.querySelector<HTMLElement>('[data-block-type="heading"]')!.click();
@@ -122,7 +123,7 @@ describe('global styles: editor', () => {
     let el = renderPanel(ctx, 'body');
     expect(el.querySelector('.mc-swatch')).toBeNull(); // no palette yet
     el.querySelector<HTMLButtonElement>('[data-palette-add]')!.click();
-    expect((store.design.body as { styles?: DesignStyles }).styles?.palette).toEqual([{ name: '', color: '#2f6fed' }]);
+    expect(store.design.body.styles?.palette).toEqual([{ name: '', color: '#2f6fed' }]);
     el = renderPanel(ctx, 'body');
     expect(el.querySelectorAll('.mc-pal-row')).toHaveLength(1);
     expect(el.querySelectorAll('.mc-swatch').length).toBeGreaterThan(0);
@@ -130,7 +131,7 @@ describe('global styles: editor', () => {
     el.querySelector<HTMLButtonElement>('.mc-pal-row button')!.click();
     expect(store.design.body).not.toHaveProperty('styles');
     // swatch in a block's color field
-    (store.design.body as { styles?: DesignStyles }).styles = structuredClone(STYLES);
+    store.design.body.styles = structuredClone(STYLES);
     const btn = store.design.rows[0].columns[0].blocks.find((b) => b.type === 'button')!;
     store.select({ kind: 'block', id: btn.id });
     el = renderPanel(ctx, 'props');
@@ -164,7 +165,7 @@ describe('global styles: editor', () => {
     expect(el.querySelector('.mc-font-msg')!.textContent).toContain('Not loaded');
     url.value = 'https://fonts.googleapis.com/css2?family=Inter';
     url.dispatchEvent(new Event('change'));
-    expect((store.design.body as { styles?: DesignStyles }).styles?.fonts).toEqual([{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter' }]);
+    expect(store.design.body.styles?.fonts).toEqual([{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter' }]);
   });
 });
 
@@ -172,7 +173,7 @@ describe('global styles: restyleDesign', () => {
   it('applies defaults but keeps colors that would fail contrast (white heading on a dark row, unreadable button)', async () => {
     const { restyleDesign } = await import('../src/core/styles');
     const d = createDesign();
-    (d.body as unknown as Record<string, unknown>).styles = { heading: { color: '#1e3a5f' }, button: { backgroundColor: '#ffff00', color: '#ffffff' }, text: { fontSize: 17 } };
+    d.body.styles = { heading: { color: '#1e3a5f' }, button: { backgroundColor: '#ffff00', color: '#ffffff' }, text: { fontSize: 17 } };
     const dark = createRow([1]);
     dark.backgroundColor = '#111827';
     dark.columns[0].blocks.push({ ...createBlock('heading'), color: '#ffffff' } as Block, createBlock('button'));

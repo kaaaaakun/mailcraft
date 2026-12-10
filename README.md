@@ -380,7 +380,7 @@ export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: D
 }
 ```
 
-- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `mergeTags` / `mergeTagSyntax`, `media` (Media Library adapter), `sections` (saved sections adapter), `templates` / `patterns` (template gallery, inserter patterns), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
+- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `mergeTags` / `mergeTagSyntax`, `media` (Media Library adapter), `sections` (saved sections adapter), `blocks` (custom blocks from `defineBlocks`, inline mode only; a new registry with the same types / versions / trust does not recreate the editor, see docs/PLUGINS.md), `templates` / `patterns` (template gallery, inserter patterns), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
 - **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `setMergeTags`, `openTemplateGallery` (with the `templates` prop), `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
 - **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
 - **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
@@ -448,6 +448,37 @@ heuristics: text colors inside rich text (`<span style="color">`) and remote ima
 **`message` and `params` are plain text** and can contain user content verbatim (link text, URLs, `<`): show them with
 `textContent` (or escape them), never with `innerHTML`. String params are cut to 200 characters.
 Contrast uses the same color parser and WCAG formula as the editor's `checkContrast` (`src/core/color.ts`).
+
+## Custom blocks (plugins)
+
+Add your own block types, like WordPress's `registerBlockType` or Unlayer's `registerTool` (Phase 3, stage 1). Full guide with diagrams: [docs/PLUGINS.md](docs/PLUGINS.md); a complete example: [examples/plugins/acme-product-card.ts](examples/plugins/acme-product-card.ts) (also loaded in the demo; `?plugins=0` turns it off).
+
+```ts
+import { createEditor, defineBlocks, renderHtml, type CustomBlockDefinition } from 'mailcraft';
+
+const notice: CustomBlockDefinition<{ text: string; tone: string }> = {
+  type: 'acme/notice',                                   // namespaced: vendor/name
+  title: { en: 'Notice', ja: 'お知らせ' },
+  icon: 'info',                                          // a built-in icon name, or allow-listed 24x24 SVG shapes
+  attributes: { text: { type: 'string', default: 'Heads up!' }, tone: { type: 'enum', options: ['info', 'warn'], default: 'info' } },
+  panel: [{ id: 'content', title: { en: 'Content', ja: '内容' }, fields: [
+    { kind: 'textarea', key: 'text', label: { en: 'Text', ja: '本文' } },
+    { kind: 'select', key: 'tone', label: { en: 'Tone', ja: '種類' }, options: [['info', { en: 'Info', ja: '情報' }], ['warn', { en: 'Warning', ja: '注意' }]] },
+  ] }],
+  render: (a, ctx) => ctx.box({ backgroundColor: a.tone === 'warn' ? '#fff4e5' : '#eef4ff', padding: 16, borderRadius: 6 }, ctx.html`<p style="margin:0">${a.text}</p>`),
+  plainText: (a, ctx) => ctx.line(a.text),
+};
+
+const blocks = defineBlocks([notice]);   // validated, frozen; per editor / per render (no global registration)
+createEditor(el, { blocks });            // palette, "+", "/", list view, properties panel, canvas
+renderHtml(design, { blocks });          // same output on the server; also renderPlainText / auditDesign
+```
+
+- **Safe by default**: attrs are normalized from `attributes` before `render`; `render` builds markup only with `ctx.html` (values escaped) and helpers (`button`, `image`, `box`, `mso` / `notMso`, `url`, `color`, ...), and the result is sanitized like the Custom HTML block. Outlook / VML / dark-mode markup comes from the helpers, never from raw strings. Only the host can skip sanitizing a type: `defineBlocks(defs, { trustedBlocks: ['acme/notice'] })`.
+- **Versioned**: `version` + `migrate(attrs, from)` upgrade older saved attrs.
+- **Never lost**: a `vendor/name` block whose plugin is not loaded is kept: its `attrs` and other top-level keys as JSON, a valid `v`, with `id` / `padding` validated like any block (placeholder in the editor, left out of the export with a `block-unknown` audit warning).
+- **Embed**: `mailcraft.init({ blocks })` (inline), or `startFrame({ blocks })` in the frame page for `isolation: 'iframe'`.
+- `getDesignJsonSchema(blocks)` / `getBlockTypes(blocks)` include the registered types (`designJsonSchema` stays built-in only).
 
 ## Starter templates
 
@@ -610,7 +641,7 @@ createEditor(el, { sections });   // or createMemorySectionsAdapter({ initial, o
 - Throw `new SectionError(code)` (`too_large`, `invalid`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) for a translated message; server messages are never shown.
 - Everything crossing the adapter is untrusted: rows are validated like a loaded design and their text / HTML blocks sanitized, names and categories are plain text (control / bidi characters removed, rendered with `textContent`), and sizes are capped (`SECTION_LIMITS`: 200 sections, 20 rows / 2 MB per section, name 120 and category 60 characters).
 - `rename` keeps the section's id (an answer with another id is ignored). Thumbnails are rebuilt when the section's rows or the email's body settings change (at most 64 kept).
-- Custom blocks (`vendor/name`) inside a saved section are currently dropped when the section is validated, like in a loaded design; with the custom block API (#62) they will be kept as data.
+- Custom blocks (`vendor/name`) inside a saved section are kept as data, like in a loaded design (with the plugin registered they render on the canvas, in the section thumbnails and in the export; without it they show as "not loaded").
 - The list is fetched again each time **My sections** is shown (Rows tab, inserter), so a different adapter (e.g. another workspace) shows its own data.
 - React: pass the adapter with the `sections` prop of `<MailcraftEditor>` / `useMailcraft`; a new adapter object per render does not recreate the editor.
 - The demo keeps sections in `localStorage` (`demo/sections-local.ts`, `?sections=0` turns it off). With the embed SDK the adapter lives in the host page; with `isolation: 'iframe'` the frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.6).
@@ -665,7 +696,8 @@ Design JSON is treated as **untrusted input** by the renderer. What happens to e
   - URLs that are not `http(s)` / `mailto` / `tel` / `#` / root-relative `/path` / `{{merge_tag}}`: e.g. `cid:` images, relative `images/a.png`, protocol-relative `//host`, and merge tags in other syntaxes such as `*|UNSUB|*`, `%%unsubscribe%%`, `[unsubscribe]` (the attribute is dropped; an `<img>` without a valid `src` is dropped).
 
   Opt-out: `renderHtml(design, { trustedHtml: true })` (and `editor.exportHtml({ trustedHtml: true })`) emits the `html` block **verbatim** (text blocks are still sanitized). Use it only when every person who can author designs is trusted; never for designs from end users or from an LLM.
-- **Structure is repaired, not trusted.** `renderHtml` and `createEditor({ design })` / `editor.loadDesign()` run the input through `normalizeDesign()` (fills defaults, drops unknown block types, makes `columns.length === ratios.length`, de-duplicates ids, never throws). It is one O(size) pass that allocates a copy; for very large designs you can normalize once and reuse the result.
+- **Custom blocks** (`defineBlocks`, [docs/PLUGINS.md](docs/PLUGINS.md)): plugin attrs are normalized from their declared types, `render` output is built with escaping helpers and then sanitized with the Custom HTML allow-list (unless the host lists the type in `trustedBlocks`); Outlook conditional comments / VML come only from the helpers. `box` / `mso` / `notMso` content is sanitized with the rest; only the helpers' fixed markup bypasses the sanitizer. The protection is against careless plugins plus untrusted design data: plugin code itself runs with your page's privileges, so load only plugins you trust.
+- **Structure is repaired, not trusted.** `renderHtml` and `createEditor({ design })` / `editor.loadDesign()` run the input through `normalizeDesign()` (fills defaults, drops unknown block types (namespaced `vendor/name` plugin blocks are kept), makes `columns.length === ratios.length`, de-duplicates ids, never throws). It is one O(size) pass that allocates a copy; for very large designs you can normalize once and reuse the result.
 - **Server-side usage** (e.g. a design JSON received from an API or generated by an LLM):
 
 ```ts

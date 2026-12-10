@@ -55,16 +55,22 @@ describe('bundle size: starter templates tree-shake', () => {
   // in narrow two-column rows, see the PR review), with a linear scanner (no regex backtracking on unclosed markup).
   // Measured on main 1fae9a9 + this PR: 37,326 B minified / 14,127 B gzip (main alone: 36,208 B / 13,597 B, so +530 B gzip).
   //
+  // Re-baselined on purpose (PR #62, Phase 3 custom blocks): the render path keeps plugin blocks ("vendor/name") in
+  // normalizeDesign and hands them to `opts.blocks` in render / plain text / audit / `inherits`; the plugin machinery
+  // itself (`defineBlocks`, ctx helpers, island builder, icon parser) is NOT in this bundle (checked below).
+  // Measured on main 1a13180 + this PR: 37,709 B minified / 14,291 B gzip (main alone: 37,326 B / 14,127 B, so +164 B gzip).
+  //
   // Re-baselined in the global-styles PR (ROADMAP 4-1): `body.styles` has to survive `normalizeDesign` on the render path
   // (the palette / defaults / web fonts validated with the existing allow-lists: core/styles.ts `normalizeStyles`, written
   // table-driven to stay small), plus the web-font `<link>` (https + host allow-list, `webFontUrl`), the Outlook stacks
-  // without web fonts, and the inherited text color. Measured on main 1a13180 + this PR: 39,853 B minified / 15,025 B gzip
-  // (main alone: 37,326 B / 14,127 B, so +898 B gzip). Editor-only parts (panel, `restyleDesign`, schema text) stay out.
-  const RENDER_ONLY_GZIP_BASELINE = 15_025;
+  // without web fonts, and the inherited text color. Measured on main 88352ba + this PR: 40,235 B minified / 15,192 B gzip
+  // (main alone: 37,709 B / 14,291 B, so +901 B gzip). Editor-only parts (panel, `restyleDesign`, schema text) stay out.
+  const RENDER_ONLY_GZIP_BASELINE = 15_192;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
-    for (const c of ['secStyle', 'fFontSize', 'Rich-text HTML; sanitized on render']) expect(code, c).not.toContain(c);
+    // the plugin machinery (defineBlocks, ctx helpers, icon parser) stays out of render-only bundles (Phase 3 custom blocks)
+    for (const c of ['secStyle', 'fFontSize', 'Rich-text HTML; sanitized on render', 'defineBlocks', 'mailcraft: SafeHtml']) expect(code, c).not.toContain(c);
     const min = minifySync('render-only.js', code, { compress: true, mangle: true }).code;
     const gz = await gzipSize(min);
     const msg = `render-only: ${new TextEncoder().encode(min).length} B minified, ${gz} B gzip (budget ${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)})`;

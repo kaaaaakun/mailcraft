@@ -94,8 +94,28 @@ export interface HtmlBlock extends BlockBase {
   html: string;
 }
 
-export type Block = TextBlock | HeadingBlock | ImageBlock | ButtonBlock | DividerBlock | SpacerBlock | HtmlBlock;
-export type BlockType = Block['type'];
+export type BuiltinBlock = TextBlock | HeadingBlock | ImageBlock | ButtonBlock | DividerBlock | SpacerBlock | HtmlBlock;
+/** Types of the built-in blocks (custom blocks use namespaced types such as "acme/countdown"). */
+export type BlockType = BuiltinBlock['type'];
+
+/** A namespaced block type: `vendor/name`, lowercase letters, digits and dashes (e.g. "acme/countdown"). */
+export type CustomBlockType = `${string}/${string}`;
+/** A JSON value stored in a custom block's `attrs`. */
+export type AttrValue = string | number | boolean | null | AttrValue[] | { [key: string]: AttrValue };
+
+/**
+ * A block from a plugin (`defineBlocks` / `EditorOptions.blocks`). Its own values live in `attrs`, so they never
+ * collide with the common fields. A design keeps custom blocks even where no definition is registered (they are
+ * preserved as they are, shown as "missing plugin" in the editor and left out of the export).
+ */
+export interface CustomBlock extends BlockBase {
+  type: CustomBlockType;
+  /** Version of the block definition the attrs were written with (see `CustomBlockDefinition.version` / `migrate`). */
+  v?: number;
+  attrs: Record<string, AttrValue>;
+}
+
+export type Block = BuiltinBlock | CustomBlock;
 
 export interface Column {
   id: string;
@@ -114,6 +134,34 @@ export interface Row {
   dark?: { backgroundColor?: string };
 }
 
+/* ---------- global styles (ROADMAP 4-1; validated in core/styles.ts) ---------- */
+
+/** One named color of the palette (shown as a swatch in every color picker). */
+export interface PaletteColor {
+  name: string;
+  color: string;
+}
+
+/** A web font: `family` is the name used in the font stack, `url` the stylesheet that defines it (e.g. Google Fonts). */
+export interface WebFont {
+  family: string;
+  url: string;
+}
+
+/** `design.body.styles`: a brand palette, defaults for new blocks, web fonts. A design without it renders as before. */
+export interface DesignStyles {
+  /** Brand colors (at most 16). */
+  palette?: PaletteColor[];
+  /** Defaults for new text blocks; `color` is also the inherited text color (Custom HTML, alt text) in the export. */
+  text?: { color?: string; fontSize?: number; lineHeight?: number };
+  /** Defaults for new headings. */
+  heading?: { color?: string };
+  /** Defaults for new buttons. */
+  button?: { backgroundColor?: string; color?: string; borderRadius?: number };
+  /** Web fonts loaded in clients that support them (at most 4). Outlook (Word) never loads them and uses the rest of the stack. */
+  fonts?: WebFont[];
+}
+
 export interface BodySettings {
   backgroundColor: string;
   contentBackgroundColor: string;
@@ -130,6 +178,8 @@ export interface BodySettings {
   lang?: string;
   /** Text direction of the email content. Default "ltr". */
   dir?: 'ltr' | 'rtl' | 'auto';
+  /** Global styles (palette, defaults for new text / heading / button blocks, web fonts). */
+  styles?: DesignStyles;
 }
 
 export interface Design {

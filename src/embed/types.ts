@@ -8,6 +8,7 @@ import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
 import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
+import type { BlockRegistry } from '../core/blocks/custom-types.js';
 import type { ValidationError } from '../core/validate.js';
 import type { AuditCode, AuditIssue, AuditSeverity } from '../core/audit.js';
 import type { Messages } from '../i18n/index.js';
@@ -87,6 +88,11 @@ export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
 export interface MailcraftInlineOptions extends MailcraftInitOptionsBase {
   /** Default. The editor is mounted directly into the container (shares the page's DOM / CSS / JS realm). */
   isolation?: 'none';
+  /**
+   * Custom blocks (`defineBlocks`, docs/PLUGINS.md). Inline mode only: plugin code cannot cross postMessage, so with
+   * `isolation: 'iframe'` they are registered in the frame page instead (`startFrame({ blocks })`).
+   */
+  blocks?: BlockRegistry;
 }
 
 export interface MailcraftIframeOptions extends MailcraftInitOptionsBase {
@@ -120,7 +126,8 @@ export type DesignUpdateType = 'content:added' | 'content:removed' | 'content:mo
 
 export interface ExportWarning {
   /** Stable machine-readable code. */
-  code: 'data-image' | 'html-sanitized' | 'empty-design';
+  /** `custom-block-missing`: a plugin block whose plugin is not registered here; left out of the HTML. */
+  code: 'data-image' | 'html-sanitized' | 'empty-design' | 'custom-block-missing';
   path?: string;
   message: string;
 }

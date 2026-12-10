@@ -54,7 +54,7 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
     const { subject: _s, ...rest } = cfg;
     // `undefined` in the overrides means "not given" (keeps the configured value); pass `subject: ''` to check an empty subject
     const given = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) as Partial<AuditOptions>;
-    return auditDesign(store.design, { ...rest, locale: ctx.i18n.locale, subject: subjectOf(cfg), ...given });
+    return auditDesign(store.design, { ...rest, locale: ctx.i18n.locale, subject: subjectOf(cfg), blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, ...given });
   }
 
   const badge = h('button', { type: 'button', class: 'mc-ck-badge', 'data-checks-badge': '', 'on:click': () => deps.openPreview('checks') });

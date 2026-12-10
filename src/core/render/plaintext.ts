@@ -23,7 +23,8 @@ import { getBlockDef } from '../blocks/registry.js';
 import type { PlainTextEnv } from '../blocks/types.js';
 import { safeUrl } from '../safe.js';
 import { decodeAttrEntities, sanitizeHtml } from '../sanitize-html.js';
-import type { Block, Design } from '../types.js';
+import type { Block, CustomBlock, Design } from '../types.js';
+import type { BlockRegistry } from '../blocks/custom-types.js';
 import { normalizeDesign } from '../validate.js';
 
 export interface PlainTextOptions {
@@ -37,6 +38,8 @@ export interface PlainTextOptions {
   includePreheader?: boolean;
   /** Line separator. Default `'\n'` (use `'\r\n'` if your mail library does not convert). */
   newline?: '\n' | '\r\n';
+  /** Custom blocks (`defineBlocks`); their `plainText` is used. Custom blocks without a definition are left out. */
+  blocks?: BlockRegistry;
 }
 
 /** One logical paragraph: hard lines (from `<br>`), a prefix for the first line and one for the following lines. */
@@ -62,7 +65,7 @@ const charWidth = (g: string) => {
   if (!c) return 0;
   return WIDE.test(c) || EMOJI.test(c) || c.codePointAt(0)! > 0xffff ? 2 : 1;
 };
-type Segmenter = { segment(s: string): Iterable<{ segment: string }> };
+interface Segmenter { segment(s: string): Iterable<{ segment: string }> }
 const segmenter: Segmenter | null = (() => {
   try {
     const S = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => Segmenter }).Segmenter;
@@ -334,7 +337,7 @@ function htmlToParas(html: string, links: LinkSink): Para[] {
       if (!close) anchors.push({ href: safeUrl(attr(attrs, 'href') ?? ''), text: '', paras: paras.length });
       else {
         const a = anchors.pop();
-        if (a && a.href && a.href !== '#') {
+        if (a?.href && a.href !== '#') {
           const text = a.text.trim();
           if (!sameText(text, a.href)) {
             const ref = links.ref(a.href);
@@ -422,7 +425,7 @@ function headingLines(text: string, level: number, style: PlainTextOptions['head
   return [...lines, (level === 1 ? '=' : '-').repeat(width > 0 ? Math.min(w, width) : w)];
 }
 
-function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline'>>, links: LinkSink): string[] {
+function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'blocks'>>, links: LinkSink, reg?: BlockRegistry): string[] {
   const paras = (ps: Para[]) => {
     const out: string[] = [];
     ps.forEach((p, i) => {
@@ -440,7 +443,7 @@ function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline'>>, li
     link: (href) => links.ref(href),
     showUrl,
   };
-  return getBlockDef(b.type as string)?.plainText(b, env) ?? [];
+  return getBlockDef(b.type as string)?.plainText(b, env) ?? reg?.get(b.type)?.plainText(b as CustomBlock, env) ?? [];
 }
 
 /**
@@ -471,7 +474,7 @@ export function renderPlainText(input: Design, opts: PlainTextOptions = {}): str
   const chunks: string[][] = [];
   if (o.includePreheader && d.body.preheader.trim()) chunks.push(formatPara({ text: d.body.preheader.trim(), first: '', rest: '' }, o.width));
   for (const row of d.rows) for (const col of row.columns) for (const b of col.blocks) {
-    const lines = blockLines(b, o, links);
+    const lines = blockLines(b, o, links, opts.blocks);
     if (lines.some((l) => l.trim())) chunks.push(lines);
   }
   if (notes.length) {

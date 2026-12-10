@@ -10,42 +10,14 @@
 import { err, isObj, LIMITS, type Ctx, type Obj } from './blocks/fields.js';
 import { contrastRatio } from './color.js';
 import { clampNum, isSafeColor, isSafeFontFamily, safeUrl, toNumber } from './safe.js';
-import type { Block, Design } from './types.js';
-
-/** One named color of the palette (shown as a swatch in every color picker). */
-export interface PaletteColor {
-  name: string;
-  color: string;
-}
-
-/** A web font: `family` is the name used in the font stack, `url` the stylesheet that defines it (e.g. Google Fonts). */
-export interface WebFont {
-  family: string;
-  url: string;
-}
-
-export interface DesignStyles {
-  /** Brand colors (at most 16). */
-  palette?: PaletteColor[];
-  /** Defaults for new text blocks; `color` is also the inherited text color (Custom HTML, alt text) in the export. */
-  text?: { color?: string; fontSize?: number; lineHeight?: number };
-  /** Defaults for new headings. */
-  heading?: { color?: string };
-  /** Defaults for new buttons. */
-  button?: { backgroundColor?: string; color?: string; borderRadius?: number };
-  /** Web fonts loaded in clients that support them (at most 4). Outlook (Word) never loads them and uses the rest of the stack. */
-  fonts?: WebFont[];
-}
-
-/** The body with its optional global styles (`styles` moves into `BodySettings` in core/types.ts after #62). */
-export type BodyWithStyles = Design['body'] & { styles?: DesignStyles };
+import type { Block, Design, DesignStyles } from './types.js';
 
 export const STYLE_LIMITS = { palette: 16, fonts: 4, name: 40, url: 500 } as const;
 
 /** Hosts a web-font stylesheet may come from unless `RenderOptions.fontHosts` says otherwise. */
 export const DEFAULT_FONT_HOSTS: readonly string[] = ['fonts.googleapis.com'];
 
-export const stylesOf = (d: Design): DesignStyles | undefined => (d.body as BodyWithStyles).styles;
+export const stylesOf = (d: Design): DesignStyles | undefined => d.body.styles;
 
 /** A single family name (no stack): the font-stack allow-list, no commas / quotes. */
 export const isSafeFontName = (v: unknown): v is string => isSafeFontFamily(v) && !/[,'"]/.test(v) && v.trim().length <= STYLE_LIMITS.name;

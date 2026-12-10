@@ -9,7 +9,6 @@
  * Class names are generated (never user data) and every color has passed `isSafeColor` in `normalizeDesign`, which
  * excludes `;{}<>` so a value cannot leave its declaration or the `<style>` element.
  */
-import type { BodyWithStyles } from '../styles.js';
 import { over, parseColorAlpha, relativeLuminance, type RGB, type RGBA } from '../color.js';
 import { isSafeColor } from '../safe.js';
 import type { BodySettings, Row } from '../types.js';
@@ -46,7 +45,7 @@ export const rowBackdrop = (row: Row, base: RGBA, dark: boolean): RGBA => {
  */
 export const darkDefaults = (b: BodySettings, bg: RGB) => (isDarkBg(bg) ? { text: b.dark?.color || DARK_TEXT, link: DARK_LINK } : { text: baseTextColor(b), link: LIGHT_LINK });
 /** Inherited light-mode text color: the global styles' text color (`body.styles.text.color`), else black. */
-export const baseTextColor = (b: BodySettings): string => (b as BodyWithStyles).styles?.text?.color ?? LIGHT_TEXT;
+export const baseTextColor = (b: BodySettings): string => b.styles?.text?.color ?? LIGHT_TEXT;
 
 /** Whether exported (sanitized) markup has an `<a>` without its own inline `color` (it takes the inherited link color). */
 export const hasUncoloredLink = (html: string) =>

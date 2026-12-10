@@ -1,6 +1,7 @@
 import { stylesOf, withoutWebFonts } from '../styles.js';
 import { esc } from '../safe.js';
 import type { Design, Row } from '../types.js';
+import type { BlockRegistry } from '../blocks/custom-types.js';
 import { renderNormalizedBlock } from './blocks/index.js';
 import { backdrops, classAttr, darkDefaults, isDarkBg, rowBackdrop, type DarkSink } from './dark.js';
 import { inherits } from './inherits.js';
@@ -20,7 +21,7 @@ const TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
  *   fixed-width cells around the divs (`<!--[if mso]>`).
  * - `stackOnMobile: false`: a plain table with percentage cells (never stacks; works everywhere incl. Outlook).
  */
-export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkSink): string {
+export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkSink, reg?: BlockRegistry): string {
   const total = row.ratios.reduce((a, b) => a + b, 0) || 1;
   const inner = Math.max(1, d.body.contentWidth - row.padding.left - row.padding.right);
   const font = d.body.fontFamily;
@@ -35,7 +36,7 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
         const width = Math.max(1, colPx[ci] - b.padding.left - b.padding.right);
         // long URLs / words wrap instead of widening the column (issue #70): only the long runs get a breakable span
         // (wrap.ts); `overflow-wrap:break-word` does not change min-content, so columns still size to amounts etc.
-        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};overflow-wrap:break-word;">${wrapLong(b, renderNormalizedBlock(b, trustedHtml, { width, fontFamily: msoFont, dark }))}</td></tr>`;
+        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};overflow-wrap:break-word;">${wrapLong(b, renderNormalizedBlock(b, trustedHtml, { width, fontFamily: msoFont, dark }, reg))}</td></tr>`;
       })
       .join('');
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${blocks || `<tr><td style="font-size:0;line-height:0;">&nbsp;</td></tr>`}</table>`;
@@ -46,7 +47,7 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
   const content = backdrops(d.body).contentDark;
   const rowBg = rowBackdrop(row, content, true);
   const own = isDarkBg(rowBg) !== isDarkBg(content) ? darkDefaults(d.body, rowBg) : null;
-  const need = own ? inherits([row]) : null;
+  const need = own ? inherits([row], reg) : null;
   const bgAttr = classAttr(dark.add({ backgroundColor: row.dark?.backgroundColor, color: need?.text ? own!.text : '', link: need?.link ? own!.link : '' })) + (row.backgroundColor ? ` bgcolor="${esc(row.backgroundColor)}"` : '');
   const bgCss = row.backgroundColor ? `background-color:${esc(row.backgroundColor)};` : '';
 

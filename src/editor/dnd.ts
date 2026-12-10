@@ -2,11 +2,9 @@ import { applyStyles, stylesOf } from '../core/styles.js';
 import { createBlock, createRow } from '../core/defaults.js';
 import { findBlock, insertBlock, insertRow, moveBlock, moveRow, removeBlock } from '../core/ops.js';
 import type { Block, BlockType } from '../core/types.js';
-import { BLOCK_TYPES } from '../core/validate.js';
 import { h } from './dom.js';
 import { itemLabel } from './history.js';
 import { icon } from './icons.js';
-import { BLOCK_LABEL } from './panel.js';
 import { formatBytes, validateImageFile } from './upload.js';
 import type { Actions } from './actions.js';
 import type { ImageUpload } from './image-upload.js';
@@ -84,7 +82,7 @@ export function createDnd(ctx: EditorCtx, deps: {
         const blocks = newBlocks(p.type, files);
         store.change((d) => { blocks.forEach((b, i) => insertBlock(d, target.colId, target.index + i, b)); }, { label: itemLabel('histAdd', 'block', blocks[0].type) });
         selectBlock(blocks[blocks.length - 1]);
-        announce(t('annAdded', { name: t(BLOCK_LABEL[blocks[0].type]) }));
+        announce(t('annAdded', { name: ctx.blocks.name(blocks[0].type) }));
         upload.uploadInto(blocks, files);
       } else {
         const name = itemName('block', p.id);
@@ -100,7 +98,7 @@ export function createDnd(ctx: EditorCtx, deps: {
         row.columns[0].blocks.push(...blocks);
         store.change((d) => insertRow(d, target.index, row), { label: itemLabel('histAdd', 'block', blocks[0].type) });
         selectBlock(blocks[blocks.length - 1]);
-        announce(t('annAdded', { name: t(BLOCK_LABEL[blocks[0].type]) }));
+        announce(t('annAdded', { name: ctx.blocks.name(blocks[0].type) }));
         upload.uploadInto(blocks, files);
       } else {
         const name = itemName('block', p.id);
@@ -129,8 +127,8 @@ export function createDnd(ctx: EditorCtx, deps: {
   }
 
   /** One fresh block, or one image block per dropped file. */
-  const newBlocks = (type: BlockType, files: File[]): Block[] =>
-    files.length ? files.map(() => createBlock('image', actions.labels())) : [applyStyles(createBlock(type, actions.labels()), stylesOf(store.design))];
+  const newBlocks = (type: string, files: File[]): Block[] =>
+    files.length ? files.map(() => createBlock('image', actions.labels())) : [ctx.blocks.create(type, actions.labels())].filter((b): b is Block => !!b).map((b) => applyStyles(b, stylesOf(store.design)));
 
   const indexByPointer = (parent: HTMLElement, selector: string, y: number) => {
     const items = Array.from(parent.querySelectorAll<HTMLElement>(`:scope > ${selector}`));
@@ -244,7 +242,7 @@ export function createDnd(ctx: EditorCtx, deps: {
     if (tile && root.contains(tile)) {
       const bt = tile.dataset.blockType;
       const rl = tile.dataset.rowLayout;
-      if (bt && (BLOCK_TYPES as readonly string[]).includes(bt)) return { payload: { kind: 'new-block', type: bt as BlockType }, source: tile, immediate: false };
+      if (bt && ctx.blocks.types().includes(bt)) return { payload: { kind: 'new-block', type: bt as BlockType }, source: tile, immediate: false };
       if (rl) {
         const ratios = rl.split(':').map(Number);
         if (ratios.length && ratios.every((n) => Number.isFinite(n) && n > 0)) return { payload: { kind: 'new-row', ratios }, source: tile, immediate: false };
@@ -254,7 +252,7 @@ export function createDnd(ctx: EditorCtx, deps: {
   }
 
   function ghostFor(p: Payload): HTMLElement {
-    const label = p.kind === 'new-block' ? t(BLOCK_LABEL[p.type]) : p.kind === 'new-row' ? t('rowName') : itemName(p.kind === 'move-row' ? 'row' : 'block', p.id);
+    const label = p.kind === 'new-block' ? ctx.blocks.name(p.type) : p.kind === 'new-row' ? t('rowName') : itemName(p.kind === 'move-row' ? 'row' : 'block', p.id);
     return h('div', { class: 'mc-touch-ghost', 'aria-hidden': 'true' }, icon(p.kind === 'new-row' || p.kind === 'move-row' ? 'rows' : 'grip', 16), h('span', {}, label));
   }
 
