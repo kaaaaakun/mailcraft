@@ -1,0 +1,26 @@
+# Local MinIO for the reference server's end-to-end check (server/e2e/minio.mjs). Development only: fixed, public
+# credentials, bound to 127.0.0.1. The official minio/minio images are no longer published on Docker Hub / Quay, so
+# this uses Chainguard's MinIO build pinned by digest (MINIO_IMAGE overrides it, e.g. a self-built image).
+#   npm run minio:up      # start (waits for the health check)
+#   npm run e2e:minio     # bucket setup + the whole protocol against it, JSON Lines log
+#   npm run minio:down    # stop and delete the data volume
+name: mailcraft-media-minio
+services:
+  minio:
+    image: ${MINIO_IMAGE:-cgr.dev/chainguard/minio@sha256:f0c756e741c11dc1f85618403c28c39915cd5618ce41437aac80dfdfc4579d6d}
+    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: mailcraft-dev
+      MINIO_ROOT_PASSWORD: mailcraft-dev-password
+      MINIO_REGION: us-east-1
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9100}:9000"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+volumes:
+  minio-data:

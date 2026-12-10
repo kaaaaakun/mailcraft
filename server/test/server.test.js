@@ -1,0 +1,300 @@
+// Unit tests of the reference media server (node:test, no dependencies): SigV4 against AWS's published examples,
+// the protocol operations on an in-memory S3, the HTTP layer (auth, tenants, CORS, limits) and the configuration.
+// Run: cd server && npm test   (the MinIO end-to-end check is `npm run e2e:minio`).
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { presignUrl, signHeaders, EMPTY_SHA256 } from '../src/sigv4.js';
+import { createMediaStore, readToken, makeToken, sniff, cleanName, ApiError } from '../src/media.js';
+import { createHandler, memoryRateLimit } from '../src/server.js';
+import { readConfig, ConfigError } from '../src/config.js';
+import { startServer } from '../src/start.js';
+import { fakeS3, PNG, JPEG, GIF, pad } from './fake-s3.js';
+
+const SECRET = 'x'.repeat(40);
+const AWS = { accessKeyId: 'AKIAIOSFODNN7EXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', region: 'us-east-1' };
+const T0 = Date.UTC(2026, 11, 11, 0, 0, 0);
+
+function setup(extra = {}) {
+  const s3 = fakeS3();
+  const log = [];
+  let t = T0;
+  const store = createMediaStore({ s3, secret: SECRET, publicBaseUrl: 'https://img.example.com/', maxBytes: 1000, types: ['image/png', 'image/jpeg', 'image/gif'], uploadMethod: 'POST', presignSeconds: 300, deleteMode: 'soft', audit: (e) => log.push(e), now: () => t, ...extra });
+  return { s3, store, log, tick: (ms) => { t += ms; } };
+}
+async function uploaded(env, tenant, name, bytes, type = 'image/png') {
+  const p = await env.store.presign(tenant, { name, contentType: type, size: bytes.length }, '1.2.3.4');
+  env.s3.upload(`incoming/${tenant}/${p.id}.${{ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif' }[type]}`, bytes);
+  return p;
+}
+const code = async (p) => { try { await p; return 'resolved'; } catch (e) { assert.ok(e instanceof ApiError, String(e)); return e.code; } };
+
+describe('SigV4 (AWS documentation examples)', () => {
+  test('presigned GET URL: examplebucket/test.txt, 2013-05-24, 86400 s', () => {
+    const url = presignUrl(AWS, { method: 'GET', url: 'https://examplebucket.s3.amazonaws.com/test.txt', expiresIn: 86400, now: new Date('2013-05-24T00:00:00Z') });
+    assert.match(url, /X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404(&|$)/);
+    assert.match(url, /X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20130524%2Fus-east-1%2Fs3%2Faws4_request/);
+  });
+  test('header auth: GET Object with Range bytes=0-9', () => {
+    const h = signHeaders(AWS, { method: 'GET', path: '/test.txt', headers: { host: 'examplebucket.s3.amazonaws.com', range: 'bytes=0-9' }, payloadHash: EMPTY_SHA256, now: new Date('2013-05-24T00:00:00Z') });
+    assert.equal(h.authorization, 'AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41');
+  });
+});
+
+describe('presign', () => {
+  test('a POST policy bound to the exact key, size and type; 5 minutes; ids are time-ordered and random', async () => {
+    const env = setup();
+    const p = await env.store.presign('acme', { name: 'Logo.png', contentType: 'image/png', size: 120 }, 'ip');
+    assert.equal(p.protocol, 1);
+    assert.match(p.id, /^\d{13}-[A-Za-z0-9_-]{11}$/);
+    assert.equal(p.upload.method, 'POST');
+    assert.equal(p.upload.fields.key, `incoming/acme/${p.id}.png`);
+    assert.equal(p.upload.fields['Content-Type'], 'image/png');
+    const policy = JSON.parse(Buffer.from(p.upload.fields.Policy, 'base64').toString());
+    assert.deepEqual(policy.conditions, [['content-length-range', 120, 120]]);
+    assert.equal(policy.expiresIn, 300);
+    assert.equal(p.expiresAt, new Date(T0 + 300_000).toISOString());
+    const tok = readToken(SECRET, p.token);
+    assert.deepEqual({ t: tok.t, i: tok.i, s: tok.s, c: tok.c, n: tok.n }, { t: 'acme', i: p.id, s: 120, c: 'image/png', n: 'Logo.png' });
+    env.tick(1);
+    const p2 = await env.store.presign('acme', { name: 'b.png', contentType: 'image/png', size: 1 }, 'ip');
+    assert.ok(p2.id < p.id, 'newer ids sort first');
+    assert.notEqual(p2.id.slice(14), p.id.slice(14));
+  });
+  test('PUT (R2): Content-Type and Content-Length are signed', async () => {
+    const env = setup({ uploadMethod: 'PUT' });
+    const p = await env.store.presign('acme', { name: 'a.png', contentType: 'image/png', size: 10 }, 'ip');
+    assert.equal(p.upload.method, 'PUT');
+    assert.match(p.upload.url, /signed=content-length%3Bcontent-type/);
+    assert.deepEqual(p.upload.headers, { 'Content-Type': 'image/png' });
+  });
+  test('refuses: svg / html / webp (not enabled), 0 or too many bytes, non-integer sizes, missing name', async () => {
+    const env = setup();
+    for (const t of ['image/svg+xml', 'text/html', 'image/webp', '']) assert.equal(await code(env.store.presign('acme', { name: 'a', contentType: t, size: 10 })), 'unsupported_type', t);
+    for (const s of [0, -1, 1001]) assert.equal(await code(env.store.presign('acme', { name: 'a', contentType: 'image/png', size: s })), 'too_large', String(s));
+    for (const b of [{ name: 'a', contentType: 'image/png', size: 1.5 }, { name: 'a', contentType: 'image/png', size: '10' }, { contentType: 'image/png', size: 10 }, { name: 'x'.repeat(1001), contentType: 'image/png', size: 10 }, null]) {
+      assert.equal(await code(env.store.presign('acme', b)), 'bad_request');
+    }
+    assert.deepEqual(env.log.filter((e) => e.event === 'presign').map((e) => e.result).slice(0, 2), ['unsupported_type', 'unsupported_type']);
+  });
+  test('names: NFC, control / bidi characters removed, at most 300 bytes of UTF-8', () => {
+    assert.equal(cleanName('Café.png'), 'Café.png');
+    assert.equal(cleanName('a‮gnp.exe\u0000'), 'agnp.exe');
+    const long = cleanName('写'.repeat(200));
+    assert.ok(Buffer.byteLength(long) <= 300 && long === '写'.repeat(100));
+    assert.equal(cleanName('\u0000'), 'image');
+  });
+});
+
+describe('complete', () => {
+  test('verifies, publishes with immutable caching, indexes, removes the upload; idempotent', async () => {
+    const env = setup();
+    const p = await uploaded(env, 'acme', '写真 ①.png', pad(PNG, 200));
+    const a = await env.store.complete('acme', { id: p.id, token: p.token }, 'ip');
+    assert.deepEqual(a, { id: p.id, url: `https://img.example.com/acme/${p.id}.png`, name: '写真 ①.png', size: 200, type: 'image/png', createdAt: new Date(T0).toISOString() });
+    const pub = env.s3.objects.get(`public/acme/${p.id}.png`);
+    assert.equal(pub.headers['content-type'], 'image/png');
+    assert.equal(pub.headers['cache-control'], 'public, max-age=31536000, immutable');
+    assert.ok(!env.s3.objects.has(`incoming/acme/${p.id}.png`));
+    assert.equal([...env.s3.objects.keys()].filter((k) => k.startsWith('index/acme/')).length, 1);
+    const copy = env.s3.calls.find((c) => c[0] === 'copy');
+    assert.deepEqual(copy.slice(1), [`incoming/acme/${p.id}.png`, `public/acme/${p.id}.png`]);
+    // retry (e.g. the response was lost): same answer, nothing duplicated
+    assert.deepEqual(await env.store.complete('acme', { id: p.id, token: p.token }, 'ip'), a);
+    assert.equal([...env.s3.objects.keys()].filter((k) => k.startsWith('index/acme/')).length, 1);
+  });
+  test('the token is bound to tenant and id; tampering / other tenants are refused', async () => {
+    const env = setup();
+    const p = await uploaded(env, 'acme', 'a.png', pad(PNG, 50));
+    assert.equal(await code(env.store.complete('evil', { id: p.id, token: p.token })), 'forbidden');
+    assert.equal(await code(env.store.complete('acme', { id: p.id.replace(/.$/, 'A') === p.id ? p.id.replace(/.$/, 'B') : p.id.replace(/.$/, 'A'), token: p.token })), 'forbidden');
+    const forged = makeToken('y'.repeat(40), readToken(SECRET, p.token));
+    assert.equal(await code(env.store.complete('acme', { id: p.id, token: forged })), 'forbidden');
+    const [body, sig] = p.token.split('.');
+    const bigger = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, 'base64url')), s: 999 })).toString('base64url');
+    assert.equal(await code(env.store.complete('acme', { id: p.id, token: `${bigger}.${sig}` })), 'forbidden');
+    for (const t of [undefined, '', 'a.b.c', 'x'.repeat(5000)]) assert.equal(await code(env.store.complete('acme', { id: p.id, token: t })), 'forbidden');
+    assert.ok(env.s3.objects.has(`incoming/acme/${p.id}.png`), 'nothing published');
+  });
+  test('magic bytes must match the declared type (a polyglot / renamed file is deleted)', async () => {
+    const env = setup();
+    for (const [bytes, type] of [[Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'image/png'], [pad(JPEG, 40), 'image/png'], [pad(PNG, 40), 'image/gif'], [Buffer.from('GIF87'), 'image/gif']]) {
+      const p = await uploaded(env, 'acme', 'x', bytes, type);
+      assert.equal(await code(env.store.complete('acme', { id: p.id, token: p.token })), 'unsupported_type');
+      assert.equal([...env.s3.objects.keys()].filter((k) => k.includes(p.id)).length, 0);
+    }
+    assert.ok(env.log.some((e) => e.event === 'verify-failed'));
+    assert.equal(sniff(pad(GIF, 20)), 'image/gif');
+  });
+  test('a different size than presigned (PUT has no size policy) → too_large and deleted', async () => {
+    const env = setup({ uploadMethod: 'PUT' });
+    const p = await env.store.presign('acme', { name: 'a.png', contentType: 'image/png', size: 10 });
+    env.s3.upload(`incoming/acme/${p.id}.png`, pad(PNG, 900));
+    assert.equal(await code(env.store.complete('acme', { id: p.id, token: p.token })), 'too_large');
+    assert.ok(!env.s3.objects.has(`incoming/acme/${p.id}.png`));
+  });
+  test('nothing uploaded → bad_request; after the expiry → expired', async () => {
+    const env = setup();
+    const p = await env.store.presign('acme', { name: 'a.png', contentType: 'image/png', size: 10 });
+    assert.equal(await code(env.store.complete('acme', { id: p.id, token: p.token })), 'bad_request');
+    env.tick(301_000);
+    assert.equal(await code(env.store.complete('acme', { id: p.id, token: p.token })), 'expired');
+  });
+});
+
+describe('list / delete / purge', () => {
+  async function seed(env, tenant, names) {
+    const out = [];
+    for (const n of names) { const p = await uploaded(env, tenant, n, pad(PNG, 20)); out.push(await env.store.complete(tenant, { id: p.id, token: p.token })); env.tick(1000); }
+    return out;
+  }
+  test('newest first, cursor paging, search (Japanese names), tenants never see each other', async () => {
+    const env = setup();
+    await seed(env, 'acme', ['犬.png', 'cat.png', 'ネコ.png', 'cat 2.png']);
+    await seed(env, 'other', ['cat-secret.png']);
+    const p1 = await env.store.list('acme', { limit: 3 });
+    assert.deepEqual(p1.items.map((a) => a.name), ['cat 2.png', 'ネコ.png', 'cat.png']);
+    assert.ok(p1.nextCursor);
+    const p2 = await env.store.list('acme', { limit: 3, cursor: p1.nextCursor });
+    assert.deepEqual(p2.items.map((a) => a.name), ['犬.png']);
+    assert.equal(p2.nextCursor, undefined);
+    assert.deepEqual((await env.store.list('acme', { q: 'CAT' })).items.map((a) => a.name), ['cat 2.png', 'cat.png']);
+    assert.deepEqual((await env.store.list('acme', { q: 'ネコ' })).items.map((a) => a.name), ['ネコ.png']);
+    const s1 = await env.store.list('acme', { q: 'cat', limit: 1 });
+    assert.deepEqual(s1.items.map((a) => a.name), ['cat 2.png']);
+    assert.deepEqual((await env.store.list('acme', { q: 'cat', limit: 1, cursor: s1.nextCursor })).items.map((a) => a.name), ['cat.png']);
+    // a cursor from another tenant / garbage
+    const other = await env.store.list('other', { limit: 1 });
+    const forged = Buffer.from(`index/other/${other.items[0].id}`).toString('base64url');
+    assert.equal(await code(env.store.list('acme', { cursor: forged })), 'bad_request');
+    assert.equal(await code(env.store.list('acme', { cursor: '../../' })), 'bad_request');
+    assert.equal((await env.store.list('acme', { limit: 1e9 })).items.length, 4);
+  });
+  test('soft delete: gone from the list, public file kept (sent emails work) and tagged; hard delete removes it', async () => {
+    const env = setup();
+    const [a, b] = await seed(env, 'acme', ['a.png', 'b.png']);
+    await env.store.remove('acme', a.id, 'ip');
+    assert.deepEqual((await env.store.list('acme', {})).items.map((x) => x.id), [b.id]);
+    assert.ok(env.s3.objects.has(`public/acme/${a.id}.png`));
+    assert.deepEqual(env.s3.objects.get(`public/acme/${a.id}.png`).tags, { deleted: 'true' });
+    assert.equal([...env.s3.objects.keys()].filter((k) => k.startsWith('trash/acme/')).length, 1);
+    await env.store.remove('acme', b.id, 'ip', 'hard');
+    assert.ok(!env.s3.objects.has(`public/acme/${b.id}.png`));
+    assert.equal(await code(env.store.remove('acme', a.id)), 'not_found');
+  });
+  test('ids are validated: other tenants, traversal and prefixes are not_found', async () => {
+    const env = setup();
+    const [a] = await seed(env, 'acme', ['a.png']);
+    for (const id of ['', '..', '../acme/x', `${a.id}/../x`, a.id.slice(0, 14), '*', `${a.id}.png`, `${a.id}%2F..`]) assert.equal(await code(env.store.remove('acme', id)), 'not_found', id);
+    assert.equal(await code(env.store.remove('other', a.id)), 'not_found');
+    assert.ok(env.s3.objects.has(`public/acme/${a.id}.png`));
+  });
+  test('purgeTenant removes every object of that tenant only', async () => {
+    const env = setup();
+    await seed(env, 'acme', ['a.png', 'b.png']);
+    await seed(env, 'keep', ['k.png']);
+    const [x] = await seed(env, 'acme', ['c.png']);
+    await env.store.remove('acme', x.id);
+    await env.store.presign('acme', { name: 'z', contentType: 'image/png', size: 5 });
+    env.s3.upload('incoming/acme/stray.png', PNG);
+    const mine = [...env.s3.objects.keys()].filter((k) => k.split('/')[1] === 'acme').length;
+    assert.ok(mine >= 7);
+    assert.equal(await env.store.purgeTenant('acme'), mine);
+    assert.deepEqual([...env.s3.objects.keys()].filter((k) => k.split('/')[1] === 'acme'), []);
+    assert.equal([...env.s3.objects.keys()].filter((k) => k.split('/')[1] === 'keep').length, 2);
+    assert.equal(await code(env.store.purgeTenant('../x')), 'bad_request');
+  });
+});
+
+describe('HTTP layer', () => {
+  async function serve(opts = {}) {
+    const env = setup();
+    const handler = createHandler({
+      store: env.store, corsOrigins: ['https://app.example.com'], rateLimit: opts.rateLimit,
+      authorize: opts.authorize ?? ((req) => (req.headers.authorization === 'Bearer acme' ? { tenant: 'acme' } : req.headers.authorization === 'Bearer bad' ? { tenant: 'Bad/Tenant' } : null)),
+      onError: () => {},
+    });
+    const server = createServer(handler);
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${server.address().port}/api/media`;
+    const call = (path, init = {}) => fetch(base + path, { ...init, headers: { authorization: 'Bearer acme', ...(init.body ? { 'content-type': 'application/json' } : {}), ...init.headers } });
+    return { env, base, call, close: () => new Promise((r) => server.close(r)) };
+  }
+  const json = async (res) => ({ status: res.status, body: res.status === 204 ? null : await res.json() });
+
+  test('the whole flow over HTTP; errors are {error:{code,message}} with generic messages', async () => {
+    const s = await serve();
+    try {
+      const pre = await json(await s.call('/presign', { method: 'POST', body: JSON.stringify({ name: 'a.png', contentType: 'image/png', size: 30 }) }));
+      assert.equal(pre.status, 200);
+      s.env.s3.upload(`incoming/acme/${pre.body.id}.png`, pad(PNG, 30));
+      const done = await json(await s.call('/complete', { method: 'POST', body: JSON.stringify({ id: pre.body.id, token: pre.body.token }) }));
+      assert.equal(done.body.id, pre.body.id);
+      const list = await json(await s.call('/?limit=5'));
+      assert.deepEqual(list.body.items.map((a) => a.id), [pre.body.id]);
+      assert.equal((await s.call(`/${encodeURIComponent(pre.body.id)}`, { method: 'DELETE' })).status, 204);
+      const bad = await json(await s.call('/presign', { method: 'POST', body: JSON.stringify({ name: 'a.svg', contentType: 'image/svg+xml', size: 30 }) }));
+      assert.deepEqual(bad, { status: 415, body: { error: { code: 'unsupported_type', message: 'unsupported_type' } } });
+    } finally { await s.close(); }
+  });
+  test('auth: no / unknown credentials → 401; an invalid tenant from authorize → 403; a throwing authorize → 500 (generic)', async () => {
+    let boom = false;
+    const s = await serve({ authorize: (req) => { if (boom) throw new Error('db password=hunter2'); return req.headers.authorization === 'Bearer acme' ? { tenant: 'acme' } : req.headers.authorization === 'Bearer bad' ? { tenant: 'Bad/Tenant' } : null; } });
+    try {
+      assert.equal((await s.call('/', { headers: { authorization: '' } })).status, 401);
+      assert.equal((await s.call('/', { headers: { authorization: 'Bearer bad' } })).status, 403);
+      boom = true;
+      const r = await json(await s.call('/'));
+      assert.deepEqual(r, { status: 500, body: { error: { code: 'internal', message: 'internal' } } });
+    } finally { await s.close(); }
+  });
+  test('ids in the path: encoded slashes / dots / traversal → 404 without touching other keys', async () => {
+    const s = await serve();
+    try {
+      for (const p of ['/..%2F..%2Fpublic%2Facme', '/%2e%2e', '/a/b', '/%E0%A4%A', '/presign']) assert.equal((await s.call(p, { method: 'DELETE' })).status, 404, p);
+      assert.equal((await fetch(s.base.replace('/api/media', '/other'), { headers: { authorization: 'Bearer acme' } })).status, 404);
+    } finally { await s.close(); }
+  });
+  test('CORS: only the configured origins; preflight; JSON only, 16 KB max; rate limit → 429', async () => {
+    const rl = memoryRateLimit({ perMinute: 2 });
+    const s = await serve({ rateLimit: (k) => (k.endsWith(':list') ? rl(k) : true) });
+    try {
+      const ok = await s.call('/', { headers: { origin: 'https://app.example.com' } });
+      assert.equal(ok.headers.get('access-control-allow-origin'), 'https://app.example.com');
+      const evil = await s.call('/', { headers: { origin: 'https://evil.example.com' } });
+      assert.equal(evil.headers.get('access-control-allow-origin'), null);
+      const pre = await fetch(s.base + '/presign', { method: 'OPTIONS', headers: { origin: 'https://app.example.com', 'access-control-request-method': 'POST' } });
+      assert.equal(pre.status, 204);
+      assert.match(pre.headers.get('access-control-allow-headers'), /authorization/);
+      assert.equal((await fetch(s.base + '/presign', { method: 'OPTIONS', headers: { origin: 'https://evil.example.com' } })).status, 403);
+      assert.equal((await s.call('/presign', { method: 'POST', body: 'name=a', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status, 415);
+      assert.equal((await s.call('/presign', { method: 'POST', body: JSON.stringify({ name: 'a'.repeat(20_000) }) })).status, 413);
+      assert.equal((await s.call('/presign', { method: 'POST', body: '{nope' })).status, 400);
+      assert.equal((await s.call('/')).status, 429); // 3rd list in this minute
+    } finally { await s.close(); }
+  });
+});
+
+describe('configuration', () => {
+  const env = { S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', TOKEN_SECRET: SECRET, PUBLIC_BASE_URL: 'https://img.example.com' };
+  test('defaults: soft delete, POST uploads, 5 minutes, 5 MB, PNG / JPEG / GIF', () => {
+    const c = readConfig(env);
+    assert.equal(c.deleteMode, 'soft');
+    assert.equal(c.uploadMethod, 'POST');
+    assert.equal(c.presignSeconds, 300);
+    assert.equal(c.maxBytes, 5 * 1024 * 1024);
+    assert.deepEqual(c.types, ['image/png', 'image/jpeg', 'image/gif']);
+    assert.deepEqual(readConfig({ ...env, ALLOW_WEBP: '1', DELETE_MODE: 'hard' }).types.at(-1), 'image/webp');
+  });
+  test('refuses unsafe settings', () => {
+    for (const bad of [{ TOKEN_SECRET: 'short' }, { TOKEN_SECRET: '' }, { DELETE_MODE: 'purge' }, { PUBLIC_BASE_URL: 'http://img.example.com' }, { PRESIGN_SECONDS: '3600' }, { S3_BUCKET: '' }, { UPLOAD_METHOD: 'get' }]) {
+      assert.throws(() => readConfig({ ...env, ...bad }), ConfigError, JSON.stringify(bad));
+    }
+    assert.equal(readConfig({ ...env, PUBLIC_BASE_URL: 'http://localhost:9000/b/public', DEV_INSECURE: '1' }).publicBaseUrl, 'http://localhost:9000/b/public');
+  });
+  test('no authorize hook → refuses to start (DEV_INSECURE=1 is the only way around it)', async () => {
+    await assert.rejects(startServer({ ...readConfig(env), port: 0 }, { log: () => {} }), ConfigError);
+    const s = await startServer({ ...readConfig({ ...env, DEV_INSECURE: '1' }), port: 0 }, { log: () => {} });
+    await s.close();
+  });
+});
