@@ -158,3 +158,28 @@ describe('media prop (iframe)', () => {
     expect(log).toEqual(['b:list']);
   });
 });
+
+describe('onSelectImage prop (stage 2, F13)', () => {
+  it('the latest function is called without recreating; adding / removing it recreates (design kept)', async () => {
+    const calls: string[] = [];
+    const picker = (name: string) => async () => { calls.push(name); return { src: `https://cms.example/${name}.png`, assetId: `cms-${name}` }; };
+    const base: MailcraftEditorProps = { design: createDesign(), updateDebounceMs: 0, locale: 'en' };
+    const { ref, rerender } = mount({ ...base, onSelectImage: picker('a') });
+    await ref.current!.ready();
+    const editor = ref.current!.editor;
+    rerender({ ...base, onSelectImage: picker('b') });
+    await tick(20);
+    expect(ref.current!.editor).toBe(editor);
+    act(() => clickTile('image'));
+    await waitFor(() => expect(document.querySelector('.mc-panel [data-media-open]')).toBeTruthy());
+    act(() => document.querySelector<HTMLElement>('.mc-panel [data-media-open]')!.click());
+    await waitFor(() => expect(calls).toEqual(['b']));
+    const design = await ref.current!.saveDesign();
+    const img = design.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((b) => b.type === 'image') as { src: string; assetId?: string };
+    expect(img).toMatchObject({ src: 'https://cms.example/b.png', assetId: 'cms-b' });
+    rerender({ ...base });
+    await waitFor(() => expect(ref.current!.editor).not.toBe(editor));
+    await ref.current!.ready();
+    expect(types(await ref.current!.saveDesign())).toContain('image');
+  });
+});

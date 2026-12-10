@@ -375,7 +375,7 @@ export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: D
 }
 ```
 
-- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `media` (Media Library adapter), `sections` (saved sections adapter, with a core that has saved sections), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
+- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `media` (Media Library adapter), `onSelectImage` (your own image picker), `sections` (saved sections adapter, with a core that has saved sections), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
 - **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `openTemplateGallery` (with the `templates` prop), `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
 - **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
 - **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
@@ -580,8 +580,61 @@ createEditor(el, { media });   // or createMemoryMediaAdapter() for a quick test
 
 - Throw `new MediaError(code)` (`unsupported_type`, `too_large`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) to get a translated message; server messages are never shown.
 - Uploads: at most 4 `upload` calls run at once (more files wait their turn). Closing the dialog does not cancel them: they continue in the background, show up again when the library is reopened, and a notice tells when they finish ("… was added to the media library") or fail. Cancel with the × on an upload; destroying the editor aborts them.
-- Everything an adapter returns is treated as untrusted: URLs must pass the same check as `image.src` (https/http or PNG/JPEG/GIF/WebP data URLs; anything else drops the item) and may not contain merge tags (`{{…}}`: an asset is a fixed file, not a per-recipient URL); thumbnails load with `referrerpolicy="no-referrer"`; names are rendered with `textContent` and stripped of control / bidi characters, and lengths and counts are capped. Files are checked (type, `maxImageBytes`) before `upload` runs.
-- The demo uses an IndexedDB adapter (`demo/media-idb.ts`, `?media=0` turns it off). An S3 / R2 presigned-URL adapter (docs only, no credentials): [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js).
+- Everything an adapter returns is treated as untrusted: URLs must pass the same check as `image.src` (https/http or PNG/JPEG/GIF/WebP data URLs; anything else drops the item) and may not contain merge tags (see below: an asset is a fixed file, not a per-recipient URL); thumbnails load with `referrerpolicy="no-referrer"`; names are rendered with `textContent` and stripped of control / bidi characters, and lengths and counts are capped. Files are checked (type, `maxImageBytes`) before `upload` runs.
+- `upload` must honor `signal` (reject when it aborts); an upload that ignores it keeps one of the 4 slots until it settles.
+- One announcement per event for screen readers: background results and "uploads continue" are spoken by the notice itself (`role="status"` / `alert`), not again by the live region. A failed upload stays as an error tile (also after closing and reopening the library) until dismissed.
+- Merge tags in the syntaxes of the common sending systems are refused as asset URLs: `{{…}}`, `{% … %}`, `*|…|*`, `%%…%%`.
+- The demo uses an IndexedDB adapter (`demo/media-idb.ts`, `?media=0` turns it off).
+
+### Your own storage over HTTP: `createHttpMediaAdapter`
+
+For S3 / R2 / MinIO behind your own API there is a built-in client for the HTTP protocol v1 ([docs/requirements/image-storage.md](docs/requirements/image-storage.md) §4). The browser never holds storage keys: your API signs an upload, the browser sends the bytes straight to the bucket, and your API verifies and publishes them.
+
+```ts
+import { createEditor, createHttpMediaAdapter } from 'mailcraft';
+
+const media = createHttpMediaAdapter({
+  baseUrl: '/api/media',
+  headers: async () => ({ Authorization: `Bearer ${await getToken()}` }), // evaluated for every request
+  onUnauthorized: () => refreshToken(),                                    // on a 401, then one retry
+});
+createEditor(el, { media });
+```
+
+| Call | Request | Answer |
+| --- | --- | --- |
+| `upload` 1/3 | `POST {baseUrl}/presign` `{name, contentType, size}` | `{protocol: 1, id, token, upload: {method: 'POST', url, fields} \| {method: 'PUT', url, headers}}` |
+| `upload` 2/3 | `POST` multipart (fields, `file` last) / `PUT` raw bytes to `upload.url` | 2xx (S3 XML errors map to codes) |
+| `upload` 3/3 | `POST {baseUrl}/complete` `{id, token}` | `MediaAsset` |
+| `list` | `GET {baseUrl}/?limit=&cursor=&q=` | `{items, nextCursor?}` |
+| `delete` | `DELETE {baseUrl}/{encodeURIComponent(id)}` | 204 |
+
+- Errors are `{error: {code, message}}`; the code becomes a `MediaError` (the message is never shown), unknown codes fall back to the HTTP status. Progress comes from XHR (monotonic); cancel aborts it. The storage upload is sent without your API headers and without cookies; `credentials` for the API is `'same-origin'` unless you set it. `fetch` can be injected.
+- GET / DELETE send no `Content-Type`, so they need no CORS preflight for that. The bucket's CORS only needs `POST` / `PUT` from your origin.
+- A reference server is not part of this release; [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js) shows the bucket lifecycle rule for `incoming/` and the server's side of the flow.
+
+### Remembering the asset: `ImageBlock.assetId`
+
+An image chosen from the library (or uploaded through `media`) keeps the asset's id next to its URL as `assetId` in the design JSON. It is optional, never rendered, removed when someone types a URL, and lets the library warn "used in this email" before a delete even if the asset's URL changed (e.g. a CDN move). Designs without it are unchanged.
+
+### Your own picker: `onSelectImage`
+
+Already have an asset manager (your CMS, Cloudinary's widget, a DAM)? Pass `onSelectImage` and "Choose from library" opens **your** picker instead of the built-in dialog (uploads still go through `media` / `imageUploader`):
+
+```ts
+createEditor(el, {
+  onSelectImage: async ({ blockId, src, alt, assetId, columnWidth, signal }) => {
+    const pick = await myCms.openPicker({ signal });           // your UI
+    return pick ? { src: pick.url, alt: pick.alt, width: pick.width, assetId: pick.id } : null; // null = cancelled
+  },
+});
+```
+
+The answer is validated like any input (`src` must be http(s), root-relative, a merge tag or an image data URL; `alt` ≤ 1,000 and `assetId` ≤ 200 characters) and applied as one undo step. With the embed SDK and `isolation: 'iframe'`, the function runs in the host page and only the validated answer crosses into the frame ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.5). Also a prop of `<MailcraftEditor>`.
+
+| HTTP adapter (cross-origin mock of protocol v1) | Delete warns when in use | Host picker via `onSelectImage` |
+|---|---|---|
+| ![](docs/images/media/07-http-adapter-uploaded.png) | ![](docs/images/media/08-delete-in-use.png) | ![](docs/images/media/09-host-picker.png) |
 - With the embed SDK the adapter always lives in the host page; with `isolation: 'iframe'` the editor frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.5).
 
 ![Media Library](docs/images/media/01-desktop-selected.png)

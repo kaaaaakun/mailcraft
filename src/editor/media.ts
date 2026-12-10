@@ -64,6 +64,10 @@ export interface MediaUploadOptions {
  */
 export interface MediaAdapter {
   list(params: MediaListParams): Promise<MediaListResult>;
+  /**
+   * Must honor `opts.signal`: stop and reject (ideally with `MediaError('aborted')`) when it aborts. An upload that
+   * ignores it keeps one of the 4 concurrent upload slots until it settles, even after the user cancelled it.
+   */
   upload(file: File, opts: MediaUploadOptions): Promise<MediaAsset>;
   delete?(id: string): Promise<void>;
   update?(id: string, patch: { alt?: string }): Promise<MediaAsset | void>;
@@ -94,12 +98,20 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 
 const cleanName = (s: string) => s.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').trim();
 
 /**
- * A stored asset's URL: `safeImgSrc`, and no merge tags (`{{…}}`). Image URLs in a design may contain merge tags (filled
- * in per recipient by the sending system), but a library asset is a permanent file: a tag there would be resolved by
- * the ESP into a different, recipient-dependent URL (issue #69).
+ * Merge-tag syntaxes of the common sending systems: `{{tag}}` (Handlebars / Liquid output, most ESPs), `{% … %}`
+ * (Liquid tags), `*|TAG|*` (Mailchimp) and `%%tag%%` (Salesforce Marketing Cloud / ExactTarget). Linear checks only.
+ */
+export function hasMergeTag(s: string): boolean {
+  return s.includes('{{') || s.includes('}}') || s.includes('{%') || s.includes('%}') || /\*\|[^|*]*\|\*/.test(s) || /%%[^%\s]+%%/.test(s);
+}
+
+/**
+ * A stored asset's URL: `safeImgSrc`, and no merge tags (`hasMergeTag`). Image URLs in a design may contain merge tags
+ * (filled in per recipient by the sending system), but a library asset is a permanent file: a tag there would be
+ * resolved by the ESP into a different, recipient-dependent URL (issue #69).
  */
 function assetUrl(raw: string): string {
-  return raw.includes('{{') || raw.includes('}}') ? '' : safeImgSrc(raw);
+  return hasMergeTag(raw) ? '' : safeImgSrc(raw);
 }
 
 /**

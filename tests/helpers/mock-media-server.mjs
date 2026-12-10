@@ -36,6 +36,13 @@ export async function startMockMediaServer() {
   const xmlErr = (res, status, code) => { res.writeHead(status, { 'Content-Type': 'application/xml' }); res.end(`<?xml version="1.0"?><Error><Code>${code}</Code><Message>x</Message></Error>`); };
 
   async function handle(req, res) {
+    // CORS for browser tests (the API and the storage are on another origin than the page)
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE', 'Access-Control-Allow-Headers': String(req.headers['access-control-request-headers'] ?? ''), 'Access-Control-Max-Age': '60' });
+      res.end();
+      return;
+    }
     const url = new URL(req.url ?? '/', m.origin);
     const raw = await read(req);
     const path = url.pathname;
@@ -70,6 +77,14 @@ export async function startMockMediaServer() {
       return;
     }
 
+    // published files (what an email would load: public, no auth)
+    if (req.method === 'GET' && path.startsWith('/public/')) {
+      const a = m.assets.find((x) => x.url === m.origin + path);
+      if (!a) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': a.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+      res.end(a.bytes);
+      return;
+    }
     if (!path.startsWith('/api/media')) return json(res, 404, { error: { code: 'not_found', message: '' } });
     if (m.token !== null && req.headers.authorization !== `Bearer ${m.token}`) return apiErr(res, 401, 'unauthorized');
     const sub = path.slice('/api/media'.length) || '/';

@@ -275,7 +275,7 @@ const editor = mailcraft.init({
 });
 ```
 
-- アダプタの型・エラーコード・セキュリティ上の扱いは README「Media Library」。S3 署名付き URL の例は `examples/media-s3-presigned.js`(資格情報は含まない。署名は必ずサーバー側)。
+- アダプタの型・エラーコード・セキュリティ上の扱いは README「Media Library」。自前の API(S3 / R2 / MinIO の署名付きアップロード)には組み込みの `mailcraft.createHttpMediaAdapter({ baseUrl, headers, onUnauthorized })` が使えます(HTTP プロトコル v1、README「Your own storage over HTTP」)。サーバー側の流れとバケットの lifecycle 設定は `examples/media-s3-presigned.js`(資格情報は含まない。署名は必ずサーバー側)。
 - **アダプタは常にホストのページで動きます。** iframe モードでは、フレームのエディタが `media:*` リクエストでホストに頼みます(下図)。認証付きの API をホストのまま使え、資格情報がフレームに渡ることはありません。
 
 ```mermaid
@@ -303,6 +303,39 @@ sequenceDiagram
 | 戻り値 | ホスト側 **とフレーム側の両方** で `sanitizeAsset` を通す(URL は `safeImgSrc` 相当、名前は制御 / bidi 文字を除去)。エラーは **コードだけ** が渡り、サーバーのメッセージは渡らない |
 | キャンセル | フレームの `AbortSignal` → `media:abort {opId}` → ホストの `AbortController.abort()`。`destroy()` でも進行中の操作を中断 |
 | タイムアウト | アップロードは 120 秒(`timeoutMs` 既定)。タイムアウトは `network` として表示 |
+
+#### 独自の画像ピッカー(`onSelectImage`)
+
+自社 CMS や Cloudinary などのピッカーを使う場合は `onSelectImage` を渡します。「ライブラリから選ぶ」は内蔵ダイアログの代わりにこれを呼びます(`media` と両方あればこちらが優先。アップロードは従来どおり `media` / `imageUploader`)。
+
+```js
+mailcraft.init({
+  id: 'editor-container', isolation: 'iframe', frameUrl: 'https://editor.example.com/frame.html',
+  onSelectImage: async ({ blockId, src, alt, assetId, columnWidth, signal }) => {
+    const pick = await myCms.openPicker({ signal });   // ホストのページで動く
+    return pick ? { src: pick.url, alt: pick.alt, width: pick.width, assetId: pick.id } : null; // null = キャンセル
+  },
+});
+```
+
+```mermaid
+sequenceDiagram
+    participant F as Frame (エディタ + createSelectProxy)
+    participant H as Host (createSelectHost + あなたの onSelectImage)
+    H->>F: req init { options, media, selectImage: true }
+    F->>H: req image:select { opId, blockId, src, alt, assetId?, columnWidth }
+    Note over H: 値は上限で切り詰めてから関数へ(src 1MB, alt 1,000, columnWidth 1〜10,000)
+    F->>H: req image:select-abort { opId } (別のピック開始 / destroy 時)
+    H-->>F: res { selection: { src, alt?, width?, assetId? } | null } または { error: 'failed' }
+    Note over F: sanitizeSelection をもう一度通し、undo 1 段で src / alt / assetId / 幅を設定
+```
+
+| 項目 | 約束 |
+| --- | --- |
+| 許可リスト | Frame → Host: `image:select` `image:select-abort`。ホストに `onSelectImage` が無ければエラー応答(フレームは `selectImage` が届いたときだけ使う) |
+| 戻り値 | ホスト側とフレーム側の両方で `sanitizeSelection`(`src` は `safeImgSrc` を通るもの、`alt` 1,000 文字、`width` は正の整数、`assetId` は 200 文字・制御文字なし)。不正な答えやホストの関数の例外は、フレームには `failed` だけが渡り、利用者には汎用のメッセージを表示 |
+| 同時実行 | 1 件ずつ。新しいピックが始まると前のものの `signal` を中断 |
+| タイムアウト | ピッカーは開いたままになりうるので 1 時間(`SELECT_TIMEOUT_MS`) |
 
 ---
 
@@ -357,7 +390,7 @@ ASCII 版:
 | 方向 | リクエスト / イベント(許可リスト) |
 | --- | --- |
 | Host → Frame (req) | `init` `destroy` `loadDesign` `saveDesign` `exportHtml` `undo` `redo` `setLocale` `setTheme` `setAppearance` `setLayout` `getLayout` `getHistory` `goToHistory` `audit` `setOptions` `openTemplateGallery` |
-| Frame → Host (req) | `callback:image` `media:list` `media:upload` `media:delete` `media:update` `media:abort` |
+| Frame → Host (req) | `callback:image` `media:list` `media:upload` `media:delete` `media:update` `media:abort` `image:select` `image:select-abort` |
 | Frame → Host (evt) | `design:loaded` `design:updated` `layout:changed` `history:changed` |
 | Host → Frame (evt) | `media:progress` |
 
@@ -392,7 +425,7 @@ ASCII 版:
 | `editor.addEventListener('editor:ready', fn)` | 同じ | |
 | `editor.addEventListener('design:loaded', fn)` | 同じ | `{ design, warnings }` |
 | `editor.registerCallback('image', (file, done) => …)` | 同じ | `file.attachments[0]` も同じ。Promise 返しも可 |
-| `registerCallback('selectImage')` / File Manager / S3 | `media: MediaAdapter`(§3.5) | 画像の選択 UI はエディタ内蔵のメディアライブラリ。保存先はアダプタで差し替え(S3 例: `examples/media-s3-presigned.js`)。独自 UI を出す `selectImage` 相当のフックは未対応 |
+| `registerCallback('selectImage')` / File Manager / S3 | `media: MediaAdapter`(§3.5) | 画像の選択 UI はエディタ内蔵のメディアライブラリ。保存先はアダプタで差し替え(HTTP: `createHttpMediaAdapter`)。独自 UI を出すなら `onSelectImage`(§3.5、`selectImage` 相当) |
 | `registerCallback('linkClick')` 等 | 未対応 | 要望があれば追加 |
 | `editor.setMergeTags([...])` / `mergeTags` | 未対応 | `{{merge_tag}}` は本文・URL で使用可。挿入 UI は今後 |
 | `editor.setAppearance({ theme })` | 同じ | |
@@ -462,5 +495,5 @@ ASCII 版:
 ## 7. 既知の制限
 
 - プレビューのオーバーレイは常にライト配色(ホスト側に描画するため、エディタテーマとは独立)。
-- `selectImage` などの追加コールバック(独自の画像選択 UI)、マージタグ挿入 UI、カスタムツールは未対応。メディアライブラリは `media` で提供。
+- マージタグ挿入 UI、カスタムツールは未対応。独自の画像選択 UI は `onSelectImage`、メディアライブラリは `media` で提供。
 - iframe モードでフレームがリロードされた場合の自動再接続はしない(`destroy` → `init` し直す)。

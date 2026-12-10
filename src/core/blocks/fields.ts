@@ -119,7 +119,7 @@ export function fOptStr(c: Ctx, o: Obj, key: string, path: string, max: number):
   const v = o[key];
   if (v === undefined || v === null || v === '') return undefined;
   if (typeof v === 'string' && v.length <= max && !CONTROL.test(v)) return v;
-  err(c, `${path}.${key}`, `expected a string of at most ${max} characters without control characters; removed`);
+  err(c, `${path}.${key}`, `invalid (max ${max} chars, no control characters); removed`);
   return undefined;
 }
 

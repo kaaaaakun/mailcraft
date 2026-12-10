@@ -88,6 +88,9 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let io: IntersectionObserver | null = null;
   const uploads = new Map<string, { ac: AbortController; tile: HTMLElement }>();
+  /** Failed upload tiles, kept (also across close / reopen) until dismissed. */
+  const failed = new Set<HTMLElement>();
+  let destroyed = false;
   let uid = '';
 
   // ---- elements (built on open) ----
@@ -306,13 +309,17 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
         prog.setAttribute('aria-valuenow', String(p));
       },
     });
-    const hadFocus = tile.contains(document.activeElement);
     uploads.delete(key);
+    if (destroyed) return; // an adapter that ignored the abort, finishing after destroy()
+    const hadFocus = tile.contains(document.activeElement);
     if (!el || !tile.isConnected) {
       // Finished after the dialog was closed (uploads keep running, see close()): tell the user, quietly for a cancel.
       tile.remove();
       if (res.ok && res.asset) background(t('mediaUploadedBackground', { name: res.asset.name }), false);
-      else if (!res.ok && res.error !== 'uploadErrAborted') background(res.message, true);
+      else if (!res.ok && res.error !== 'uploadErrAborted') {
+        markFailed(tile, res.message); // shown again when the library is reopened, until dismissed
+        background(res.message, true);
+      }
       return;
     }
     if (res.ok && res.asset) {
@@ -337,12 +344,24 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     }
     // failed: keep the tile with the message (dismissable)
     const msg = res.ok ? t('uploadErrFailed', { name: file.name }) : res.message;
+    markFailed(tile, msg);
     renderGrid();
-    tile.classList.add('mc-ml-up-err');
-    tile.replaceChildren(icon('warn', 14), h('span', { class: 'mc-ml-up-name' }, msg),
-      h('button', { type: 'button', class: 'mc-ml-x', 'data-ml': 'dismiss', 'aria-label': t('mediaClose'), title: t('mediaClose'), 'on:click': () => { tile.remove(); uploadsEl.hidden = !uploadsEl.children.length; renderGrid(); fileBtn().focus({ preventScroll: true }); } }, '×'));
     deps.announce(msg);
     if (hadFocus) tile.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+  }
+  /** Turn an upload tile into a dismissable error tile, kept across close / reopen until dismissed. */
+  function markFailed(tile: HTMLElement, msg: string) {
+    failed.add(tile);
+    tile.classList.add('mc-ml-up-err');
+    tile.replaceChildren(icon('warn', 14), h('span', { class: 'mc-ml-up-name' }, msg),
+      h('button', { type: 'button', class: 'mc-ml-x', 'data-ml': 'dismiss', 'aria-label': t('mediaClose'), title: t('mediaClose'), 'on:click': () => {
+        failed.delete(tile);
+        tile.remove();
+        if (!el) return;
+        uploadsEl.hidden = !uploadsEl.children.length;
+        renderGrid();
+        fileBtn().focus({ preventScroll: true });
+      } }, '×'));
   }
   /** Results of background uploads that finish close together share one notice (it would replace itself otherwise). */
   const bgMsgs: string[] = [];
@@ -351,7 +370,8 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
   function background(msg: string, isError: boolean) {
     bgMsgs.push(msg);
     bgError ||= isError; // any failure in the batch: shown as an error notice (successes listed with it)
-    deps.announce(msg);
+    // One channel for screen readers: the notice is itself a live region (status / alert); announce only without it.
+    if (!deps.showNotice) deps.announce(msg);
     clearTimeout(bgTimer);
     bgTimer = setTimeout(() => { deps.showNotice?.(bgMsgs.splice(0), bgError ? 'error' : 'info'); bgError = false; }, 300);
   }
@@ -436,6 +456,7 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     uploadsEl = h('div', { class: 'mc-ml-uploads', role: 'list', 'aria-label': t('mediaUpload'), hidden: true });
     // uploads still running from an earlier opening (they continue in the background, see close())
     for (const u of uploads.values()) uploadsEl.append(u.tile);
+    for (const tile of failed) uploadsEl.append(tile); // failures (also from while closed) stay until dismissed
     uploadsEl.hidden = !uploadsEl.children.length;
     const dropHint = h('div', { class: 'mc-ml-drop', 'aria-hidden': 'true' }, icon('image', 28), h('span', {}, t('mediaDropHint')));
     scroller = h('div', { class: 'mc-ml-scroll' }, uploadsEl, grid, stateEl, moreBtn, sentinel, dropHint);
@@ -502,8 +523,8 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     if (abortUploads) { for (const { ac } of uploads.values()) ac.abort(); uploads.clear(); }
     else if (uploads.size && !reopening) {
       const msg = t('mediaUploadsContinue', { n: uploads.size });
-      deps.showNotice?.([msg], 'info');
-      deps.announce(msg);
+      if (deps.showNotice) deps.showNotice([msg], 'info'); // role=status: announced by itself
+      else deps.announce(msg);
     }
     io?.disconnect(); io = null;
     document.removeEventListener('focusin', onFocusIn, true);
@@ -527,6 +548,8 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     /** Available only when the host passed `media`. */
     enabled: () => !!adapter(),
     destroy: () => {
+      destroyed = true;
+      failed.clear();
       close(false, true);
       clearTimeout(bgTimer);
       for (const { ac } of uploads.values()) ac.abort();

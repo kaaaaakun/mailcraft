@@ -7,6 +7,7 @@
 | 版 | 日付 | 内容 |
 |---|---|---|
 | v4 | 2026-12-10 | ✅ **名前を `MediaAdapter` / `EditorOptions.media` に決定**(旧案 `ImageStorage` / `imageStorage`)。将来の動画・ファイルも扱えるよう画像に限らない名前にした。まだ公開前なので別名(alias)は設けない。関連: `createMemoryImageStorage` → `createMemoryMediaAdapter`、`createHttpImageStorage` → `createHttpMediaAdapter`(未実装)、`ImageAsset` → `MediaAsset`、`capabilities` は廃止し任意メソッド(`delete` / `update`)の有無で判定。第 1 段は PR #64(アダプタ API・ダイアログ・iframe 中継・S3 例) |
+| v5 | 2026-12-11 | 第 2 段(ライブラリ側): ✅ F12 `ImageBlock.assetId`、✅ F13 `onSelectImage`(inline + iframe 中継 `image:select`)、✅ `createHttpMediaAdapter`(プロトコル v1 のクライアント。ローカルの模擬サーバー `tests/helpers/mock-media-server.mjs` で単体テストと実ブラウザ E2E `tests/e2e/media-stage2-real.mjs`)。マージタグは `{{ }}` `{% %}` `*\|…\|*` `%%…%%` を拒否。**参考サーバー `server/` と MinIO E2E は未着手(次段)** |
 | v3 | 2026-12-10 | MinIO E2E の非必須ジョブ承認、削除方式をホスト選択に |
 
 ## 0. 決定済み事項
@@ -55,8 +56,8 @@
 | F9 | エラーは型付きコード → i18n 文言。サーバーの message はそのまま表示しない |
 | F10 | 認証ヘッダは関数で毎回評価、401 時 `onUnauthorized` → 1 回だけ再試行 |
 | F11 | `createMemoryMediaAdapter()` (GitHub Pages デモ用。src は data URL、blob: はサムネのみ) |
-| F12 | デザイン JSON に任意項目 `ImageBlock.assetId` (HTML 出力には出ない, URL 手入力でクリア) |
-| F13 | `onSelectImage` フック: ホスト独自のピッカー (自社 CMS / Cloudinary 等) に差し替え可能 |
+| F12 | ✅ デザイン JSON に任意項目 `ImageBlock.assetId` (HTML 出力には出ない, URL 手入力でクリア) |
+| F13 | ✅ `onSelectImage` フック: ホスト独自のピッカー (自社 CMS / Cloudinary 等) に差し替え可能 |
 
 ### Should (v1 で余力があれば / v1.1)
 - alt は自動でファイル名を入れず空のまま「alt 未設定」警告 (既存 D&D の挙動変更)
