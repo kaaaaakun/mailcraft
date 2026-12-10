@@ -1,0 +1,47 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    ".": {
+      "entry": [
+        "demo/main.ts",
+        "examples/**/*.{js,mjs,ts,tsx}",
+        "scripts/*.{mjs,mts}",
+        "tests/e2e/*.{mjs,mts}",
+        "tests/fixtures/bundle/*.ts",
+        "docs/images/**/*.mjs"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}",
+        "demo/**/*.ts",
+        "tests/**/*.{ts,tsx,mjs,mts}",
+        "scripts/**/*.{mjs,mts}",
+        "examples/**/*.{js,mjs,ts,tsx}"
+      ],
+      "ignore": [
+        "tests/fixtures/pre72/**"
+      ],
+      "ignoreDependencies": [
+        "playwright-core"
+      ]
+    },
+    "tools/lint": {}
+  },
+  "ignoreIssues": {
+    "src/core/render.ts": [
+      "exports"
+    ],
+    "src/core/safe.ts": [
+      "exports"
+    ],
+    "src/editor/text-edit.ts": [
+      "exports"
+    ],
+    "src/embed/sdk.ts": [
+      "duplicates"
+    ],
+    "src/editor/{bottom-sheet,canvas,checks,focus,gallery,media-library,merge-tags,notices,patterns,preview,sidebar,slash,statusbar,text-toolbar,toolbar}.ts": [
+      "types"
+    ]
+  }
+}

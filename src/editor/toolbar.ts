@@ -3,12 +3,13 @@ import type { MessageKey } from '../i18n/index.js';
 import { icon, type IconName } from './icons.js';
 import { formatLabel, type History } from './history.js';
 import type { EditorCtx } from './context.js';
+import { isMacLike, shortcutText } from './shortcuts.js';
 
 /**
  * Top bar: undo / redo, desktop / mobile switch of the *editing* canvas, and Preview, which opens the iframe preview dialog
  * of the exported HTML (preview.ts). Re-rendered with the canvas.
  */
-export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void; openPreview(): void; history: Pick<History, 'button' | 'canOpen'> }) {
+export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void; openPreview(): void; history: Pick<History, 'button' | 'canOpen'>; openHelp?(): void; openPalette?(): void }) {
   const { store, state, t } = ctx;
   const { toolbar } = ctx.dom;
   let undoBtn: HTMLButtonElement;
@@ -34,10 +35,20 @@ export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void; openPre
     const previewBtn = tbBtn('eye', t('preview'), () => deps.openPreview(), t('preview'));
     previewBtn.dataset.action = 'preview';
     previewBtn.setAttribute('aria-haspopup', 'dialog');
+    const mac = isMacLike();
+    const keyed = (ic: IconName, label: string, id: string, action: string, run?: () => void) => {
+      if (!run) return null;
+      const b = tbBtn(ic, `${label} (${shortcutText(id, mac)})`, run);
+      b.setAttribute('aria-label', label);
+      b.setAttribute('aria-keyshortcuts', id === 'help' ? 'Shift+? Control+/ Meta+/' : 'Control+K Meta+K');
+      b.setAttribute('aria-haspopup', 'dialog');
+      b.dataset.action = action;
+      return b;
+    };
     toolbar.replaceChildren(
       h('div', { class: 'mc-tb-group' }, undoBtn, redoBtn, historyBtn),
       h('div', { class: 'mc-tb-group mc-seg-tb' }, dev('desktop'), dev('mobile')),
-      h('div', { class: 'mc-tb-group' }, previewBtn),
+      h('div', { class: 'mc-tb-group' }, keyed('command', t('cpOpen'), 'palette', 'palette', deps.openPalette), keyed('keyboard', t('scTitle'), 'help', 'shortcuts', deps.openHelp), previewBtn),
     );
   }
 
@@ -53,8 +64,9 @@ export function createToolbar(ctx: EditorCtx, deps: { renderAll(): void; openPre
       b.setAttribute('aria-label', name);
       b.title = `${name} (${keys})`;
     };
-    set(undoBtn, store.canUndo, t('undo'), 'undoWith', store.undoLabel, 'Ctrl+Z');
-    set(redoBtn, store.canRedo, t('redo'), 'redoWith', store.redoLabel, 'Ctrl+Shift+Z');
+    const mac = isMacLike(); // keys from the shortcut registry: ⌘Z / ⌘⇧Z on Apple platforms
+    set(undoBtn, store.canUndo, t('undo'), 'undoWith', store.undoLabel, shortcutText('undo', mac));
+    set(redoBtn, store.canRedo, t('redo'), 'redoWith', store.redoLabel, shortcutText('redo', mac));
     if (historyBtn instanceof HTMLButtonElement) historyBtn.disabled = !deps.history.canOpen();
   }
   const unsubscribe = store.subscribeHistory(syncHistory);

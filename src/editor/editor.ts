@@ -41,6 +41,7 @@ import { createSlash } from './slash.js';
 import { createKeyboard } from './keyboard.js';
 import { createClipboard } from './clipboard.js';
 import { createShortcutsHelp } from './shortcuts-help.js';
+import { createCommandPalette } from './command-palette.js';
 import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
 import { createMergeTags } from './merge-tags.js';
@@ -226,7 +227,8 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   let revisionsUi: RevisionsUi | null = null;
   const autosave = createAutosave(store, options.autosave, (s) => { revisionsUi?.setState(s); try { options.autosave?.onStatus?.(s); } catch { /* host callback */ } });
   const history = createHistory(ctx, { announce: notice.announce, openVersions: options.revisions ? () => revisionsUi?.open() : undefined });
-  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history });
+  const help = createShortcutsHelp(ctx);
+  const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history, openHelp: () => help.open(), openPalette: () => palette.open() });
   const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
   const chrome = createChrome(ctx, { actions, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
@@ -297,7 +299,26 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   });
 
   const clipboard = createClipboard(ctx, { announce: notice.announce, showNotice: notice.showNotice, itemName: actions.itemName, deleteItem: actions.deleteItem });
-  const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable, clipboard, help: createShortcutsHelp(ctx) });
+  // ⌘K / Ctrl+K: every command here, with the shortcuts of the same registry as the keys and the help (shortcuts.ts)
+  const palette = createCommandPalette(ctx, {
+    insertBlock: (type) => actions.addBlockByClick(type),
+    insertRow: (ratios) => actions.addRowByClick(ratios),
+    undo: () => store.undo(), redo: () => store.redo(), canUndo: () => store.canUndo, canRedo: () => store.canRedo,
+    openHelp: () => help.open(),
+    openPreview: () => preview.open('html'),
+    openPreviewDark: () => preview.openDark(),
+    openChecks: checks.enabled ? () => { checks.run(); preview.open('checks'); } : undefined,
+    openHistory: () => { if (store.getHistory().entries.length) history.open(); },
+    openGallery: gallery.available ? () => gallery.open() : undefined,
+    rowItems: sections.enabled() || patterns.enabled() ? () => [...patterns.inserterItems(), ...sections.inserterItems()].filter((i) => i.rows).map((i) => ({
+      id: i.id, label: i.label, keywords: i.keywords, hint: i.hint,
+      insert: () => { actions.insertRowsAt(i.rows!(), actions.clickAt(), { focus: true, name: i.label, label: i.insertLabel ?? t('histInsertSection', { name: i.label }) }); },
+    })) : undefined,
+    copyHtml: async () => { try { await navigator.clipboard.writeText(renderHtml(store.design)); return true; } catch { return false; } },
+    announce: notice.announce,
+    sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
+  });
+  const keyboard = createKeyboard(ctx, { actions, announce: notice.announce, getEditable: text.getEditable, clipboard, help, palette });
 
   renderAll();
   void sections.load(); // no-op without `sections`
@@ -359,7 +380,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     openRevisions: () => rvUi.open(),
     saveNow: () => autosave.saveNow(),
     getSaveState: () => autosave.state(),
-    destroy: () => { autosave.destroy(); rvUi.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { autosave.destroy(); rvUi.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
 }
