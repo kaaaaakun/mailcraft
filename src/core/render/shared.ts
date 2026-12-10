@@ -1,5 +1,6 @@
 import type { Padding } from '../types.js';
 import type { DarkSink } from './dark.js';
+import type { BlockRegistry } from '../blocks/custom-types.js';
 
 export interface RenderOptions {
   /** `<title>` and the `aria-label` of the email wrapper (use the subject line). Default ''. */
@@ -29,6 +30,8 @@ export interface RenderOptions {
    * Enable it only when every design author is trusted: the block is then emitted verbatim.
    */
   trustedHtml?: boolean;
+  /** Custom blocks (`defineBlocks([...])`), the same registry the editor uses. Custom blocks without a definition are left out. */
+  blocks?: BlockRegistry;
 }
 
 /**

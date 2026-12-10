@@ -66,7 +66,6 @@ const b = await chromium.launch({ executablePath: exe });
 let fails = 0;
 let section = '';
 const check = (name, ok, info = '') => {
-  // eslint-disable-next-line no-console -- a CLI check script: its output is the report
   console.log(ok ? 'PASS' : 'FAIL', `[${section}]`, name, info === '' ? '' : JSON.stringify(info));
   appendFileSync(LOG, JSON.stringify({ ts: new Date().toISOString(), section, name, ok: !!ok, info }) + '\n');
   if (!ok) fails++;
@@ -298,6 +297,5 @@ section = 'iframe';
 await b.close();
 server.close();
 await api.close();
-// eslint-disable-next-line no-console -- the summary line of the CLI check script
 console.log(fails ? `${fails} FAILED (log: ${LOG})` : `ALL PASS (log: ${LOG})`);
 process.exit(fails ? 1 : 0);

@@ -4,7 +4,10 @@ import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { EditorStore } from '../core/store.js';
-import type { Align, Block, BlockType, Design, Padding, Row } from '../core/types.js';
+import type { Align, BlockType, BuiltinBlock, CustomBlock, Design, Padding, Row } from '../core/types.js';
+import { pickText } from '../core/localize.js';
+import type { CustomPanelField } from '../core/blocks/custom.js';
+import { createEditorBlocks, type EditorBlocks } from './blocks.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
 import { BLOCK_PANELS, type PanelField } from './block-panels.js';
 import { h } from './dom.js';
@@ -20,6 +23,8 @@ export interface PanelContext {
   announce?: (message: string) => void;
   /** Titles of accordion sections the user collapsed (kept across re-renders). */
   collapsed: Set<string>;
+  /** Block types of the editor (names / icons; custom blocks' panel declarations). Default: the built-ins only. */
+  blocks?: EditorBlocks;
   /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
   mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
   /** Opens the Media Library for an image block (only when the host passed `media`). */
@@ -166,11 +171,12 @@ function paddingFields(ctx: PanelContext, p: Padding, onChange: (k: keyof Paddin
   return field(ctx.i18n.t('fPadding'), h('div', { class: 'mc-pads' }, ...keys.map(mk)));
 }
 
-function panelTitle(ic: IconName, title: string, sub?: string) {
-  return h('div', { class: 'mc-panel-title' }, h('span', { class: 'mc-panel-title-ico' }, icon(ic, 18)), h('div', {}, h('h3', {}, title), sub ? h('p', {}, sub) : null));
+function panelTitle(ic: IconName | HTMLElement, title: string, sub?: string) {
+  return h('div', { class: 'mc-panel-title' }, h('span', { class: 'mc-panel-title-ico' }, typeof ic === 'string' ? icon(ic, 18) : ic), h('div', {}, h('h3', {}, title), sub ? h('p', {}, sub) : null));
 }
 
-export function renderPanel(ctx: PanelContext, view: 'props' | 'body'): HTMLElement {
+export function renderPanel(pctx: PanelContext, view: 'props' | 'body'): HTMLElement {
+  const ctx: PanelContext & { blocks: EditorBlocks } = pctx.blocks ? (pctx as PanelContext & { blocks: EditorBlocks }) : { ...pctx, blocks: createEditorBlocks(undefined, () => pctx.i18n) };
   const { store, i18n } = ctx;
   const { t } = i18n;
   const sel = store.selection;
@@ -192,8 +198,8 @@ export function renderPanel(ctx: PanelContext, view: 'props' | 'body'): HTMLElem
     if (!loc) return root;
     const b = loc.block;
     const id = b.id;
-    root.append(panelTitle(BLOCK_ICON[b.type], t(BLOCK_LABEL[b.type])));
-    root.append(...blockFields(ctx, b, setBlock));
+    root.append(panelTitle(ctx.blocks.icon(b.type, 18), ctx.blocks.name(b.type), b.type.includes('/') ? ctx.blocks.description(b.type) || undefined : undefined));
+    root.append(...(b.type.includes('/') ? customBlockFields(ctx, b as CustomBlock) : blockFields(ctx, b as BuiltinBlock, setBlock)));
     root.append(section(ctx, 'spacing', t('secSpacing'), paddingFields(ctx, b.padding, (k, v) => setBlockPad(id, k, v))));
     return root;
   }
@@ -242,7 +248,7 @@ function fontLabel(i18n: I18n, name: string): string {
 }
 
 /** Panel sections of a block, built from its declarative description (block-panels.ts). */
-function blockFields(ctx: PanelContext, b: Block, set: (id: string, key: string, v: unknown) => void): Node[] {
+function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: string, v: unknown) => void): Node[] {
   const sections = BLOCK_PANELS[b.type];
   if (!sections) return [];
   const { t } = ctx.i18n;
@@ -271,6 +277,54 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
     case 'hint':
       return h('p', { class: f.className }, icon(f.icon, 14), h('span', {}, t(f.text)));
   }
+}
+
+/**
+ * Properties of a custom (plugin) block: its declarative `panel` sections, built with the same controls as the built-ins.
+ * Values shown are the normalized attrs; edits write `attrs[key]` (one coalesced undo step per field, like built-ins).
+ * A plugin block whose plugin is not loaded only gets an explanation (its data is kept as it is).
+ */
+/** A panel field may name a key its definition does not declare (plugin code is untyped at runtime). */
+const isEmptyOk = (spec: { type: string; allowEmpty?: boolean } | undefined) => spec?.type === 'color' && !!spec.allowEmpty;
+
+function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: CustomBlock): Node[] {
+  const { locale } = ctx.i18n;
+  const t = ctx.i18n.t.bind(ctx.i18n);
+  const def = ctx.blocks.custom(b.type);
+  if (!def) return [h('p', { class: 'mc-hint mc-cb-missing', role: 'note' }, icon('warn', 14), h('span', {}, t('cbMissingPanel', { type: b.type })))];
+  const values = def.attrs(b);
+  const txt = (v: Parameters<typeof pickText>[0]) => pickText(v, locale);
+  const set = (key: string) => (v: unknown) => ctx.store.change((d) => {
+    const loc = findBlock(d, b.id);
+    if (!loc || !('attrs' in loc.block)) return;
+    const blk = loc.block;
+    // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
+    // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
+    blk.attrs = { ...def.attrs(blk), [key]: v as string };
+    if (def.version > 1) blk.v = def.version;
+  }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
+  const control = (f: CustomPanelField): Node | null => {
+    if (f.kind === 'hint') return h('p', { class: 'mc-hint' }, txt(f.text));
+    if (!(f.key in values)) return null; // a field for an undeclared attribute: ignored
+    const v = values[f.key];
+    switch (f.kind) {
+      case 'text': case 'url': case 'textarea':
+        return textField(txt(f.label), String(v), set(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) });
+      case 'number': {
+        const spec = def.attributes[f.key];
+        const lim: { min?: number; max?: number } = spec.type === 'number' ? spec : {};
+        return numberField(txt(f.label), Number(v), f.min ?? lim.min ?? 0, f.max ?? lim.max ?? 1000, set(f.key), f.step ?? 1);
+      }
+      case 'color': return colorField(ctx, txt(f.label), String(v), set(f.key), isEmptyOk(def.attributes[f.key]));
+      case 'toggle': {
+        const box = h('input', { type: 'checkbox', checked: v === true, 'data-attr': f.key, 'on:change': (e: Event) => set(f.key)((e.target as HTMLInputElement).checked) });
+        return field(txt(f.label), h('span', { class: 'mc-check' }, box), true);
+      }
+      case 'select': return selectField(txt(f.label), f.options.map(([val, l]) => [val, txt(l)] as [string, string]), String(v), set(f.key));
+      case 'align': return alignField(ctx, (['left', 'center', 'right'].includes(String(v)) ? v : 'left') as Align, set(f.key));
+    }
+  };
+  return def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(control)));
 }
 
 /** File picker with validation feedback: a pending state while uploading and an inline error on failure. */
@@ -307,7 +361,8 @@ function uploadField(ctx: PanelContext, id: string, key: string, set: (id: strin
   });
   const lib = ctx.openMedia ? h('button', { type: 'button', class: 'mc-btn-secondary mc-media-open', 'data-media-open': id, 'on:click': () => ctx.openMedia!(id) }, icon('image', 14), h('span', {}, t('mediaChoose'))) : null;
   const blk = findBlock(ctx.store.design, id)?.block;
-  const edit = ctx.editImage && key === 'src' && blk?.type === 'image' && canEditSrc(blk.src)
-    ? h('button', { type: 'button', class: 'mc-btn-secondary mc-media-open', 'data-image-edit': id, 'on:click': () => ctx.editImage!(id) }, icon('crop', 14), h('span', {}, t('ieEdit'))) : null;
+  const editImage = ctx.editImage;
+  const edit = editImage && key === 'src' && blk?.type === 'image' && canEditSrc(blk.src)
+    ? h('button', { type: 'button', class: 'mc-btn-secondary mc-media-open', 'data-image-edit': id, 'on:click': () => editImage(id) }, icon('crop', 14), h('span', {}, t('ieEdit'))) : null;
   return field(t('fUpload'), h('div', { class: 'mc-upload' }, lib || edit ? h('div', { class: 'mc-upload-actions' }, lib, edit) : null, input, status, holder));
 }

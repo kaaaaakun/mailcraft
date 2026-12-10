@@ -2,6 +2,7 @@
  * The editor side of the SDK: wraps `createEditor` in a table of request handlers. The same table is used directly
  * (isolation 'none') and behind postMessage (isolation 'iframe', see frame.ts), so both modes behave identically.
  */
+import type { BlockRegistry } from '../core/blocks/custom-types.js';
 import { createEditor, type EditorInstance, type EditorOptions } from '../editor/editor.js';
 import { darkTheme, defaultTheme, type MailcraftTheme } from '../editor/theme.js';
 import { renderHtml } from '../core/render.js';
@@ -34,6 +35,8 @@ export type BackendMethod = (typeof BACKEND_METHODS)[number];
 export interface BackendHooks {
   emit<K extends keyof MailcraftEventMap>(event: K, data: MailcraftEventMap[K]): void;
   uploadImage(file: File): Promise<string>;
+  /** Custom blocks registered where the editor runs (inline: the SDK option; iframe: `startFrame({ blocks })`). */
+  blocks?: BlockRegistry;
   /** Media Library adapter (the host's own in inline mode, a postMessage proxy in the frame). */
   media?: MediaAdapter;
   /** Saved-sections adapter (the host's own in inline mode, a postMessage proxy in the frame). */
@@ -64,11 +67,14 @@ export function appearanceToTheme(appearance: MailcraftAppearance | undefined): 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Non-fatal things worth telling the host about an export. */
-export function collectExportWarnings(design: Design, opts: ExportHtmlOptions = {}): ExportWarning[] {
+export function collectExportWarnings(design: Design, opts: ExportHtmlOptions = {}, blocks?: BlockRegistry): ExportWarning[] {
   const out: ExportWarning[] = [];
   if (design.rows.length === 0) out.push({ code: 'empty-design', message: 'The design has no rows.' });
   design.rows.forEach((row, r) => row.columns.forEach((col, c) => col.blocks.forEach((b, i) => {
     const path = `rows[${r}].columns[${c}].blocks[${i}]`;
+    if (b.type.includes('/') && !blocks?.get(b.type)) {
+      out.push({ code: 'custom-block-missing', path, message: `Block "${b.type}" comes from a plugin that is not registered; it was left out of the HTML.` });
+    }
     if (b.type === 'image' && /^data:/i.test(b.src)) {
       out.push({ code: 'data-image', path: `${path}.src`, message: 'Image is embedded as a base64 data URL; many email clients block these. Register an image callback to upload instead.' });
     }
@@ -173,13 +179,14 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
   const editor = createEditor(container, {
     design: initial?.design,
     locale: options.locale,
+    ...(hooks.blocks ? { blocks: hooks.blocks } : {}),
     messages: options.messages,
     theme: { ...(appearanceToTheme(options.appearance) ?? {}), ...(options.theme ?? {}) },
     layout: options.layout,
     ...(statusBarOff(options.statusBar) ? { statusBar: false } : {}),
     ...(typeof options.maxImageBytes === 'number' ? { maxImageBytes: options.maxImageBytes } : {}),
     // over postMessage: only the documented shapes
-    ...(options.imageEditor === false ? { imageEditor: false } : typeof options.imageEditor === 'object' && options.imageEditor !== null ? { imageEditor: { webp: options.imageEditor.webp === true } } : {}),
+    ...(options.imageEditor === false ? { imageEditor: false } : typeof options.imageEditor === 'object' ? { imageEditor: { webp: options.imageEditor.webp === true } } : {}),
     ...(options.mergeTags !== undefined ? { mergeTags: options.mergeTags } : {}),
     ...(options.mergeTagSyntax !== undefined ? { mergeTagSyntax: options.mergeTagSyntax } : {}),
     ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
@@ -210,7 +217,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     const o: ExportHtmlOptions = {};
     if (typeof opts.title === 'string') o.title = opts.title;
     if (opts.trustedHtml === true) o.trustedHtml = true;
-    return { html: renderHtml(design, o), design, warnings: collectExportWarnings(design, o) };
+    return { html: renderHtml(design, { ...o, blocks: hooks.blocks }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
   };
 
   /** `audit` params arrive over postMessage: only plain, typed fields are passed on (no functions, no message templates). */

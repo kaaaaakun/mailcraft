@@ -1,6 +1,5 @@
 import { findBlock } from '../core/ops.js';
 import { h } from './dom.js';
-import { BLOCK_LABEL } from './panel.js';
 import { canvasItem, revealWithin } from './list-view.js';
 import type { EditorCtx } from './context.js';
 import type { Selection } from '../core/store.js';
@@ -8,7 +7,7 @@ import type { Selection } from '../core/store.js';
 interface Crumb { key: string; label: string; select: Selection | null }
 
 /** Selection path for the current selection: Body › Row n › Column n › Block. Pure (exported for tests). */
-export function crumbsFor(ctx: Pick<EditorCtx, 'store' | 't'>): Crumb[] {
+export function crumbsFor(ctx: Pick<EditorCtx, 'store' | 't' | 'blocks'>): Crumb[] {
   const { store, t } = ctx;
   const d = store.design;
   const s = store.selection;
@@ -22,7 +21,7 @@ export function crumbsFor(ctx: Pick<EditorCtx, 'store' | 't'>): Crumb[] {
       out.push({ key: 'row', label: t('lvRowN', { n: loc.rowIndex + 1 }), select: { kind: 'row', id: loc.row.id } });
       // Columns have no selection or settings of their own (their layout is a row setting): shown, not clickable.
       out.push({ key: 'column', label: t('lvColumnN', { n: loc.columnIndex + 1 }), select: null });
-      out.push({ key: 'block', label: t(BLOCK_LABEL[loc.block.type]), select: { kind: 'block', id: s.id } });
+      out.push({ key: 'block', label: ctx.blocks.name(loc.block.type), select: { kind: 'block', id: s.id } });
     }
   }
   return out;

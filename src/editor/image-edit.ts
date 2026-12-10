@@ -41,11 +41,11 @@ export interface ImageEditDeps {
   announce(msg: string): void;
   sheetBreakpoint?(): number;
   /** Load + decode (tests inject a fake; jsdom has no canvas). */
-  decode?(src: string, signal: AbortSignal): Promise<EditSource>;
+  decode?: (src: string, signal: AbortSignal) => Promise<EditSource>;
   /** Draw + encode (tests inject a fake). */
-  encode?(source: EditSource, job: EncodeJob): Promise<Blob>;
+  encode?: (source: EditSource, job: EncodeJob) => Promise<Blob>;
   /** Draw the preview (tests: no-op). */
-  preview?(canvas: HTMLCanvasElement, source: EditSource, rotation: Rotation, size: Size): void;
+  preview?: (canvas: HTMLCanvasElement, source: EditSource, rotation: Rotation, size: Size) => void;
 }
 
 /** Largest source file read (bytes) and decoded image (pixels): beyond this the browser may run out of memory. */
@@ -148,7 +148,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
   const paint = deps.preview ?? defaultPreview;
   const settings = () => {
     const o = ctx.options.imageEditor;
-    return { enabled: o !== false, webp: typeof o === 'object' && o !== null && o.webp === true };
+    return { enabled: o !== false, webp: typeof o === 'object' && o.webp === true };
   };
   let seq = 0;
 
@@ -184,6 +184,8 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
   let statusEl!: HTMLElement;
   let widthInput!: HTMLInputElement;
 
+  /** A call, not `el` itself: TypeScript would keep a narrowing of `el` across the awaits that can close the dialog. */
+  const isOpen = () => el !== null;
   const img = (): Size => (source ? rotatedSize({ w: source.width, h: source.height }, rotation) : { w: 1, h: 1 });
   const isSheet = () => {
     const bp = deps.sheetBreakpoint ? deps.sheetBreakpoint() : SHEET_DEFAULT;
@@ -307,15 +309,15 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
       hd.addEventListener('pointerdown', (e) => { e.stopPropagation(); const start = crop; drag(e, (dx, dy) => setCrop(resizeRect(start, c, dx, dy, img(), ratio))); });
       box.append(hd);
     }
-    marker = h('button', { type: 'button', class: 'mc-ie-focal', 'data-ie': 'focal', hidden: true, 'on:keydown': onMarkerKey }, icon('target', 18)) as HTMLButtonElement;
-    marker.addEventListener('pointerdown', (e) => { e.stopPropagation(); drag(e, () => {}); const move = (ev: PointerEvent) => setFocalFromPoint(ev); marker.addEventListener('pointermove', move); marker.addEventListener('pointerup', () => marker.removeEventListener('pointermove', move), { once: true }); });
+    marker = h('button', { type: 'button', class: 'mc-ie-focal', 'data-ie': 'focal', hidden: true, 'on:keydown': onMarkerKey }, icon('target', 18));
+    marker.addEventListener('pointerdown', (e) => { e.stopPropagation(); drag(e, () => undefined); const move = (ev: PointerEvent) => setFocalFromPoint(ev); marker.addEventListener('pointermove', move); marker.addEventListener('pointerup', () => marker.removeEventListener('pointermove', move), { once: true }); });
     frame = h('div', { class: 'mc-ie-frame' }, canvas, box, marker);
     frame.addEventListener('pointerdown', (e) => { if (focalOn && (e.target === frame || e.target === canvas)) setFocalFromPoint(e); });
     stage = h('div', { class: 'mc-ie-stage' }, frame);
 
     const aspects = h('fieldset', { class: 'mc-ie-aspects' }, h('legend', { class: 'mc-ie-label' }, t('ieAspect')),
       ...ASPECTS.map((a) => {
-        const input = h('input', { type: 'radio', name: `${uid}-aspect`, value: a.key, checked: a.ratio === ratio, 'data-aspect': a.key }) as HTMLInputElement;
+        const input = h('input', { type: 'radio', name: `${uid}-aspect`, value: a.key, checked: a.ratio === ratio, 'data-aspect': a.key });
         input.addEventListener('change', () => { if (!input.checked) return; ratio = a.ratio; setCrop(focalOn ? fitAspect(img(), ratio, focal) : applyAspect(crop, img(), ratio)); });
         return h('label', { class: 'mc-ie-seg' }, input, h('span', {}, a.ratio ? a.key : t('ieFree')));
       }));
@@ -326,20 +328,20 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
       crop = fitAspect(img(), ratio, focal);
       renderPreview();
     };
-    const focalBox = h('input', { type: 'checkbox', 'data-ie': 'focal-on' }) as HTMLInputElement;
+    const focalBox = h('input', { type: 'checkbox', 'data-ie': 'focal-on' });
     focalBox.addEventListener('change', () => { focalOn = focalBox.checked; if (focalOn && ratio) crop = fitAspect(img(), ratio, focal); renderBox(); });
-    widthInput = h('input', { type: 'number', class: 'mc-ml-input mc-ie-num', id: `${uid}-w`, min: '1', max: String(Math.round(columnPx)), step: '1', value: String(displayWidth), inputmode: 'numeric', 'data-ie': 'width' }) as HTMLInputElement;
+    widthInput = h('input', { type: 'number', class: 'mc-ml-input mc-ie-num', id: `${uid}-w`, min: '1', max: String(Math.round(columnPx)), step: '1', value: String(displayWidth), inputmode: 'numeric', 'data-ie': 'width' });
     widthInput.addEventListener('input', () => { const v = Math.round(Number(widthInput.value)); if (v >= 1) { displayWidth = Math.min(Math.round(columnPx), v); renderBox(); } });
-    const retinaBox = h('input', { type: 'checkbox', checked: retina, 'data-ie': 'retina' }) as HTMLInputElement;
+    const retinaBox = h('input', { type: 'checkbox', checked: retina, 'data-ie': 'retina' });
     retinaBox.addEventListener('change', () => { retina = retinaBox.checked; renderBox(); });
     const types = (Object.keys(FORMATS) as OutType[]).filter((x) => x !== 'image/webp' || settings().webp);
-    const fmt = h('select', { class: 'mc-ml-input', id: `${uid}-f`, 'data-ie': 'format' }, ...types.map((x) => h('option', { value: x, selected: x === outType }, FORMATS[x]))) as HTMLSelectElement;
+    const fmt = h('select', { class: 'mc-ml-input', id: `${uid}-f`, 'data-ie': 'format' }, ...types.map((x) => h('option', { value: x, selected: x === outType }, FORMATS[x])));
     fmt.value = outType;
     fmt.addEventListener('change', () => { outType = fmt.value as OutType; });
     info = h('p', { class: 'mc-ml-muted mc-ie-info', 'data-ie': 'info' });
     errEl = h('div', { class: 'mc-ie-err', role: 'alert' });
     statusEl = h('p', { class: 'mc-ml-muted', role: 'status' });
-    applyBtn = h('button', { type: 'button', class: 'mc-ml-btn mc-ml-primary', 'data-ie': 'apply', disabled: true, 'on:click': () => void apply() }) as HTMLButtonElement;
+    applyBtn = h('button', { type: 'button', class: 'mc-ml-btn mc-ml-primary', 'data-ie': 'apply', disabled: true, 'on:click': () => void apply() });
     applyBtn.textContent = t('ieApply');
     const controls = h('div', { class: 'mc-ie-controls' },
       aspects,
@@ -374,7 +376,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
   /** Open the editor for image block `id`, editing `src` (default: the block's own image); `name` names the copy. */
   async function open(id: string, src?: string, name?: string) {
     const loc = findBlock(store.design, id);
-    if (!loc || loc.block.type !== 'image' || !settings().enabled) return;
+    if (loc?.block.type !== 'image' || !settings().enabled) return;
     const s = (src ?? loc.block.src).trim();
     if (!canEditSrc(s)) return;
     if (el) close(false);
@@ -392,15 +394,16 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     document.addEventListener('focusin', onFocusIn, true);
     window.addEventListener('resize', onResize);
     statusEl.textContent = t('ieLoading');
-    el.querySelector<HTMLElement>('.mc-ie-close')!.focus({ preventScroll: true });
+    el.querySelector<HTMLElement>('.mc-ie-close')?.focus({ preventScroll: true });
     const ac = new AbortController();
     loadAc = ac;
     try {
       const got = await decode(s, ac.signal);
-      if (ac.signal.aborted || !el) { got.close?.(); return; }
+      if (ac.signal.aborted || !isOpen()) { got.close?.(); return; }
       source = got;
       outType = got.type === 'image/png' || got.type === 'image/gif' ? 'image/png' : got.type === 'image/webp' && settings().webp ? 'image/webp' : 'image/jpeg';
-      el.querySelector<HTMLSelectElement>('[data-ie="format"]')!.value = outType;
+      const fmtSel = el.querySelector<HTMLSelectElement>('[data-ie="format"]');
+      if (fmtSel) fmtSel.value = outType;
       crop = fitAspect(img(), null);
       displayWidth = Math.min(displayWidth, crop.w); // never shown wider than the source's pixels
       widthInput.value = String(displayWidth);
@@ -409,7 +412,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
       renderPreview();
       box.focus({ preventScroll: true });
     } catch (e) {
-      if (ac.signal.aborted || !el) return;
+      if (ac.signal.aborted || !isOpen()) return;
       statusEl.textContent = '';
       showError(t(e instanceof EditError ? e.key : 'ieLoadFailed'));
       deps.announce(t(e instanceof EditError ? e.key : 'ieLoadFailed'));
@@ -421,7 +424,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
   async function apply() {
     if (!source || busy || !el) return;
     const loc = findBlock(store.design, blockId);
-    if (!loc || loc.block.type !== 'image') { close(); return; }
+    if (loc?.block.type !== 'image') { close(); return; }
     busy = true;
     applyBtn.disabled = true;
     errEl.replaceChildren();
@@ -430,7 +433,7 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     const max = deps.upload.maxImageBytes;
     const out = outputSize(crop, displayWidth, retina);
     let quality = outType === 'image/png' ? 1 : 0.85, scale = 1;
-    let blob: Blob | null = null;
+    let blob: Blob;
     const done = (msg?: string) => {
       busy = false;
       if (!el) return;
@@ -452,17 +455,17 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
       done(t('ieEncodeFailed'));
       return;
     }
-    if (!el) return;
+    if (!isOpen()) return;
     const type = blob.type || outType; // a browser without WebP encoding falls back to PNG: name it accordingly
     const file = new File([blob], editedName(srcUrl, type, srcName), { type });
     const res = await deps.upload.uploadFile(file);
-    if (!el) return; // closed / destroyed meanwhile: do not touch the design
+    if (!isOpen()) return; // closed / destroyed meanwhile: do not touch the design
     if (!res.ok) { done(res.message); return; }
     const shown = Math.min(out.displayWidth, Math.round(out.width * scale));
     const columnNow = columnWidthOf(store.design, blockId);
     store.change((d) => {
       const l = findBlock(d, blockId);
-      if (!l || l.block.type !== 'image') return;
+      if (l?.block.type !== 'image') return;
       l.block.src = res.src;
       const aid = cleanAssetId(res.asset?.id);
       if (aid) l.block.assetId = aid; else delete l.block.assetId;
@@ -504,4 +507,3 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     destroy: () => close(false),
   };
 }
-export type ImageEditor = ReturnType<typeof createImageEditor>;
