@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEditor, createI18n, type EditorInstance } from '../src';
+import { createEditor, createI18n, defineBlocks, type EditorInstance } from '../src';
+import { productCard } from '../examples/plugins/acme-product-card';
 import { smallDesign } from './helpers/small-design';
 import { en } from '../src/i18n/en';
 import { ja } from '../src/i18n/ja';
@@ -123,6 +124,12 @@ describe('command palette commands', () => {
     expect(best('画像')).toBe('insert:image');
     expect(best('ダーク')).toBe('preview-dark');
     expect(best('export')).toBe('copy-html');
+  });
+  it('editorCommands: no blocks dependency = built-ins only; plugin types listed after them', () => {
+    const builtIn = editorCommands(createI18n('en').t, deps()).filter((c) => c.id.startsWith('insert:')).map((c) => c.id);
+    const fake = { types: () => ['text', 'acme/x'], isCustom: (t: string) => t.includes('/'), name: () => 'X block', names: () => ['X block', 'Xブロック'], keywords: () => ['xx'], description: () => 'An x', icon: () => document.createElement('span') };
+    const withPlugin = editorCommands(createI18n('en').t, { ...deps(), blocks: fake }).filter((c) => c.id.startsWith('insert:')).map((c) => c.id);
+    expect(withPlugin).toEqual([...builtIn, 'insert:acme/x']);
   });
 });
 
@@ -259,6 +266,26 @@ describe('editor: help (?, ⌘/ / Ctrl+/) and palette (⌘K / Ctrl+K)', () => {
     expect(ed.getDesign().rows.length).toBe(rows0 + 1);
   });
 
+  // #97: blocks registered with defineBlocks are insert commands (title in either language, own icon)
+  it('palette: custom (plugin) blocks are insert commands too', () => {
+    ed.destroy();
+    host.replaceChildren();
+    ed = createEditor(host, { locale: 'en', design: smallDesign(), blocks: defineBlocks([productCard]) });
+    focusBlock(0);
+    const count = () => JSON.stringify(ed.getDesign()).split('"acme/product-card"').length - 1;
+    const n0 = count();
+    for (const query of ['product card', '商品カード']) {
+      key(q('.mc-block.selected'), 'k', { ctrlKey: true });
+      const input = q<HTMLInputElement>('.mc-cp-input');
+      input.value = query;
+      input.dispatchEvent(new Event('input'));
+      const act = document.getElementById(input.getAttribute('aria-activedescendant')!)!;
+      expect(act.textContent).toContain('Insert Product card');
+      expect(act.querySelector('.mc-cp-ico svg')).not.toBeNull();
+      key(input, 'Enter');
+    }
+    expect(count()).toBe(n0 + 2);
+  });
   it('while the palette is open, editor shortcuts do not fire behind it (Delete in the search box)', () => {
     const blk = focusBlock(0);
     const n0 = blockCount();

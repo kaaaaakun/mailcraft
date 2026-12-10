@@ -318,6 +318,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   // ⌘K / Ctrl+K: every command here, with the shortcuts of the same registry as the keys and the help (shortcuts.ts)
   const palette = createCommandPalette(ctx, {
     insertBlock: (type) => actions.addBlockByClick(type),
+    blocks: ctx.blocks,
     insertRow: (ratios) => actions.addRowByClick(ratios),
     undo: () => store.undo(), redo: () => store.redo(), canUndo: () => store.canUndo, canRedo: () => store.canRedo,
     openHelp: () => help.open(),
