@@ -7,6 +7,9 @@ import { icon, type IconName } from './icons.js';
 import { normalizeLinkInput, stripColor } from './richtext.js';
 import { editableId, LIVE_EDITABLE_SEL } from './text-edit.js';
 import type { EditorCtx } from './context.js';
+import { isMacLike, matchShortcut, shortcutText } from './shortcuts.js';
+
+const keys = (id: string) => shortcutText(id, isMacLike());
 
 /** Extra icons used only by the text toolbar (static markup, same style as icons.ts). */
 const EXTRA = {
@@ -226,12 +229,12 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     const kids: Node[] = [];
     if (text) {
       kids.push(
-        btn('bold', 'bold', `${t('bold')} (Ctrl+B)`, () => format('bold'), { 'aria-pressed': 'false' }),
-        btn('italic', 'italic', `${t('italic')} (Ctrl+I)`, () => format('italic'), { 'aria-pressed': 'false' }),
-        btn('underline', 'underline', `${t('underline')} (Ctrl+U)`, () => format('underline'), { 'aria-pressed': 'false' }),
+        btn('bold', 'bold', `${t('bold')} (${keys('bold')})`, () => format('bold'), { 'aria-pressed': 'false' }),
+        btn('italic', 'italic', `${t('italic')} (${keys('italic')})`, () => format('italic'), { 'aria-pressed': 'false' }),
+        btn('underline', 'underline', `${t('underline')} (${keys('underline')})`, () => format('underline'), { 'aria-pressed': 'false' }),
         btn('strike', 'strike', t('strikethrough'), () => format('strikeThrough'), { 'aria-pressed': 'false' }),
         sep(),
-        btn('link', 'link', `${t('link')} (Ctrl+K)`, () => openLink(true), { 'aria-pressed': 'false', 'aria-haspopup': 'dialog' }),
+        btn('link', 'link', `${t('link')} (${keys('link')})`, () => openLink(true), { 'aria-pressed': 'false', 'aria-haspopup': 'dialog' }),
       );
     }
     kids.push(btn('color', 'color', t('textColor'), () => openColors(true), { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }));
@@ -502,18 +505,17 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     if (e.isComposing || e.keyCode === 229) return;
     const el = (e.target as HTMLElement).closest?.(LIVE_EDITABLE_SEL) as HTMLElement | null;
     if (!el) return;
-    const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
-    const k = e.key.toLowerCase();
     const sync = () => { const live = liveSelection(); if (live) { activeId = live.id; activeType = live.el.dataset.headingEditable ? 'heading' : 'text'; saved = live.range.cloneRange(); } };
-    if (mod && !e.shiftKey && (k === 'b' || k === 'i' || k === 'u')) {
+    const fmt = formatOf(e);
+    if (fmt) {
       e.preventDefault();
       sync();
-      if (activeType === 'text') { exec(k === 'b' ? 'bold' : k === 'i' ? 'italic' : 'underline'); if (mode === 'bar') refreshStates(); }
-    } else if (mod && !e.shiftKey && k === 'k') {
+      if (activeType === 'text') { exec(fmt); if (mode === 'bar') refreshStates(); }
+    } else if (matchShortcut(e, 'link')) {
       e.preventDefault();
       sync();
       openLink(false);
-    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'F10') {
+    } else if (matchShortcut(e, 'textToolbar')) {
       e.preventDefault();
       sync();
       open('bar');
@@ -525,6 +527,11 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     }
   }
 
+  /** Bold / italic / underline by the shortcut registry (shortcuts.ts). */
+  function formatOf(e: KeyboardEvent): 'bold' | 'italic' | 'underline' | null {
+    return matchShortcut(e, 'bold') ? 'bold' : matchShortcut(e, 'italic') ? 'italic' : matchShortcut(e, 'underline') ? 'underline' : null;
+  }
+
   function onBarKeydown(e: KeyboardEvent) {
     const list = barButtons();
     const i = list.indexOf(document.activeElement as HTMLButtonElement);
@@ -534,10 +541,10 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     else if (e.key === 'Home') { e.preventDefault(); focusBar(0); }
     else if (e.key === 'End') { e.preventDefault(); focusBar(list.length - 1); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
-    else if ((e.ctrlKey || e.metaKey) && !e.altKey && ['b', 'i', 'u', 'k'].includes(e.key.toLowerCase())) {
-      e.preventDefault();
-      const k = e.key.toLowerCase();
-      if (k === 'k') openLink(true); else format(k === 'b' ? 'bold' : k === 'i' ? 'italic' : 'underline');
+    else if (matchShortcut(e, 'link')) { e.preventDefault(); openLink(true); }
+    else {
+      const fmt = formatOf(e);
+      if (fmt) { e.preventDefault(); format(fmt); }
     }
   }
   bar.addEventListener('keydown', onBarKeydown);

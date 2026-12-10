@@ -33,6 +33,8 @@ export interface PaletteDeps {
   openChecks?: () => void;
   openHistory?: () => void;
   openGallery?: () => void;
+  /** Patterns (`patterns` option) and saved sections (`sections` adapter): inserted like the inserter does. */
+  rowItems?: () => { id: string; label: string; keywords: string[]; hint?: string; insert(): void }[];
   copyHtml(): Promise<boolean>;
   announce(msg: string): void;
   /** The host's `layout.breakpoints.sheet`: a bottom sheet at or below this editor width. */
@@ -53,6 +55,9 @@ export function editorCommands(t: EditorCtx['t'], d: PaletteDeps): PaletteComman
   for (const { ratios } of LAYOUTS) {
     const n = ratios.length;
     out.push({ id: `row:${ratios.join(':')}`, group: 'insert', label: `${t('cpInsertRow', { n })}${ratios.every((r) => r === ratios[0]) ? '' : ` (${ratios.join(' : ')})`}`, keywords: [ratios.join(':'), 'row', 'layout', 'columns', '行', 'レイアウト', '列', ...allLabels('cpInsertRow', { n })], icon: () => layoutPreview(ratios), run: () => d.insertRow(ratios) });
+  }
+  for (const it of d.rowItems?.() ?? []) {
+    out.push({ id: `rows:${it.id}`, group: 'insert', label: t('cpInsert', { name: it.label }), keywords: [...it.keywords, ...(it.hint ? [it.hint] : []), 'pattern', 'section', 'パターン', 'セクション'], icon: 'rows', run: it.insert });
   }
   const act = (id: string, label: MessageKey, ic: IconName | undefined, run: () => void, keywords: string[] = [], shortcut?: string) =>
     out.push({ id, group: 'actions', label: t(label), keywords: [...allLabels(label), ...keywords], icon: ic, shortcut, run });
@@ -121,7 +126,7 @@ export function createCommandPalette(ctx: EditorCtx, deps: PaletteDeps) {
       'aria-label': t('cpSearch'), placeholder: t('cpSearch'), autocomplete: 'off', spellcheck: 'false',
       'on:input': () => { filter(); },
       'on:keydown': (e: KeyboardEvent) => {
-        if (e.isComposing) return;
+        if (e.isComposing || e.keyCode === 229) return; // IME (Safari commits with keyCode 229, isComposing false)
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
           if (shown.length) setActive((active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length);
@@ -197,7 +202,7 @@ export function createCommandPalette(ctx: EditorCtx, deps: PaletteDeps) {
     const sheet = deps.sheetBreakpoint() > 0 && root.getBoundingClientRect().width <= deps.sheetBreakpoint();
     overlay = h('div', { class: 'mc-cp-overlay' + (sheet ? ' mc-cp-sheet' : ''), 'data-mc-palette': '', 'on:mousedown': (e: Event) => { if (e.target === overlay) close(); } }, dialog);
     overlay.addEventListener('keydown', (e) => {
-      if (e.isComposing) return;
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
       else if (e.key === 'Tab') { e.preventDefault(); input.focus(); } // one control: focus stays in the search box
     });

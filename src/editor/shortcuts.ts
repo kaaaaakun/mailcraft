@@ -6,8 +6,9 @@ import type { MessageKey } from '../i18n/index.js';
  * shortcut here shows it everywhere; a handler that matches by id cannot drift from what the help says.
  *
  * Combos are token lists: `Mod` = ⌘ on Apple platforms, Ctrl elsewhere. A shortcut may have alternative combos.
- * The text-editing shortcuts (bold / italic / underline / link / Alt+F10) are handled inside the text editor
- * (text-toolbar.ts) and are listed here for the help only.
+ * The text-editing shortcuts (bold / italic / underline / link / Alt+F10) are matched by id in text-toolbar.ts; the
+ * remaining context keys (arrows / Home / End / Enter / Esc on the canvas, Alt+Shift+arrows in the list view, Enter / Esc
+ * in the link popover) are documented here and handled by their views (tests/shortcuts.test.ts enumerates the bindings).
  */
 export type KeyToken = 'Mod' | 'Alt' | 'Shift' | 'Del' | 'Esc' | 'Enter' | 'Up' | 'Down' | 'Left' | 'Right' | 'Home' | 'End' | string;
 export type ShortcutGroup = 'history' | 'navigation' | 'blocks' | 'editing';
@@ -86,8 +87,8 @@ const KEY_OF: Record<string, (k: string) => boolean> = {
 };
 
 /**
- * Does the event match one combo? Modifiers must match exactly (Mod = Ctrl or ⌘). Letters compare case-insensitively; `/` also matches its unshifted key code
- * (layouts where `/` needs Shift).
+ * Does the event match one combo? Modifiers must match exactly (Mod = Ctrl or ⌘). Letters compare case-insensitively.
+ * Keys are matched by `e.key` (the produced character), never `e.code`; layouts where `/` needs Shift are covered by `anyShift`.
  */
 export function matchCombo(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, combo: KeyToken[], anyShift = false): boolean {
   const mods = new Set<string>(combo.filter((k) => k === 'Mod' || k === 'Alt' || k === 'Shift'));
@@ -99,7 +100,9 @@ export function matchCombo(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | '
   if (!anyShift && mods.has('Shift') !== e.shiftKey) return false;
   const test = KEY_OF[keyTok];
   if (test) return test(e.key);
-  if (keyTok === '/') return e.key === '/' || e.code === 'Slash';
+  // function keys by name (F10); never by key code: `/` must be the produced character, because the physical Slash key is
+  // `-` on DE / ES / IT / Nordic layouts (Ctrl+- = browser zoom out) and `!` on FR (PR #80 review)
+  if (/^F\d{1,2}$/.test(keyTok)) return e.key === keyTok;
   return e.key.length === 1 && e.key.toLowerCase() === keyTok.toLowerCase();
 }
 

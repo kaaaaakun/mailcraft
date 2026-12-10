@@ -95,6 +95,8 @@ export function createShortcutsHelp(ctx: EditorCtx, opts: { mac?: boolean } = {}
       h('p', { id: `${uid}-note`, class: 'mc-sc-note' }, t('scTextNote')));
     overlay = h('div', { class: 'mc-sc-overlay', 'data-mc-shortcuts': '', 'on:mousedown': (e: Event) => { if (e.target === overlay) close(); } }, dialog);
     overlay.addEventListener('keydown', (e) => {
+      // IME composing in the search box: Esc / Enter belong to the IME (Safari: keyCode 229 with isComposing false)
+      if (e.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
       if (e.key === 'Tab') { // focus trap
         const list = Array.from(dialog.querySelectorAll<HTMLElement>(TABBABLE));
