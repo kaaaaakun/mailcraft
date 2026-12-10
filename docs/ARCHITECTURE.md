@@ -67,6 +67,7 @@ Design
 | `src/editor/focus.ts` | 再描画をまたいだフォーカス復元(フォーカスキー)、削除後のフォーカス先 |
 | `src/editor/actions.ts` | 追加・削除・複製・移動・親行の選択・選択解除のコマンド(読み上げとフォーカス先込み)。パレット / 浮動ツールバー / D&D / キーボード / インサーターで共用。挿入は `insertBlockAt(type, at)` / `insertRowAt(ratios, at)`(`InsertAt` = 列内の位置 or 行間)に集約し、選択・必要時だけスクロール(`reveal`)・位置付きの読み上げまで行う。パレットのクリック追加は「選択中ブロックの直後 → 選択中の行の後 → 末尾」 |
 | `src/editor/toolbar.ts` | 上部バー(undo/redo — tooltip と aria-label に「元に戻す: ボタンを追加」—、履歴ボタン、編集キャンバスのデスクトップ/モバイル幅の切替、プレビューを開くボタン) |
+| `src/editor/gallery.ts` | テンプレートギャラリー(4-4)。ホストが渡す `templates`(配列 / ローダー)を検索・カテゴリで絞り、ライブサムネイルと大きなプレビューで見せ、1 回の undo ステップで適用する。詳細は「テンプレートギャラリー」 |
 | `src/editor/checks.ts` | 送信前チェックの UI: キャンバス右下のバッジ、プレビューの「チェック」タブの一覧、問題箇所への移動、ライブ再計算(`auditDesign` を使用)。詳細は「送信前チェックの UI」 |
 | `src/editor/preview.ts` | プレビューダイアログ(1-5)。**書き出し HTML** を sandbox 付き iframe に表示。端末プリセット・回転・ダーク表示シミュレーション・受信箱の見え方・HTML サイズ(102KB 警告)。純関数(`buildPreviewDoc` / `htmlBytes` / `sizeLevel` / `inboxInfo`)は再利用可。詳細は「プレビュー」 |
 | `src/editor/sidebar.ts` / `palette.ts` | 左サイドバーのタブ(WAI-ARIA tabs: コンテンツ / 行 / リスト表示)/ 追加タイル(ブロック・行レイアウト) |
@@ -90,7 +91,7 @@ Design
 | `src/editor/color.ts` | OKLCH 計算(ブランドカラー導出用の純関数)。色のパースと WCAG コントラストは `core/color.ts` を再 export |
 | `src/editor/theme.ts` | テーマ型 `MailcraftTheme`、`defaultTheme` / `darkTheme`、CSS 変数への反映 |
 | `src/editor/icons.ts` | 自作のインライン SVG アイコン |
-| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` / `inserter` / … / `media-library` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
+| `src/editor/styles/*.css` | スタイル。`index.css` が `@import` の順(= カスケード順)で `base` / `toolbar` / `shell` / `canvas` / `sidebar` / `panel` / `layout` / `notices` / `list-view` / `shortcuts` / `preview` / `text-toolbar` / `checks` / `history` / `bottom-sheet` / `inserter` / `gallery` / … / `media-library` を読み込む。ビルド結果は 1 つの `dist/mailcraft.css`。色はすべて `--mc-*` 変数経由(例外はプレビューの端末フレームの描画色など、テーマに依存しない装飾だけ。重大度の色は `--mc-danger` / `--mc-warning` / `--mc-success`) |
 | `src/templates/` | スターターテンプレート 8 種(en / ja)。`index.ts` がレジストリ(`starterTemplates` / `createFromTemplate`、別入口 `mailcraft/templates`)、`merge-tags.ts` がマージタグ一覧、`sample.ts` が `createSampleDesign`(メイン入口から re-export)、`kit.ts` が共通の配色(ライト / ダーク)・ブロック部品・ヘッダー / フッター、`starters/*.ts` が各テンプレート。core のみに依存(DOM・i18n 不要)。`createSampleDesign` は `product-launch` を使う |
 | `src/i18n/` | `en.ts`(キー定義)/ `ja.ts` / `index.ts`(`createI18n`、`locales`) |
 
@@ -210,10 +211,10 @@ Design
 
 - **対象**: テキストブロックのみ(Gutenberg も段落だけ)。見出しは 1 行のプレーンテキストで「A/B テスト」「2026/12」のように `/` を含むことが多いので、`/` は常に文字として入る(オーナー判断)。
 - **一覧の形**: `+` のポップオーバー(1-1)は 3 列 / 2 列のグリッドのまま、スラッシュの一覧は **縦 1 列**(アイコン・ラベル・1 行のヒント、約 8 件を表示して残りはスクロール)。キーボードで絞り込みながら上下に選ぶ操作と、キャレット横の狭い表示に合わせた(Gutenberg / Notion と同じ)。`←→` は常に本文のキャレット移動に使う。ヒントの文言は i18n の `slashHint*`。
-- **ARIA**: 開いている間だけ、編集中の要素を `role=combobox` にして `aria-haspopup=listbox` / `aria-expanded=true` / `aria-controls`(一覧の **listbox** の id。結果 0 件でも空の listbox を残すので常に解決できる)/ `aria-activedescendant`(現在の候補。`onActive` で同期)/ `aria-autocomplete=list` を付ける。閉じたら `role=textbox` に戻し、ポップアップ系の属性はすべて外す(textbox に `aria-expanded` は付けられない)。インライン一覧のポップアップ自体は dialog ではない(role なし、tabpanel もなし)。フォーカスは常に本文に置く
+- **ARIA**: 編集中の要素は常に `role=textbox`(`aria-multiline=true`)のまま。role を combobox に切り替えると NVDA / VoiceOver がフォーカスを読み直し、複数行の情報も失われるため(#65)。Gutenberg / Lexical と同じく、開いている間だけ `aria-autocomplete=list` / `aria-expanded=true` / `aria-controls`(一覧の **listbox** の id。結果 0 件でも空の listbox を残すので常に解決できる)/ `aria-activedescendant`(現在の候補。`onActive` で同期)を付け、閉じたら外す。インライン一覧のポップアップ自体は dialog ではない(role なし、tabpanel もなし)。フォーカスは常に本文に置く
 - **ソフトキーボード**: 一覧の配置は `window.innerHeight` ではなく `visualViewport`(`visibleViewport()`)を基準にする。iOS Safari / Android Chrome はキーボードを出しても visual viewport だけが縮むため、innerHeight 基準だと一覧がキーボードの下に隠れる。`visualViewport` の `resize` / `scroll` で置き直し、閉じるとき(destroy を含む)にリスナーを外す。一覧の下端は見えている範囲の下端を超えない。挿入シートの `bottom` も同様にキーボードの上へ
 - **行の後始末**: `/コマンド` だけの行(`<p>/img</p>`、Chrome の `<div>/img</div>`、`text<br>/img`)から挿入したときは、空になった行(空のブロック要素や前後の `<br>`)を消す(`dropEmptyLine`)。テキストブロックに空行が残らない
-- **IME**: `/` の判定は `inputType === 'insertText'` かつ `isComposing === false` のときだけ。変換で確定した `/`・全角の `／` では開かない。古い WebKit は `compositionend` のあとに確定文字を別の `insertText` で送るので、`compositionend` 直後(50ms 以内)の `/` も無視する。開いた後の日本語(`/がぞう`)は変換中の文字列でも絞り込む。
+- **IME**: `/` の判定は `inputType === 'insertText'` かつ `isComposing === false` のときだけ。変換で確定した `/`・全角の `／` では開かない。古い WebKit は `compositionend` のあとに確定文字を別の `insertText` で送るので、スラッシュ(`/` / `／`)を含む確定のあとは 1 回だけのスキップを仕掛け、直後の入力が `/` か `／` の `insertText` なら無視する(ほかの入力や実キーの押下で解除)。時間の窓は使わないので決定的(#65。以前の 50ms 判定は単独実行のテストで落ちていた)。開いた後の日本語(`/がぞう`)は変換中の文字列でも絞り込む。
 - テスト: `tests/slash.test.ts`(`atLineStart`・挿入位置・置き換え・Esc / Backspace / blur・IME・ARIA)、実ブラウザ `tests/e2e/slash-real.mjs`(CDP の `Input.imeSetComposition` で日本語変換、390px、結果は JSON Lines)。スクリーンショット: `docs/images/slash/`。
 
 ## 設計の判断メモ
@@ -265,6 +266,46 @@ Design
 - 旧「キャンバスのプレビューモード」(`state.preview` / `.mc-previewing` / `.mc-preview`)はツールバーから使われなくなった。`canvas.ts`・`shell.css`・`canvas.css` の分岐は他 PR の所有範囲のため残置(`exitPreview` の文言は埋め込み SDK の `showPreview` が使用中)。整理は別 PR で。
 - **タブ**: HTML / プレーンテキスト / チェック(WAI-ARIA tabs、←→ Home End で移動)。プレーンテキストは `renderPlainText(design, { width })` を `textContent` で表示し、1 行の幅(折り返さない / 60 / 72 / 78。既定 78)とコピー(Clipboard API、使えなければテキストを選択して `execCommand('copy')`)。幅と最後のタブは記憶する。チェックのタブは次節。
 - 既知の制限: iframe の中にフォーカスがあると Esc は届かない(sandbox で script 不可のため)。外部 `<link>` の Web フォントは読み込まない(代替フォントで表示)。プレビューは常に安全側(`trustedHtml` なし)の書き出しを表示する。埋め込み SDK の `showPreview()`(`src/embed/preview.ts`)は別実装のままで、上記の純関数への寄せは今後の課題。
+
+## テンプレートギャラリー (`gallery.ts`, ROADMAP 4-4)
+
+```
+ 入口: 空キャンバスの「テンプレートから始める」(canvas.ts) / editor.openTemplateGallery() / SDK openTemplateGallery()
+   │       ※ どれも options.templates があるときだけ
+   ▼
+ templates: 配列 ──────────────┐
+            () => Promise<配列> ┴─▶ cleanTemplates(使えないものを除外・id 重複除去) ─▶ 一覧(初回だけ読み込み、結果を保持)
+   ▼
+ ┌ dialog(aria-modal、背景の .mc-root 子要素は inert、Tab を閉じ込め、keydown はエディタへ伝えない) ─────────┐
+ │ [検索] [すべて|オンボーディング|…]       │  名前 / 説明                    [PC|スマホ]  │
+ │ ┌カード┐┌カード┐  ← listbox + roving    │  ┌ 書き出し HTML(大) ────────────┐           │
+ │ │thumb ││thumb │    tabindex              │  │ sandbox="" iframe + CSP          │           │
+ │ └──────┘└──────┘  ← IntersectionObserver │  └──────────────────────────────────┘           │
+ │                     で見えたら iframe 生成│                     [このテンプレートを使う]     │
+ └────────────────────────────────────────────────────────────────────────────────────────────┘
+   幅 <= layout.breakpoints.sheet: 下からのボトムシート。一覧 → カードを選ぶとプレビュー(「テンプレート一覧」で戻る)
+   ▼ 使う
+ デザインが空 ─▶ そのまま適用 / 空でない ─▶ 「置き換えますか?」(Esc / キャンセルで戻る)
+   ▼
+ store.change(デザイン全体を差し替え, { label: 'Apply template: X' })  ← undo 1 回で元に戻る。行・列・ブロックの id は振り直し
+```
+
+- **本体のバンドルにテンプレートを含めない**: エディタは `mailcraft/templates` を static にも dynamic にも import しない。テンプレートは
+  ホストが `templates` で渡す(デモは `() => import('../src/templates')` のローダーで別チャンクにしている)。`tests/bundle.test.ts`
+  の editor-only バンドルにテンプレートの文面が入らないことを確認している。`StarterTemplate` はそのまま `EditorTemplate` として渡せる。
+- **サムネイルとプレビュー**: `renderHtml` → `buildPreviewDoc`(プレビュー 1-5 と同じ CSP・リンク無効化)→ `sandbox=""` の iframe。
+  サムネイルはメールを 640px 幅で組み、カード幅に `transform: scale()` で縮小(`--mc-gl-ts`、ResizeObserver で追従)。
+  生成した srcdoc はテンプレート × 言語ごとにキャッシュする。サムネイルは装飾(`aria-hidden`、pointer-events なし)。
+- **文字列は textContent**: 名前・説明・カテゴリ・検索語はすべて `h()` のテキストノードで出す(ホストのデータに HTML を書かれても効かない)。
+- **キーボード**: 検索欄で ↓ → カード、←→↑↓ / Home / End で移動(列数は実際の配置から数える)、Enter → 「このテンプレートを使う」。
+  Esc は段階的(確認 → シートのプレビュー → 閉じる)。閉じると開いた要素へフォーカスを戻す。
+- **埋め込み SDK**: `templates` は SDK 側で `create({ locale })` を呼んで純データにしてから送り、フレーム側の `sanitizeTemplates` が
+  型・長さを確認し、デザインを `validateDesign` に通す。メソッド `openTemplateGallery` は `BACKEND_METHODS` の許可リストに追加。
+- 既知の制限: ツールバーのボタンは未追加(`toolbar.ts` は別担当。ホストは `openTemplateGallery()` で自前のボタンから開ける)。
+  サムネイルの iframe は見えている間だけ作り、画面外に出たら外す(同時に最大 `MAX_LIVE_THUMBS` = 24 個。200 件で e2e 確認)。
+- **フォーカス**: サムネイルは `inert`(中のリンクも Tab で辿れない)、iframe はすべて `tabindex=-1`。プレビューの中をクリックして
+  フォーカスが iframe に入った場合は、親ウィンドウの `blur` で検知して「このテンプレートを使う」へ戻す(iframe の中では keydown が
+  ダイアログに届かず、Esc や Tab の閉じ込めが効かなくなるため)。
 
 ## 送信前チェックの UI (`checks.ts`)
 

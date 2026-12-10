@@ -40,6 +40,7 @@ import { createLayoutController } from './layout-controller.js';
 import { createBottomSheet } from './bottom-sheet.js';
 import { createMergeTags } from './merge-tags.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
+import { createGallery, type EditorTemplatesOption } from './gallery.js';
 import './styles/index.css';
 
 export interface EditorOptions {
@@ -91,6 +92,11 @@ export interface EditorOptions {
   mergeTags?: MergeTagsInput;
   /** Delimiters for tags without a `value` and for the typed trigger: `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%`, or `{ open, close }`. */
   mergeTagSyntax?: MergeTagSyntax;
+   * Templates for the template gallery ("Start from a template", `openTemplateGallery()`): a list, or a loader called the
+   * first time the gallery opens, e.g. `() => import('mailcraft/templates').then((m) => m.starterTemplates)`. Without it the
+   * gallery and its entry points are not shown. The editor itself bundles no templates.
+   */
+  templates?: EditorTemplatesOption;
 }
 
 export interface EditorInstance {
@@ -124,6 +130,8 @@ export interface EditorInstance {
   audit(opts?: Partial<AuditOptions>): AuditIssue[];
   /** Replace the merge tags offered in the editor (and optionally the syntax). Does not touch the design. */
   setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): void;
+  /** Open the template gallery (no-op without the `templates` option). Applying a template is one undo step. */
+  openTemplateGallery(): void;
   destroy(): void;
 }
 
@@ -186,7 +194,8 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   if (options.statusBar !== false) center.append(status.el);
   const inserter = createInserter(ctx, { actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
   textToolbar.addItem(mergeTags.toolbarItem);
 
@@ -259,6 +268,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       renderAll();
       if (checks.enabled || options.onAudit) checks.relocalize();
       preview.refresh();
+      gallery.refresh();
       // labels are translated on output: refresh an open history popover and tell hosts (onHistoryChange / history:changed)
       history.refresh();
       options.onHistoryChange?.(history.history());
@@ -274,6 +284,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       mergeTags.configure(list, mergeSyntax);
       renderAll(); // re-decorate the canvas, show / hide the panel buttons
     },
-    destroy: () => { unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    openTemplateGallery: () => { if (gallery.available) gallery.open(); },
+    destroy: () => { gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
 }
