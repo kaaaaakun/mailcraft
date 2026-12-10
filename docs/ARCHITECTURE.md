@@ -79,8 +79,8 @@ Design
 | `src/editor/text-edit.ts` | テキスト / 見出しブロックの編集化(`attachEditable`。キャンバスから 1 行で呼ぶ)、contenteditable → design への同期、空ブロックのプレースホルダ(`data-empty` / `data-placeholder`)、安全な貼り付け(見出しはプレーンテキスト) |
 | `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。将来のマージタグ用)。IME 変換中は状態を凍結 |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`media` アダプタ → `imageUploader` → data URL の順、アップロード中の表示、`AbortSignal` / `destroy` での中断、`MediaError` コード → 翻訳済みメッセージ)。検証の純関数は `upload.ts` |
-| `src/editor/media.ts` | メディアライブラリの型(`MediaAdapter` / `MediaAsset` / `MediaError`)、アダプタの戻り値の検査(`sanitizeAsset` / `sanitizeList`: URL は `safeImgSrc`、名前の制御 / bidi 文字除去、長さ・件数の上限)、参考実装 `createMemoryMediaAdapter` |
-| `src/editor/media-library.ts` | メディアライブラリのダイアログ(5-1): グリッド(listbox + ロービング tabindex、遅延読み込み、カーソルで追加読み込み)、検索、アップロード(ボタン / ドロップ、進捗・キャンセル)、詳細(alt 編集・削除の確認)、狭い幅ではボトムシート。選択でブロックの src / alt / 幅(拡大しない)を undo 1 段で設定。入口はパネルの「ライブラリから選ぶ」と空の画像プレースホルダ |
+| `src/editor/media.ts` | メディアライブラリの型(`MediaAdapter` / `MediaAsset` / `MediaError`)、アダプタの戻り値の検査(`sanitizeAsset` / `sanitizeList`: URL は `safeImgSrc`、名前の制御 / bidi 文字除去、長さ・件数の上限)、マージタグ(`{{…}}`)を含む URL の拒否、同時実行数の制限 `createLimiter`(エディタは 4 件ずつ、ホスト側は 4 件 + 待ち 16 件で超過は `rate_limited`)、参考実装 `createMemoryMediaAdapter` |
+| `src/editor/media-library.ts` | メディアライブラリのダイアログ(5-1): グリッド(listbox + ロービング tabindex、遅延読み込み、カーソルで追加読み込み)、検索、アップロード(ボタン / ドロップ、進捗・キャンセル。閉じても止めずにバックグラウンドで続け、再オープンでタイルを再表示し、完了・失敗は通知)、詳細(alt 編集・削除の確認)、狭い幅ではボトムシート。選択でブロックの src / alt / 幅(拡大しない)を undo 1 段で設定。入口はパネルの「ライブラリから選ぶ」と空の画像プレースホルダ |
 | `src/embed/media-proxy.ts` | iframe モードのメディア中継: ホスト側 `createMediaHost`(入力の上限・ファイル再確認・opId ごとの中断・進捗イベント)とフレーム側 `createMediaProxy`(`MediaAdapter` の形でホストへ `media:*` を送る) |
 | `src/editor/sections.ts` | 保存セクション(4-2)の型(`SavedSection` / `SectionsAdapter`)、エラーコード、上限(`SECTION_LIMITS`)、検証・無害化(`sanitizeSection` / `sanitizeDraft`)、新しい id での複製、メモリ実装 `createMemorySectionsAdapter` |
 | `src/editor/sections-ui.ts` | 保存セクションの UI: 行パネルの「セクションとして保存」ダイアログ(モーダル / 390px はボトムシート)、パレットの Rows タブ「マイセクション」(挿入・名前変更・削除の確認)、インサーター / スラッシュ用の項目(`rows()` フック) |

@@ -268,8 +268,10 @@ or small kana) and URLs / merge tags are never split.
 Content hidden in the HTML version (`display:none`, `opacity:0`, `max-height:0`, e.g. preheader padding or
 "mobile only" duplicates) and invisible filler characters (`&zwnj;`, `&#847;`, soft hyphens) are left out. List items
 keep their bullet / number (`<ol start>` / `type` are honored) even when they contain paragraphs, and table cells stay on
-one line. Conversion is linear in the input size (no backtracking-prone patterns; grapheme segmentation only for
-tokens that contain combining characters, emoji or flags), so large designs are safe to convert on a server.
+one line. Conversion is designed to stay roughly linear in the input size (patterns are anchored or evaluated per
+declaration, with perf tests for the known worst cases; grapheme segmentation only for tokens that contain combining
+characters, emoji or flags), and the sanitizer bounds the input first, so large designs are practical to convert on a
+server.
 
 ### Export options
 
@@ -577,7 +579,8 @@ createEditor(el, { media });   // or createMemoryMediaAdapter() for a quick test
 ```
 
 - Throw `new MediaError(code)` (`unsupported_type`, `too_large`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) to get a translated message; server messages are never shown.
-- Everything an adapter returns is treated as untrusted: URLs must pass the same check as `image.src` (https/http or PNG/JPEG/GIF/WebP data URLs; anything else drops the item), names are rendered with `textContent` and stripped of control / bidi characters, and lengths and counts are capped. Files are checked (type, `maxImageBytes`) before `upload` runs.
+- Uploads: at most 4 `upload` calls run at once (more files wait their turn). Closing the dialog does not cancel them: they continue in the background, show up again when the library is reopened, and a notice tells when they finish ("… was added to the media library") or fail. Cancel with the × on an upload; destroying the editor aborts them.
+- Everything an adapter returns is treated as untrusted: URLs must pass the same check as `image.src` (https/http or PNG/JPEG/GIF/WebP data URLs; anything else drops the item) and may not contain merge tags (`{{…}}`: an asset is a fixed file, not a per-recipient URL); thumbnails load with `referrerpolicy="no-referrer"`; names are rendered with `textContent` and stripped of control / bidi characters, and lengths and counts are capped. Files are checked (type, `maxImageBytes`) before `upload` runs.
 - The demo uses an IndexedDB adapter (`demo/media-idb.ts`, `?media=0` turns it off). An S3 / R2 presigned-URL adapter (docs only, no credentials): [`examples/media-s3-presigned.js`](examples/media-s3-presigned.js).
 - With the embed SDK the adapter always lives in the host page; with `isolation: 'iframe'` the editor frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.5).
 

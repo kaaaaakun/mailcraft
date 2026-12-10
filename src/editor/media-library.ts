@@ -31,6 +31,8 @@ const SHEET_DEFAULT = 600;
 export interface MediaLibraryDeps {
   upload: Pick<ImageUpload, 'uploadFile'>;
   announce(msg: string): void;
+  /** Visible notice (uploads that finish or fail after the dialog was closed). */
+  showNotice?(msgs: string[], kind?: 'error' | 'info'): void;
   /** The host's `layout.breakpoints.sheet` (0 = never a sheet). */
   sheetBreakpoint?(): number;
 }
@@ -144,7 +146,7 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
   // ---------------------------------------------------------------- rendering
   function option(a: MediaAsset, i: number): HTMLElement {
     const on = a.id === selected;
-    const img = h('img', { src: a.thumbUrl ?? a.url, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+    const img = h('img', { src: a.thumbUrl ?? a.url, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', referrerpolicy: 'no-referrer' });
     return h('div', {
       class: 'mc-ml-item' + (on ? ' on' : ''), role: 'option', id: optId(i), 'aria-selected': String(on), tabindex: '-1', 'data-media-id': a.id,
       title: a.name,
@@ -188,7 +190,7 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
       h('button', { type: 'button', class: 'mc-ml-btn mc-ml-primary', 'data-ml': 'use', 'on:click': () => use(a.id) }, t('mediaUse')));
     if (adapter()?.delete) actions.append(h('button', { type: 'button', class: 'mc-ml-btn mc-ml-danger', 'data-ml': 'delete', 'on:click': () => { confirming = true; renderDetail(); detail.querySelector<HTMLElement>('[data-ml="delete-yes"]')?.focus(); } }, t('mediaDelete')));
     const parts: (HTMLElement | null)[] = [
-      h('div', { class: 'mc-ml-preview' }, h('img', { src: a.url, alt: '', decoding: 'async' })),
+      h('div', { class: 'mc-ml-preview' }, h('img', { src: a.url, alt: '', decoding: 'async', referrerpolicy: 'no-referrer' })),
       h('p', { class: 'mc-ml-dname' }, a.name),
       meta ? h('p', { class: 'mc-ml-muted' }, meta) : null,
       h('label', { class: 'mc-ml-label', for: altId }, t('mediaAlt')), alt,
@@ -304,7 +306,13 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     });
     const hadFocus = tile.contains(document.activeElement);
     uploads.delete(key);
-    if (!el) return;
+    if (!el || !tile.isConnected) {
+      // Finished after the dialog was closed (uploads keep running, see close()): tell the user, quietly for a cancel.
+      tile.remove();
+      if (res.ok && res.asset) background(t('mediaUploadedBackground', { name: res.asset.name }), false);
+      else if (!res.ok && res.error !== 'uploadErrAborted') background(res.message, true);
+      return;
+    }
     if (res.ok && res.asset) {
       tile.remove();
       uploadsEl.hidden = !uploadsEl.children.length;
@@ -330,9 +338,20 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     renderGrid();
     tile.classList.add('mc-ml-up-err');
     tile.replaceChildren(icon('warn', 14), h('span', { class: 'mc-ml-up-name' }, msg),
-      h('button', { type: 'button', class: 'mc-ml-x', 'data-ml': 'dismiss', 'aria-label': t('mediaClose'), title: t('mediaClose'), 'on:click': () => { tile.remove(); uploadsEl.hidden = !uploadsEl.children.length; fileBtn().focus({ preventScroll: true }); } }, '×'));
+      h('button', { type: 'button', class: 'mc-ml-x', 'data-ml': 'dismiss', 'aria-label': t('mediaClose'), title: t('mediaClose'), 'on:click': () => { tile.remove(); uploadsEl.hidden = !uploadsEl.children.length; renderGrid(); fileBtn().focus({ preventScroll: true }); } }, '×'));
     deps.announce(msg);
     if (hadFocus) tile.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+  }
+  /** Results of background uploads that finish close together share one notice (it would replace itself otherwise). */
+  const bgMsgs: string[] = [];
+  let bgError = false;
+  let bgTimer: ReturnType<typeof setTimeout> | undefined;
+  function background(msg: string, isError: boolean) {
+    bgMsgs.push(msg);
+    bgError ||= isError; // any failure in the batch: shown as an error notice (successes listed with it)
+    deps.announce(msg);
+    clearTimeout(bgTimer);
+    bgTimer = setTimeout(() => { deps.showNotice?.(bgMsgs.splice(0), bgError ? 'error' : 'info'); bgError = false; }, 300);
   }
   const fileBtn = () => el!.querySelector<HTMLElement>('[data-ml="upload"]')!;
 
@@ -413,6 +432,9 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     moreBtn = h('button', { type: 'button', class: 'mc-ml-btn mc-ml-more', 'data-ml': 'more', 'on:click': loadMore }, t('mediaLoadMore')) as HTMLButtonElement;
     sentinel = h('div', { class: 'mc-ml-sentinel', 'aria-hidden': 'true' });
     uploadsEl = h('div', { class: 'mc-ml-uploads', role: 'list', 'aria-label': t('mediaUpload'), hidden: true });
+    // uploads still running from an earlier opening (they continue in the background, see close())
+    for (const u of uploads.values()) uploadsEl.append(u.tile);
+    uploadsEl.hidden = !uploadsEl.children.length;
     const dropHint = h('div', { class: 'mc-ml-drop', 'aria-hidden': 'true' }, icon('image', 28), h('span', {}, t('mediaDropHint')));
     scroller = h('div', { class: 'mc-ml-scroll' }, uploadsEl, grid, stateEl, moreBtn, sentinel, dropHint);
     detail = h('aside', { class: 'mc-ml-detail', 'aria-label': t('mediaDetails') });
@@ -444,7 +466,7 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
   /** Open the library for image block `id` (no-op without `options.media`). */
   function open(id: string) {
     if (!adapter()) return;
-    if (el) close(false);
+    if (el) close(false, false, true);
     const a = document.activeElement as HTMLElement | null;
     opener = a && a !== document.body ? a : null;
     blockId = id;
@@ -466,12 +488,21 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     void load(true);
   }
 
-  function close(restoreFocus = true) {
+  /**
+   * Closing does not cancel uploads (issue #69): they continue in the background, reappear as tiles when the library is
+   * opened again, and report through a notice when they finish while it is closed. Cancel is the × on each tile;
+   * `destroy` (the editor goes away) aborts them.
+   */
+  function close(restoreFocus = true, abortUploads = false, reopening = false) {
     if (!el) return;
     clearTimeout(searchTimer);
     listAbort?.abort(); listAbort = null;
-    for (const { ac } of uploads.values()) ac.abort(); // closing cancels uploads in flight
-    uploads.clear();
+    if (abortUploads) { for (const { ac } of uploads.values()) ac.abort(); uploads.clear(); }
+    else if (uploads.size && !reopening) {
+      const msg = t('mediaUploadsContinue', { n: uploads.size });
+      deps.showNotice?.([msg], 'info');
+      deps.announce(msg);
+    }
     io?.disconnect(); io = null;
     document.removeEventListener('focusin', onFocusIn, true);
     window.removeEventListener('resize', onResize);
@@ -493,7 +524,12 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     isOpen: () => !!el,
     /** Available only when the host passed `media`. */
     enabled: () => !!adapter(),
-    destroy: () => close(false),
+    destroy: () => {
+      close(false, true);
+      clearTimeout(bgTimer);
+      for (const { ac } of uploads.values()) ac.abort();
+      uploads.clear();
+    },
   };
 }
 export type MediaLibrary = ReturnType<typeof createMediaLibrary>;
