@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-interface Spawn { (cmd: string, args: string[], o: { cwd: string; env: Record<string, string | undefined> }): { stdout: { on(e: 'data', f: (b: unknown) => void): void }; stderr: { on(e: 'data', f: (b: unknown) => void): void }; on(e: 'close', f: (code: number) => void): void } }
+type Spawn = (cmd: string, args: string[], o: { cwd: string; env: Record<string, string | undefined> }) => { stdout: { on(e: 'data', f: (b: unknown) => void): void }; stderr: { on(e: 'data', f: (b: unknown) => void): void }; on(e: 'close', f: (code: number) => void): void };
 const proc = (globalThis as unknown as { process: { execPath: string; env: Record<string, string | undefined> } }).process;
 
 describe('server/ (reference media server)', () => {

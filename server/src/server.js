@@ -9,7 +9,7 @@
  * Every request goes through `authorize(req)` first (your session / JWT check) → `{ tenant }`; everything a tenant
  * does stays under its own prefix. Errors are `{error:{code,message}}` with a generic message.
  */
-import { ApiError, createMediaStore, TENANT_RE } from './media.js';
+import { ApiError, TENANT_RE } from './media.js';
 
 const JSON_LIMIT = 16 * 1024;
 
@@ -26,7 +26,12 @@ export function clientIp(req, hops) {
   return ip && /^[0-9a-fA-F:.[\]]{2,64}$/.test(ip) ? ip : socket;
 }
 
-/** Fixed-window rate limit per tenant and operation (in memory; replace with `rateLimit` for several instances). */
+/**
+ * Fixed-window rate limit per tenant and operation (in memory; replace with `rateLimit` for several instances).
+ * At most `maxKeys` keys are kept: finished windows go first, then the least recently used keys that are not blocked.
+ * A blocked key (over the limit in this window) is never evicted, so spraying other keys cannot reset it; when every
+ * kept key is blocked, a new key is refused (fail closed) until the window ends.
+ */
 export function memoryRateLimit({ perMinute = 60, now = Date.now, maxKeys = 10_000 } = {}) {
   const hits = new Map(); // insertion order = least recently used first
   return (key) => {
@@ -37,9 +42,9 @@ export function memoryRateLimit({ perMinute = 60, now = Date.now, maxKeys = 10_0
     h.n++;
     hits.set(key, h);
     if (hits.size > maxKeys) {
-      // drop finished windows first, then the least recently used keys; a busy key keeps its count
       for (const [k, v] of hits) { if (hits.size <= maxKeys) break; if (v.w !== w) hits.delete(k); }
-      for (const k of hits.keys()) { if (hits.size <= maxKeys) break; if (k !== key) hits.delete(k); }
+      for (const [k, v] of hits) { if (hits.size <= maxKeys) break; if (k !== key && v.n <= perMinute) hits.delete(k); }
+      if (hits.size > maxKeys) { hits.delete(key); return false; } // all blocked: refuse the newcomer, keep the counts
     }
     return h.n <= perMinute;
   };
@@ -66,13 +71,18 @@ function readJson(req) {
 
 /**
  * @param {{ authorize: (req: import('node:http').IncomingMessage) => Promise<{tenant: string} | null> | {tenant: string} | null,
- *   store: ReturnType<typeof createMediaStore>, basePath?: string, corsOrigins?: string[], rateLimit?: (key: string) => boolean,
- *   onError?: (e: unknown) => void, trustProxy?: number }} o  trustProxy = number of trusted proxies in front (0: none)
+ *   store: ReturnType<typeof import('./media.js').createMediaStore>, basePath?: string, corsOrigins?: string[], rateLimit?: (key: string) => boolean,
+ *   onError?: (e: unknown) => void, trustProxy?: number, maxConcurrentComplete?: number }} o
+ *   trustProxy = number of trusted proxies in front (0: none). maxConcurrentComplete (default 4): `complete` holds the
+ *   upload in memory (the bytes read back, then the same buffer written out: about 2 × MAX_BYTES each at the peak), so
+ *   at most this many run at once; more get 503 + Retry-After (code `rate_limited`). Peak ≈ 2 × MAX_BYTES × this.
  */
 export function createHandler(o) {
   const base = (o.basePath ?? '/api/media').replace(/\/+$/, '');
   const origins = new Set(o.corsOrigins ?? []);
   const limit = o.rateLimit ?? memoryRateLimit();
+  const maxComplete = o.maxConcurrentComplete ?? 4;
+  let completing = 0;
   const send = (res, status, body) => {
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
     res.end(body === undefined ? undefined : JSON.stringify(body));
@@ -80,6 +90,7 @@ export function createHandler(o) {
   const fail = (res, e) => {
     const err = e instanceof ApiError ? e : new ApiError(500, 'internal');
     if (!(e instanceof ApiError)) o.onError?.(e);
+    if (err.status === 503) res.setHeader('retry-after', '1');
     send(res, err.status, { error: { code: err.code, message: err.code } }); // generic: never echo internals
   };
 
@@ -111,7 +122,10 @@ export function createHandler(o) {
       }
       if (req.method === 'POST' && sub === '/complete') {
         if (!limit(`${tenant}:complete`)) throw new ApiError(429, 'rate_limited');
-        return send(res, 200, await o.store.complete(tenant, await readJson(req), ip));
+        const body = await readJson(req);
+        if (completing >= maxComplete) throw new ApiError(503, 'rate_limited', 'busy'); // memory cap (review m6)
+        completing++;
+        try { return send(res, 200, await o.store.complete(tenant, body, ip)); } finally { completing--; }
       }
       if (req.method === 'GET' && sub === '/') {
         if (!limit(`${tenant}:list`)) throw new ApiError(429, 'rate_limited');

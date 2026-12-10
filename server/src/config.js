@@ -56,5 +56,6 @@ export function readConfig(env) {
     devInsecure: env.DEV_INSECURE === '1',
     auditLog: env.AUDIT_LOG || '',
     trustProxy: int(env.TRUST_PROXY, 0, 0, 10, 'TRUST_PROXY'),
+    maxConcurrentComplete: int(env.MAX_CONCURRENT_COMPLETE, 4, 1, 256, 'MAX_CONCURRENT_COMPLETE'),
   };
 }

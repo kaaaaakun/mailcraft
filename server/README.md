@@ -37,7 +37,7 @@ npm run minio:down      # stop and delete the data volume
 ```
 
 `e2e/minio.mjs` sets up the bucket the way production should be set up. It then drives the real client
-(`createHttpMediaAdapter`) through 51 checks and writes every check to `$OUT/minio-e2e.jsonl` (JSON Lines). The
+(`createHttpMediaAdapter`) through 54 checks and writes every check to `$OUT/minio-e2e.jsonl` (JSON Lines). The
 server's audit log goes to `$OUT/audit.jsonl`. The bucket setup is:
 
 - anonymous `GetObject` on `public/*` only, with no `ListBucket`;
@@ -131,13 +131,14 @@ app.use('/api/media', createHandler({ authorize, store, basePath: '/api/media', 
 | `DELETE_MODE` | `soft` | See below. |
 | `UPLOAD_METHOD` | `post` | `post`: S3 / MinIO presigned POST policy. `put`: presigned PUT, for R2, which has no POST policies. |
 | `MAX_BYTES` | 5 MiB | Largest upload. |
+| `MAX_CONCURRENT_COMPLETE` | 4 | How many `complete` calls run at once (1–256). Each holds the upload in memory while it checks and publishes it, so the peak is about **2 × `MAX_BYTES` × this** (40 MiB with the defaults). Beyond it the API answers `503` with `Retry-After: 1` and code `rate_limited`; the editor shows its "try again" message. |
 | `ALLOW_WEBP` | off | PNG / JPEG / GIF are accepted. WebP is opt-in because Outlook desktop cannot show it. SVG is never accepted. |
 | `PRESIGN_SECONDS` | 300 | Presign lifetime, 30–900 s. |
 | `CORS_ORIGINS` | none | Comma-separated exact origins allowed to call the API (credentials allowed). |
 | `BASE_PATH` | `/api/media` | Route prefix. |
 | `PORT` / `HOST` | `8787` / `127.0.0.1` | Listen address. Put it behind your HTTPS reverse proxy. The server also cuts slow clients itself: headers within 10 s, the whole request within 15 s. |
 | `TRUST_PROXY` | `0` | Number of trusted proxies in front, each appending to `X-Forwarded-For`. The audit log's client IP is then the N-th entry from the right; entries further left were sent by the client and are ignored. |
-| `RATE_LIMIT_PER_MINUTE` | 60 | Per tenant and per operation, in memory. For several instances pass your own `rateLimit(key) → boolean`. |
+| `RATE_LIMIT_PER_MINUTE` | 60 | Per tenant and per operation, in memory (at most 10,000 keys; a key that is over its limit is never evicted, so spraying other keys cannot reset it). For several instances pass your own `rateLimit(key) → boolean`. |
 | `AUDIT_LOG` | stdout | File for the JSON Lines audit log (`ts, event, tenant, key, size, ip, result`), appended through a buffered stream. Tokens and signatures are never logged. |
 
 `readConfig` refuses unsafe values instead of guessing. Examples: a short secret, an `http:` public URL, an unknown
@@ -148,7 +149,7 @@ app.use('/api/media', createHandler({ authorize, store, basePath: '/api/media', 
 | Mode | Behavior | When to use |
 | --- | --- | --- |
 | `soft` (default) | The index entry moves to `trash/{tenant}/…`. The image disappears from the library and search. The public file **stays reachable**, so emails that were already sent keep their images. The object is tagged `deleted=true`. | Default. Add a lifecycle rule on that tag (for example, expire after 180 days) to clean up later. |
-| `hard` | The public file and the index entry are deleted now. | Data-erasure requirements. Sent emails show a broken image from then on. |
+| `hard` | The public file and the index entry are deleted now. A nameless tombstone `trash/{tenant}/{id}.{ext}.0~` stays, so a presign that is still valid cannot publish the same id again. | Data-erasure requirements. Sent emails show a broken image from then on. Tombstones may be expired after 1 hour (longer than the presign lifetime plus the 15-minute grace for `complete`). |
 
 `node bin/purge-tenant.js <tenant> --yes` (or `store.purgeTenant(tenant)`) deletes every object of one tenant:
 `incoming`, `public`, `index` and `trash`. Use it when a workspace is closed or for an erasure request. It is not

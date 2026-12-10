@@ -27,6 +27,7 @@ const KEYS = { accessKeyId: 'mailcraft-dev', secretAccessKey: 'mailcraft-dev-pas
 let fails = 0;
 let section = '';
 const check = (name, ok, info = '') => {
+  // eslint-disable-next-line no-console -- a CLI check script: its output is the report
   console.log(ok ? 'PASS' : 'FAIL', `[${section}]`, name, info === '' ? '' : JSON.stringify(info));
   appendFileSync(LOG, JSON.stringify({ ts: new Date().toISOString(), section, name, ok: !!ok, info }) + '\n');
   if (!ok) fails++;
@@ -195,11 +196,22 @@ section = 'published files never change (review M1, m1)';
     check(`${kind}: a soft-deleted id is not revived by a replayed complete (404)`, rev.status === 404, rev.status);
     check(`${kind}: …and stays out of the list`, !(await client(srv, 'tok-acme').list({})).items.some((x) => x.id === pre.id));
   }
+  // hard delete, then replay with the still-valid presign: the tombstone keeps the id dead (review m5)
+  {
+    const pre = await (await api(hard, '/presign', { name: 'm5.png', contentType: 'image/png', size: 600 })).json();
+    await sendTo(pre, png(5, 600));
+    const a = await (await api(hard, '/complete', { id: pre.id, token: pre.token })).json();
+    await fetch(`${hard.url}/${encodeURIComponent(pre.id)}`, { method: 'DELETE', headers: { authorization: 'Bearer tok-acme' } });
+    await sendTo(pre, png(5, 600));
+    const rev = await api(hard, '/complete', { id: pre.id, token: pre.token });
+    check('hard delete: a replayed complete with the valid presign → 404', rev.status === 404, rev.status);
+    check('hard delete: …and nothing is published again', (await admin('GET', `/${BUCKET}/public/acme/${pre.id}.png`)).status === 404 && !!a.url);
+    check('hard delete: the tombstone keeps no name', (await admin('GET', `/${BUCKET}/trash/acme/${pre.id}.png.0~`)).status === 200);
+  }
   // the store refuses to overwrite: what complete's create-only write relies on (closes the race between two completes)
   const s3 = createS3(readConfig(env).s3);
   await s3.put('public/acme/inm-probe.png', png(1, 40), { 'content-type': 'image/png' });
-  let inm = '';
-  try { await s3.put('public/acme/inm-probe.png', png(2, 40), { 'content-type': 'image/png', 'if-none-match': '*' }); inm = 'overwritten'; } catch (e) { inm = e.code; }
+  const inm = await s3.put('public/acme/inm-probe.png', png(2, 40), { 'content-type': 'image/png', 'if-none-match': '*' }).then(() => 'overwritten', (e) => e.code);
   check('MinIO honors If-None-Match: * on PUT (create-only)', inm === 'PreconditionFailed', inm);
   await s3.del('public/acme/inm-probe.png');
 }
@@ -238,5 +250,6 @@ section = 'audit log';
 }
 
 await Promise.all([post.close(), put.close(), hard.close()]);
+// eslint-disable-next-line no-console -- the summary line of the CLI check script
 console.log(fails ? `${fails} FAILED (log: ${LOG})` : `ALL PASS (log: ${LOG}, audit: ${AUDIT})`);
 process.exit(fails ? 1 : 0);

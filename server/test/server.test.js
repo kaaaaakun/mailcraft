@@ -193,6 +193,20 @@ describe('complete', () => {
     env2.tick(300_000 + COMPLETE_GRACE_MS - 1000);
     assert.equal((await env2.store.complete('acme', { id: q.id, token: q.token })).id, q.id);
   });
+  test('hard-deleted ids are never revived either: a nameless tombstone in trash/ (review m5)', async () => {
+    const env = setup({ deleteMode: 'hard' });
+    const p = await uploaded(env, 'acme', 'secret-name.png', pad(PNG, 64));
+    await env.store.complete('acme', { id: p.id, token: p.token });
+    await env.store.remove('acme', p.id, 'ip');
+    assert.deepEqual([...env.s3.objects.keys()].filter((k) => k.split('/')[1] === 'acme'), [`trash/acme/${p.id}.png.0~`]); // no name kept
+    // the presign is still valid: upload again and complete → 404, nothing published
+    env.s3.upload(`incoming/acme/${p.id}.png`, pad(PNG, 64));
+    assert.equal(await code(env.store.complete('acme', { id: p.id, token: p.token })), 'not_found');
+    assert.ok(!env.s3.objects.has(`public/acme/${p.id}.png`));
+    assert.ok(!env.s3.objects.has(`incoming/acme/${p.id}.png`));
+    assert.equal((await env.store.list('acme', {})).items.length, 0);
+    assert.equal(await code(env.store.remove('acme', p.id)), 'not_found');
+  });
 });
 
 describe('list / delete / purge', () => {
@@ -265,7 +279,7 @@ describe('HTTP layer', () => {
     const handler = createHandler({
       store: env.store, corsOrigins: ['https://app.example.com'], rateLimit: opts.rateLimit,
       authorize: opts.authorize ?? ((req) => (req.headers.authorization === 'Bearer acme' ? { tenant: 'acme' } : req.headers.authorization === 'Bearer bad' ? { tenant: 'Bad/Tenant' } : null)),
-      onError: () => {},
+      onError: () => undefined,
     });
     const server = createServer(handler);
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -345,6 +359,42 @@ describe('client address and rate limits (review m2, n1)', () => {
     for (let i = 0; i < 1000; i++) { rl(`spray-${i}`); if (i % 50 === 0) assert.equal(rl('busy'), false); }
     assert.equal(rl('busy'), false);
   });
+  test('a blocked key is never evicted, even when it is the least recently used; all blocked → newcomers refused (review n1)', () => {
+    const rl = memoryRateLimit({ perMinute: 1, maxKeys: 3, now: () => 0 });
+    for (const k of ['b1', 'b2']) { rl(k); assert.equal(rl(k), false); } // two blocked keys, oldest first
+    for (let i = 0; i < 50; i++) assert.equal(rl(`new-${i}`), true); // fresh keys only push each other out
+    assert.equal(rl('b1'), false);
+    assert.equal(rl('b2'), false);
+    rl('b3'); rl('b3'); // third blocked key: the map is full of blocked keys
+    assert.equal(rl('late'), false); // fail closed instead of forgetting a blocked count
+    assert.equal(rl('b1'), false);
+    const later = memoryRateLimit({ perMinute: 1, maxKeys: 3, now: (() => { let t = 0; return () => (t += 20_000); })() });
+    for (const k of ['x', 'x', 'y', 'y', 'z', 'z']) later(k); // the window moves on: old windows are dropped first
+    assert.equal(later('fresh'), true);
+  });
+  test('complete runs at most maxConcurrentComplete at once; more → 503 + Retry-After, rate_limited (review m6)', async () => {
+    const gates = [];
+    const store = { complete: () => new Promise((r) => gates.push(() => r({ id: 'x' }))) };
+    const server = createServer(createHandler({ store, authorize: () => ({ tenant: 'acme' }), rateLimit: () => true, maxConcurrentComplete: 2 }));
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${server.address().port}/api/media/complete`;
+    const post = () => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    try {
+      const a = post(), b = post();
+      while (gates.length < 2) await new Promise((r) => setTimeout(r, 5));
+      const c = await post();
+      assert.equal(c.status, 503);
+      assert.equal(c.headers.get('retry-after'), '1');
+      assert.deepEqual(await c.json(), { error: { code: 'rate_limited', message: 'rate_limited' } });
+      gates.shift()();
+      assert.equal((await a).status, 200);
+      const d = post();
+      while (gates.length < 2) await new Promise((r) => setTimeout(r, 5));
+      gates.splice(0).forEach((g) => g());
+      assert.equal((await b).status, 200);
+      assert.equal((await d).status, 200);
+    } finally { await new Promise((r) => server.close(r)); }
+  });
 });
 
 describe('configuration', () => {
@@ -368,10 +418,13 @@ describe('configuration', () => {
     assert.equal(readConfig({ ...env, HOST: '0.0.0.0' }).host, '0.0.0.0');
     assert.equal(readConfig({ ...env, TRUST_PROXY: '1' }).trustProxy, 1);
     assert.throws(() => readConfig({ ...env, TRUST_PROXY: 'yes' }), ConfigError);
+    assert.equal(readConfig(env).maxConcurrentComplete, 4);
+    assert.equal(readConfig({ ...env, MAX_CONCURRENT_COMPLETE: '16' }).maxConcurrentComplete, 16);
+    assert.throws(() => readConfig({ ...env, MAX_CONCURRENT_COMPLETE: '0' }), ConfigError);
   });
   test('no authorize hook → refuses to start (DEV_INSECURE=1 is the only way around it)', async () => {
-    await assert.rejects(startServer({ ...readConfig(env), port: 0 }, { log: () => {} }), ConfigError);
-    const s = await startServer({ ...readConfig({ ...env, DEV_INSECURE: '1' }), port: 0 }, { log: () => {} });
+    await assert.rejects(startServer({ ...readConfig(env), port: 0 }, { log: () => undefined }), ConfigError);
+    const s = await startServer({ ...readConfig({ ...env, DEV_INSECURE: '1' }), port: 0 }, { log: () => undefined });
     assert.equal(s.server.headersTimeout, 10_000);
     assert.equal(s.server.requestTimeout, 15_000);
     await s.close();

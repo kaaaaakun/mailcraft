@@ -5,7 +5,8 @@
  *   incoming/{tenant}/{id}.{ext}            private, written by the browser (presigned POST / PUT), lifecycle 1 day
  *   public/{tenant}/{id}.{ext}              the published file (anonymous GET, immutable cache)
  *   index/{tenant}/{id}.{ext}.{size}~{b64n} private, 0 byte-ish: list / search / delete without a database
- *   trash/{tenant}/…                        soft-deleted index keys (DELETE_MODE=soft)
+ *   trash/{tenant}/…                        soft-deleted index keys (DELETE_MODE=soft), or a nameless tombstone
+ *                                           `{id}.{ext}.0~` (DELETE_MODE=hard): complete never revives a trashed id
  *
  * id = `{9999999999999 - Date.now() (13 digits)}-{64-bit CSPRNG, base64url}`: listing index/ in key order is newest first.
  */
@@ -37,7 +38,8 @@ export const COMPLETE_GRACE_MS = 15 * 60_000;
 const b64u = (b) => Buffer.from(b).toString('base64url');
 /** NFC, control / bidi characters removed, at most 300 bytes of UTF-8 (whole code points). */
 export function cleanName(name) {
-  let s = String(name).normalize('NFC').replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').trim();
+  // eslint-disable-next-line no-control-regex -- removing control characters is the point
+  let s = String(name).normalize('NFC').replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim();
   while (Buffer.byteLength(s, 'utf8') > 300) s = Array.from(s).slice(0, -1).join('');
   return s || 'image';
 }
@@ -64,7 +66,7 @@ export function readToken(secret, token) {
  */
 export function createMediaStore(o) {
   const now = o.now ?? Date.now;
-  const audit = o.audit ?? (() => {});
+  const audit = o.audit ?? (() => undefined);
   const pub = o.publicBaseUrl.replace(/\/+$/, '');
   const urlOf = (tenant, file) => `${pub}/${tenant}/${file}`;
 
@@ -126,7 +128,7 @@ export function createMediaStore(o) {
       const idx = indexKey(tenant, p.i, p.e, p.s, p.n);
       const record = () => asset(tenant, p.i, p.e, p.s, p.n);
       const meta = JSON.stringify({ name: p.n, type: p.c, size: p.s });
-      // soft-deleted (index in trash/): never revive it, whatever was uploaded again
+      // deleted (soft: the index in trash/; hard: its tombstone): never revive it, whatever was uploaded again
       if (await findIndex(tenant, p.i, 'trash')) {
         await o.s3.del(incoming);
         audit({ event: 'complete', tenant, key: published, ip, result: 'deleted' });
@@ -208,6 +210,9 @@ export function createMediaStore(o) {
       const a = parseIndex(tenant, key);
       const file = `${id}.${Object.keys(EXT_TYPE).find((e) => a?.type === EXT_TYPE[e])}`;
       if (mode === 'hard') {
+        // tombstone first (no name: erasure): a still-valid presign must not publish this id again (review m5).
+        // It may expire after PRESIGN_SECONDS + COMPLETE_GRACE_MS (at most 30 minutes); keeping it is cheap.
+        await o.s3.put(`trash/${tenant}/${file}.0~`, '', { 'content-type': 'application/octet-stream' });
         await o.s3.del(`public/${tenant}/${file}`);
         await o.s3.del(key);
       } else {
