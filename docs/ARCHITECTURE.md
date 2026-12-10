@@ -636,7 +636,20 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
   - `dark-html-uncolored` は同じ計算で継承色を求め、行の背景とのコントラストが 4.5:1 未満なら警告する(暗すぎる `body.dark.color` など)。
 - **限界**: `text.dark.color` は text ブロックの `<div>` にだけ効く。リッチテキスト内でインラインの色を持つ `<a>` / `<span>`(サンプルの Unsubscribe リンクなど)は、ダーク時もライトの色のまま。
 - 色は `normalizeDesign` で `isSafeColor` を通ったものだけ(`;{}<>` を含められない)、クラス名は連番の生成物なので `<style>` を抜けられない。
-- 背景だけ dark にして文字色を指定しないと「暗い背景に暗い文字」になりうる(golden の `dark-mode` の右列が例)。将来の送信前チェック(ロードマップ 2-4)で警告する想定。
+- **ライト用の色だけ持つ text / heading**(`autoDarkText`、レンダーマトリクス #107 で発見): ダークで背景だけ暗くなり、ライト用の文字色が残ると読めない(例: `#1f2937` on `#161a22` は約 1.2:1)。そこで次の条件をすべて満たすときだけ、その背景のダーク既定色(`body.dark.color`、なければ `#ffffff`)を `mc-dkN` で出す。
+  - ブロックに `dark.color` がない。
+  - ダークで塗られる背景がライトと違う。
+  - ライトの色がその背景で AA 未満(本文 4.5:1、大きい文字 3:1。audit の large 判定と同じ)。
+  - 既定色のほうが読みやすい。
+
+  ```
+  renderRow ──dark.backdrop = { body, light: 行のライト背景, dark: 行のダーク背景 }──▶ DarkSink
+  text / heading ──x.dark.add({ color: b.dark?.color || x.dark.autoText(b.color, large) })
+  auditDesign の dark-contrast-low ──同じ autoDarkText で「実際に出る色」を判定
+  ```
+  - `colorScheme: 'light'` では何も出ない(sink が無効)。
+  - スターターテンプレートは全部 dark 色を持つので出力は不変。golden で変わるのは `dark-mode` だけで、右列の 2 ブロックが白になり、audit の `dark-contrast-low` 2 件が消えた。
+  - #93 の restyle(M1)は、この変換を通した色で dark 側を検証する。
 - エディタ UI からはまだ編集できない(デザイン JSON で指定する)。
 
 ### 書き出しオプション
