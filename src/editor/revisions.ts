@@ -264,7 +264,7 @@ export interface MemoryRevisionsOptions {
 }
 
 /** Reference `RevisionsAdapter` in memory (newest first); with `onChange` the base of a persistent one (demo: localStorage). */
-export function createMemoryRevisionsAdapter(opts: MemoryRevisionsOptions = {}): RevisionsAdapter & { items: Revision[] } {
+export function createMemoryRevisionsAdapter(opts: MemoryRevisionsOptions = {}): Required<RevisionsAdapter> & { items: Revision[] } {
   const max = Math.max(1, opts.max ?? 50);
   const items: Revision[] = [];
   for (const r of opts.initial ?? []) {

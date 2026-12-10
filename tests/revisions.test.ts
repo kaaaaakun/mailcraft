@@ -334,3 +334,93 @@ describe('versions dialog', () => {
     expect(qa('.mc-rv-item')).toHaveLength(1); // the stale list (started before the save) was dropped
   });
 });
+
+// ---------------------------------------------------------------- embed (SDK, postMessage proxy)
+describe('autosave / versions over the embed SDK', () => {
+  it('host methods are allow-listed; designs are sanitized on the host; errors cross as codes only', async () => {
+    const { REVISIONS_HOST_METHODS, createRevisionsHost, createRevisionsProxy, createAutosaveProxy, autosaveCaps, revisionsCaps } = await import('../src/embed/revisions-proxy');
+    const { HOST_METHODS, FRAME_EVENTS } = await import('../src/embed/frame');
+    for (const m of REVISIONS_HOST_METHODS) expect(HOST_METHODS as readonly string[]).toContain(m);
+    expect(FRAME_EVENTS as readonly string[]).toContain('save:status');
+
+    const saved: { design: Design; reason: string }[] = [];
+    const auto: AutosaveOptions = {
+      save: (d, m) => { saved.push({ design: d, reason: m.reason }); },
+      recover: () => ({ design: withText(sample(), 'draft'), savedAt: 5 }),
+      debounceMs: 900,
+    };
+    const mem = createMemoryRevisionsAdapter({ initial: [{ id: 'v1', createdAt: 1, label: 'One', design: withText(sample(), 'v1') }] });
+    const ro: RevisionsAdapter = { list: (p) => mem.list(p), load: (id, p) => mem.load(id, p), save: (d) => mem.save(d) };
+    const host = createRevisionsHost(auto, ro);
+    const peer = { request: <T>(m: string, p: Record<string, unknown> = {}) => host.handle(m, structuredClone(p)) as Promise<T> };
+    expect(autosaveCaps(auto)).toEqual({ recover: true, discard: false, debounceMs: 900 });
+    expect(revisionsCaps(ro)).toEqual({ save: true, delete: false });
+
+    const ap = createAutosaveProxy(peer, autosaveCaps(auto)!);
+    expect(ap.discard).toBeUndefined();
+    const evil = sample();
+    (evil.rows[1]!.columns[0]!.blocks.find((b) => b.type === 'text') as { html: string }).html = '<p>x<img src=x onerror="alert(1)"></p>';
+    await ap.save(evil, { reason: 'manual', time: 1 });
+    expect(saved[0]!.reason).toBe('manual');
+    expect(JSON.stringify(saved[0]!.design)).not.toContain('onerror');
+    expect(await host.handle('autosave:save', { design: 'nope' })).toEqual({ error: 'invalid' });
+    expect(JSON.stringify((await ap.recover!())!.design)).toContain('draft');
+
+    const rp = createRevisionsProxy(peer, revisionsCaps(ro)!);
+    expect(rp.delete).toBeUndefined();
+    expect((await rp.list({})).items.map((x) => x.id)).toEqual(['v1']);
+    expect(JSON.stringify((await rp.load('v1', {})).design)).toContain('v1');
+    await expect(rp.load('missing', {})).rejects.toMatchObject({ code: 'not_found' });
+    const m = await rp.save!({ design: withText(sample(), 'new'), label: 'L' });
+    expect(m.label).toBe('L');
+    expect(await host.handle('revisions:delete', { id: 'v1' })).toEqual({ error: 'invalid' }); // the host adapter has no delete
+    await expect(host.handle('revisions:list', {})).rejects.toThrow(); // opId required
+    const noHooks = createRevisionsHost(undefined, undefined);
+    await expect(noHooks.handle('autosave:save', {})).rejects.toThrow();
+    await expect(noHooks.handle('revisions:list', { opId: 'a' })).rejects.toThrow();
+  });
+
+  it('inline SDK: saveNow / openRevisions / save:status (and onStatus)', async () => {
+    const { createMailcraft } = await import('../src');
+    const onStatus = vi.fn();
+    const save = vi.fn();
+    const mc = createMailcraft({ container: el, design: sample(), locale: 'en', autosave: { save, onStatus }, revisions: createMemoryRevisionsAdapter() });
+    await mc.ready;
+    const seen: string[] = [];
+    mc.on('save:status', (s) => seen.push(s.status));
+    await mc.saveNow();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(seen).toContain('saved');
+    expect(onStatus).toHaveBeenCalledWith(expect.objectContaining({ status: 'saved' }));
+    await mc.openRevisions();
+    await tick();
+    expect(el.querySelector('.mc-rv')).toBeTruthy();
+    mc.destroy();
+  });
+});
+
+// ---------------------------------------------------------------- React
+describe('React props', () => {
+  it('autosave / revisions props: latest functions are called; openRevisions / saveNow on the ref', async () => {
+    const { render, cleanup } = await import('@testing-library/react');
+    const { createElement, createRef } = await import('react');
+    const { MailcraftEditor } = await import('../src/react');
+    type Api = import('../src/react').MailcraftEditorApi;
+    const ref = createRef<Api>();
+    const a = vi.fn();
+    const b = vi.fn();
+    const revisions = createMemoryRevisionsAdapter();
+    const r = render(createElement(MailcraftEditor, { ref, design: sample(), locale: 'en', autosave: { save: a }, revisions }));
+    await ref.current!.ready();
+    const editor = ref.current!.editor;
+    r.rerender(createElement(MailcraftEditor, { ref, design: sample(), locale: 'en', autosave: { save: b }, revisions }));
+    await ref.current!.saveNow();
+    expect(ref.current!.editor).toBe(editor); // a new function does not recreate the editor
+    expect(a).not.toHaveBeenCalled();
+    expect(b).toHaveBeenCalledTimes(1);
+    await ref.current!.openRevisions();
+    await tick();
+    expect(document.querySelector('.mc-rv')).toBeTruthy();
+    cleanup();
+  });
+});
