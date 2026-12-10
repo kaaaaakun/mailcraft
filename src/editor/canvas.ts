@@ -17,6 +17,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
   dnd: Pick<Dnd, 'handle'>;
   text: Pick<TextEditing, 'attachEditable'>;
   inserter: Pick<Inserter, 'open'>;
+  /** Opens the template gallery; the empty canvas then offers "Start from a template" (only when the host gave templates). */
+  openGallery?: () => void;
   /** Image block ids with an upload in flight. */
   uploading: ReadonlySet<string>;
   /** Media Library for an empty image block (only when the host passed `media`). */
@@ -150,7 +152,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
     canvas.setAttribute('role', 'group');
     canvas.setAttribute('aria-label', t('canvasLabel'));
     canvas.replaceChildren(...(d.rows.length ? d.rows.map(renderRowEl) : [h('div', { class: 'mc-empty-canvas' }, h('span', { class: 'mc-empty-ico' }, icon('sparkle', 28)), h('strong', {}, t('emptyCanvasTitle')), h('span', {}, t('emptyCanvasHint')),
-      state.preview ? null : insButton('mc-ins-cta', t('insFirstBlock'), { kind: 'row', index: 0 }, 'blocks', true, 'first', icon('plus', 16), h('span', {}, t('insFirstBlock'))))]));
+      state.preview ? null : insButton('mc-ins-cta', t('insFirstBlock'), { kind: 'row', index: 0 }, 'blocks', true, 'first', icon('plus', 16), h('span', {}, t('insFirstBlock'))),
+      state.preview || !deps.openGallery ? null : h('button', { type: 'button', class: 'mc-gl-cta', 'data-action': 'templates', 'on:click': () => deps.openGallery!() }, icon('rows', 16), h('span', {}, t('glOpen'))))]));
     // End-of-email appender: outside the email canvas (in the page), so it is never part of the email's look.
     appender.hidden = state.preview || !d.rows.length;
     appender.style.width = canvas.style.width;

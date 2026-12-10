@@ -8,8 +8,8 @@ try { saved = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* igno
 
 // Demo-page labels only (the editor ships its own dictionaries).
 const UI = {
-  en: { lang: 'Language', theme: 'Theme', brand: 'Brand', presets: 'Presets', primary: 'Primary', secondary: 'Secondary', normal: 'Normal', brandNote: 'Primary: selection, focus, buttons. Secondary: rows, badges, icon accents. Normal: text and surfaces.', light: 'Light', dark: 'Dark', sample: 'Load sample', html: 'Export HTML', json: 'Export JSON', copy: 'Copy HTML', copied: 'Copied', close: 'Close', layout: 'Layout', modeLabel: 'Layout mode', auto: 'Auto', split: 'Split', compact: 'Compact', stacked: 'Stacked', sidebars: 'Sidebars', left: 'Left', right: 'Right', width: 'Container width', current: 'Current', note: 'Auto follows the editor container width, not the window.' },
-  ja: { lang: '言語', theme: 'テーマ', brand: 'ブランド', presets: 'プリセット', primary: 'プライマリ', secondary: 'セカンダリ', normal: 'ノーマル', brandNote: 'プライマリ: 選択・フォーカス・ボタン。セカンダリ: 行・バッジ・アイコンの差し色。ノーマル: 文字と背景の基調色。', light: 'ライト', dark: 'ダーク', sample: 'サンプルを読込', html: 'HTML出力', json: 'JSON出力', copy: 'HTMLをコピー', copied: 'コピーしました', close: '閉じる', layout: 'レイアウト', modeLabel: 'レイアウト', auto: '自動', split: '3ペイン', compact: 'コンパクト', stacked: '縦積み', sidebars: 'サイドバー', left: '左', right: '右', width: 'コンテナ幅', current: '現在', note: '自動はウィンドウ幅ではなくエディタの置かれた幅で切り替わります。' },
+  en: { lang: 'Language', theme: 'Theme', brand: 'Brand', presets: 'Presets', primary: 'Primary', secondary: 'Secondary', normal: 'Normal', brandNote: 'Primary: selection, focus, buttons. Secondary: rows, badges, icon accents. Normal: text and surfaces.', light: 'Light', dark: 'Dark', sample: 'Load sample', templates: 'Templates', html: 'Export HTML', json: 'Export JSON', copy: 'Copy HTML', copied: 'Copied', close: 'Close', layout: 'Layout', modeLabel: 'Layout mode', auto: 'Auto', split: 'Split', compact: 'Compact', stacked: 'Stacked', sidebars: 'Sidebars', left: 'Left', right: 'Right', width: 'Container width', current: 'Current', note: 'Auto follows the editor container width, not the window.' },
+  ja: { lang: '言語', theme: 'テーマ', brand: 'ブランド', presets: 'プリセット', primary: 'プライマリ', secondary: 'セカンダリ', normal: 'ノーマル', brandNote: 'プライマリ: 選択・フォーカス・ボタン。セカンダリ: 行・バッジ・アイコンの差し色。ノーマル: 文字と背景の基調色。', light: 'ライト', dark: 'ダーク', sample: 'サンプルを読込', templates: 'テンプレート', html: 'HTML出力', json: 'JSON出力', copy: 'HTMLをコピー', copied: 'コピーしました', close: '閉じる', layout: 'レイアウト', modeLabel: 'レイアウト', auto: '自動', split: '3ペイン', compact: 'コンパクト', stacked: '縦積み', sidebars: 'サイドバー', left: '左', right: '右', width: 'コンテナ幅', current: '現在', note: '自動はウィンドウ幅ではなくエディタの置かれた幅で切り替わります。' },
 } as const;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -55,6 +55,8 @@ const editor = createEditor($('editor'), {
   // Media Library backed by IndexedDB (demo/media-idb.ts); `?media=0` shows the plain upload path instead.
   ...(params.get('media') !== '0' && typeof indexedDB !== 'undefined' ? { media: createIndexedDbMediaAdapter() } : {}),
   onLayoutChange: () => syncDemoUi(),
+  // The template gallery's templates are loaded on first open (a separate chunk: the editor bundle carries no template copy).
+  templates: () => import('../src/templates').then((m) => m.starterTemplates),
   onChange: (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* ignore */ } },
 });
 
@@ -95,7 +97,7 @@ function syncDemoUi() {
   $('lbl-lang').textContent = u.lang; $('lbl-theme').textContent = u.theme; $('lbl-brand').textContent = u.brand;
   $('lbl-presets').textContent = u.presets; $('lbl-primary').textContent = u.primary; $('lbl-secondary').textContent = u.secondary; $('lbl-normal').textContent = u.normal; $('note-brand').textContent = u.brandNote;
   $('theme-light').textContent = u.light; $('theme-dark').textContent = u.dark;
-  $('btn-sample').textContent = u.sample; $('btn-html').textContent = u.html; $('btn-json').textContent = u.json; $('btn-copy').textContent = u.copy; $('btn-close').textContent = u.close;
+  $('btn-templates').textContent = u.templates; $('btn-sample').textContent = u.sample; $('btn-html').textContent = u.html; $('btn-json').textContent = u.json; $('btn-copy').textContent = u.copy; $('btn-close').textContent = u.close;
   $('theme-light').classList.toggle('on', mode === 'light'); $('theme-dark').classList.toggle('on', mode === 'dark');
   ($('sel-lang') as HTMLSelectElement).value = lang;
   syncBrandUi();
@@ -138,6 +140,7 @@ for (const k of BRAND_KEYS) {
   $('txt-' + k).addEventListener('input', (e) => { const t = e.target as HTMLInputElement; t.classList.toggle('bad', !setBrand(k, t.value) && t.value.trim() !== ''); });
   $('txt-' + k).addEventListener('blur', () => syncBrandUi());
 }
+$('btn-templates').onclick = () => editor.openTemplateGallery();
 $('btn-sample').onclick = () => editor.loadDesign(createSampleDesign(lang));
 
 const dlg = $('dlg') as unknown as HTMLDialogElement;

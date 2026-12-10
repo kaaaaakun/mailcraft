@@ -103,8 +103,10 @@ export function dropEmptyLine(el: HTMLElement, r: Range): void {
  * the inserter as an inline list at the caret; what follows the `/` filters it live. ↑↓ / Enter (or a click) inserts: an empty
  * block is replaced, otherwise the new item goes right after the block. Esc, deleting the `/`, moving the caret before it, a click
  * elsewhere or leaving the text closes the list and keeps the typed text as it is. IME composition never opens it, and keys used
- * to compose (Enter, arrows) are left to the IME. While open, the editable is a combobox (`role=combobox`, `aria-expanded`,
- * `aria-controls` = the listbox, `aria-activedescendant`); otherwise it is a plain `textbox` without popup attributes.
+ * to compose (Enter, arrows) are left to the IME. The editable always stays `role=textbox` (`aria-multiline`): switching roles
+ * makes screen readers re-announce the focused field and drops multiline. While the list is open it carries the autocomplete
+ * attributes (as Gutenberg / Lexical do): `aria-autocomplete=list`, `aria-expanded=true`, `aria-controls` = the listbox and
+ * `aria-activedescendant` = the active option; they are removed when the list closes.
  * The list sits above a phone's soft keyboard (placed against `visualViewport`, inserter.ts).
  */
 export function createSlash(ctx: EditorCtx, deps: {
@@ -153,27 +155,24 @@ export function createSlash(ctx: EditorCtx, deps: {
     return rect;
   }
 
-  function setCombobox(el: HTMLElement, on: boolean) {
+  /** Autocomplete attributes on the (still `role=textbox`) editable while the list is open. */
+  function setAutocomplete(el: HTMLElement, on: boolean) {
     if (on) {
-      el.setAttribute('role', 'combobox');
-      el.setAttribute('aria-haspopup', 'listbox');
-      el.setAttribute('aria-expanded', 'true');
       el.setAttribute('aria-autocomplete', 'list');
+      el.setAttribute('aria-expanded', 'true');
       el.setAttribute('aria-controls', inserter.controlsId);
     } else {
-      el.setAttribute('role', 'textbox'); // (text-edit.ts) aria-expanded / aria-haspopup are not allowed on a textbox
+      el.removeAttribute('aria-autocomplete');
       el.removeAttribute('aria-expanded');
-      el.removeAttribute('aria-haspopup');
       el.removeAttribute('aria-controls');
       el.removeAttribute('aria-activedescendant');
-      el.removeAttribute('aria-autocomplete');
     }
   }
 
   /** End the command without touching the text (the inserter is closed by the caller or already closed). */
   function end() {
     if (!cur) return;
-    setCombobox(cur.el, false);
+    setAutocomplete(cur.el, false);
     cur = null;
   }
   function cancel() {
@@ -187,7 +186,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     cur = { el, id, slash };
     const loc = findBlock(store.design, id);
     if (!loc) { cur = null; return; }
-    setCombobox(el, true);
+    setAutocomplete(el, true);
     inserter.open({ kind: 'col', colId: loc.column.id, index: loc.index + 1 }, {
       query: '', inline: true, focusSearch: false, anchor: caretRect, returnFocus: null,
       onActive: (optId) => { if (!cur) return; if (optId) cur.el.setAttribute('aria-activedescendant', optId); else cur.el.removeAttribute('aria-activedescendant'); },
@@ -260,18 +259,22 @@ export function createSlash(ctx: EditorCtx, deps: {
   function attach(el: HTMLElement, b: Block) {
     if (b.type !== 'text') return;
     // Old WebKit ends an IME composition with `compositionend` and then a separate `insertText` of the composed text, so a
-    // full-width "／" converted to "/" would look typed. Input right after a composition never opens the command.
-    let composedAt = -1;
-    el.addEventListener('compositionend', () => { composedAt = performance.now(); });
+    // full-width "／" converted to "/" would look typed. A composition whose text has a slash arms a one-shot skip: the very
+    // next input is ignored if it inserts exactly "/" or "／". Any other input, or a real (non-IME) key press first, disarms
+    // it. No timing involved.
+    let skipComposedSlash = false;
+    el.addEventListener('compositionend', (e) => { skipComposedSlash = /[/／]/.test((e as CompositionEvent).data ?? ''); });
+    el.addEventListener('keydown', (e) => { if (!e.isComposing && e.keyCode !== 229) skipComposedSlash = false; }, true);
     el.addEventListener('input', (e) => {
       const ie = e as InputEvent;
+      const composedSlash = skipComposedSlash && ie.inputType === 'insertText' && (ie.data === '/' || ie.data === '／');
+      if (!ie.isComposing) skipComposedSlash = false;
       if (cur && cur.el === el) {
         const q = currentQuery();
         if (q === null) cancel(); else inserter.setQuery(q);
         return;
       }
-      if (ie.isComposing || ie.inputType !== 'insertText' || ie.data !== '/') return;
-      if (composedAt >= 0 && performance.now() - composedAt < 50) return;
+      if (composedSlash || ie.isComposing || ie.inputType !== 'insertText' || ie.data !== '/') return;
       const sel = window.getSelection();
       if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
       const caret = sel.getRangeAt(0);

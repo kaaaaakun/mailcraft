@@ -49,7 +49,13 @@ describe('bundle size: starter templates tree-shake', () => {
   // Baseline = main 9370a5b: 35,450 B minified / 13,313 B gzip (after #54, which brought in core/color.ts for the
   // painted-luminance dark defaults). Issue #59 (`inherits` + per-block `inheritsColor`) adds ~250 B gzip, within the
   // tolerance (13,559 B at 2c8dd82 + #60).
-  const RENDER_ONLY_GZIP_BASELINE = 13_313;
+  //
+  // Re-baselined on purpose (PR #62, Phase 3 custom blocks; the policy from #39: an intended renderer increase updates
+  // the baseline in the same PR, with the reason): main 694077a measures 13,559 B gzip; this PR 13,724 B (+165 B). The
+  // render path now keeps plugin blocks ("vendor/name", with their other keys) in normalizeDesign and hands them to
+  // `opts.blocks` in render / plain text / audit / `inherits`. The plugin machinery itself (`defineBlocks`, ctx helpers,
+  // island builder, icon parser) is NOT in this bundle (checked below). New baseline = 13,724 B, so +3% headroom again.
+  const RENDER_ONLY_GZIP_BASELINE = 13_724;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
