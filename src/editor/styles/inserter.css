@@ -76,6 +76,7 @@ button.mc-empty-col:focus-visible{outline:2px solid var(--mc-accent-outline);out
 .mc-ins-grid{display:grid;gap:6px}
 .mc-ins-grid-blocks{grid-template-columns:repeat(3,1fr)}
 .mc-ins-grid-rows{grid-template-columns:repeat(2,1fr)}
+.mc-ins-grid-patterns,.mc-ins-grid-sections{grid-template-columns:repeat(2,1fr)} /* must match COLS in inserter.ts */
 .mc-ins-opt{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:72px;padding:10px 4px 8px;border:1px solid transparent;border-radius:8px;cursor:pointer;color:var(--mc-text);text-align:center;user-select:none;touch-action:manipulation}
 .mc-ins-opt .mc-ico-wrap{color:var(--mc-icon)}
 .mc-ins-opt .mc-layout-prev{width:100%;height:20px}
