@@ -49,7 +49,12 @@ describe('bundle size: starter templates tree-shake', () => {
   // Baseline = main 9370a5b: 35,450 B minified / 13,313 B gzip (after #54, which brought in core/color.ts for the
   // painted-luminance dark defaults). Issue #59 (`inherits` + per-block `inheritsColor`) adds ~250 B gzip, within the
   // tolerance (13,559 B at 2c8dd82 + #60).
-  const RENDER_ONLY_GZIP_BASELINE = 13_313;
+  //
+  // Re-baselined in PR #74 (issue #70, long URLs / words): render/wrap.ts scans each block's output and wraps only the long
+  // unbroken runs in a break-all span (a cell-wide `overflow-wrap:anywhere` would be smaller but broke amounts / merge tags
+  // in narrow two-column rows, see the PR review), with a linear scanner (no regex backtracking on unclosed markup).
+  // Measured on main 1fae9a9 + this PR: 37,326 B minified / 14,127 B gzip (main alone: 36,208 B / 13,597 B, so +530 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 14_127;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

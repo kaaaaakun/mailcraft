@@ -28,7 +28,7 @@ export interface InserterItem {
   blockType?: BlockType;
   ratios?: number[];
   /** Saved section (group `sections`): fresh copies of its rows for each insertion (sections-ui.ts). */
-  rows?(): Row[];
+  rows?: () => Row[];
   /** Undo label of the insertion (rows items); default "Insert section: {label}". */
   insertLabel?: string;
   /** One-line hint in the inline (slash) list, e.g. the section's category. */

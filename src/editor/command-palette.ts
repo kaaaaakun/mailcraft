@@ -3,7 +3,7 @@ import { icon, type IconName } from './icons.js';
 import { locales, type MessageKey } from '../i18n/index.js';
 import { foldSearch } from './inserter.js';
 import { BLOCK_ICON, BLOCK_LABEL, LAYOUTS, layoutPreview } from './panel.js';
-import { isMacLike, keyLabels, getShortcut } from './shortcuts.js';
+import { isImeKeydown, isMacLike, keyLabels, getShortcut } from './shortcuts.js';
 import type { BlockType } from '../core/types.js';
 import type { EditorCtx } from './context.js';
 
@@ -21,24 +21,24 @@ export interface PaletteCommand {
 
 /** What the editor's commands need (editor.ts wires them). Missing features simply have no command. */
 export interface PaletteDeps {
-  insertBlock(type: BlockType): void;
-  insertRow(ratios: number[]): void;
-  undo(): void;
-  redo(): void;
-  canUndo(): boolean;
-  canRedo(): boolean;
-  openHelp(): void;
-  openPreview(): void;
-  openPreviewDark(): void;
+  insertBlock: (type: BlockType) => void;
+  insertRow: (ratios: number[]) => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
+  openHelp: () => void;
+  openPreview: () => void;
+  openPreviewDark: () => void;
   openChecks?: () => void;
   openHistory?: () => void;
   openGallery?: () => void;
   /** Patterns (`patterns` option) and saved sections (`sections` adapter): inserted like the inserter does. */
-  rowItems?: () => { id: string; label: string; keywords: string[]; hint?: string; insert(): void }[];
-  copyHtml(): Promise<boolean>;
-  announce(msg: string): void;
+  rowItems?: () => { id: string; label: string; keywords: string[]; hint?: string; insert: () => void }[];
+  copyHtml: () => Promise<boolean>;
+  announce: (msg: string) => void;
   /** The host's `layout.breakpoints.sheet`: a bottom sheet at or below this editor width. */
-  sheetBreakpoint(): number;
+  sheetBreakpoint: () => number;
 }
 
 /** Every label a key has in the built-in dictionaries (an English UI also finds "画像", a Japanese one "image"). */
@@ -103,7 +103,7 @@ export function createCommandPalette(ctx: EditorCtx, deps: PaletteDeps) {
     overlay = null;
     for (const el of inerted) el.removeAttribute('inert');
     inerted = [];
-    const back = returnTo && returnTo.isConnected ? returnTo : root;
+    const back = returnTo?.isConnected ? returnTo : root;
     returnTo = null;
     if (restore) back.focus({ preventScroll: true });
   }
@@ -126,7 +126,7 @@ export function createCommandPalette(ctx: EditorCtx, deps: PaletteDeps) {
       'aria-label': t('cpSearch'), placeholder: t('cpSearch'), autocomplete: 'off', spellcheck: 'false',
       'on:input': () => { filter(); },
       'on:keydown': (e: KeyboardEvent) => {
-        if (e.isComposing || e.keyCode === 229) return; // IME (Safari commits with keyCode 229, isComposing false)
+        if (isImeKeydown(e)) return;
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
           if (shown.length) setActive((active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length);
@@ -135,7 +135,7 @@ export function createCommandPalette(ctx: EditorCtx, deps: PaletteDeps) {
           if (shown[active]) runCmd(shown[active]);
         }
       },
-    }) as HTMLInputElement;
+    });
 
     const kbd = (id: string) => {
       const s = getShortcut(id);
@@ -178,6 +178,7 @@ export function createCommandPalette(ctx: EditorCtx, deps: PaletteDeps) {
       const el = list.querySelector<HTMLElement>(`#${uid}-o${n}`);
       el?.classList.add('on');
       el?.setAttribute('aria-selected', 'true');
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- scrollIntoView is missing in jsdom (unit tests)
       if (scroll) el?.scrollIntoView?.({ block: 'nearest' });
       syncActive();
     }
@@ -187,7 +188,7 @@ export function createCommandPalette(ctx: EditorCtx, deps: PaletteDeps) {
         .sort((x, y) => (q ? y.s - x.s : 0) || x.i - y.i).map((x) => x.c);
       // keep the display grouped: Insert first, then Actions, each in rank order
       shown = [...shown.filter((c) => c.group === 'insert'), ...shown.filter((c) => c.group === 'actions')];
-      if (q) { const best = all.map((c) => ({ c, s: scoreCommand(c, q) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s)[0]?.c; active = best ? shown.indexOf(best) : 0; } else active = 0;
+      if (q) { const best = all.map((c) => ({ c, s: scoreCommand(c, q) })).filter((x) => x.s > 0).sort((x, y) => y.s - x.s).at(0)?.c; active = best ? shown.indexOf(best) : 0; } else active = 0;
       render();
     }
     function runCmd(c: PaletteCommand) {
@@ -202,7 +203,7 @@ export function createCommandPalette(ctx: EditorCtx, deps: PaletteDeps) {
     const sheet = deps.sheetBreakpoint() > 0 && root.getBoundingClientRect().width <= deps.sheetBreakpoint();
     overlay = h('div', { class: 'mc-cp-overlay' + (sheet ? ' mc-cp-sheet' : ''), 'data-mc-palette': '', 'on:mousedown': (e: Event) => { if (e.target === overlay) close(); } }, dialog);
     overlay.addEventListener('keydown', (e) => {
-      if (e.isComposing || e.keyCode === 229) return;
+      if (isImeKeydown(e)) return;
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
       else if (e.key === 'Tab') { e.preventDefault(); input.focus(); } // one control: focus stays in the search box
     });
@@ -215,4 +216,3 @@ export function createCommandPalette(ctx: EditorCtx, deps: PaletteDeps) {
 
   return { open, close: () => close(), isOpen, destroy: () => close(false) };
 }
-export type CommandPalette = ReturnType<typeof createCommandPalette>;
