@@ -32,7 +32,7 @@ async function fresh({ q = '?lang=en', vp = { width: 1400, height: 1000 }, desig
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await p.addInitScript(([k, d]) => { try { if (d) localStorage.setItem(k, d); else localStorage.removeItem(k); } catch { /* storage blocked */ } }, [SAVED, design ? JSON.stringify(design) : '']);
-  await p.goto(BASE + (q ? q + '&' : '?') + 'autosave=0'); // (#92: the demo autosaves on its own schedule; the checks read the stored design)
+  await p.goto(BASE + q);
   await p.waitForSelector('.mc-root');
   await p.waitForTimeout(150);
   return { p, ctx, errors };
