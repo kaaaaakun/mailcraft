@@ -30,11 +30,11 @@ export interface MailcraftSerializableOptions {
   theme?: Partial<MailcraftTheme>;
   appearance?: MailcraftAppearance;
   layout?: MailcraftLayoutInput;
-  /** `false` hides the status bar (selection breadcrumb) under the canvas. Default `true`. */
+  /** `false` hides the status bar (selection breadcrumb) under the canvas (`'false'` too, e.g. from untyped config). Default `true`. */
   statusBar?: boolean;
   /** Largest image the editor accepts (bytes, default 5 MB, PNG/JPEG/GIF/WebP). In iframe mode the host re-checks it. */
   maxImageBytes?: number;
-  /** Debounce for `design:updated`, in ms. Default 300. `0` emits on every change (still async). */
+  /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */
   mergeTags?: MergeTagsInput;
@@ -48,6 +48,12 @@ export interface MailcraftSerializableOptions {
    */
   templates?: readonly EditorTemplate[];
 }
+
+/**
+ * Creation options that `setOptions` changes in place (the design, selection and undo history stay). Absent keys are
+ * left alone; a key set to `undefined` restores the default.
+ */
+export type MailcraftLiveOptions = Partial<Pick<MailcraftSerializableOptions, 'statusBar' | 'messages' | 'maxImageBytes' | 'updateDebounceMs'>>;
 
 export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
   /** Unlayer's `displayMode`. Only `'email'` is supported; anything else throws. */
@@ -201,6 +207,8 @@ export interface MailcraftInstance {
   /** Unlayer-style: `setAppearance({ theme: 'dark' })`. */
   setAppearance(appearance: MailcraftAppearance): Promise<void>;
   setLayout(layout: MailcraftLayoutInput): Promise<void>;
+  /** Change `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` without re-creating the editor. */
+  setOptions(opts: MailcraftLiveOptions): Promise<void>;
   getLayout(): Promise<{ layout: MailcraftLayout; resolved: ResolvedLayout }>;
   /** Replace the merge tags offered in the editor (Unlayer's `setMergeTags`). Optionally switch the syntax. */
   setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): Promise<void>;

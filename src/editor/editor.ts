@@ -112,7 +112,7 @@ export interface EditorInstance {
   goToHistory(index: number): void;
   /** Merge a partial theme into the current one and re-apply it. Does not touch the design. */
   setTheme(theme: Partial<MailcraftTheme>): void;
-  /** The resolved theme including derived tokens (`vars`, `palette`, `warnings`; these extra fields are @experimental, issue #4). Do not pass it back to `setTheme`: it contains all three brand colors and would switch on brand mode. */
+  /** The resolved theme including derived tokens (`vars`, `palette`, `warnings`; these extra fields are @experimental, issue #4). `setTheme(getTheme())` is a no-op: `setTheme` recognizes a resolved theme and uses the input it was derived from. */
   getTheme(): ResolvedTheme;
   /** @experimental (issue #4) The three resolved brand colors and their derived tints (for hosts and UI). */
   getBrandPalette(): BrandPalette;
@@ -131,16 +131,26 @@ export interface EditorInstance {
   audit(opts?: Partial<AuditOptions>): AuditIssue[];
   /** Replace the merge tags offered in the editor (and optionally the syntax). Does not touch the design. */
   setMergeTags(mergeTags: MergeTagsInput, syntax?: MergeTagSyntax): void;
+  /**
+   * Change creation options in place (no re-creation, the design / selection / undo history stay): `statusBar` shows or
+   * hides the status bar, `messages` replaces the custom dictionaries (re-renders in the current locale),
+   * `maxImageBytes` applies to the next upload. Keys that are absent are left alone; `undefined` restores the default.
+   */
+  setOptions(opts: EditorLiveOptions): void;
   /** Open the template gallery (no-op without the `templates` option). Applying a template is one undo step. */
   openTemplateGallery(): void;
   destroy(): void;
 }
 
+/** Options that `setOptions` can change after creation. */
+export type EditorLiveOptions = Partial<Pick<EditorOptions, 'statusBar' | 'messages' | 'maxImageBytes'>>;
+
 /**
  * Assembles the editor from its modules (see docs/ARCHITECTURE.md "エディタのモジュール構成"). Each module is a factory
  * `createX(ctx, deps)` over the shared `EditorCtx`; this function only wires them together and exposes the public API.
  */
-export function createEditor(container: HTMLElement, options: EditorOptions = {}): EditorInstance {
+export function createEditor(container: HTMLElement, input: EditorOptions = {}): EditorInstance {
+  const options: EditorOptions = { ...input }; // own copy: setOptions changes it
   const store = new EditorStore(options.design ? normalizeDesign(options.design) : createDesign());
   let userTheme: Partial<MailcraftTheme> = mergeThemeInput({}, options.theme);
   const collapsed = new Set<string>(); // panel sections the user collapsed (kept across panel re-renders)
@@ -187,7 +197,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
   const history = createHistory(ctx, { announce: notice.announce });
   const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history });
   const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
-  const chrome = createChrome(ctx, { actions });
+  const chrome = createChrome(ctx, { actions, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
   const sb = createSidebar(ctx, { palette: createPalette(ctx, { actions, dnd }), listView });
@@ -249,7 +259,9 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
 
   renderAll();
 
-  return {
+  /** The locale last asked for (setOptions({ messages }) re-resolves it against the new dictionaries). */
+  let localeCode = options.locale;
+  const api: EditorInstance = {
     getDesign: () => structuredClone(store.design),
     loadDesign: (d) => store.replace(normalizeDesign(d)),
     exportHtml: (opts) => renderHtml(store.design, opts),
@@ -264,6 +276,7 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
     getTheme: () => resolveTheme(userTheme),
     getBrandPalette: () => resolveTheme(userTheme).palette,
     setLocale: (code) => {
+      localeCode = code;
       ctx.i18n = createI18n(code, options.messages);
       root.lang = ctx.i18n.locale;
       renderAll();
@@ -285,7 +298,20 @@ export function createEditor(container: HTMLElement, options: EditorOptions = {}
       mergeTags.configure(list, mergeSyntax);
       renderAll(); // re-decorate the canvas, show / hide the panel buttons
     },
+    setOptions: (o) => {
+      if ('maxImageBytes' in o) options.maxImageBytes = o.maxImageBytes; // read at each upload (image-upload.ts / dnd.ts)
+      if ('statusBar' in o && (o.statusBar !== false) !== (options.statusBar !== false)) {
+        options.statusBar = o.statusBar;
+        if (o.statusBar === false) status.el.remove();
+        else { center.append(status.el); status.render(); }
+      }
+      if ('messages' in o) {
+        options.messages = o.messages;
+        api.setLocale(localeCode ?? ctx.i18n.locale); // rebuilds the dictionaries and re-renders
+      }
+    },
     openTemplateGallery: () => { if (gallery.available) gallery.open(); },
     destroy: () => { gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
+  return api;
 }

@@ -172,8 +172,15 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     const w = pop.offsetWidth;
     const ht = pop.offsetHeight;
     const gap = 8;
-    const above = target.top - gap - ht;
-    const below = target.bottom + gap;
+    // Stay clear of the selected block's own toolbar (chrome.ts) too when there is room for that (it usually sits just
+    // above the first line); otherwise this toolbar simply floats over it while text is selected.
+    const chrome = canvas.querySelector<HTMLElement>('.mc-block.selected > .mc-chrome')?.getBoundingClientRect();
+    const cx = target.left + target.width / 2 - w / 2;
+    const clash = (top: number) => !!chrome && chrome.width > 0 && cx < chrome.right && cx + w > chrome.left && top < chrome.bottom && top + ht > chrome.top;
+    let above = target.top - gap - ht;
+    if (clash(above) && chrome!.top - gap - ht >= vis.top + 2) above = chrome!.top - gap - ht;
+    let below = target.bottom + gap;
+    if (clash(below) && chrome!.bottom + gap + ht <= vis.bottom - 2) below = chrome!.bottom + gap;
     let top: number;
     let placement: 'above' | 'below';
     if (above >= vis.top + 2) { top = above; placement = 'above'; }
