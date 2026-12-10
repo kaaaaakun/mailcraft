@@ -12,7 +12,7 @@
  */
 import { ASSET_ID_MAX } from '../core/blocks/image.js';
 import { MEDIA_LIMITS } from '../editor/media.js';
-import { sanitizeSelection, type ImageSelection, type SelectImageHook } from '../editor/select-image.js';
+import { focusLost, sanitizeSelection, type ImageSelection, type SelectImageHook } from '../editor/select-image.js';
 import { randomId, type Peer } from './protocol.js';
 
 export const SELECT_HOST_METHODS = ['image:select', 'image:select-abort'] as const;
@@ -23,13 +23,14 @@ const OP_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 /**
- * Focus may go back to the frame when the host page's focus is nowhere (body) or already on the editor's iframe; never
+ * Focus may go back to the frame when the host page's focus is nowhere (body, removed or hidden: `focusLost`) or already
+ * on the editor's iframe; never
  * when the host deliberately moved it to one of its own fields.
  */
 function frameMayFocus(frame: (() => Element | null | undefined) | undefined): boolean {
   if (typeof document === 'undefined') return false;
   const a = document.activeElement;
-  return !a || a === document.body || (!!frame && a === frame());
+  return focusLost(a) || (!!frame && a === frame());
 }
 
 /** Host side: run the host's picker for the frame. `frame` is the editor's iframe (for the focus hand-back). */
@@ -49,6 +50,7 @@ export function createSelectHost(hook: SelectImageHook, frame?: () => Element | 
       if (op.ac.signal.aborted) return { selection: null };
       return { selection: sanitizeSelection(sel), refocus: frameMayFocus(frame) };
     } catch (e) {
+      // eslint-disable-next-line no-console -- the host's own picker failed: report it in the host's console
       if (!op.ac.signal.aborted) console.error(e); // the host's own picker failed: its console, not the frame
       return { error: 'failed', refocus: frameMayFocus(frame) };
     } finally {
@@ -65,12 +67,13 @@ export function createSelectProxy(peer: Pick<Peer, 'request'>): SelectImageHook 
     const onAbort = () => { peer.request('image:select-abort', { opId }).catch(() => { /* host gone */ }); };
     ctx.signal.addEventListener('abort', onAbort, { once: true });
     try {
-      const r = await peer.request<Record<string, unknown>>('image:select', { opId, blockId: ctx.blockId, src: ctx.src, alt: ctx.alt, assetId: ctx.assetId, columnWidth: ctx.columnWidth }, SELECT_TIMEOUT_MS);
+      const answer: unknown = await peer.request('image:select', { opId, blockId: ctx.blockId, src: ctx.src, alt: ctx.alt, assetId: ctx.assetId, columnWidth: ctx.columnWidth }, SELECT_TIMEOUT_MS);
       // the picker ran in the host page. When the host left its focus nowhere (body) or on the editor's iframe, take
       // it back so the editor can restore the keyboard position (the frame's own focus() calls are ignored while
       // another document is focused). Focus the host moved to one of its own fields stays there.
-      if (!ctx.signal.aborted && r && typeof r === 'object' && r.refocus === true) { try { window.focus(); } catch { /* not allowed */ } }
-      if (!r || typeof r !== 'object' || 'error' in r) throw new Error('image picker failed');
+      const r = typeof answer === 'object' && answer !== null ? answer as Record<string, unknown> : null;
+      if (!ctx.signal.aborted && r?.refocus === true) { try { window.focus(); } catch { /* not allowed */ } }
+      if (!r || 'error' in r) throw new Error('image picker failed');
       return sanitizeSelection(r.selection);
     } finally {
       ctx.signal.removeEventListener('abort', onAbort);

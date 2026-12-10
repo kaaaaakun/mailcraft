@@ -5,6 +5,7 @@ import { backdrops, classAttr, darkDefaults, isDarkBg, rowBackdrop, type DarkSin
 import { inherits } from './inherits.js';
 import { MSO_FONT_CLASS, msoOnly } from './mso.js';
 import { paddingCss, pct } from './shared.js';
+import { breakLongRuns } from './wrap.js';
 
 const TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
 
@@ -24,11 +25,15 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
   const font = d.body.fontFamily;
   const colPx = row.ratios.map((r) => Math.max(1, Math.floor((inner * r) / total)));
 
+  // trusted Custom HTML is emitted verbatim (RenderOptions.trustedHtml): no spans added there
+  const wrapLong = (b: Row['columns'][number]['blocks'][number], html: string) => (trustedHtml && b.type === 'html' ? html : breakLongRuns(html));
   const colTable = (ci: number) => {
     const blocks = row.columns[ci].blocks
       .map((b) => {
         const width = Math.max(1, colPx[ci] - b.padding.left - b.padding.right);
-        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};">${renderNormalizedBlock(b, trustedHtml, { width, fontFamily: font, dark })}</td></tr>`;
+        // long URLs / words wrap instead of widening the column (issue #70): only the long runs get a breakable span
+        // (wrap.ts); `overflow-wrap:break-word` does not change min-content, so columns still size to amounts etc.
+        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};overflow-wrap:break-word;">${wrapLong(b, renderNormalizedBlock(b, trustedHtml, { width, fontFamily: font, dark }))}</td></tr>`;
       })
       .join('');
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${blocks || `<tr><td style="font-size:0;line-height:0;">&nbsp;</td></tr>`}</table>`;
