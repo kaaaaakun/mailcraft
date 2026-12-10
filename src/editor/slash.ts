@@ -235,7 +235,7 @@ export function createSlash(ctx: EditorCtx, deps: {
         if (empty && alone) { removeRow(d, loc.row.id); at = rowIndex; } else if (empty) removeBlock(d, id);
         rows.forEach((row, i) => insertRow(d, at + i, row));
       }
-    }, { label: item.rows ? t('histInsertSection', { name: item.label }) : { key: 'histSlashInsert', name } });
+    }, { label: item.rows ? item.insertLabel ?? t('histInsertSection', { name: item.label }) : { key: 'histSlashInsert', name } });
     if (!newId) return;
     if (newBlock) {
       const b = newBlock as Block;

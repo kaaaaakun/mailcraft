@@ -30,7 +30,8 @@ async function fresh({ vp = { width: 1400, height: 1000 }, q = '?lang=en', local
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   await p.addInitScript(() => { try { localStorage.removeItem('mailcraft-demo-design'); } catch {} });
-  await p.goto(BASE + q);
+  // the demo's built-in patterns are covered by patterns-real.mjs; here they would add matches to the block searches
+  await p.goto(BASE + q + (q.includes('?') ? '&' : '?') + 'patterns=0');
   await p.waitForSelector('.mc-root');
   await p.waitForTimeout(150);
   return { p, ctx, errors };

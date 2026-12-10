@@ -60,12 +60,15 @@ export function createSections(ctx: EditorCtx, deps: {
   let items: SavedSection[] = [];
   let status: 'idle' | 'loading' | 'error' | 'ready' = 'idle';
   let listAbort: AbortController | null = null;
-  /**
-   * Bumped by every load and every successful save / rename / delete: a list answer whose generation is no longer the
-   * current one is dropped, so a slow refresh never brings back a deleted section or hides a just-saved one.
-   */
+  /** Bumped by every load: an answer from an older load is dropped (a newer one is on its way). */
   let gen = 0;
-  const mutated = () => { gen++; listAbort?.abort(); listAbort = null; };
+  /**
+   * Local changes (successful save / rename / delete) as list edits. A list answer that arrives later replays the ones
+   * made after its request started, so a slow (re)load never brings back a deleted section or hides a just-saved one,
+   * and a save during the very first load is merged into the loaded list instead of replacing it.
+   */
+  const edits: ((list: SavedSection[]) => SavedSection[])[] = [];
+  const mutate = (fn: (list: SavedSection[]) => SavedSection[]) => { if (listAbort) edits.push(fn); items = fn(items); };
   /** Fingerprint of each item's rows, computed once per item (thumbnail cache key). */
   const prints = new WeakMap<SavedSection, string>();
   const printOf = (s: SavedSection) => { let v = prints.get(s); if (v === undefined) { v = hash(JSON.stringify(s.rows)); prints.set(s, v); } return v; };
@@ -92,12 +95,14 @@ export function createSections(ctx: EditorCtx, deps: {
     const ac = new AbortController();
     listAbort = ac;
     const my = ++gen;
+    const from = edits.length;
     quiet = quiet && status === 'ready';
     if (!quiet) { status = 'loading'; deps.onChange(); }
     try {
       const r = sanitizeSectionList(await a.list({ query: '', signal: ac.signal }));
       if (ac.signal.aborted || my !== gen) return;
-      items = r.items;
+      items = edits.slice(from).reduce((list, fn) => fn(list), r.items);
+      if (!listAbort || listAbort === ac) edits.length = 0; // no load in flight needs them any more
       status = 'ready';
     } catch {
       if (ac.signal.aborted || my !== gen || quiet) return;
@@ -222,8 +227,7 @@ export function createSections(ctx: EditorCtx, deps: {
           const got = r ? sanitizeSection(r) : null;
           const upd = got && got.id === s.id ? got : { ...s, name: got?.name ?? n, category: got ? got.category : cleanSectionText(cat.value, SECTION_LIMITS.category) || undefined };
           if (!upd.category) delete upd.category;
-          mutated();
-          items = items.map((x) => (x.id === s.id ? upd : x));
+          mutate((list) => list.map((x) => (x.id === s.id ? upd : x)));
           renameId = null;
           palMsg = null;
           deps.announce(t('secRenamed', { name: upd.name }));
@@ -241,8 +245,7 @@ export function createSections(ctx: EditorCtx, deps: {
   async function remove(s: SavedSection, a: SectionsAdapter) {
     try {
       await a.delete!(s.id);
-      mutated();
-      items = items.filter((x) => x.id !== s.id);
+      mutate((list) => list.filter((x) => x.id !== s.id));
       for (const k of [...docs.keys()]) if (k.startsWith(`${s.id}\u0000`)) docs.delete(k);
       confirmId = null;
       palMsg = null;
@@ -332,8 +335,7 @@ export function createSections(ctx: EditorCtx, deps: {
       try {
         const saved = sanitizeSection(await a!.save(draft));
         if (!saved) throw new SectionError('failed');
-        mutated();
-        items = [saved, ...items.filter((x) => x.id !== saved.id)];
+        mutate((list) => [saved, ...list.filter((x) => x.id !== saved.id)]);
         status = 'ready';
         saving = false;
         closeSave();
