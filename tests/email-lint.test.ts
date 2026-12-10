@@ -74,7 +74,7 @@ describe('email-lint', () => {
     expect(rules(doc('<table><tr><th>H</th></tr></table>'))).toEqual([]);
     expect(rules(doc('<table role="table"><tr><td></td></tr></table>'))).toEqual([]);
     // a <th> in a nested table does not make the outer one a data table
-    expect(rules(doc(`<table><tr><td>${'<table><tr><th>H</th></tr></table>'}</td></tr></table>`))).toEqual(['table-role/warn', 'table-attrs/warn']);
+    expect(rules(doc('<table><tr><td><table><tr><th>H</th></tr></table></td></tr></table>'))).toEqual(['table-role/warn', 'table-attrs/warn']);
   });
 
   const vml = (href: string, label: string, htmlHref = href, htmlLabel = label, fill = ' fillcolor="#00f"') =>

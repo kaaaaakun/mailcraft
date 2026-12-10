@@ -167,7 +167,8 @@ export function classifyUrl(raw) {
   if (/^https:\/\//i.test(u) || /^(mailto|tel|sms):/i.test(u) || u.startsWith('#')) return 'ok';
   if (/^http:\/\//i.test(u)) return 'http';
   if (/^data:/i.test(u)) return 'data';
-  if (/^[a-z][a-z0-9+.-]*:/i.test(u.replace(/[\u0000- ]+/g, '')) || u.startsWith('//')) return 'unsafe';
+  // eslint-disable-next-line no-control-regex -- browsers ignore controls and spaces inside a scheme ("java\tscript:")
+  if (/^[a-z][a-z0-9+.-]*:/i.test(u.replace(/[\u0000-\u0020]+/g, '')) || u.startsWith('//')) return 'unsafe';
   return 'relative';
 }
 

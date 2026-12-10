@@ -52,7 +52,7 @@ describe('render matrix', () => {
     const html = renderCase(c);
     const r = lintEmail(html);
     expect(r.errors, JSON.stringify(r.findings.filter((f) => f.severity === 'error'), null, 1)).toBe(0);
-    expect(tally(r.findings), JSON.stringify(r.findings, null, 1)).toEqual(KNOWN[id]?.findings ?? {});
+    expect(tally(r.findings), JSON.stringify(r.findings, null, 1)).toEqual(id in KNOWN ? KNOWN[id].findings : {});
     expect(r.bytes).toBeLessThan(GMAIL_CLIP * 0.9);
   });
 

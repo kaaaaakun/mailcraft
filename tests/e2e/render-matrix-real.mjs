@@ -20,6 +20,13 @@ const vite = await createServer({ root: ROOT, configFile: false, logLevel: 'erro
 await vite.listen();
 const exe = process.env.CHROME ?? process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell';
 const b = await chromium.launch({ executablePath: exe });
+/**
+ * Known low-contrast text per case (count of elements under 3:1), asserted exactly like KNOWN in tests/render-matrix.test.ts:
+ * fixes must shrink it. Fixture designs set light-mode text colors without dark overrides: in dark mode the background
+ * turns dark and the text stays dark (bug: core/render should derive a readable dark color, or the audit should flag it).
+ */
+const FIXTURE_DARK = { light: 0, dark: 20 };
+const KNOWN_LOW_CONTRAST = { 'fixture/all-blocks': FIXTURE_DARK, 'fixture/all-blocks/minify': FIXTURE_DARK, 'fixture/rtl': FIXTURE_DARK };
 let fails = 0;
 const check = (name, ok, info = '') => {
   console.log(ok ? 'PASS' : 'FAIL', name, info === '' ? '' : JSON.stringify(info));
@@ -65,6 +72,22 @@ try {
         colW: cols.map((c) => Math.round(c.getBoundingClientRect().width)),
         cols: cols.length,
         hasDark: !!d.querySelector('[class*="mc-dk"]'),
+        // text readable on its background: WCAG contrast of every element with its own text (low = under 3:1)
+        lowContrast: (() => {
+          const rgb = (c) => (c.match(/[\d.]+/g) ?? []).map(Number);
+          const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+          const bgOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = rgb(w.getComputedStyle(e).backgroundColor); if (c.length >= 3 && (c[3] ?? 1) > 0.5) return c; const a = e.getAttribute('bgcolor'); if (a) return rgb(a.replace(/^#(..)(..)(..)$/, (_, r, g, b) => `${parseInt(r, 16)},${parseInt(g, 16)},${parseInt(b, 16)}`)); } return [255, 255, 255]; };
+          const low = [];
+          for (const el of d.body.querySelectorAll('*')) {
+            if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+            const r = el.getBoundingClientRect();
+            if (!(r.width > 0 && r.height > 0) || w.getComputedStyle(el).visibility === 'hidden') continue; // hidden preheader: zero size
+            const a = lum(rgb(w.getComputedStyle(el).color)), b2 = lum(bgOf(el));
+            const ratio = (Math.max(a, b2) + 0.05) / (Math.min(a, b2) + 0.05);
+            if (ratio < 3) low.push(`${el.textContent.trim().slice(0, 24)} ${ratio.toFixed(2)}`);
+          }
+          return low;
+        })(),
         imgs: [...d.images].map((i) => ({ w: i.getBoundingClientRect().width, attr: Number(i.getAttribute('width')) })),
       };
     }));
@@ -72,6 +95,9 @@ try {
     check(`${id}: no horizontal overflow at 600 / 320 px`, m.every((x) => x.overflow <= 0), m.map((x) => x.overflow));
     if (l600.hasDark) check(`${id}: dark-mode CSS changes the background`, d600.bodyBg !== l600.bodyBg || d600.containerBg !== l600.containerBg, { light: [l600.bodyBg, l600.containerBg], dark: [d600.bodyBg, d600.containerBg] });
     else check(`${id}: light-only output ignores dark mode`, d600.bodyBg === l600.bodyBg && d600.containerBg === l600.containerBg);
+    const low = { light: l600.lowContrast, dark: d600.lowContrast };
+    const knownLow = KNOWN_LOW_CONTRAST[id] ?? { light: 0, dark: 0 };
+    check(`${id}: text contrast ≥ 3:1 (known exceptions: ${JSON.stringify(knownLow)})`, low.light.length === knownLow.light && low.dark.length === knownLow.dark, { light: low.light.slice(0, 6), dark: low.dark.slice(0, 6), n: [low.light.length, low.dark.length] });
     if (l320.cols > 1 || d320.cols > 1) check(`${id}: columns stack at 320 px`, l320.stacked && d320.stacked, l320.colW);
     check(`${id}: images fit their frame`, m.every((x) => x.imgs.every((i) => i.w <= x.width)), m.map((x) => x.imgs.length));
   }
@@ -85,7 +111,7 @@ try {
     const forced = await b.newPage({ viewport: { width: 600, height: 900 }, colorScheme: 'light' });
     await forced.setContent(html.replace(/\(\s*prefers-color-scheme\s*:\s*dark\s*\)/gi, 'all'));
     // the elements the dark rules target (UA defaults differ: color-scheme:light dark changes the canvas in real dark mode)
-    const colors = (p) => p.$$eval('[class*="mc-dk"]', (els) => els.map((e) => { const s = getComputedStyle(e); return `${s.color}|${s.backgroundColor}|${s.borderTopColor}`; }));
+    const colors = (p) => p.$$eval('[class*="mc-dk"]:not(body)', (els) => els.map((e) => { const s = getComputedStyle(e); return `${s.color}|${s.backgroundColor}|${s.borderTopColor}`; }));
     const light = await b.newPage({ viewport: { width: 600, height: 900 }, colorScheme: 'light' });
     await light.setContent(html);
     const [a, c, l] = [await colors(real), await colors(forced), await colors(light)];
