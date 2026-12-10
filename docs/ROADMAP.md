@@ -368,6 +368,11 @@ flowchart LR
 | 3-4 | `feat/plugin-bundle` | `createEditor({ plugins: [ { name, blocks, controls, filters, messages } ] })` でまとめて登録。プラグインの i18n 辞書をマージ | `src/editor/plugins.ts`(新), `src/i18n/index.ts` | 3-1〜3-3 | サンプルプラグイン(例: 「カウントダウン画像」)を `demo/` に同梱し e2e で確認 | 単独 |
 | 3-5 | `feat/blocks-*` | 新ブロックを **公開 API で** 追加(1 ブロック = 1 PR): `social`(SNS アイコン)、`menu`(横並びリンク)、`table`、`video`(サムネイル + 再生アイコン)、`list`、`columns-image-text` 等 | `src/blocks/<name>.ts`(新), `src/editor/icons.ts`(アイコン追加のみ), i18n キー | 3-1, 3-2 | ブロックごとに render の golden テスト・監査ルール・en/ja ラベル | **G3-C: ブロック同士は並列**(icons.ts と i18n は追記のみ、後発が merge) |
 
+> **状況(第 1 段階)**: `feat/custom-blocks`(PR #62)で 3-1 の中身を **`defineBlocks` + エディタ / レンダリングごとのレジストリ**
+> として実装(グローバルな `registerBlock` ではない。下の注意点 1・2・3 を反映)。宣言的なパネル部品・未知ブロックの保持・
+> `version` / `migrate`・埋め込み(フレーム側登録)まで。3-2(独自部品)・3-3(フック)・3-4(まとめ登録)は未着手。
+> 使い方は [PLUGINS.md](PLUGINS.md)。
+
 #### Phase 3 の公開 API 案(下書き。0-7 の内部定義が土台)
 
 ```ts

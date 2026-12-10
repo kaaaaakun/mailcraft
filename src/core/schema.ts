@@ -4,6 +4,10 @@
  * numeric strings, missing fields, out-of-range numbers, ...).
  */
 import { COLOR_PATTERN } from './safe.js';
+import type { BlockRegistry } from './blocks/custom-types.js';
+import type { AttributeSpec } from './blocks/custom.js';
+import { pickText } from './localize.js';
+import { CUSTOM_TYPE_RE } from './validate.js';
 import { blockTypes, type BUILTIN_BLOCKS } from './blocks/registry.js';
 import { BLOCK_SCHEMAS } from './blocks/schemas.js';
 import { ALIGNS, DIRS, LANG_RE, LIMITS } from './validate.js';
@@ -83,3 +87,35 @@ export const designJsonSchema = {
     },
   },
 } as const;
+
+const attrSchema = (s: AttributeSpec): object => {
+  switch (s.type) {
+    case 'number': return { type: 'number', ...(s.min !== undefined ? { minimum: s.min } : {}), ...(s.max !== undefined ? { maximum: s.max } : {}) };
+    case 'boolean': return { type: 'boolean' };
+    case 'color': return { type: 'string', pattern: s.allowEmpty ? `^$|${COLOR_PATTERN}` : COLOR_PATTERN };
+    case 'enum': return { enum: [...s.options] };
+    case 'string': return { type: 'string', ...(s.maxLength ? { maxLength: s.maxLength } : {}) };
+    default: return { type: 'string' };
+  }
+};
+
+/**
+ * The Design JSON Schema including custom blocks (Phase 3). `designJsonSchema` describes the built-in blocks only; this
+ * adds one entry per block of `blocks` (`defineBlocks`, with its declared attrs) and one for plugin blocks whose plugin
+ * is not known here (any `vendor/name` type, attrs kept as they are). A fresh object on every call.
+ */
+export function getDesignJsonSchema(blocks?: BlockRegistry): typeof designJsonSchema {
+  const s = structuredClone(designJsonSchema) as unknown as { $defs: { block: { oneOf: object[] } } };
+  const known = blocks?.types() ?? [];
+  const v = { type: 'integer', minimum: 1, description: 'Version of the plugin definition the attrs were written with.' };
+  for (const type of known) {
+    const def = blocks?.get(type);
+    if (!def) continue;
+    s.$defs.block.oneOf.push(block(type, { v, attrs: { type: 'object', properties: Object.fromEntries(Object.entries(def.attributes).map(([k, a]) => [k, attrSchema(a)])) } }, `Custom block (plugin): ${pickText(def.title, 'en') || type}.`));
+  }
+  s.$defs.block.oneOf.push({
+    type: 'object', required: ['type'], description: 'A plugin block whose plugin is not known here: kept as it is.',
+    properties: { type: { type: 'string', pattern: CUSTOM_TYPE_RE.source, ...(known.length ? { not: { enum: known } } : {}) }, ...blockBase, v, attrs: { type: 'object' } },
+  });
+  return s as unknown as typeof designJsonSchema;
+}

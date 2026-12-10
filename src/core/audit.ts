@@ -15,7 +15,9 @@ import { renderHtmlWithReport, GMAIL_CLIP_BYTES } from './render/report.js';
 import type { RenderOptions } from './render/shared.js';
 import { safeImgSrc, safeUrl } from './safe.js';
 import { decodeAttrEntities, sanitizeHtml } from './sanitize-html.js';
-import type { Block, Design, Row } from './types.js';
+import type { Block, CustomBlock, Design, Row } from './types.js';
+import type { BlockRegistry } from './blocks/custom-types.js';
+import { pickText } from './localize.js';
 import { normalizeDesign } from './validate.js';
 
 export type { AuditCode } from './audit-messages.js';
@@ -56,6 +58,8 @@ export interface AuditOptions {
   disable?: Partial<Record<AuditCode, boolean>>;
   /** Extra placeholder texts to report as `default-text` (e.g. your own template's sample copy). Case-insensitive. */
   placeholders?: readonly string[];
+  /** Custom blocks (`defineBlocks`): their `audit` hooks run, and plugin blocks without a definition are reported. */
+  blocks?: BlockRegistry;
 }
 
 /** Thresholds used by the checks (exported for documentation / UI). */
@@ -99,6 +103,8 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'dark-contrast-low': 'warning',
   'dark-html-uncolored': 'warning',
   'dark-ignored': 'info',
+  'block-custom': 'warning', // the plugin's severity is used
+  'block-unknown': 'warning',
 };
 
 /**
@@ -259,9 +265,11 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const bodyDark = !!(d.body.dark?.backgroundColor || d.body.dark?.contentBackgroundColor);
   const scheme = (SCHEMES as readonly unknown[]).includes(ro.colorScheme) ? (ro.colorScheme as string) : bodyDark ? 'light dark' : 'light';
   const darkOn = scheme === 'light dark';
-  const hasBlockDark = d.rows.some((r) => r.dark || r.columns.some((c) => c.blocks.some((b) => 'dark' in b && b.dark)));
+  // plugin blocks keep unknown top-level keys as data (PR #62): only built-in blocks' `dark` means dark-mode colors
+  const builtInDark = (b: Block) => !b.type.includes('/') && 'dark' in b && !!b.dark;
+  const hasBlockDark = d.rows.some((r) => r.dark || r.columns.some((c) => c.blocks.some((b) => builtInDark(b))));
   if (!darkOn && (hasBlockDark || bodyDark)) {
-    const r = d.rows.findIndex((row) => row.dark || row.columns.some((c) => c.blocks.some((b) => 'dark' in b && b.dark)));
+    const r = d.rows.findIndex((row) => row.dark || row.columns.some((c) => c.blocks.some((b) => builtInDark(b))));
     add('dark-ignored', bodyDark || r < 0 ? 'body' : `rows[${r}]`, { scheme }, r >= 0 && !bodyDark ? { rowId: d.rows[r].id } : {});
   }
 
@@ -293,6 +301,12 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
       c.blocks.forEach((b, bi) => {
         const path = `rows[${ri}].columns[${ci}].blocks[${bi}]`;
         const ids = { rowId: row.id, columnId: c.id, blockId: b.id };
+        if (b.type.includes('/')) { // plugin block (Phase 3): its own hook, or "not loaded"
+          const def = opts.blocks?.get(b.type);
+          if (!def) add('block-unknown', path, { type: b.type }, ids);
+          else for (const f of def.audit(b as CustomBlock, lang)) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+          return;
+        }
         const bgL = rowBg(row, false);
         const bgD = rowBg(row, true);
         const dark = 'dark' in b ? (b.dark as { color?: string; backgroundColor?: string } | undefined) : undefined;
