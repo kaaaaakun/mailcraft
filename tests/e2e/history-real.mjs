@@ -17,7 +17,8 @@ const page = async (vp, q = '') => {
   const p = await ctx.newPage();
   p.on('pageerror', (e) => check('no page error', false, e.message));
   await p.addInitScript(() => localStorage.removeItem('mailcraft-demo-design'));
-  await p.goto(BASE + q); await p.waitForTimeout(250);
+  // autosave + versions (1-9) off: these checks read the design the demo writes on every change, and the History popover without Versions
+  await p.goto(BASE + q + (q.includes('?') ? '&' : '?') + 'autosave=0'); await p.waitForTimeout(250);
   return p;
 };
 const shot = (p, n) => p.screenshot({ path: `${OUT}/${n}.png` });
