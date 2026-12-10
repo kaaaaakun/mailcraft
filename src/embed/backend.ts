@@ -174,13 +174,15 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
   const delay = (v: unknown) => (typeof v === 'number' && v >= 0 ? Math.min(v, MAX_UPDATE_DEBOUNCE_MS) : DEFAULT_UPDATE_DEBOUNCE_MS);
   /** The design as of the last `design:loaded` / `design:updated`, used to classify the next update. */
   let base: Design;
+  /** (set once the editor exists; a function so `editor` is not referenced before its declaration) */
+  let pendingSaveId: () => string | undefined = () => undefined;
   const emitUpdate = (design: Design) => {
     const type = classifyChange(base, design);
     base = design;
     // with autosave: the save id of this design (see SaveState.id), so the host SDK's unload save can reuse it; the SDK
     // takes it off before the event reaches the host's listeners
-    const saveId = hooks.autosave ? editor.getSaveState().id : undefined;
-    hooks.emit('design:updated', { type, design, ...(saveId ? { saveId } : {}) } as MailcraftEventMap['design:updated']);
+    const saveId = pendingSaveId();
+    hooks.emit('design:updated', { type, design, ...(saveId ? { saveId } : {}) });
   };
   let updated = debounce(emitUpdate, delay(options.updateDebounceMs));
 
@@ -207,6 +209,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     onLayoutChange: (layout) => hooks.emit('layout:changed', { layout }),
     onHistoryChange: (history) => hooks.emit('history:changed', { history }),
   });
+  if (hooks.autosave) pendingSaveId = () => editor.getSaveState().id;
   base = editor.getDesign();
 
   const loadDesign = (design: unknown): LoadDesignResult => {
