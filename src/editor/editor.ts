@@ -203,7 +203,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
   const upload = createImageUpload(ctx, { rerenderCanvas: () => focus.withFocus(cv.render), showNotice: notice.showNotice });
   const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
-  const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
+  const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center, mergeTags: () => ({ values: mergeTags.tags.map((x) => x.value), syntax: mergeSyntax }), announce: (m) => notice.announce(m) });
   const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, o), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples() });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
@@ -228,7 +228,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: media.enabled() ? (id) => media.open(id) : undefined, decorateStatic: (el) => mergeTags.decorate(el), renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
   textToolbar.addItem(mergeTags.toolbarItem);
 
@@ -320,6 +320,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       if (syntax !== undefined) mergeSyntax = syntax;
       mergeTags.configure(list, mergeSyntax);
       renderAll(); // re-decorate the canvas, show / hide the panel buttons
+      checks.relocalize(); // the merge-tag checks depend on the list
     },
     setOptions: (o) => {
       if ('maxImageBytes' in o) options.maxImageBytes = o.maxImageBytes; // read at each upload (image-upload.ts / dnd.ts)

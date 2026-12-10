@@ -39,3 +39,8 @@ button.mc-ck-item:focus-visible{outline:2px solid var(--mc-accent-outline);outli
    of the visible part of the canvas, below the palette strip when that is sticky too (checks.ts sets
    --mc-ck-sticky-top) (first in the column via order, negative margin so it takes no space) */
 .mc-root[data-layout=stacked] .mc-center>.mc-ck-badge{position:sticky;top:var(--mc-ck-sticky-top,12px);bottom:auto;right:auto;order:-1;align-self:flex-end;margin:12px 14px -42px 0}
+/* one-step fix (merge tags): below the item, aligned with its text */
+.mc-ck-apply{margin:-4px 14px 10px;padding:4px 10px;min-height:28px;border:1px solid var(--mc-accent-line);border-radius:6px;background:var(--mc-accent-soft);color:var(--mc-accent-ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-ck-apply:hover{background:color-mix(in srgb,var(--mc-accent) 18%,var(--mc-panel))}
+.mc-ck-apply:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:2px}
+@media (pointer:coarse){.mc-ck-apply{min-height:44px}}

@@ -17,24 +17,41 @@ const URL_CTRL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
  * `\/(?![/\\])` = root-relative path (`/path`). Protocol-relative `//host` and `/\host` (browsers treat `\` like `/`)
  * point at another origin, so they are rejected.
  */
-const SAFE_URL = /^(?:https?:|mailto:|tel:|#|\/(?![/\\])|\{\{)/i;
-const SAFE_IMG = /^(?:https?:|\/(?![/\\])|\{\{)/i;
+const SAFE_URL = /^(?:https?:|mailto:|tel:|#|\/(?![/\\]))/i;
+const SAFE_IMG = /^(?:https?:|\/(?![/\\]))/i;
+/**
+ * A merge tag in one of the built-in syntaxes (`{{x}}` / `{{ x }}`, Mailchimp `*|X|*`, `%%x%%` incl. AMPscript
+ * `%%=RedirectTo(@u)=%%`). No quotes, `<` `>` or line breaks inside.
+ */
+const TAG = String.raw`(?:\{\{[^{}<>"'\x60\n\r]{1,200}\}\}|\*\|[^|*<>"'\x60\s]{1,200}\|\*|%%[^%<>"'\x60\s]{1,200}%%)`;
+/**
+ * A URL that starts with a merge tag is allowed only as the whole tag (`{{unsubscribe_url}}`), or the tag followed by a path /
+ * query / fragment (`{{site_url}}/blog`): whatever the ESP puts in, the text after the tag can never become a scheme
+ * (`{{x}}javascript:…`) or another host (`{{x}}//evil`). URLs with a safe scheme may contain tags anywhere.
+ */
+const TAG_URL = new RegExp(String.raw`^${TAG}(?:$|[?#]|\/(?![/\\]))`);
+const TAG_ONLY = new RegExp(String.raw`^${TAG}$`);
 
-/** Allow only safe URL schemes (and `{{merge_tags}}`). Anything else becomes ''. */
+/** Allow only safe URL schemes and merge-tag URLs (see TAG_URL). Anything else becomes ''. */
 export function safeUrl(u: unknown): string {
   if (typeof u !== 'string') return '';
   const v = u.trim();
   const probe = v.replace(URL_NOISE, '');
-  return SAFE_URL.test(probe) ? v.replace(URL_CTRL, '') : '';
+  return SAFE_URL.test(probe) || (TAG_URL.test(probe) && TAG_URL.test(v)) ? v.replace(URL_CTRL, '') : '';
 }
 
-/** Image source: http(s), root-relative, merge tag, or a base64 raster data URL (no SVG). */
+/** True when the URL is exactly one merge tag (the ESP fills in the whole URL). */
+export function isMergeTagUrl(u: unknown): boolean {
+  return typeof u === 'string' && TAG_ONLY.test(u.trim());
+}
+
+/** Image source: http(s), root-relative, merge-tag URL, or a base64 raster data URL (no SVG). */
 export function safeImgSrc(u: unknown): string {
   if (typeof u !== 'string') return '';
   const v = u.trim();
   const probe = v.replace(URL_NOISE, '');
   if (/^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(probe)) return probe;
-  return SAFE_IMG.test(probe) ? v.replace(URL_CTRL, '') : '';
+  return SAFE_IMG.test(probe) || (TAG_URL.test(probe) && TAG_URL.test(v)) ? v.replace(URL_CTRL, '') : '';
 }
 
 const ci = (w: string) => w.split('').map((c) => (c.toLowerCase() === c.toUpperCase() ? c : `[${c.toLowerCase()}${c.toUpperCase()}]`)).join('');

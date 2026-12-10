@@ -283,10 +283,16 @@ describe('html block: what the default sanitizer strips (documented in README / 
   it('drops <style> with its content, and class / id attributes', () => {
     expect(html('<style>.x{color:red}</style><p class="x" id="y">t</p>')).toBe('<p>t</p>');
   });
-  it('drops cid:, relative and non-{{}} merge-tag URLs', () => {
+  it('drops cid:, relative and foreign merge-tag URLs; keeps {{x}} / *|X|* / %%x%% (whole tag or tag + path)', () => {
     expect(html('<img src="cid:logo@x">')).toBe('');
     expect(html('<img src="images/a.png">')).toBe('');
-    for (const u of ['*|UNSUB|*', '%%unsubscribe%%', '[unsubscribe]']) expect(html(`<a href="${u}">u</a>`)).toBe('<a>u</a>');
-    expect(html('<a href="{{unsubscribe_url}}">u</a>')).toBe('<a href="{{unsubscribe_url}}">u</a>');
+    for (const u of ['[unsubscribe]', '{% unsub %}', '$unsub$']) expect(html(`<a href="${u}">u</a>`)).toBe('<a>u</a>');
+    for (const u of ['{{unsubscribe_url}}', '*|UNSUB|*', '%%unsubscribe%%', '{{site_url}}/blog', '*|ARCHIVE|*?x=1']) expect(html(`<a href="${u}">u</a>`)).toBe(`<a href="${u}">u</a>`);
+  });
+  it('a merge tag never smuggles a scheme or another host into a URL', () => {
+    for (const u of ['{{x}}javascript:alert(1)', '{{x}}//evil.test', '{{x}}/\\evil.test', '*|X|*javascript:alert(1)', '%%x%%data:text/html,x', '{{a"b}}', '{{x}}{{y}}']) {
+      expect(html(`<a href="${u}">u</a>`), u).toBe('<a>u</a>');
+    }
+    expect(html('<a href="https://e.test/?u={{id}}&amp;m=*|EMAIL|*">u</a>')).toBe('<a href="https://e.test/?u={{id}}&amp;m=*|EMAIL|*">u</a>');
   });
 });

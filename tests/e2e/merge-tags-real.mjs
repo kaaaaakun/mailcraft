@@ -428,6 +428,58 @@ const caret = (p) => p.evaluate(() => { const s = getSelection(); const n = s.an
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- M13 button labels show chips (merge-tags-2)
+{
+  const { p, ctx, errors } = await fresh();
+  await p.evaluate(() => { const d = window.mailcraftEditor.getDesign(); const b = d.rows[0].columns[0].blocks.find((x) => x.id === 'b0'); b.text = 'Hi {{first_name}}'; window.mailcraftEditor.loadDesign(d); });
+  await tick(p, 300);
+  const c = await chips(p, '.mc-block[data-id="b0"]');
+  const look = await p.evaluate(() => { const ch = document.querySelector('.mc-block[data-id="b0"] .mc-mt'); const a = ch?.closest('a'); return ch && { color: getComputedStyle(ch).color, aColor: getComputedStyle(a).color, w: ch.getBoundingClientRect().width, label: ch.getAttribute('aria-label') }; });
+  const html = await exportHtml(p);
+  check('M13 button label: the tag is a chip on the canvas (same color as the label), the export keeps the tag text', c.length === 1 && c[0].v === '{{first_name}}' && look?.color === look?.aColor && look.w > 10 && /^Merge tag: /.test(look.label) && html.includes('Hi {{first_name}}') && !html.includes('data-merge-tag'), { c, look });
+  await p.locator('.mc-block[data-id="b0"]').click(); await tick(p, 250);
+  const field = await p.evaluate(() => [...document.querySelectorAll('.mc-panel input')].map((i) => i.value).find((v) => v.startsWith('Hi ')) ?? null);
+  check('M13 the label field still holds the plain tag text', field === 'Hi {{first_name}}', { field });
+  await shot(p, 'm13-button-chip');
+  check('M13 no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- M14 checks: unknown / unbalanced tags with a one-click fix (merge-tags-2)
+{
+  const { p, ctx, errors } = await fresh();
+  await p.evaluate(() => { const d = window.mailcraftEditor.getDesign(); const blocks = d.rows[0].columns[0].blocks; blocks.find((x) => x.id === 't1').html = '<p style="margin:0">Dear {{frist_name}}, thanks.</p>'; d.body.preheader = 'Hi {{first_name}'; window.mailcraftEditor.loadDesign(d); });
+  await tick(p, 700);
+  const issues = await p.evaluate(() => window.mailcraftEditor.audit().filter((i) => i.code.startsWith('merge-tag')).map((i) => [i.code, i.fix?.replace ?? null]));
+  check('M14 audit reports the misspelled tag and the broken delimiter with fixes', JSON.stringify(issues) === JSON.stringify([['merge-tag-unbalanced', '{{first_name}}'], ['merge-tag-unknown', '{{first_name}}']]), issues);
+  await p.click('[data-checks-badge]'); await tick(p, 500);
+  const btns = await p.evaluate(() => [...document.querySelectorAll('.mc-ck-apply')].map((b) => b.textContent));
+  await shot(p, 'm14-checks-fix');
+  await p.locator('.mc-ck-apply[data-fix="merge-tag-unknown"]').click(); await tick(p, 300);
+  const after = (await blockById(p, 't1')).html;
+  const focusOk = await p.evaluate(() => !!document.activeElement?.closest('.mc-pv'));
+  check('M14 "Change to {{first_name}}" fixes the text; focus stays in the dialog', btns.includes('Change to {{first_name}}') && after.includes('Dear {{first_name}},') && focusOk, { btns, after, focusOk });
+  await p.locator('.mc-ck-apply[data-fix="merge-tag-unbalanced"]').click(); await tick(p, 300);
+  const pre = (await stored(p)).body.preheader;
+  const left = await p.evaluate(() => document.querySelectorAll('.mc-ck-apply').length);
+  check('M14 the preheader fix applies too and the list has no fix buttons left', pre === 'Hi {{first_name}}' && left === 0, { pre, left });
+  await p.keyboard.press('Escape'); await tick(p, 300);
+  await p.evaluate(() => window.mailcraftEditor.undo()); await tick(p, 300);
+  check('M14 each fix is one undo step', (await stored(p)).body.preheader === 'Hi {{first_name}' && (await blockById(p, 't1')).html.includes('{{first_name}}'), {});
+  check('M14 no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- M15 other syntaxes in link URLs survive the export; {{x}}javascript: does not (merge-tags-2)
+{
+  const { p, ctx } = await fresh();
+  await p.evaluate(() => { const d = window.mailcraftEditor.getDesign(); const blocks = d.rows[0].columns[0].blocks; blocks.find((x) => x.id === 'b0').href = '*|UNSUB|*'; blocks.find((x) => x.id === 't1').html = '<p><a href="{{site_url}}/blog">blog</a> <a href="{{x}}javascript:alert(1)">bad</a> <a href="%%view_url%%">view</a></p>'; window.mailcraftEditor.loadDesign(d); });
+  await tick(p, 300);
+  const html = await exportHtml(p);
+  check('M15 export keeps *|UNSUB|*, {{site_url}}/blog and %%view_url%% hrefs and drops {{x}}javascript:', html.includes('href="*|UNSUB|*"') && html.includes('href="{{site_url}}/blog"') && html.includes('href="%%view_url%%"') && !html.includes('javascript:'), { hrefs: [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]) });
+  await ctx.close();
+}
+
 await b.close();
 writeFileSync(`${OUT}/results.jsonl`, log.map((l) => JSON.stringify(l)).join('\n') + '\n');
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASSED');

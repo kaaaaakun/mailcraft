@@ -13,6 +13,7 @@ import { createBlock } from './defaults.js';
 import { backdrops, darkDefaults, rowBackdrop } from './render/dark.js';
 import { renderHtmlWithReport, GMAIL_CLIP_BYTES } from './render/report.js';
 import type { RenderOptions } from './render/shared.js';
+import { findMergeTagProblems, mergeTagDelims, resolveMergeTags, type MergeTagsInput, type MergeTagSyntax } from './merge-tags.js';
 import { safeImgSrc, safeUrl } from './safe.js';
 import { decodeAttrEntities, sanitizeHtml } from './sanitize-html.js';
 import type { Block, Design, Row } from './types.js';
@@ -38,6 +39,17 @@ export interface AuditIssue {
   blockId?: string;
   /** Values interpolated into the message (plain text as well; strings are cut to 200 characters). */
   params: Record<string, string | number>;
+  /**
+   * A one-step fix the UI can offer (merge-tag checks): replace the first `find` in `field` of the element at `path`
+   * (`'html'` / `'text'` / `'href'` / `'alt'` / `'src'` of a block, or `'preheader'` of `body`) with `replace`.
+   */
+  fix?: AuditFix;
+}
+
+export interface AuditFix {
+  field: 'html' | 'text' | 'href' | 'alt' | 'src' | 'preheader';
+  find: string;
+  replace: string;
 }
 
 export interface AuditOptions {
@@ -56,6 +68,14 @@ export interface AuditOptions {
   disable?: Partial<Record<AuditCode, boolean>>;
   /** Extra placeholder texts to report as `default-text` (e.g. your own template's sample copy). Case-insensitive. */
   placeholders?: readonly string[];
+  /**
+   * The merge tags your sending platform knows (the editor passes its `mergeTags`): a tag in `mergeTagSyntax` that is not
+   * in it is reported as `merge-tag-unknown` (with the closest known tag as the fix). Values (`['{{first_name}}']`) or the
+   * `mergeTags` option's shape. Without it only `merge-tag-unbalanced` runs.
+   */
+  mergeTags?: readonly string[] | MergeTagsInput;
+  /** Syntax of the merge tags (`'curly'` default, `'mailchimp'`, `'percent'`, `{ open, close }`). */
+  mergeTagSyntax?: MergeTagSyntax;
 }
 
 /** Thresholds used by the checks (exported for documentation / UI). */
@@ -99,6 +119,8 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'dark-contrast-low': 'warning',
   'dark-html-uncolored': 'warning',
   'dark-ignored': 'info',
+  'merge-tag-unknown': 'warning',
+  'merge-tag-unbalanced': 'warning',
 };
 
 /**
@@ -124,8 +146,11 @@ const UNSUB_TEXT = new RegExp(
 );
 /** Placeholder domains (RFC 2606): the default button link is https://example.com. */
 const PLACEHOLDER_HOST = /^(?:https?:)?\/\/(?:[^/?#@]*\.)?example\.(?:com|net|org)(?:[:/?#]|$)/i;
-/** Merge-tag syntaxes of other ESPs (`*|UNSUB|*`, `%%...%%`, `[unsubscribe]`, `$x$`, `<%...%>`, `{%...%}`): removed from href on export. */
-const FOREIGN_MERGE_TAG = /^(?:\*\||%%|%[a-z_]|\[[a-z_]|\$[a-z_]|<%|\{%|\{\$)/i;
+/**
+ * Merge-tag syntaxes the exporter does not keep in an href (`[unsubscribe]`, `$x$`, `<%...%>`, `{%...%}`, and `*|X|*` / `%%x%%` /
+ * `{{x}}` followed by something other than a path, e.g. `{{x}}javascript:`): removed from href on export.
+ */
+const FOREIGN_MERGE_TAG = /^(?:\*\||%%|%[a-z_]|\[[a-z_]|\$[a-z_]|<%|\{%|\{\$|\{\{)/i;
 const MAX_PARAM = 200;
 const cut = (v: string | number) => (typeof v === 'string' && v.length > MAX_PARAM ? `${v.slice(0, MAX_PARAM - 1)}…` : v);
 const GENERIC_LINK_TEXT = /^(?:click here|click|here|read more|more|learn more|link|this link|go|こちら|ここ|こちらをクリック|ここをクリック|詳しくはこちら|詳細はこちら|こちらから)$/i;
@@ -194,13 +219,27 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const lang: 'en' | 'ja' = typeof opts.locale === 'string' && opts.locale.toLowerCase().startsWith('ja') ? 'ja' : 'en';
   const ro = opts.renderOptions ?? {};
   const issues: AuditIssue[] = [];
-  const add = (code: AuditCode, path: string, params: Record<string, string | number> = {}, ids: Partial<Pick<AuditIssue, 'rowId' | 'columnId' | 'blockId'>> = {}, severity: AuditSeverity = SEVERITY[code]) => {
+  const add = (code: AuditCode, path: string, params: Record<string, string | number> = {}, ids: Partial<Pick<AuditIssue, 'rowId' | 'columnId' | 'blockId'>> = {}, severity: AuditSeverity = SEVERITY[code], fix?: AuditFix) => {
     if (opts.disable?.[code]) return;
     const tpl = opts.messages?.[code] ?? AUDIT_MESSAGES[lang][code];
     const p: Record<string, string | number> = {};
     for (const [k, v] of Object.entries(params)) p[k] = cut(v);
     const message = String(tpl).replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(p, k) ? String(p[k]) : m));
-    issues.push({ severity, code, message, path, ...ids, params: p });
+    issues.push({ severity, code, message, path, ...ids, params: p, ...(fix ? { fix } : {}) });
+  };
+  // merge tags: unknown (only with a list) / unbalanced, per field, with a one-step fix when there is an obvious one
+  const syntax = opts.mergeTagSyntax;
+  const knownTags = Array.isArray(opts.mergeTags) && opts.mergeTags.every((x) => typeof x === 'string')
+    ? (opts.mergeTags as readonly string[])
+    : opts.mergeTags ? resolveMergeTags(opts.mergeTags, syntax).map((x) => x.value) : undefined;
+  const { open: openD, close: closeD } = mergeTagDelims(syntax);
+  const tagChecks = (value: unknown, field: AuditFix['field'] | null, path: string, ids: Partial<Pick<AuditIssue, 'rowId' | 'columnId' | 'blockId'>> = {}) => {
+    if (typeof value !== 'string' || !value) return;
+    for (const pr of findMergeTagProblems(value, { known: knownTags, syntax })) {
+      const fix = field && pr.fix ? { field, find: pr.text, replace: pr.fix } : undefined;
+      if (pr.kind === 'unknown') add('merge-tag-unknown', path, { tag: pr.text, ...(pr.fix ? { suggestion: pr.fix } : {}) }, ids, SEVERITY['merge-tag-unknown'], fix);
+      else add('merge-tag-unbalanced', path, { text: pr.text, open: openD, close: closeD, ...(pr.fix ? { suggestion: pr.fix } : {}) }, ids, SEVERITY['merge-tag-unbalanced'], fix);
+    }
   };
   const blockName = (t: string) => AUDIT_BLOCK_NAMES[lang][t] ?? t;
 
@@ -215,6 +254,8 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
     else if (len > AUDIT_LIMITS.subjectLength) add('subject-long', 'subject', { length: len, max: AUDIT_LIMITS.subjectLength });
   }
 
+  if (subject !== undefined) tagChecks(subject, null, 'subject');
+  tagChecks(d.body.preheader, 'preheader', 'body.preheader');
   const preheader = (typeof ro.preheader === 'string' ? ro.preheader : d.body.preheader).trim();
   if (!preheader) add('preheader-missing', 'body.preheader');
   else if ([...preheader].length > AUDIT_LIMITS.preheaderLength) add('preheader-long', 'body.preheader', { length: [...preheader].length, max: AUDIT_LIMITS.preheaderLength });
@@ -318,6 +359,9 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
             if (GENERIC_LINK_TEXT.test(a.text)) add('link-text-generic', path, { text: a.text }, ids);
           }
         };
+
+        const bb = b as unknown as Record<string, unknown>;
+        for (const field of ['html', 'text', 'href', 'alt', 'src'] as const) if (field in bb) tagChecks(bb[field], field, path, ids);
 
         switch (b.type) {
           case 'text': {

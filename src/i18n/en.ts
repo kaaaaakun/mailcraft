@@ -105,7 +105,7 @@ export const en = {
   'ckFix-image-too-large': 'Compress or resize the image, or host it and use its URL.',
   'ckFix-image-insecure': 'Use an https:// image URL.',
   'ckFix-link-empty': 'Edit the link and enter a full URL.',
-  'ckFix-link-unsupported': 'Use the {{...}} merge-tag syntax or a full URL.',
+  'ckFix-link-unsupported': 'Use a {{x}}, *|X|* or %%x%% merge tag (the whole URL, or followed by a path) or a full URL.',
   'ckFix-link-placeholder': 'Replace the example address with your real URL.',
   'ckFix-link-insecure': 'Change the link to https:// if the site supports it.',
   'ckFix-link-text-generic': 'Rewrite the link text to name the destination ("See the autumn collection").',
@@ -117,6 +117,10 @@ export const en = {
   'ckFix-dark-contrast-low': 'Set a dark-mode text or background color for this element.',
   'ckFix-dark-html-uncolored': 'Give the Custom HTML an explicit text color, or set the dark-mode text color (body.dark.color).',
   'ckFix-dark-ignored': 'Set a dark-mode background on the body, or remove the unused dark colors.',
+  'ckFix-merge-tag-unknown': 'Pick the tag from the { } list (or correct its spelling); ask your developer to add a tag your platform supports.',
+  'ckFix-merge-tag-unbalanced': 'Complete the tag with both delimiters, or insert it from the { } list.',
+  ckApply: 'Change to {to}',
+  ckApplied: 'Changed to {to}.',
   // --- end checks ---
   // left sidebar tabs
   sidebarLabel: 'Add to email',

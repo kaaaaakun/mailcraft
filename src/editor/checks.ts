@@ -1,5 +1,6 @@
 import { auditDesign, countAuditIssues, type AuditIssue, type AuditOptions, type AuditSeverity } from '../core/audit.js';
 import type { Design } from '../core/types.js';
+import { findBlock } from '../core/ops.js';
 import { h } from './dom.js';
 import { itemKey } from './focus.js';
 import type { EditorCtx } from './context.js';
@@ -36,7 +37,13 @@ function svg(path: string, size = 15): HTMLElement {
   return s;
 }
 
-export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'): void; center: HTMLElement }) {
+export function createChecks(ctx: EditorCtx, deps: {
+  openPreview(tab: 'checks'): void;
+  center: HTMLElement;
+  /** The editor's merge tags (values + syntax) for the merge-tag checks, unless `audit.mergeTags` is given. */
+  mergeTags?(): { values: string[]; syntax?: AuditOptions['mergeTagSyntax'] };
+  announce?(message: string): void;
+}) {
   const { store, options } = ctx;
   const enabled = options.audit !== false;
   const cfg: EditorAuditOptions = options.audit && typeof options.audit === 'object' ? options.audit : {};
@@ -54,7 +61,9 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
     const { subject: _s, ...rest } = cfg;
     // `undefined` in the overrides means "not given" (keeps the configured value); pass `subject: ''` to check an empty subject
     const given = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) as Partial<AuditOptions>;
-    return auditDesign(store.design, { ...rest, locale: ctx.i18n.locale, subject: subjectOf(cfg), ...given });
+    const mt = deps.mergeTags?.();
+    const fromEditor = mt && mt.values.length ? { mergeTags: mt.values, mergeTagSyntax: mt.syntax } : mt ? { mergeTagSyntax: mt.syntax } : {};
+    return auditDesign(store.design, { ...fromEditor, ...rest, locale: ctx.i18n.locale, subject: subjectOf(cfg), ...given });
   }
 
   const badge = h('button', { type: 'button', class: 'mc-ck-badge', 'data-checks-badge': '', 'on:click': () => deps.openPreview('checks') });
@@ -191,11 +200,35 @@ export function createChecks(ctx: EditorCtx, deps: { openPreview(tab: 'checks'):
           hint !== hintKey ? h('span', { class: 'mc-ck-fix' }, h('b', {}, t('ckFixPrefix')), ' ', hint) : null,
         ];
         const attrs = { class: 'mc-ck-item', 'data-code': i.code, 'data-path': i.path };
+        // one-step fix (merge tags): a separate button next to the item (a button inside the item button is not allowed)
+        const apply = i.fix ? h('button', {
+          type: 'button', class: 'mc-ck-apply', 'data-fix': i.code,
+          'on:click': () => { if (applyFix(i)) { const next = renderList(onPick); list.replaceWith(next); next.querySelector<HTMLElement>('.mc-ck-apply, .mc-ck-item, .mc-ck-empty')?.focus?.(); } },
+        }, t('ckApply', { to: i.fix.replace })) : null;
         return h('li', {}, canGo(i)
           ? h('button', { type: 'button', ...attrs, 'on:click': () => { onPick(i); goTo(i); } }, ...body, h('span', { class: 'mc-ck-go', 'aria-hidden': 'true' }, `${t('ckShow')} →`))
-          : h('div', attrs, ...body));
+          : h('div', attrs, ...body), apply);
       }))));
-    return h('div', { class: 'mc-ck', 'data-checks': '' }, head, ...notes, ...groups);
+    const list = h('div', { class: 'mc-ck', 'data-checks': '' }, head, ...notes, ...groups);
+    return list;
+  }
+
+  /** Apply an issue's `fix` (replace the first `find` in the field) as one undo step; false when the text is no longer there. */
+  function applyFix(i: AuditIssue): boolean {
+    const f = i.fix;
+    if (!f) return false;
+    let done = false;
+    store.change((d) => {
+      const target = (f.field === 'preheader' ? d.body : i.blockId ? findBlock(d, i.blockId)?.block : undefined) as Record<string, unknown> | undefined;
+      const v = target?.[f.field];
+      if (typeof v !== 'string') return;
+      const at = v.indexOf(f.find);
+      if (at < 0) return;
+      target![f.field] = v.slice(0, at) + f.replace + v.slice(at + f.find.length);
+      done = true;
+    });
+    if (done) { run(); deps.announce?.(ctx.t('ckApplied', { to: f.replace })); }
+    return done;
   }
 
   // In the stacked layout the badge is sticky in the scrolling area. When the palette strip above it is sticky too (touch

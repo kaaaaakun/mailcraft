@@ -24,6 +24,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
   uploading: ReadonlySet<string>;
   /** Media Library for an empty image block (only when the host passed `media`). */
   openMedia?: (blockId: string) => void;
+  /** Merge tag chips for blocks that are not edited in place (the button label); text / heading go through `attachEditable`. */
+  decorateStatic?: (content: HTMLElement) => void;
   renderToolbar(): void;
 }) {
   const { store, state, t } = ctx;
@@ -89,6 +91,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
     } else content.innerHTML = renderBlockContent(b); // coerces fields + sanitizes text/html (same code as the export)
     // Links never navigate and never take part in keyboard navigation inside the canvas.
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
+    if (b.type === 'button') deps.decorateStatic?.(content);
 
     attachEditable(b, content.firstElementChild as HTMLElement | null, selected && !state.preview); // text / heading (text-edit.ts)
     const el: HTMLElement = h('div', {

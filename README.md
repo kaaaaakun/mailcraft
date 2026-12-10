@@ -428,7 +428,9 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `image-data-url` / `image-too-large` | warning | base64 image (Gmail / Outlook.com do not show it) / embedded image > 50KB |
 | `image-insecure` / `link-insecure` | warning / info | `http://` image / link |
 | `link-empty` / `button-link-missing` | warning / error | link or button without a destination (`''`, `#`, or a URL the sanitizer removed, e.g. `javascript:`; the original href is in `params.href`) |
-| `link-unsupported` | warning (error on buttons) | href is another ESP's merge tag (`*\|UNSUB\|*`, `%%...%%`, `[unsubscribe]`, ...), removed on export: use `{{...}}` or a full URL |
+| `link-unsupported` | warning (error on buttons) | href is a merge tag the exporter does not keep (`[unsubscribe]`, `{% x %}`, `$x$`, or a tag followed by something other than a path such as `{{x}}javascript:`), removed on export: use `{{x}}` / `*\|X\|*` / `%%x%%` or a full URL |
+| `merge-tag-unknown` | warning | a simple tag in `mergeTagSyntax` (`{{frist_name}}`) that is not in `mergeTags` (only when a list is given; helpers / conditionals such as `{{#if x}}` are left alone). `fix` suggests the closest known tag |
+| `merge-tag-unbalanced` | warning | a delimiter without its partner (`{{first_name}`, `first_name}}`, `*\|FNAME`) in a text, URL, alt, preheader or the subject. `fix` completes the tag when the name is clear |
 | `link-placeholder` | warning | link still points to `example.com` / `.net` / `.org` (the default button link), whatever the label |
 | `link-text-generic` | info | "click here", "こちら", ... |
 | `text-empty` / `default-text` | warning | empty heading / text / button label, or placeholder text left in (a fixed en / ja list of current and older defaults, Lorem ipsum, plus `options.placeholders`) |
@@ -440,7 +442,9 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 
 Options: `locale` (`'en'` / `'ja'`), `messages` (override templates by code, `{param}` placeholders), `subject`,
 `renderOptions` (the options you export with; size and dark-mode checks use them), `disable` (e.g.
-`{ 'unsubscribe-missing': true }` for transactional email), `placeholders` (your own sample texts). Issues are in
+`{ 'unsubscribe-missing': true }` for transactional email), `placeholders` (your own sample texts), `mergeTags` /
+`mergeTagSyntax` (the editor passes its own). Merge-tag issues carry `fix: { field, find, replace }`: the editor's Checks tab
+shows a "Change to {{first_name}}" button that applies it as one undo step. Issues are in
 document order, email-level issues first; `path` / `rowId` / `columnId` / `blockId` point at the element. Checks are
 heuristics: text colors inside rich text (`<span style="color">`) and remote image sizes are not checked.
 
@@ -661,7 +665,7 @@ Design JSON is treated as **untrusted input** by the renderer. What happens to e
   - HTML comments, including Outlook MSO conditional comments (`<!--[if mso]>...<![endif]-->`) together with their content;
   - `<style>`, `<script>`, `<svg>`, `<math>`, `<iframe>`, `<object>`, `<template>`, `<noscript>`, `<title>`, `<textarea>`, `<select>` together with their content; any other tag outside the allow-list (e.g. `<form>`, `<button>`, `<input>`, `<html>` / `<head>` / `<body>`, `<meta>`, `<link>`) is unwrapped (tag removed, text kept);
   - `class`, `id`, `on*` event handlers and every other attribute outside the allow-list; CSS properties outside the allow-list (e.g. `position`, `background-image`, `mso-*`);
-  - URLs that are not `http(s)` / `mailto` / `tel` / `#` / root-relative `/path` / `{{merge_tag}}`: e.g. `cid:` images, relative `images/a.png`, protocol-relative `//host`, and merge tags in other syntaxes such as `*|UNSUB|*`, `%%unsubscribe%%`, `[unsubscribe]` (the attribute is dropped; an `<img>` without a valid `src` is dropped).
+  - URLs that are not `http(s)` / `mailto` / `tel` / `#` / root-relative `/path` / a merge tag (`{{x}}`, `*|X|*` or `%%x%%` as the whole URL, or followed by `/path`, `?query` or `#hash`): e.g. `cid:` images, relative `images/a.png`, protocol-relative `//host`, other syntaxes such as `[unsubscribe]` / `{% x %}`, and a tag followed by anything else (`{{x}}javascript:…`, `{{x}}//host`) (the attribute is dropped; an `<img>` without a valid `src` is dropped).
 
   Opt-out: `renderHtml(design, { trustedHtml: true })` (and `editor.exportHtml({ trustedHtml: true })`) emits the `html` block **verbatim** (text blocks are still sanitized). Use it only when every person who can author designs is trusted; never for designs from end users or from an LLM.
 - **Structure is repaired, not trusted.** `renderHtml` and `createEditor({ design })` / `editor.loadDesign()` run the input through `normalizeDesign()` (fills defaults, drops unknown block types, makes `columns.length === ratios.length`, de-duplicates ids, never throws). It is one O(size) pass that allocates a copy; for very large designs you can normalize once and reuse the result.
@@ -759,9 +763,10 @@ editor.setMergeTags(otherList); // e.g. after switching audiences or languages
 ```
 
 - **Insert**: the `{ }` button in the floating text toolbar (text and headings; `Alt+F10` → `End` reaches it), typing the opening delimiter (`{{`, also full-width `｛｛` from a Japanese IME) in a text or heading opens a picker at the caret that filters as you type (`Up`/`Down`, `Enter` / `Tab` insert, `Esc` closes and keeps what you typed; clicking a chip puts the caret after it, or before it on its left half), and a `{ }` button next to the button label, link URLs, image alt text, heading text and the preheader.
-- **Chips**: on the canvas a tag is a non-editable chip: one `Backspace` / `Delete` removes it, the arrow keys step over it, copy / paste keeps it (pasted text with tags becomes chips). Any token in the chosen syntax is shown as a chip, also ones not in your list.
+- **Chips**: on the canvas a tag is a non-editable chip (in texts, headings and button labels): one `Backspace` / `Delete` removes it, the arrow keys step over it, copy / paste keeps it (pasted text with tags becomes chips). Any token in the chosen syntax is shown as a chip, also ones not in your list.
 - **Preview**: the preview's "Sample values" toggle (on by default when any tag has a `sample`) shows the samples instead of the tags; the export, the size figure and the plain-text tab always keep the tags.
-- **Safety**: names, values and samples are only ever set as text / attributes through the DOM (never parsed as HTML); samples in the preview are escaped, and in a link / image URL a sample is URL-encoded and must still pass `safeUrl` / `safeImgSrc` (a `javascript:` sample leaves the tag in place). Chips are read by screen readers as "Merge tag: First name" (`role=img` + `aria-label`), and only one inline list is open at a time (`{{` typed while the `/` list is open stays text). URLs accept `{{…}}` tags (`safeUrl`); `*|X|*` / `%%x%%` in a link URL are still dropped by the exporter (reported by the `link-unsupported` check).
+- **Safety**: names, values and samples are only ever set as text / attributes through the DOM (never parsed as HTML); samples in the preview are escaped, and in a link / image URL a sample is URL-encoded (unless the tag is the whole URL or its start, the base URL) and the result must still pass `safeUrl` / `safeImgSrc` (a `javascript:` sample leaves the tag in place). Chips are read by screen readers as "Merge tag: First name" (`role=img` + `aria-label`), and only one inline list is open at a time (`{{` typed while the `/` list is open stays text). URLs keep `{{x}}`, `*|X|*` and `%%x%%` tags when the whole URL is one tag or it starts with one followed by a path / query / hash (`{{site_url}}/blog`), or when the tags sit inside a full `https://` URL; anything else (`{{x}}javascript:…`) is dropped and reported by `link-unsupported`.
+- **Checks**: with a list, the Checks tab reports unknown tags (`{{frist_name}}`) and broken delimiters (`{{first_name}`), each with a one-click fix (`merge-tag-unknown` / `merge-tag-unbalanced`).
 - Helpers: `resolveMergeTags(list, syntax)` (flattened list), `mergeTagPattern(tags, syntax)`, `applyMergeTagSamples(html, tags)`.
 
 ## Email client compatibility

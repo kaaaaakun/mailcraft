@@ -30,3 +30,5 @@
 .mc-mt-ins:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
 .mc-mt-ins[aria-expanded="true"]{border-color:var(--mc-accent);color:var(--mc-accent)}
 @media (pointer:coarse){.mc-mt-ins{width:44px}}
+/* chips inside a button label (canvas only, not edited in place): follow the button's own colors */
+.mc-block-content a .mc-mt{background:color-mix(in srgb,currentColor 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 45%,transparent);color:inherit}
