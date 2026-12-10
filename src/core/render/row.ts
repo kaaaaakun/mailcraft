@@ -5,6 +5,7 @@ import { backdrops, classAttr, darkDefaults, isDarkBg, rowBackdrop, type DarkSin
 import { inherits } from './inherits.js';
 import { MSO_FONT_CLASS, msoOnly } from './mso.js';
 import { paddingCss, pct } from './shared.js';
+import { breakLongRuns } from './wrap.js';
 
 const TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
 
@@ -28,8 +29,9 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
     const blocks = row.columns[ci].blocks
       .map((b) => {
         const width = Math.max(1, colPx[ci] - b.padding.left - b.padding.right);
-        // long URLs / words wrap instead of widening the column (issue #70); both properties inherit into the block
-        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};overflow-wrap:anywhere;word-break:break-word;">${renderNormalizedBlock(b, trustedHtml, { width, fontFamily: font, dark })}</td></tr>`;
+        // long URLs / words wrap instead of widening the column (issue #70): only the long runs get a breakable span
+        // (wrap.ts); `overflow-wrap:break-word` does not change min-content, so columns still size to amounts etc.
+        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};overflow-wrap:break-word;">${breakLongRuns(renderNormalizedBlock(b, trustedHtml, { width, fontFamily: font, dark }))}</td></tr>`;
       })
       .join('');
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${blocks || `<tr><td style="font-size:0;line-height:0;">&nbsp;</td></tr>`}</table>`;

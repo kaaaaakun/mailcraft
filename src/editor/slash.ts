@@ -255,6 +255,8 @@ export function createSlash(ctx: EditorCtx, deps: {
   }
 
   /** Text blocks only (headings are one plain line; a `/` there is just a character). Called by text-edit for each live editable. */
+  /** disarm functions of editables whose IME slash skip is armed (their document listener is removed on destroy) */
+  const armed = new Set<() => void>();
   function attach(el: HTMLElement, b: Block) {
     if (b.type !== 'text') return;
     // Old WebKit ends an IME composition with `compositionend` and then a separate `insertText` of the composed text, so a
@@ -273,6 +275,7 @@ export function createSlash(ctx: EditorCtx, deps: {
       skipComposedSlash = false;
       armedAt = null;
       document.removeEventListener('selectionchange', onSelectionChange);
+      armed.delete(disarm);
     };
     el.addEventListener('compositionend', (e) => {
       disarm();
@@ -281,6 +284,7 @@ export function createSlash(ctx: EditorCtx, deps: {
       const s = window.getSelection();
       armedAt = s && s.rangeCount ? { node: s.anchorNode, offset: s.anchorOffset } : { node: null, offset: -1 };
       document.addEventListener('selectionchange', onSelectionChange);
+      armed.add(disarm);
     });
     el.addEventListener('keydown', (e) => { if (!e.isComposing && e.keyCode !== 229) disarm(); }, true);
     el.addEventListener('pointerdown', disarm);
@@ -317,6 +321,6 @@ export function createSlash(ctx: EditorCtx, deps: {
     el.addEventListener('blur', () => { if (cur && cur.el === el) cancel(); });
   }
 
-  return { attach, cancel, isActive: () => !!cur, destroy: () => cancel() };
+  return { attach, cancel, isActive: () => !!cur, destroy: () => { cancel(); for (const d of [...armed]) d(); } };
 }
 export type Slash = ReturnType<typeof createSlash>;

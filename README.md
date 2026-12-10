@@ -680,9 +680,13 @@ The exported HTML follows the usual "bulletproof" email patterns:
 - **Outlook (Windows, Word engine)**: `xmlns:v` / `xmlns:o` on `<html>`, `OfficeDocumentSettings` with `PixelsPerInch` 96,
   `mso-line-height-rule:exactly`, a font stack without `-apple-system`, **VML `v:roundrect` buttons** (with the HTML button
   as fallback for every other client), spacers as table cells.
-- **Long URLs / words** wrap inside their column (`overflow-wrap:anywhere` with a `word-break:break-word` fallback on every
-  block cell) instead of widening narrow columns or the email. Outlook for Windows ignores both: there, prefer short link
-  text over a pasted long URL.
+- **Long URLs / words** wrap inside their column instead of widening narrow columns or the email: in the export every run
+  of 30+ characters without a space (outside tags; CJK text and merge tags such as `{{order_total}}` excluded) is wrapped
+  in `<span style="word-break:break-all;">`, and block cells get `overflow-wrap:break-word`. Short tokens (amounts,
+  merge tags, brand names) never break, and two-column rows still size to their content on phones. Client notes
+  (caniemail, not verified on devices): Outlook for Windows lists `word-break` as supported, `overflow-wrap` unknown;
+  Gmail webmail also inserts its own `<wbr>` into long words; Apple Mail / iOS Mail and several apps apply
+  `word-wrap:break-word` themselves. Short link text is still more reliable than a pasted long URL.
 - **Images** get a pixel `width` attribute computed from the column width (Outlook ignores percentages), `border="0"`,
   `display:block` and a fluid `max-width` style.
 - The preheader is hidden and padded with invisible filler characters so the inbox preview does not pull in body text.

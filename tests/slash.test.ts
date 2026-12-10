@@ -490,6 +490,20 @@ describe('dropEmptyLine (a /command on a line of its own leaves no blank line)',
     expect(spy).toHaveBeenCalledWith('selectionchange', expect.any(Function));
     spy.mockRestore();
   });
+  it('IME (#71): destroy() while armed removes the document listener', async () => {
+    mount();
+    const el = await editText('ab');
+    caretAt(el.firstChild!, 2);
+    const add = vi.spyOn(document, 'addEventListener');
+    el.dispatchEvent(new CompositionEvent('compositionend', { data: '／', bubbles: true }));
+    const listener = add.mock.calls.find((c) => c[0] === 'selectionchange')?.[1];
+    add.mockRestore();
+    expect(listener).toBeTypeOf('function');
+    const spy = vi.spyOn(document, 'removeEventListener');
+    ed.destroy();
+    expect(spy).toHaveBeenCalledWith('selectionchange', listener);
+    spy.mockRestore();
+  });
 });
 
 describe('visibleViewport', () => {

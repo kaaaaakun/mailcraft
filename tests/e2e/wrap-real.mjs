@@ -1,6 +1,7 @@
 // Real-browser checks for issue #70: long URLs / words in narrow columns wrap instead of widening the column, on the
 // editor canvas and in the exported email (desktop 1400 and phone 390 wide), and selecting a block does not move any
-// other block (no layout shift). NOT part of `npm test`.
+// other block (no layout shift); and (PR #74 review) the starter templates at 375 / 320 look exactly as before the fix.
+// NOT part of `npm test`; needs `npm run build:lib` too (dist/mailcraft.js, dist/templates.js).
 // Usage: OUT=/dir [BASE_URL=http://localhost:4731/] [CHROME=/path] [SHOTS=docs/images/wrap] node tests/e2e/wrap-real.mjs
 //   (needs `npm i --no-save playwright-core@1.65.2` and `npm run build && npx vite preview --outDir dist-demo --port 4731 --strictPort`)
 // Every check is also appended to $OUT/wrap-real.jsonl (one JSON object per line) for later analysis.
@@ -84,7 +85,8 @@ for (const vp of [{ width: 1400, height: 1000 }, { width: 390, height: 860 }]) {
 
   section = `export ${vp.width}`;
   const html = await exportHtml(p);
-  check('block cells carry overflow-wrap:anywhere + word-break:break-word', (html.match(/overflow-wrap:anywhere;word-break:break-word;/g) ?? []).length === 13);
+  check('block cells carry overflow-wrap:break-word (never anywhere)', (html.match(/overflow-wrap:break-word;/g) ?? []).length === 13 && !/overflow-wrap:anywhere|word-break:break-word/.test(html));
+  check('the long runs (3 × URL text, heading, button, HTML block URL) are wrapped in break-all spans', (html.match(/<span style="word-break:break-all;">/g) ?? []).length === 12);
   const ep = await ctx.newPage();
   await ep.setViewportSize(vp.width < 600 ? vp : { width: 700, height: 1000 });
   await ep.setContent(html);
@@ -95,6 +97,88 @@ for (const vp of [{ width: 1400, height: 1000 }, { width: 390, height: 860 }]) {
   await ep.screenshot({ path: `${OUT}/export-${vp.width}.png`, fullPage: false });
   if (SHOTS) await ep.screenshot({ path: `${SHOTS}/export-${vp.width}.png` });
   check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
+// PR #74 review: the starter templates (order receipt amounts, newsletter header, merge tags) must look exactly like before
+// the fix at phone widths. Baseline = the same export with this PR's additions removed (the cell declaration and the spans),
+// which is byte-identical to main's renderHtml for these templates (goldens). Both are rendered and compared pixel by pixel.
+{
+  const lib = await import(new URL('../../dist/mailcraft.js', import.meta.url).href);
+  const { starterTemplates } = await import(new URL('../../dist/templates.js', import.meta.url).href);
+  const strip = (h) => h.replaceAll('overflow-wrap:break-word;', '').replace(/<span style="word-break:break-all;">([^<]*)<\/span>/g, '$1');
+  const money = (lang) => (lang === 'ja' ? '¥1,234,567' : '$12,345.67');
+  const fill = (h, lang) => h.replace(/\{\{([a-z_]+)\}\}/g, (m, n) => (/total|subtotal|price|amount|tax|shipping|discount/.test(n) ? money(lang) : m));
+  const ctx = await b.newContext({ viewport: { width: 375, height: 800 } });
+  const pg = await ctx.newPage();
+  const shotOf = async (html, width) => { await pg.setViewportSize({ width, height: 800 }); await pg.setContent(html); await pg.waitForTimeout(50); return pg.screenshot({ fullPage: true }); };
+  for (const tpl of starterTemplates) {
+    for (const lang of ['en', 'ja']) {
+      const html = lib.renderHtml(tpl.create({ locale: lang }));
+      for (const variant of ['raw tags', 'filled']) {
+        const pr = variant === 'filled' ? fill(html, lang) : html;
+        for (const width of [375, 320]) {
+          section = `templates ${width}`;
+          const a = await shotOf(pr, width);
+          const base = await shotOf(strip(pr), width);
+          const same = Buffer.compare(a, base) === 0;
+          if (!same) { writeFileSync(`${OUT}/tpl-${tpl.id}-${lang}-${width}-pr.png`, a); writeFileSync(`${OUT}/tpl-${tpl.id}-${lang}-${width}-base.png`, base); }
+          check(`${tpl.id} ${lang} (${variant}) is pixel-identical to the pre-fix render`, same);
+        }
+      }
+    }
+  }
+  // the amounts in the receipt stay on one line at 320
+  section = 'receipt amounts';
+  const receipt = starterTemplates.find((t) => /receipt/.test(t.id));
+  if (!receipt) throw new Error('order receipt template not found');
+  for (const width of [375, 320]) {
+    await pg.setViewportSize({ width, height: 800 });
+    await pg.setContent(fill(lib.renderHtml(receipt.create({ locale: 'en' })), 'en'));
+    // each text node "$12,345.67": the number of line boxes it occupies
+    const lines = await pg.evaluate(() => {
+      const out = []; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data.includes('$12,345.67')) { const r = document.createRange(); r.selectNodeContents(n); out.push(new Set(Array.from(r.getClientRects()).map((x) => Math.round(x.top))).size); }
+      return out;
+    });
+    check(`every "$12,345.67" amount stays on one line at ${width}`, lines.length > 0 && lines.every((n) => n === 1), lines);
+  }
+  // canvas: `anywhere` there must not change how short tokens wrap (canvas columns have fixed widths): every text node of
+  // the receipt / newsletter wraps the same as with `overflow-wrap:break-word`
+  section = 'canvas templates';
+  for (const id of ['order-receipt', 'newsletter']) {
+    const tpl = starterTemplates.find((t) => t.id.includes(id));
+    for (const vp of [{ width: 390, height: 860 }, { width: 1400, height: 1000 }]) {
+      const c2 = await b.newContext({ viewport: vp });
+      const p2 = await c2.newPage();
+      await p2.addInitScript((d) => { try { localStorage.setItem('mailcraft-demo-design', d); } catch {} }, JSON.stringify(tpl.create({ locale: 'en' })));
+      await p2.goto(BASE + '?lang=en');
+      await p2.waitForSelector('.mc-canvas .mc-block');
+      await p2.waitForTimeout(300);
+      const measure = () => p2.evaluate(() => {
+        const out = []; const w = document.createTreeWalker(document.querySelector('.mc-canvas'), NodeFilter.SHOW_TEXT);
+        for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data.trim()) { const r = document.createRange(); r.selectNodeContents(n); out.push(new Set(Array.from(r.getClientRects()).map((x) => Math.round(x.top))).size); }
+        return out;
+      });
+      const any = await measure();
+      await p2.addStyleTag({ content: '.mc-block-content{overflow-wrap:break-word!important;word-break:normal!important}' });
+      await p2.waitForTimeout(100);
+      const bw = await measure();
+      const diff = any.map((n, i) => [i, n, bw[i]]).filter(([, x, y]) => x !== y);
+      check(`${tpl.id} ${vp.width}: every text node wraps the same as with break-word`, any.length > 10 && diff.length === 0, { nodes: any.length, diff: diff.slice(0, 5) });
+      await c2.close();
+    }
+  }
+
+  // long-words still fits at 375 / 320 in the export
+  section = 'long-words';
+  const lw = lib.renderHtml(design);
+  for (const width of [375, 320]) {
+    await pg.setViewportSize({ width, height: 800 });
+    await pg.setContent(lw);
+    const sw = await pg.evaluate(() => document.documentElement.scrollWidth);
+    check(`long URLs / words fit at ${width}`, sw <= width, sw);
+  }
   await ctx.close();
 }
 
