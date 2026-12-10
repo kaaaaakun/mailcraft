@@ -88,8 +88,11 @@ Design
 | `src/editor/sections.ts` | 保存セクション(4-2)の型(`SavedSection` / `SectionsAdapter`)、エラーコード、上限(`SECTION_LIMITS`)、検証・無害化(`sanitizeSection` / `sanitizeDraft`)、新しい id での複製、メモリ実装 `createMemorySectionsAdapter` |
 | `src/editor/patterns.ts` | パターン(4-2 第 2 段): `EditorPattern` 型、`cleanPatterns`、インサーター / スラッシュ用の項目(カテゴリ名、サムネイル、新しい id での複製) |
 | `src/editor/sections-ui.ts` | 保存セクションの UI: 行パネルの「セクションとして保存」ダイアログ(モーダル / 390px はボトムシート)、パレットの Rows タブ「マイセクション」(挿入・名前変更・削除の確認)、インサーター / スラッシュ用の項目(`rows()` フック) |
+| `src/editor/revisions.ts` | 自動保存と版の履歴(1-9)の型(`AutosaveOptions` / `RevisionsAdapter`)、エラーコード、上限(`REVISION_LIMITS`)、検証・無害化(`sanitizeStoredDesign` / `sanitizeRevisionList` / `sanitizeDraftResult`)、自動保存の制御 `createAutosave`(デバウンス・同時 1 件・離脱時の保存・離脱警告)、メモリ実装 `createMemoryRevisionsAdapter` |
+| `src/editor/revisions-ui.ts` | 自動保存と版の履歴の UI: ステータスバーの保存状態(再試行ボタン)、キャンバス上の下書き復元バナー、版の履歴ダイアログ(ギャラリーの枠を流用。一覧・サンドボックスのプレビュー・復元・名前を付けて保存・削除の確認、390px はボトムシート) |
 | `src/editor/thumbs.ts` | ギャラリーと保存セクションで共有するサムネイル部品: `sandbox=""` の iframe(`thumbFrame`)と、画面の近くだけ作って数を上限で抑えるプール(`createThumbPool`) |
 | `src/embed/sections-proxy.ts` | iframe モードの保存セクション中継: ホスト側 `createSectionsHost`(下書きの再検証・opId ごとの中断)とフレーム側 `createSectionsProxy` |
+| `src/embed/revisions-proxy.ts` | iframe モードの自動保存・版の履歴の中継: ホスト側 `createRevisionsHost`(デザインの再検証・opId ごとの中断)とフレーム側 `createAutosaveProxy` / `createRevisionsProxy`。保存状態は `save:status` イベントでホストへ |
 | `src/editor/notices.ts` | スクリーンリーダー向けの読み上げ(`.mc-live`)とエラー通知 |
 | `src/editor/layout-controller.ts` | コンテナ幅によるペイン配置の適用(ResizeObserver)、ボトムシートの有効化、compact のパレット・フライアウト。判定の純関数は `layout.ts` |
 | `src/editor/bottom-sheet.ts` | 狭い stacked での右パネルのボトムシート(peek / half / full のスナップ、ハンドルのドラッグ・フリック・キーボード、選択への追従、full での inert) |
@@ -309,6 +312,36 @@ adapter.list ─▶ sanitizeSectionList ─┬▶ インサーター「パター
 - アダプタとの間を通るものはすべて信用しない入力として扱います: 行は `validateDesign` で正規化し、テキスト / HTML ブロックは `sanitizeRichText`、名前は制御 / bidi 文字を除いたプレーンテキスト(表示は textContent)。件数・行数・サイズは `SECTION_LIMITS` で上限。エラーはコードだけを見て翻訳した文言を出します。
 - サムネイルはセクションの行をメールの body 設定のまま `renderHtml` し、`buildPreviewDoc` を `sandbox=""` の iframe に入れたもの(thumbs.ts、ギャラリーと共通)。600KB を超えるものはアイコン。パレットは `IntersectionObserver` で近くのものだけ作り、同時に 24 個まで。
 - スラッシュへの差し込みは最小限のフック: `InserterItem` に `rows?()` を足し、slash.ts はそれがあれば行レイアウトと同じ位置に複数行を入れます。
+
+## 自動保存と版の履歴 (`revisions.ts` / `revisions-ui.ts`, ROADMAP 1-9)
+
+```
+store.subscribe ─▶ createAutosave: デザインが前回保存と違えば pending ─(debounceMs、既定 1.5 秒)─▶ autosave.save(design, { reason: 'idle' })
+                     ├ visibilitychange(hidden)/ pagehide ─▶ すぐ保存(reason 'hidden')
+                     ├ saveNow() / 「再試行」 ─▶ 保存(reason 'manual'、未変更でも保存)
+                     └ 保存中の変更 ─▶ 終わってからもう 1 回(同時に 1 件だけ)
+状態: idle → pending → saving → saved / error ─▶ ステータスバー `.mc-save`、onStatus、getSaveState()、(SDK)save:status
+
+起動時: autosave.recover() ─▶ sanitizeDraftResult ─▶ 開いたデザインと違い、まだ編集していなければバナー
+          復元 = store.change 1 回(ラベル「下書きを復元」)→ markSaved / 破棄 = autosave.discard()
+
+履歴ポップオーバー「版の履歴…」/ openRevisions() ─▶ ダイアログ
+   revisions.list ─▶ sanitizeRevisionList(新しい順・重複除去)─▶ 一覧(role=listbox、矢印キー)
+   選択 ─▶ revisions.load ─▶ sanitizeStoredDesign ─▶ sandbox="" iframe のプレビュー
+   復元 = store.change 1 回(ラベル「版を復元: 名前」)、名前を付けて保存 = revisions.save、削除は確認つき
+```
+
+- オプションが無ければ何も作りません(状態表示・バナー・「版の履歴…」とも無し)。
+- 返ってくるデザインはすべて信用しない入力として扱います: `validateDesign` で正規化し、テキスト / HTML ブロックは `hardenBlock`(sections.ts と共通、`sanitizeRichText`)、5 MB を超えるものは捨てます。ラベル・作成者はプレーンテキスト(textContent で表示)。
+- 一覧・読み込みは世代番号と AbortController で古い応答を捨てます(保存の後に届いた古い一覧で、保存したばかりの版が消えないように)。読み込んだデザインは最近見た 10 件までにし、ダイアログを閉じると捨てます。
+- 失わないための約束(#92 レビュー):
+  - `destroy()` は未保存の変更を 1 回保存します(fire-and-forget)。React の作り直しでは、新しいエディタに `recover` を渡しません。
+  - ページを離れるときの保存は、実行中の保存の後ろに並ばず、すぐに出ます。
+  - 下書きが未決定の間(`hold`)は idle 保存を止めます。ページを離れるとき・`saveNow`・`destroy` の保存は `draftPending: true` を付けて出ます。
+  - `loadDesign` の後でも下書きと比べ直します。
+  - `markSaved` は世代番号を進め、実行中の保存が終わっても `last` を古いデザインに戻しません。
+  - 同じ内容の再試行は同じ `meta.id` で出ます。
+- 置き換えはギャラリーの適用と同じく、デザインのキーを消して `Object.assign` する 1 回の `store.change` なので、undo 1 回で戻せます。
 
 ## パターン (`patterns.ts`, ROADMAP 4-2 第 2 段)
 

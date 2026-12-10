@@ -6,6 +6,7 @@
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
+import type { AutosaveOptions, RevisionsAdapter, SaveState } from '../editor/revisions.js';
 import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
 import type { BlockRegistry } from '../core/blocks/custom-types.js';
@@ -83,6 +84,20 @@ export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
    * and saved rows are validated and sanitized again on the host. Without it the feature is hidden.
    */
   sections?: SectionsAdapter;
+  /**
+   * Autosave + draft recovery (see `AutosaveOptions`): `save` is called after a quiet time, when the page is hidden and on
+   * `saveNow()`; `recover` offers the stored draft on start when it differs from the canvas. The functions run in the host page; with
+   * `isolation: 'iframe'` the frame reaches them over allow-listed `autosave:*` requests and every design is validated and
+   * sanitized again on the host. `onStatus` also follows the `save:status` event. `warnUnsaved` asks before leaving the
+   * host page while a change is not saved.
+   */
+  autosave?: AutosaveOptions;
+  /**
+   * Saved versions (see `RevisionsAdapter`): the Versions dialog (History popover → "Versions…", `openRevisions()`) lists,
+   * previews and restores versions, and saves / deletes them when the adapter has `save` / `delete`. Runs in the host page
+   * (iframe mode: `revisions:*` requests, designs re-sanitized on both sides). Without it the feature is hidden.
+   */
+  revisions?: RevisionsAdapter;
 }
 
 export interface MailcraftInlineOptions extends MailcraftInitOptionsBase {
@@ -183,6 +198,8 @@ export interface MailcraftEventMap {
   'layout:changed': { layout: ResolvedLayout };
   /** The undo history changed (new step, undo, redo, jump, load). Labels are translated; keystrokes merged into one step do not fire it. */
   'history:changed': { history: EditorHistory };
+  /** The autosave state changed (`autosave` option): idle / pending / saving / saved / error, and when it last saved. */
+  'save:status': SaveState;
   /** A transport / callback error that could not be returned to a caller (iframe mode). */
   error: { message: string };
 }
@@ -237,6 +254,10 @@ export interface MailcraftInstance {
   audit(opts?: AuditCallOptions): Promise<AuditResult>;
   /** Open the template gallery (needs the `templates` option; otherwise nothing happens). Applying a template is one undo step. */
   openTemplateGallery(): Promise<void>;
+  /** Open the Versions dialog (needs the `revisions` option; otherwise nothing happens). Restoring is one undo step. */
+  openRevisions(): Promise<void>;
+  /** Save now through `autosave.save` (reason `'manual'`), e.g. on the host's own Save button. Resolves when done. */
+  saveNow(): Promise<void>;
 
   /** Read-only rendering of the current HTML in an overlay over the editor (sandboxed iframe, no scripts). */
   showPreview(device?: PreviewDevice | { device?: PreviewDevice }): Promise<void>;
