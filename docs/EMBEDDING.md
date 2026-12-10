@@ -102,7 +102,8 @@ const { html } = await ref.current!.exportHtml();
  props: locale/theme/appearance/layout ▶ setLocale / setTheme / setAppearance / setLayout(作り直さない)
  props: statusBar/messages/maxImageBytes/updateDebounceMs ▶ setOptions(作り直さない)
  props: mergeTags/mergeTagSyntax ────────▶ setMergeTags(作り直さない)
- props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates の id、live prop を undefined に戻す
+ props: media / sections(アダプタ)─────▶ 毎回新しいオブジェクトでも作り直さない(呼び出しは常に最新のアダプタへ)
+ props: mode / frameUrl / scriptUrl / styleUrl / frameOrigin / iframeAttributes、templates の id、media / sections の有無と任意メソッド(delete / update / rename)の有無、live prop を undefined に戻す
         ──▶ saveDesign(保留中の onChange を先に通知)→ destroy → createMailcraft({ design: 取得したデザイン })
             (作業内容は引き継ぐ。undo 履歴だけリセット)
             saveDesign は 2 秒(timeoutMs が小さければそれ)でタイムアウト。応答がなければ最後の onChange の
@@ -115,6 +116,8 @@ const { html } = await ref.current!.exportHtml();
 ```
 
 - **非制御を推奨**: `design` は初期値として渡し、保存は `onChange` で行う。`onChange` の値を state 経由で `design` に戻しても、エコーは検出されて再読み込みしない。外部から別のデザインを入れたときだけ `loadDesign`(undo 履歴はリセット)。1 秒に 5 回を超えて再読み込みが続くと、開発時に警告を出す。
+- **テンプレートの内容変更**: `templates` は作成時に 1 回だけ読む。作り直しの判定は id だけなので、同じ id のまま内容を変えても反映されない。新しい内容を出すには id を変えるか、再マウントする(React の `key` を変えるなど)。
+- **`media` / `sections`**: アダプタはホストのページ(React 側)で動き、iframe モードでもフレームへは postMessage の中継だけが渡る(§3.5 / §3.6)。描画ごとに新しいオブジェクトを渡しても作り直さず、呼び出しは常に最新のアダプタへ届く。
 - 詳細(props / ref メソッド / フック `useMailcraft`)は README の「React」を参照。サンプル: `examples/react`(`npm run build:examples`)。
 
 ### 2.3 iframe 分離
