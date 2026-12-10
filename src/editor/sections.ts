@@ -55,7 +55,7 @@ export const SECTION_ERROR_CODES = ['too_large', 'invalid', 'unauthorized', 'for
 export type SectionErrorCode = (typeof SECTION_ERROR_CODES)[number];
 
 export class SectionError extends Error {
-  constructor(public code: SectionErrorCode, message = code) { super(message); this.name = 'SectionError'; }
+  constructor(public code: SectionErrorCode, message: string = code) { super(message); this.name = 'SectionError'; }
 }
 export function sectionErrorCode(e: unknown): SectionErrorCode {
   const c = (e as { code?: unknown } | null)?.code;
@@ -69,7 +69,7 @@ export const SECTION_LIMITS = { items: 200, id: 200, name: 120, category: 60, qu
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 // eslint-disable-next-line no-control-regex
-const cleanText = (s: string) => s.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').replace(/\s+/g, ' ').trim();
+const cleanText = (s: string) => s.replace(/[\t\n\r\f\v]/g, ' ').replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').replace(/\s+/g, ' ').trim();
 /** A user-facing name / category: no control or bidi-override characters, collapsed whitespace, capped. */
 export const cleanSectionText = (v: unknown, max: number) => cleanText(str(v, max * 4)).slice(0, max);
 

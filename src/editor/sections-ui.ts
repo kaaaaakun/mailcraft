@@ -176,7 +176,7 @@ export function createSections(ctx: EditorCtx, deps: {
     if (a.delete) tools.push(h('button', { type: 'button', class: 'mc-sec-tool', 'data-sec-action': 'delete', 'data-sec': s.id, title: t('secDelete', { name: s.name }), 'aria-label': t('secDelete', { name: s.name }), 'on:click': () => { confirmId = s.id; renameId = null; deps.onChange(); requestAnimationFrame(() => root.querySelector<HTMLElement>('[data-sec-action="delete-keep"]')?.focus()); } }, icon('trash', 14)));
     return h('li', { class: 'mc-sec-item' }, main, tools.length ? h('div', { class: 'mc-sec-tools' }, ...tools) : null);
   }
-  const focusTool = (id: string, action: string) => requestAnimationFrame(() => root.querySelector<HTMLElement>(`[data-sec-action="${action}"][data-sec="${CSS.escape(id)}"]`)?.focus());
+  const focusTool = (id: string, action: string) => requestAnimationFrame(() => Array.from(root.querySelectorAll<HTMLElement>(`[data-sec-action="${action}"]`)).find((b) => b.dataset.sec === id)?.focus());
 
   function renameForm(s: SavedSection, a: SectionsAdapter): HTMLElement {
     const name = h('input', { type: 'text', class: 'mc-sec-input', value: s.name, maxlength: String(SECTION_LIMITS.name), 'aria-label': t('secName'), required: true }) as HTMLInputElement;

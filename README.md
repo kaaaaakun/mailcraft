@@ -551,6 +551,29 @@ createEditor(el, { media });   // or createMemoryMediaAdapter() for a quick test
 
 ![Media Library](docs/images/media/01-desktop-selected.png)
 
+## Saved sections
+
+Pass a `sections` adapter and users can keep their own building blocks, WordPress "patterns" style: select a row, choose **Save as section…** in its properties, give it a name (and optionally a category) and tick any other rows to include. Saved sections show up under **My sections** in the inserter's Patterns tab (and in its search), in the Rows palette (click to insert after the selection, rename, delete with a confirmation) and in the slash menu (`/footer`). Inserting makes fresh copies with new ids, as **one** undo step ("Insert section: Footer"); later edits never change the saved section. Thumbnails are the section's exported HTML in `sandbox=""` iframes (inert, built near the viewport, at most 24 live). Without `sections` the feature is hidden.
+
+```ts
+import { createEditor, createMemorySectionsAdapter, SectionError, type SectionsAdapter } from 'mailcraft';
+
+const sections: SectionsAdapter = {
+  list: ({ query, signal }) => api.listSections({ query }, signal),   // -> { items: SavedSection[] } ({ id, name, category?, rows })
+  save: ({ name, category, rows }) => api.createSection({ name, category, rows }), // -> SavedSection
+  rename: (id, { name, category }) => api.renameSection(id, { name, category }),   // optional
+  delete: (id) => api.deleteSection(id),                                            // optional
+};
+createEditor(el, { sections });   // or createMemorySectionsAdapter({ initial, onChange }) for a quick test
+```
+
+- Throw `new SectionError(code)` (`too_large`, `invalid`, `unauthorized`, `forbidden`, `not_found`, `rate_limited`, `network`, `aborted`, `failed`) for a translated message; server messages are never shown.
+- Everything crossing the adapter is untrusted: rows are validated like a loaded design and their text / HTML blocks sanitized, names and categories are plain text (control / bidi characters removed, rendered with `textContent`), and sizes are capped (`SECTION_LIMITS`: 200 sections, 20 rows / 2 MB per section, name 120 and category 60 characters).
+- The demo keeps sections in `localStorage` (`demo/sections-local.ts`, `?sections=0` turns it off). With the embed SDK the adapter lives in the host page; with `isolation: 'iframe'` the frame reaches it over postMessage ([docs/EMBEDDING.md](docs/EMBEDDING.md) §3.6).
+
+![Save as section](docs/images/sections/01-save-dialog.png)
+![My sections in the inserter](docs/images/sections/02-inserter-my-sections.png)
+
 ## Security notes
 
 Design JSON is treated as **untrusted input** by the renderer. What happens to each part (all of it runs without a DOM, so it works the same in the browser, Node and workers):

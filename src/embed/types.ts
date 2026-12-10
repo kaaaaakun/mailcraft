@@ -4,6 +4,7 @@
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
 import type { MediaAdapter } from '../editor/media.js';
+import type { SectionsAdapter } from '../editor/sections.js';
 import type { EditorHistory } from '../editor/history.js';
 import type { Design } from '../core/types.js';
 import type { ValidationError } from '../core/validate.js';
@@ -57,6 +58,12 @@ export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
    * cancellation). Takes precedence over `imageUploader` / `registerCallback('image')` for uploads.
    */
   media?: MediaAdapter;
+  /**
+   * Saved sections adapter (see `SectionsAdapter`): "Save as section" and "My sections" in the inserter / palette / slash
+   * menu. Runs in the host page; with `isolation: 'iframe'` the frame reaches it over allow-listed `sections:*` requests,
+   * and saved rows are validated and sanitized again on the host. Without it the feature is hidden.
+   */
+  sections?: SectionsAdapter;
 }
 
 export interface MailcraftInlineOptions extends MailcraftInitOptionsBase {

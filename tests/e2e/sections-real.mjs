@@ -59,7 +59,8 @@ const selectRow = async (p, i) => {
 section = 'desktop';
 {
   const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, locale: 'en-US' });
-  await ctx.addInitScript(() => { if (!sessionStorage.getItem('seeded')) { localStorage.clear(); sessionStorage.setItem('seeded', '1'); } });
+  // runs in every frame, also the sandboxed (opaque-origin) thumbnails where storage throws: guard it
+  await ctx.addInitScript(() => { try { if (window === window.top && !sessionStorage.getItem('seeded')) { localStorage.clear(); sessionStorage.setItem('seeded', '1'); } } catch { /* sandboxed frame */ } });
   const { p, errors } = await fresh({ ctx });
   check('demo seeds one example section', (await p.$$('[data-tab="rows"]')).length === 1);
   await selectRow(p, 1);
