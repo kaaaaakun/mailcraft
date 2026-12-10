@@ -9,13 +9,18 @@ import { createEditor, defineBlocks, renderHtml, renderPlainText, auditDesign } 
 import { productCard } from './acme-product-card';
 
 const blocks = defineBlocks([productCard]);          // 検証 + コンパイル(凍結されたレジストリ)
-const editor = createEditor(el, { blocks });          // パレット・「+」・「/」・リスト表示・プロパティパネル
+const editor = createEditor(el, { blocks });          // パレット・「+」・「/」・⌘K・リスト表示・プロパティパネル
 renderHtml(design, { blocks });                       // サーバー側でも同じ出力(DOM 不要)
 renderPlainText(design, { blocks });
 auditDesign(design, { blocks });
 ```
 
 ![パレットとプロパティパネルに出たカスタムブロック](images/plugins/custom-block-panel.png)
+
+コマンドパレット(⌘K / Ctrl+K)にも「Insert ‹title›」として出ます。title はどの言語で検索しても当たり、`keywords` /
+`description` / type id でも検索でき、アイコンは定義の `icon` です。並びは組み込みブロックの後(#97)。
+
+![コマンドパレットに出たカスタムブロック](images/plugins/custom-block-command-palette.png)
 
 ## 全体像
 
@@ -27,7 +32,7 @@ flowchart LR
   D -->|"defineBlocks([...], { trustedBlocks })"| R["BlockRegistry<br/>(エディタ / レンダリングごと。グローバル登録なし)"]
   R --> E["createEditor(el, { blocks })"]
   R --> H["renderHtml / renderPlainText / auditDesign<br/>(…, { blocks })"]
-  E --> P["パレット・「+」・「/」<br/>リスト表示・パンくず・履歴ラベル"]
+  E --> P["パレット・「+」・「/」・⌘K<br/>リスト表示・パンくず・履歴ラベル"]
   E --> Panel["プロパティパネル<br/>(panel の宣言から自動生成)"]
   E --> C["キャンバス<br/>(書き出しと同じ render + サニタイズ)"]
   H --> Out["書き出し HTML<br/>(Outlook / ダークモード対策は ctx の部品が担当)"]
@@ -157,6 +162,6 @@ flowchart TB
 
 - 単体: `tests/custom-blocks.test.ts`(描画・島・VML・往復保持・migrate・プレーンテキスト・監査・サニタイズ / trusted・トークン偽造・
   定義エラー・アイコン・レジストリの独立性・inheritsColor)、`tests/custom-blocks-editor.test.ts`(パレット・キャンバス・書き出し・
-  プラグイン無し・「+」検索・埋め込みの警告・スキーマ)。
-- 実ブラウザ: `tests/e2e/custom-blocks-real.mjs`(パレット → 追加 → パネル編集 → キャンバス / 書き出し、履歴ラベル、「+」「/」、
+  プラグイン無し・「+」検索・埋め込みの警告・スキーマ)、`tests/shortcuts.test.ts`(⌘K に出る・組み込みの後・Enter で挿入)。
+- 実ブラウザ: `tests/e2e/custom-blocks-real.mjs`(パレット → 追加 → パネル編集 → キャンバス / 書き出し、履歴ラベル、「+」「/」、⌘K(英語 / 日本語の title で検索 → Enter)、
   リスト表示・パンくず、日本語、プラグイン無しのプレースホルダと保持、migrate)。結果は JSON Lines でも残します。

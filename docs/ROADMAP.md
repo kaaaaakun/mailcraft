@@ -17,8 +17,8 @@
 | 🔄 Phase 5 | 5-1 第 2 段(#82)/ 5-2 参考サーバー `server/` + MinIO E2E(`feat/media-server`)。5-4 の CI ジョブは #52 待ち(YAML は `server/README.md`) |
 | ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21)/ 7-1 React ラッパー `mailcraft/react`(#66) |
 | ✅ 品質 | #40 #46 #56(テストの安定化・no-op の移動を履歴に残さない) |
-| 🔄 レビュー中 | 1-9 自動保存・下書き復元・版の履歴(feat/autosave-revisions)/ #62 カスタムブロック API 第 1 段(3-1)/ #68 マージタグ UI(6-1)/ #76 保存セクション(4-2 第 1 段)/ #78 React の `media` / `sections`(#75) |
-| ⏳ 未着手 | 0-1 eslint / 0-2 ts-stricter / 0-4 ci-lint-e2e / 3-2〜3-5 / 4-1〜4-3, 4-5, 4-6 / 5-4 MinIO E2E の CI ジョブ(#52 待ち)/ 5-5 / 6-2〜6-5 / 7-2〜7-5 |
+| 🔄 レビュー中 | 5-5 画像の簡易編集(feat/image-edit)/ 1-9 自動保存・下書き復元・版の履歴(feat/autosave-revisions)/ #62 カスタムブロック API 第 1 段(3-1)/ #68 マージタグ UI(6-1)/ #76 保存セクション(4-2 第 1 段)/ #78 React の `media` / `sections`(#75) |
+| ⏳ 未着手 | 0-1 eslint / 0-2 ts-stricter / 0-4 ci-lint-e2e / 3-2〜3-5 / 4-1〜4-3, 4-5, 4-6 / 5-4 MinIO E2E の CI ジョブ(#52 待ち)/ 6-2〜6-5 / 7-2〜7-5 |
 
 > 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。レビュー中の PR が触るファイル(`core/blocks` #62、`merge-tags` 関連と `panel.ts` #68)は、そのマージまで大きく触らない。
 
@@ -429,7 +429,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | 5-2 🔄 | `feat/media-server` | `server/` のみ(参考サーバー + MinIO compose + 適合スイート)+ ルートの `tests/server-package.test.ts`(CI で server のテストを走らせる) | なし | **G5-A と並列(server/ のみ)** |
 | 5-3 ✅ #64 | (5-1 第 1 段に統合)`src/editor/media-library.ts`, i18n, `demo/` | 5-1 | — |
 | 5-4 | `chore/minio-e2e` | `.github/workflows/*`(非必須ジョブ、オーナー承認済み。権限・シークレットは追加しない) | 5-2 | 単独(波 7b) |
-| 5-5 | `feat/image-editor` | 切り抜き・リサイズ・フォーカルポイント(canvas で処理しアップロード経路に流す) | 5-3 | 単独(将来) |
+| 5-5 | `feat/image-edit` | 🔄 切り抜き(自由 / 1:1 / 16:9 / 4:3 / 3:2)・90° 回転・注目点・表示幅と 2 倍画素・JPEG / PNG(WebP は opt-in)。canvas で処理し、アップロード経路(`media` → `imageUploader` → data URL)で新しい画像として保存。EXIF の向き、`maxImageBytes`、キーボード / タッチ、1 回の undo | 5-3 | 単独 |
 
 ### Phase 6 — マージタグ・表示条件・特殊リンク
 
