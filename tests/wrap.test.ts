@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { breakLongRuns, LONG_RUN } from '../src/core/render/wrap';
 import { renderHtml } from '../src/core/render';
+import { renderPlainText } from '../src/core/render/plaintext';
+import { applyMergeTagSamples, resolveMergeTags } from '../src/core/merge-tags';
 
 const S = '<span style="word-break:break-all;">';
 const URL_ = 'https://example.com/a/very/long/path/' + 'x'.repeat(60);
@@ -78,5 +80,61 @@ describe('breakLongRuns (issue #70, PR #74 review)', () => {
     expect(html).toContain('overflow-wrap:break-word;');
     expect(html.split('word-break:break-all').length - 1).toBe(1);
     expect(html).toContain('$12,345.67 {{order_total}}');
+  });
+});
+
+// merge-tags-real M9 on main 71149c3: a span landed inside a tag with spaces, so the preview's samples (and the ESP) no
+// longer found it. Merge tags are atomic now, in every position the exporter writes them.
+describe('merge tags are never split', () => {
+  const long = 'customer_preferred_display_name_for_greetings';
+  const TAGS = [
+    `{{${long}}}`, `*|${long.toUpperCase()}|*`, `%%${long}%%`,
+    `{{ ${long} | default: "there" }}`, `{% if ${long} %}`, `*|IF:${long.toUpperCase()}|*`,
+    '{{x"><img src=x onerror=window.__pwned=2>}}',
+  ];
+  const design = (tag: string) => {
+    const e = tag.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return {
+      rows: [{ id: 'r', ratios: [1, 1], columns: [
+        { id: 'c1', blocks: [
+          { id: 't', type: 'text', html: `<p>Hi ${e}, glued:${e}${'g'.repeat(40)} and <a href="https://x.test/?u=${encodeURIComponent(tag)}">${e}</a></p>` },
+          { id: 'h', type: 'heading', text: `Hello ${tag}${'h'.repeat(35)}`, level: 2 },
+        ] },
+        { id: 'c2', blocks: [{ id: 'b', type: 'button', text: `${tag} now`, href: 'https://x.test/' }] },
+      ] }],
+    } as never;
+  };
+  for (const tag of TAGS) {
+    it(`export, preview and plain text keep ${tag.slice(0, 40)} whole`, () => {
+      const html = renderHtml(design(tag));
+      const esc = tag.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      // every occurrence in text position is whole (text block x3 incl. link text, heading, button)
+      const whole = html.split(esc).length - 1;
+      expect(whole, html).toBeGreaterThanOrEqual(4);
+      // no span starts or ends inside a tag
+      for (const m of html.matchAll(/<span style="word-break:break-all;">([^<]*)<\/span>/g)) {
+        expect(esc.includes(m[1]) && m[1] !== esc, `span inside the tag: ${m[1]}`).toBe(false);
+      }
+      // the long glued run next to the tag is still wrapped, outside the tag
+      expect(html).toContain(`${esc}<span style="word-break:break-all;">${'g'.repeat(40)}`);
+      // preview: the sample replaces every occurrence
+      const tags = resolveMergeTags([{ name: 'T', value: tag, sample: 'SAMPLE<script>' }]);
+      const pv = applyMergeTagSamples(html, tags);
+      expect(pv).not.toContain(esc);
+      expect(pv).toContain('SAMPLE&lt;script&gt;');
+      // plain text: untouched by wrapping
+      expect(renderPlainText(design(tag))).toContain(tag);
+    });
+  }
+  it('still linear with many unclosed tag openers / tags with spaces', () => {
+    const time = (s: string) => { const t0 = performance.now(); breakLongRuns(s); return performance.now() - t0; };
+    for (const unit of ['{{ a', '{% a', '*|a ', '%%a', '{{ x }}' + 'y'.repeat(31) + ' ']) {
+      const small = '<p>' + unit.repeat(Math.ceil(10_000 / unit.length)) + '</p>';
+      const big = '<p>' + unit.repeat(Math.ceil(160_000 / unit.length)) + '</p>';
+      time(small);
+      const ts = Math.max(time(small), 0.5);
+      const tb = time(big);
+      expect(tb, `${unit}: ${tb.toFixed(1)} ms for 160 KB`).toBeLessThan(Math.max(200, ts * 16 * 4));
+    }
   });
 });
