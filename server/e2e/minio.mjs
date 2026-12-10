@@ -64,6 +64,8 @@ const put = await startServer(readConfig({ ...env, UPLOAD_METHOD: 'put' }), { au
 const hard = await startServer(readConfig({ ...env, DELETE_MODE: 'hard' }), { authorize, log });
 const client = (srv, tok) => createHttpMediaAdapter({ baseUrl: srv.url, headers: { Authorization: `Bearer ${tok}` } });
 const acme = client(post, 'tok-acme'), other = client(post, 'tok-other');
+// leftovers of an interrupted earlier run would skew the list / search checks
+for (const t of ['acme', 'other']) await post.store.purgeTenant(t);
 
 const png = (w, size) => {
   // a real PNG header (+ zero padding up to `size`): enough for the magic-byte check
@@ -157,6 +159,49 @@ section = 'upload (presigned PUT, R2 style)';
   check('a different Content-Length than signed → refused', wrongLen.status === 403, wrongLen.status);
   const wrongType = await fetch(pre.upload.url, { method: 'PUT', headers: { 'Content-Type': 'text/html' }, body: png(1, 100) });
   check('a different Content-Type than signed → refused', wrongType.status === 403, wrongType.status);
+}
+
+section = 'published files never change (review M1, m1)';
+{
+  const api = (srv, path, body, tok = 'tok-acme') => fetch(`${srv.url}${path}`, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const sendTo = async (pre, bytes) => {
+    if (pre.upload.method === 'PUT') return (await fetch(pre.upload.url, { method: 'PUT', headers: pre.upload.headers, body: bytes })).status;
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(pre.upload.fields)) fd.append(k, v);
+    fd.append('file', new Blob([bytes]));
+    return (await fetch(pre.upload.url, { method: 'POST', body: fd })).status;
+  };
+  const sha = async (url) => createHash('sha256').update(Buffer.from(await (await fetch(url)).arrayBuffer())).digest('hex');
+  for (const srv of [post, put]) {
+    const kind = srv === post ? 'POST' : 'PUT';
+    const first = png(7, 600);
+    const pre = await (await api(srv, '/presign', { name: 'm1.png', contentType: 'image/png', size: 600 })).json();
+    await sendTo(pre, first);
+    const a = await (await api(srv, '/complete', { id: pre.id, token: pre.token })).json();
+    const h1 = await sha(a.url);
+    const swapped = png(7, 600); swapped.write('SWAPPED-CONTENT', 40);
+    const st = await sendTo(pre, swapped);
+    check(`${kind}: the presign can still be re-used by the uploader (storage accepts it)`, st >= 200 && st < 300, st);
+    const again = await api(srv, '/complete', { id: pre.id, token: pre.token });
+    const b = await again.json();
+    check(`${kind}: complete again answers the same asset`, again.status === 200 && b.id === a.id && b.url === a.url, again.status);
+    check(`${kind}: the public bytes did not change`, (await sha(a.url)) === h1 && h1 === createHash('sha256').update(first).digest('hex'));
+    const inc = await admin('GET', `/${BUCKET}/incoming/acme/${pre.id}.png`);
+    check(`${kind}: the re-upload was discarded`, inc.status === 404, inc.status);
+    // soft delete, then replay: never revived
+    await fetch(`${srv.url}/${encodeURIComponent(pre.id)}`, { method: 'DELETE', headers: { authorization: 'Bearer tok-acme' } });
+    await sendTo(pre, first);
+    const rev = await api(srv, '/complete', { id: pre.id, token: pre.token });
+    check(`${kind}: a soft-deleted id is not revived by a replayed complete (404)`, rev.status === 404, rev.status);
+    check(`${kind}: …and stays out of the list`, !(await client(srv, 'tok-acme').list({})).items.some((x) => x.id === pre.id));
+  }
+  // the store refuses to overwrite: what complete's create-only write relies on (closes the race between two completes)
+  const s3 = createS3(readConfig(env).s3);
+  await s3.put('public/acme/inm-probe.png', png(1, 40), { 'content-type': 'image/png' });
+  let inm = '';
+  try { await s3.put('public/acme/inm-probe.png', png(2, 40), { 'content-type': 'image/png', 'if-none-match': '*' }); inm = 'overwritten'; } catch (e) { inm = e.code; }
+  check('MinIO honors If-None-Match: * on PUT (create-only)', inm === 'PreconditionFailed', inm);
+  await s3.del('public/acme/inm-probe.png');
 }
 
 section = 'delete';

@@ -13,14 +13,34 @@ import { ApiError, createMediaStore, TENANT_RE } from './media.js';
 
 const JSON_LIMIT = 16 * 1024;
 
+/**
+ * Client address for the audit log. Behind `hops` trusted proxies that each append to X-Forwarded-For, the client is
+ * the `hops`-th entry from the right: everything left of it was sent by the client and can be forged.
+ */
+export function clientIp(req, hops) {
+  const socket = req.socket?.remoteAddress ?? '';
+  if (!(hops > 0)) return socket;
+  const raw = req.headers['x-forwarded-for'];
+  const list = (Array.isArray(raw) ? raw.join(',') : String(raw ?? '')).split(',').map((s) => s.trim()).filter(Boolean);
+  const ip = list[list.length - hops];
+  return ip && /^[0-9a-fA-F:.[\]]{2,64}$/.test(ip) ? ip : socket;
+}
+
 /** Fixed-window rate limit per tenant and operation (in memory; replace with `rateLimit` for several instances). */
-export function memoryRateLimit({ perMinute = 60, now = Date.now } = {}) {
-  const hits = new Map();
+export function memoryRateLimit({ perMinute = 60, now = Date.now, maxKeys = 10_000 } = {}) {
+  const hits = new Map(); // insertion order = least recently used first
   return (key) => {
     const w = Math.floor(now() / 60_000);
-    const h = hits.get(key);
-    if (!h || h.w !== w) { hits.set(key, { w, n: 1 }); if (hits.size > 10_000) hits.clear(); return true; }
+    let h = hits.get(key);
+    hits.delete(key);
+    if (!h || h.w !== w) h = { w, n: 0 };
     h.n++;
+    hits.set(key, h);
+    if (hits.size > maxKeys) {
+      // drop finished windows first, then the least recently used keys; a busy key keeps its count
+      for (const [k, v] of hits) { if (hits.size <= maxKeys) break; if (v.w !== w) hits.delete(k); }
+      for (const k of hits.keys()) { if (hits.size <= maxKeys) break; if (k !== key) hits.delete(k); }
+    }
     return h.n <= perMinute;
   };
 }
@@ -47,7 +67,7 @@ function readJson(req) {
 /**
  * @param {{ authorize: (req: import('node:http').IncomingMessage) => Promise<{tenant: string} | null> | {tenant: string} | null,
  *   store: ReturnType<typeof createMediaStore>, basePath?: string, corsOrigins?: string[], rateLimit?: (key: string) => boolean,
- *   onError?: (e: unknown) => void, trustProxy?: boolean }} o
+ *   onError?: (e: unknown) => void, trustProxy?: number }} o  trustProxy = number of trusted proxies in front (0: none)
  */
 export function createHandler(o) {
   const base = (o.basePath ?? '/api/media').replace(/\/+$/, '');
@@ -78,7 +98,7 @@ export function createHandler(o) {
       res.end();
       return;
     }
-    const ip = (o.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim() : '') || req.socket.remoteAddress || '';
+    const ip = clientIp(req, o.trustProxy ?? 0);
     try {
       const who = await o.authorize(req);
       if (!who) throw new ApiError(401, 'unauthorized');

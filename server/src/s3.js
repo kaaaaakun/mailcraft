@@ -53,6 +53,21 @@ export function createS3(cfg) {
       const total = /\/(\d+)$/.exec(res.headers.get('content-range') ?? '')?.[1];
       return { bytes: buf, size: total !== undefined ? Number(total) : buf.length, etag: res.headers.get('etag') ?? '' };
     },
+    /**
+     * The whole object, only if its ETag is still `ifMatch` (the bytes that were checked are the bytes that get published);
+     * `null` when missing. Refuses objects over `max` bytes.
+     */
+    async getBytes(key, { ifMatch, max = Infinity } = {}) {
+      const res = await request('GET', key, { headers: ifMatch ? { 'if-match': ifMatch } : {} });
+      if (res.status === 404) { await res.arrayBuffer(); return null; }
+      if (!res.ok) await fail(res);
+      const len = Number(res.headers.get('content-length') ?? NaN);
+      if (len > max) { await res.body?.cancel(); throw new S3Error(413, 'EntityTooLarge'); }
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > max) throw new S3Error(413, 'EntityTooLarge');
+      return buf;
+    },
+    /** PUT; pass `'if-none-match': '*'` in `headers` to create only (412 PreconditionFailed when the key exists). */
     async put(key, body, headers = {}) {
       const res = await request('PUT', key, { body, headers });
       if (!res.ok) await fail(res);

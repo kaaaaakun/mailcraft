@@ -26,6 +26,8 @@ export function readConfig(env) {
   const publicBaseUrl = need('PUBLIC_BASE_URL');
   const pu = new URL(publicBaseUrl);
   if (pu.protocol !== 'https:' && !(env.DEV_INSECURE === '1' && pu.protocol === 'http:')) throw new ConfigError('PUBLIC_BASE_URL must be https (email clients load images from it)');
+  const host = env.HOST || '127.0.0.1';
+  if (env.DEV_INSECURE === '1' && !/^(127\.\d+\.\d+\.\d+|localhost|::1)$/.test(host)) throw new ConfigError('DEV_INSECURE=1 only listens on loopback (HOST=127.0.0.1): anyone who can reach it picks a tenant with X-Dev-Tenant');
   const types = ['image/png', 'image/jpeg', 'image/gif', ...(env.ALLOW_WEBP === '1' ? ['image/webp'] : [])];
   if (!types.every((t) => TYPES[t])) throw new ConfigError('unknown type');
   return {
@@ -48,11 +50,11 @@ export function readConfig(env) {
     corsOrigins: (env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
     basePath: env.BASE_PATH || '/api/media',
     port: int(env.PORT, 8787, 0, 65535, 'PORT'),
-    host: env.HOST || '127.0.0.1',
+    host,
     rateLimitPerMinute: int(env.RATE_LIMIT_PER_MINUTE, 60, 1, 100_000, 'RATE_LIMIT_PER_MINUTE'),
     authModule: env.AUTH_MODULE || '',
     devInsecure: env.DEV_INSECURE === '1',
     auditLog: env.AUDIT_LOG || '',
-    trustProxy: env.TRUST_PROXY === '1',
+    trustProxy: int(env.TRUST_PROXY, 0, 0, 10, 'TRUST_PROXY'),
   };
 }

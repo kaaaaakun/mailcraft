@@ -1,5 +1,5 @@
 /** Wire config → S3 client → store → HTTP server (used by bin/server.js and the MinIO e2e). */
-import { appendFileSync } from 'node:fs';
+import { createWriteStream } from 'node:fs';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
@@ -20,15 +20,20 @@ export async function startServer(cfg, opts = {}) {
     authorize = (req) => ({ tenant: String(req.headers['x-dev-tenant'] ?? 'dev') });
   }
   if (typeof authorize !== 'function') throw new ConfigError('no authorize hook: set AUTH_MODULE (a module exporting `authorize(req) → {tenant} | null`), or DEV_INSECURE=1 for local development only');
-  const log = opts.log ?? ((line) => (cfg.auditLog ? appendFileSync(cfg.auditLog, line + '\n') : process.stdout.write(line + '\n')));
+  const file = !opts.log && cfg.auditLog ? createWriteStream(cfg.auditLog, { flags: 'a' }) : null; // buffered, non-blocking
+  const log = opts.log ?? ((line) => (file ? file.write(line + '\n') : process.stdout.write(line + '\n')));
   const audit = (e) => log(JSON.stringify({ ts: new Date().toISOString(), ...e }));
   const s3 = createS3(cfg.s3);
   const store = createMediaStore({ s3, secret: cfg.secret, publicBaseUrl: cfg.publicBaseUrl, maxBytes: cfg.maxBytes, types: cfg.types, uploadMethod: cfg.uploadMethod, presignSeconds: cfg.presignSeconds, deleteMode: cfg.deleteMode, audit });
   const handler = createHandler({ authorize, store, basePath: cfg.basePath, corsOrigins: cfg.corsOrigins, rateLimit: memoryRateLimit({ perMinute: cfg.rateLimitPerMinute }), trustProxy: cfg.trustProxy, onError: (e) => audit({ event: 'error', result: 'internal', message: e instanceof Error ? e.message : String(e) }) });
   const server = createServer(handler);
+  // bodies are at most 16 KB: slow clients (slowloris) are cut off early; still, put a reverse proxy in front
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
   await new Promise((r) => server.listen(cfg.port, cfg.host, r));
   const addr = server.address();
   const url = `http://${cfg.host}:${typeof addr === 'object' && addr ? addr.port : cfg.port}${cfg.basePath}`;
   audit({ event: 'start', result: 'ok', url, deleteMode: cfg.deleteMode, uploadMethod: cfg.uploadMethod, insecure: cfg.devInsecure && !opts.authorize && !cfg.authModule });
-  return { server, store, s3, url, close: () => new Promise((r) => server.close(() => r())) };
+  return { server, store, s3, url, close: () => new Promise((r) => server.close(() => (file ? file.end(r) : r()))) };
 }

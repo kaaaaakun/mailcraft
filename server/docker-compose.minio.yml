@@ -1,6 +1,8 @@
 # Local MinIO for the reference server's end-to-end check (server/e2e/minio.mjs). Development only: fixed, public
 # credentials, bound to 127.0.0.1. The official minio/minio images are no longer published on Docker Hub / Quay, so
 # this uses Chainguard's MinIO build pinned by digest (MINIO_IMAGE overrides it, e.g. a self-built image).
+# Digest = cgr.dev/chainguard/minio:latest as pulled on 2026-12-11 (MinIO RELEASE.2026-12-07T00-10-36Z). Signature
+# verification (cosign) and the update procedure: server/README.md "Where the digest comes from".
 #   npm run minio:up      # start (waits for the health check)
 #   npm run e2e:minio     # bucket setup + the whole protocol against it, JSON Lines log
 #   npm run minio:down    # stop and delete the data volume

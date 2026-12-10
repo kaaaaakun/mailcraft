@@ -5,8 +5,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { presignUrl, signHeaders, EMPTY_SHA256 } from '../src/sigv4.js';
-import { createMediaStore, readToken, makeToken, sniff, cleanName, ApiError } from '../src/media.js';
-import { createHandler, memoryRateLimit } from '../src/server.js';
+import { createMediaStore, readToken, makeToken, sniff, cleanName, ApiError, COMPLETE_GRACE_MS } from '../src/media.js';
+import { createHandler, memoryRateLimit, clientIp } from '../src/server.js';
 import { readConfig, ConfigError } from '../src/config.js';
 import { startServer } from '../src/start.js';
 import { fakeS3, PNG, JPEG, GIF, pad } from './fake-s3.js';
@@ -97,8 +97,10 @@ describe('complete', () => {
     assert.equal(pub.headers['cache-control'], 'public, max-age=31536000, immutable');
     assert.ok(!env.s3.objects.has(`incoming/acme/${p.id}.png`));
     assert.equal([...env.s3.objects.keys()].filter((k) => k.startsWith('index/acme/')).length, 1);
-    const copy = env.s3.calls.find((c) => c[0] === 'copy');
-    assert.deepEqual(copy.slice(1), [`incoming/acme/${p.id}.png`, `public/acme/${p.id}.png`]);
+    // the checked bytes (If-Match on the ETag) are written create-only (If-None-Match: *)
+    assert.ok(env.s3.calls.some((c) => c[0] === 'getBytes' && c[1] === `incoming/acme/${p.id}.png`));
+    assert.equal(pub.headers['if-none-match'], '*');
+    assert.ok(!env.s3.calls.some((c) => c[0] === 'copy'));
     // retry (e.g. the response was lost): same answer, nothing duplicated
     assert.deepEqual(await env.store.complete('acme', { id: p.id, token: p.token }, 'ip'), a);
     assert.equal([...env.s3.objects.keys()].filter((k) => k.startsWith('index/acme/')).length, 1);
@@ -137,8 +139,59 @@ describe('complete', () => {
     const env = setup();
     const p = await env.store.presign('acme', { name: 'a.png', contentType: 'image/png', size: 10 });
     assert.equal(await code(env.store.complete('acme', { id: p.id, token: p.token })), 'bad_request');
-    env.tick(301_000);
+    env.tick(301_000 + COMPLETE_GRACE_MS);
     assert.equal(await code(env.store.complete('acme', { id: p.id, token: p.token })), 'expired');
+  });
+  test('a published object is never replaced: a re-upload with the same presign is discarded (review M1)', async () => {
+    for (const ignoreIfNoneMatch of [false, true]) {
+      const env = setup();
+      env.s3.ignoreIfNoneMatch = ignoreIfNoneMatch; // a store without conditional writes: the HEAD check still holds
+      const p = await uploaded(env, 'acme', 'a.png', pad(PNG, 64));
+      const a = await env.store.complete('acme', { id: p.id, token: p.token });
+      const before = env.s3.objects.get(`public/acme/${p.id}.png`).body;
+      // same size, PNG magic, different content, uploaded again within the presign window
+      env.s3.upload(`incoming/acme/${p.id}.png`, Buffer.concat([PNG, Buffer.from('SWAPPED-CONTENT'.padEnd(64 - PNG.length, '!'))]));
+      assert.deepEqual(await env.store.complete('acme', { id: p.id, token: p.token }), a);
+      assert.deepEqual(env.s3.objects.get(`public/acme/${p.id}.png`).body, before);
+      assert.ok(!env.s3.objects.has(`incoming/acme/${p.id}.png`), 'the re-upload is deleted');
+      assert.equal([...env.s3.objects.keys()].filter((k) => k.startsWith('index/acme/')).length, 1);
+    }
+  });
+  test('a concurrent publish between the check and the write: create-only write → answered as already published', async () => {
+    const env = setup();
+    const p = await uploaded(env, 'acme', 'a.png', pad(PNG, 64));
+    const getBytes = env.s3.getBytes;
+    env.s3.getBytes = async (...args) => { const b = await getBytes.apply(env.s3, args); env.s3.objects.set(`public/acme/${p.id}.png`, { body: Buffer.from('first'), headers: {}, etag: '"x"' }); return b; };
+    const a = await env.store.complete('acme', { id: p.id, token: p.token });
+    assert.equal(a.id, p.id);
+    assert.equal(env.s3.objects.get(`public/acme/${p.id}.png`).body.toString(), 'first');
+  });
+  test('the bytes changed after the magic check (ETag): refused, nothing published', async () => {
+    const env = setup();
+    const p = await uploaded(env, 'acme', 'a.png', pad(PNG, 64));
+    const head = env.s3.head;
+    env.s3.head = async (k, n) => { const r = await head.call(env.s3, k, n); if (r && k.startsWith('incoming/')) env.s3.upload(k, pad(PNG, 64).fill(1, 20)); return r; };
+    assert.equal(await code(env.store.complete('acme', { id: p.id, token: p.token })), 'bad_request');
+    assert.ok(!env.s3.objects.has(`public/acme/${p.id}.png`));
+  });
+  test('expired tokens and soft-deleted ids are never revived (review m1)', async () => {
+    const env = setup();
+    const p = await uploaded(env, 'acme', 'a.png', pad(PNG, 64));
+    await env.store.complete('acme', { id: p.id, token: p.token });
+    await env.store.remove('acme', p.id);
+    // replay within the window, even with a fresh upload: still deleted
+    env.s3.upload(`incoming/acme/${p.id}.png`, pad(PNG, 64));
+    assert.equal(await code(env.store.complete('acme', { id: p.id, token: p.token })), 'not_found');
+    assert.ok(!env.s3.objects.has(`incoming/acme/${p.id}.png`));
+    // replay long after: expired
+    env.tick(3_600_000);
+    assert.equal(await code(env.store.complete('acme', { id: p.id, token: p.token })), 'expired');
+    assert.equal((await env.store.list('acme', {})).items.length, 0);
+    // within the grace period an upload that finished late is still accepted
+    const env2 = setup();
+    const q = await uploaded(env2, 'acme', 'b.png', pad(PNG, 64));
+    env2.tick(300_000 + COMPLETE_GRACE_MS - 1000);
+    assert.equal((await env2.store.complete('acme', { id: q.id, token: q.token })).id, q.id);
   });
 });
 
@@ -275,6 +328,25 @@ describe('HTTP layer', () => {
   });
 });
 
+describe('client address and rate limits (review m2, n1)', () => {
+  const req = (xff, remote = '10.0.0.9') => ({ headers: xff === undefined ? {} : { 'x-forwarded-for': xff }, socket: { remoteAddress: remote } });
+  test('X-Forwarded-For: the hops-th entry from the right; client-supplied entries on the left are ignored', () => {
+    assert.equal(clientIp(req('6.6.6.6, 1.2.3.4'), 0), '10.0.0.9'); // not trusted
+    assert.equal(clientIp(req('6.6.6.6, 1.2.3.4'), 1), '1.2.3.4'); // one proxy appended the real client
+    assert.equal(clientIp(req('6.6.6.6, 1.2.3.4, 10.1.1.1'), 2), '1.2.3.4');
+    assert.equal(clientIp(req('1.2.3.4'), 2), '10.0.0.9'); // fewer entries than hops: the socket
+    assert.equal(clientIp(req('<script>'), 1), '10.0.0.9');
+    assert.equal(clientIp(req(undefined), 1), '10.0.0.9');
+    assert.equal(clientIp(req('2001:db8::1'), 1), '2001:db8::1');
+  });
+  test('spraying keys does not reset a busy tenant’s window (LRU eviction)', () => {
+    const rl = memoryRateLimit({ perMinute: 2, maxKeys: 100, now: () => 0 });
+    assert.equal(rl('busy'), true); assert.equal(rl('busy'), true); assert.equal(rl('busy'), false);
+    for (let i = 0; i < 1000; i++) { rl(`spray-${i}`); if (i % 50 === 0) assert.equal(rl('busy'), false); }
+    assert.equal(rl('busy'), false);
+  });
+});
+
 describe('configuration', () => {
   const env = { S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', TOKEN_SECRET: SECRET, PUBLIC_BASE_URL: 'https://img.example.com' };
   test('defaults: soft delete, POST uploads, 5 minutes, 5 MB, PNG / JPEG / GIF', () => {
@@ -291,10 +363,24 @@ describe('configuration', () => {
       assert.throws(() => readConfig({ ...env, ...bad }), ConfigError, JSON.stringify(bad));
     }
     assert.equal(readConfig({ ...env, PUBLIC_BASE_URL: 'http://localhost:9000/b/public', DEV_INSECURE: '1' }).publicBaseUrl, 'http://localhost:9000/b/public');
+    // insecure mode only on loopback (review n3); TRUST_PROXY is a hop count
+    assert.throws(() => readConfig({ ...env, DEV_INSECURE: '1', HOST: '0.0.0.0' }), ConfigError);
+    assert.equal(readConfig({ ...env, HOST: '0.0.0.0' }).host, '0.0.0.0');
+    assert.equal(readConfig({ ...env, TRUST_PROXY: '1' }).trustProxy, 1);
+    assert.throws(() => readConfig({ ...env, TRUST_PROXY: 'yes' }), ConfigError);
   });
   test('no authorize hook → refuses to start (DEV_INSECURE=1 is the only way around it)', async () => {
     await assert.rejects(startServer({ ...readConfig(env), port: 0 }, { log: () => {} }), ConfigError);
     const s = await startServer({ ...readConfig({ ...env, DEV_INSECURE: '1' }), port: 0 }, { log: () => {} });
+    assert.equal(s.server.headersTimeout, 10_000);
+    assert.equal(s.server.requestTimeout, 15_000);
     await s.close();
+    // the audit log file is written asynchronously (a stream) and flushed on close
+    const { mkdtempSync, readFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const file = `${mkdtempSync(`${tmpdir()}/mc-audit-`)}/audit.jsonl`;
+    const a = await startServer({ ...readConfig({ ...env, DEV_INSECURE: '1', AUDIT_LOG: file }), port: 0 });
+    await a.close();
+    assert.equal(JSON.parse(readFileSync(file, 'utf8').trim()).event, 'start');
   });
 });

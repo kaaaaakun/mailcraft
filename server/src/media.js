@@ -31,6 +31,8 @@ export const TENANT_RE = /^[a-z0-9-]{1,64}$/;
 export const ID_RE = /^\d{13}-[A-Za-z0-9_-]{11,22}$/;
 const INDEX_RE = /^(\d{13}-[A-Za-z0-9_-]{11,22})\.(png|jpg|gif|webp)\.(\d{1,12})~([A-Za-z0-9_-]*)$/;
 const MAX_TS = 9_999_999_999_999;
+/** `complete` is accepted until this long after the presign expired (the upload itself may take a while). */
+export const COMPLETE_GRACE_MS = 15 * 60_000;
 
 const b64u = (b) => Buffer.from(b).toString('base64url');
 /** NFC, control / bidi characters removed, at most 300 bytes of UTF-8 (whole code points). */
@@ -109,39 +111,62 @@ export function createMediaStore(o) {
       return { protocol: 1, id, token, upload, expiresAt: new Date(exp).toISOString() };
     },
 
-    /** POST /complete: verify the bytes, publish, index. Idempotent (a retry after a partial failure finishes it). */
+    /**
+     * POST /complete: verify the bytes, publish once, index. Retrying after a partial failure finishes the job and answers
+     * the same asset; nothing ever overwrites a published object (its URL is `immutable` and may already be in sent
+     * emails): a second upload with the still-valid presign is discarded. Deleted ids never come back.
+     */
     async complete(tenant, body, ip) {
       const p = readToken(o.secret, body?.token);
       if (!p || p.v !== 1 || p.t !== tenant || p.i !== body?.id || !ID_RE.test(p.i) || !EXT_TYPE[p.e]) { audit({ event: 'complete', tenant, ip, result: 'forbidden' }); throw new ApiError(403, 'forbidden'); }
+      // the upload may finish after the presign expired (slow connections): complete is allowed a grace period, no more
+      if (now() > p.x + COMPLETE_GRACE_MS) { audit({ event: 'complete', tenant, ip, result: 'expired' }); throw new ApiError(400, 'expired'); }
       const file = `${p.i}.${p.e}`;
       const incoming = `incoming/${tenant}/${file}`, published = `public/${tenant}/${file}`;
       const idx = indexKey(tenant, p.i, p.e, p.s, p.n);
+      const record = () => asset(tenant, p.i, p.e, p.s, p.n);
+      const meta = JSON.stringify({ name: p.n, type: p.c, size: p.s });
+      // soft-deleted (index in trash/): never revive it, whatever was uploaded again
+      if (await findIndex(tenant, p.i, 'trash')) {
+        await o.s3.del(incoming);
+        audit({ event: 'complete', tenant, key: published, ip, result: 'deleted' });
+        throw new ApiError(404, 'not_found');
+      }
+      /** Already published (a retry, or a replay with a re-used presign): discard any new upload, finish the index. */
+      const replay = async () => {
+        await o.s3.del(incoming);
+        if (!(await findIndex(tenant, p.i))) await o.s3.put(idx, meta, { 'content-type': 'application/json' });
+        audit({ event: 'complete', tenant, key: published, size: p.s, ip, result: 'already-published' });
+        return record();
+      };
+      if (await o.s3.head(published, 1)) return replay();
       const head = await o.s3.head(incoming, 16);
-      if (!head) {
-        // already published by an earlier attempt? then make sure it is indexed and answer the same
-        const done = await o.s3.head(published, 1);
-        if (done && done.size === p.s) {
-          if (!(await findIndex(tenant, p.i))) await o.s3.put(idx, JSON.stringify({ name: p.n, type: p.c, size: p.s }), { 'content-type': 'application/json' });
-          return asset(tenant, p.i, p.e, p.s, p.n);
-        }
-        if (now() > p.x) throw new ApiError(400, 'expired');
-        throw new ApiError(400, 'bad_request', 'nothing uploaded');
-      }
-      if (head.size !== p.s) {
+      if (!head) throw new ApiError(400, 'bad_request', 'nothing uploaded');
+      const reject = async (status, code, event = 'complete') => {
         await o.s3.del(incoming);
-        audit({ event: 'complete', tenant, key: incoming, size: head.size, ip, result: 'too_large' });
-        throw new ApiError(413, 'too_large');
+        audit({ event, tenant, key: incoming, size: head.size, ip, result: code });
+        throw new ApiError(status, code);
+      };
+      if (head.size !== p.s) return reject(413, 'too_large');
+      if (sniff(head.bytes) !== p.c) return reject(415, 'unsupported_type', 'verify-failed');
+      // the exact bytes that were checked (If-Match on the ETag), re-checked in full, then written create-only
+      let bytes;
+      try { bytes = await o.s3.getBytes(incoming, { ifMatch: head.etag, max: p.s }); } catch (e) {
+        if (e?.code === 'PreconditionFailed') throw new ApiError(409, 'bad_request', 'upload changed during verification; retry');
+        throw e;
       }
-      if (sniff(head.bytes) !== p.c) {
-        await o.s3.del(incoming);
-        audit({ event: 'verify-failed', tenant, key: incoming, size: head.size, ip, result: 'unsupported_type' });
-        throw new ApiError(415, 'unsupported_type');
+      if (!bytes || bytes.length !== p.s) return reject(413, 'too_large');
+      if (sniff(bytes) !== p.c) return reject(415, 'unsupported_type', 'verify-failed');
+      try {
+        await o.s3.put(published, bytes, { 'content-type': p.c, 'cache-control': 'public, max-age=31536000, immutable', 'content-disposition': 'inline', 'if-none-match': '*' });
+      } catch (e) {
+        if (e?.code === 'PreconditionFailed') return replay(); // published by a concurrent complete in between
+        throw e;
       }
-      await o.s3.copy(incoming, published, { ifMatch: head.etag, headers: { 'x-amz-metadata-directive': 'REPLACE', 'content-type': p.c, 'cache-control': 'public, max-age=31536000, immutable', 'content-disposition': 'inline' } });
-      await o.s3.put(idx, JSON.stringify({ name: p.n, type: p.c, size: p.s }), { 'content-type': 'application/json' });
+      await o.s3.put(idx, meta, { 'content-type': 'application/json' });
       await o.s3.del(incoming);
       audit({ event: 'complete', tenant, key: published, size: p.s, ip, result: 'ok' });
-      return asset(tenant, p.i, p.e, p.s, p.n);
+      return record();
     },
 
     /**

@@ -20,8 +20,9 @@ sequenceDiagram
   S-->>B: {protocol:1, id, token, upload:{POST policy | PUT URL}, expiresAt (5 min)}
   B->>S3: upload bytes to incoming/{tenant}/{id}.{ext} (no API headers, no cookies)
   B->>S: POST /complete {id, token}
-  S->>S3: Range GET 16 B → magic bytes, size, ETag
-  S->>S3: CopyObject (If-Match ETag) → public/{tenant}/{id}.{ext} · immutable cache
+  S->>S3: public/… exists? → answer it as is (a published file never changes)
+  S->>S3: Range GET 16 B → magic bytes, size, ETag · GET (If-Match ETag) → full re-check
+  S->>S3: PUT public/{tenant}/{id}.{ext} If-None-Match: * (create-only) · immutable cache
   S->>S3: PUT index/{tenant}/{id}.{ext}.{size}~{base64url(name)} · DELETE incoming
   S-->>B: MediaAsset {id, url: PUBLIC_BASE_URL/{tenant}/{id}.{ext}, name, size, type, createdAt}
 ```
@@ -36,7 +37,7 @@ npm run minio:down      # stop and delete the data volume
 ```
 
 `e2e/minio.mjs` sets up the bucket the way production should be set up. It then drives the real client
-(`createHttpMediaAdapter`) through 38 checks and writes every check to `$OUT/minio-e2e.jsonl` (JSON Lines). The
+(`createHttpMediaAdapter`) through 51 checks and writes every check to `$OUT/minio-e2e.jsonl` (JSON Lines). The
 server's audit log goes to `$OUT/audit.jsonl`. The bucket setup is:
 
 - anonymous `GetObject` on `public/*` only, with no `ListBucket`;
@@ -53,11 +54,36 @@ What the checks cover:
 | Tenants | isolation: list, delete and complete with another tenant's token |
 | What S3 itself refuses | more or fewer bytes than presigned, another key, another Content-Type, an expired policy |
 | Magic bytes | an SVG sent as PNG is refused and deleted |
+| Immutability | POST and PUT: re-uploading other bytes with the same presign and completing again leaves the published file unchanged (and the re-upload is deleted); a soft-deleted id is not revived by a replayed complete; MinIO refuses an `If-None-Match: *` overwrite |
 | Delete | soft delete (hidden, file still served, tagged `deleted=true`), hard delete, traversal ids → 404 |
 | Other | `purgeTenant`, no secrets in the audit log |
 
 Official `minio/minio` images are no longer published on Docker Hub or Quay. The compose file pins Chainguard's MinIO
 build by digest. Override it with `MINIO_IMAGE=…`, and the host port with `MINIO_PORT=…` (default 9100).
+
+**Where the digest comes from.** `sha256:f0c756e7…` is what `cgr.dev/chainguard/minio:latest` resolved to on
+2026-12-11 (`docker pull`, then `docker inspect --format '{{index .RepoDigests 0}}'`). It reports `minio version
+RELEASE.2026-12-07T00-10-36Z`. Its signature was **not** verified when it was pinned, because cosign was not
+available. Verify it before you rely on it:
+
+```sh
+cosign verify cgr.dev/chainguard/minio@sha256:f0c756e741c11dc1f85618403c28c39915cd5618ce41437aac80dfdfc4579d6d \
+  --certificate-oidc-issuer=https://token.actions.githubusercontent.com \
+  --certificate-identity=https://github.com/chainguard-images/images/.github/workflows/release.yaml@refs/heads/main
+```
+
+The identity is the one Chainguard documents for its public images; check their docs if it has changed.
+
+To update the digest:
+
+1. `docker pull cgr.dev/chainguard/minio:latest`.
+2. Read the new digest with `docker inspect`.
+3. Run the `cosign verify` above on it.
+4. Replace it in `docker-compose.minio.yml` and here, with the date.
+5. Run `npm run e2e:minio`.
+
+Chainguard's free tier only serves `latest`, so an old digest can eventually stop being pullable. `MINIO_IMAGE` is the
+escape hatch, for example a mirror or a self-built image.
 
 ## Run it for real
 
@@ -101,7 +127,7 @@ app.use('/api/media', createHandler({ authorize, store, basePath: '/api/media', 
 | `S3_FORCE_PATH_STYLE` | off | `1` for MinIO (and R2): `endpoint/bucket/key`. |
 | `PUBLIC_BASE_URL` | **required**, `https:` | Where `public/` is served (CloudFront + OAC, an R2 custom domain …). The asset URL is `{PUBLIC_BASE_URL}/{tenant}/{id}.{ext}`. `http:` only with `DEV_INSECURE=1`. |
 | `AUTH_MODULE` | — | Module exporting `authorize(req)`. **Without it the server refuses to start**, unless `DEV_INSECURE=1`. |
-| `DEV_INSECURE` | off | Development only. The tenant comes from the `X-Dev-Tenant` header (default `dev`), and `http:` public URLs are allowed. |
+| `DEV_INSECURE` | off | Development only. The tenant comes from the `X-Dev-Tenant` header (default `dev`), and `http:` public URLs are allowed. It only starts on a loopback `HOST`. |
 | `DELETE_MODE` | `soft` | See below. |
 | `UPLOAD_METHOD` | `post` | `post`: S3 / MinIO presigned POST policy. `put`: presigned PUT, for R2, which has no POST policies. |
 | `MAX_BYTES` | 5 MiB | Largest upload. |
@@ -109,10 +135,10 @@ app.use('/api/media', createHandler({ authorize, store, basePath: '/api/media', 
 | `PRESIGN_SECONDS` | 300 | Presign lifetime, 30–900 s. |
 | `CORS_ORIGINS` | none | Comma-separated exact origins allowed to call the API (credentials allowed). |
 | `BASE_PATH` | `/api/media` | Route prefix. |
-| `PORT` / `HOST` | `8787` / `127.0.0.1` | Listen address. Put it behind your HTTPS reverse proxy. |
-| `TRUST_PROXY` | off | `1`: take the client IP for the audit log from `X-Forwarded-For`. |
+| `PORT` / `HOST` | `8787` / `127.0.0.1` | Listen address. Put it behind your HTTPS reverse proxy. The server also cuts slow clients itself: headers within 10 s, the whole request within 15 s. |
+| `TRUST_PROXY` | `0` | Number of trusted proxies in front, each appending to `X-Forwarded-For`. The audit log's client IP is then the N-th entry from the right; entries further left were sent by the client and are ignored. |
 | `RATE_LIMIT_PER_MINUTE` | 60 | Per tenant and per operation, in memory. For several instances pass your own `rateLimit(key) → boolean`. |
-| `AUDIT_LOG` | stdout | File for the JSON Lines audit log (`ts, event, tenant, key, size, ip, result`). Tokens and signatures are never logged. |
+| `AUDIT_LOG` | stdout | File for the JSON Lines audit log (`ts, event, tenant, key, size, ip, result`), appended through a buffered stream. Tokens and signatures are never logged. |
 
 `readConfig` refuses unsafe values instead of guessing. Examples: a short secret, an `http:` public URL, an unknown
 `DELETE_MODE`, a presign lifetime over 15 minutes.
@@ -149,23 +175,31 @@ exposed over HTTP.
 | Another tenant's files | Every key starts with `{tenant}/`, and the tenant comes only from `authorize`, never from the request. The token from presign is HMAC-bound to the tenant, so it cannot be completed by another tenant. List cursors are checked to stay inside the tenant's prefix. |
 | Path traversal / key injection | Keys are built only from the tenant (`[a-z0-9-]{1,64}`), a server-made id (`{13 digits}-{base64url}`) and a fixed extension. Ids from the client must match `^\d{13}-[A-Za-z0-9_-]{11,22}$`, and anything else is a 404. The original file name never enters a key; it is stored base64url-encoded in the index key. |
 | Uploading something else | The POST policy fixes the exact key, `Content-Type` and `content-length-range` (= the declared size), with a 5-minute expiry. MinIO refuses any deviation (see the e2e). PUT signs `Content-Type` and `Content-Length`, and complete re-checks the size. |
-| Disguised files (SVG / HTML as `.png`, polyglots) | complete reads the first 16 bytes. A mismatch with the declared type deletes the upload and answers `unsupported_type`. SVG is never accepted. Published objects are stored with an explicit `Content-Type`; the server's own JSON answers carry `nosniff`. |
-| Swapping the bytes between check and publish (TOCTOU) | The copy uses `x-amz-copy-source-if-match` with the ETag that was checked. |
+| A file of another type renamed to `.png` | complete checks the magic bytes against the declared type. On a mismatch the upload is deleted and the answer is `unsupported_type`. SVG is never accepted. |
+| Polyglots (valid magic bytes followed by HTML / script) | **Not detected**: only the magic bytes are checked, not the whole file. The defense is how the file is served. It is published with a fixed `Content-Type: image/png\|jpeg\|gif` and `Content-Disposition: inline`; browsers never run an `image/*` response as script or HTML; and it is served from the public asset origin (`PUBLIC_BASE_URL`), not your app's origin. S3 objects cannot carry `X-Content-Type-Options`, so **add `X-Content-Type-Options: nosniff` and a restrictive `Content-Security-Policy` (e.g. `default-src 'none'`) on the CDN / R2 custom domain** in front of `public/`. The server's own JSON answers already send `nosniff`. |
+| Swapping the bytes between check and publish (TOCTOU) | The bytes are read with `If-Match` on the ETag that was checked, checked again in full, and only those bytes are written to `public/`. |
+| Replacing a published file (re-using a still-valid presign, then calling complete again) | A published file never changes. complete first looks for `public/…`; if it exists, a new upload is deleted and the existing asset is answered. The write itself is create-only (`If-None-Match: *`; AWS S3, R2 and MinIO support it on PUT), which also settles two concurrent completes. A store that ignores the header leaves only the small window between that check and the write. |
+| Reviving deleted images | complete never re-indexes an id whose index is in `trash/`, which gives 404. It refuses tokens more than 15 minutes past the presign's expiry (`expired`); the grace covers slow uploads. |
 | Leaking internals | Errors are `{error:{code,message}}` with generic messages. Unexpected errors become `internal` and go to the audit log only. |
 | Abuse | Per-tenant rate limits, a 16 KB JSON body limit, a size cap, short presign expiry. CORS allows only exact origins. |
 | Signed GET URLs in emails | None: email images use the public, immutable URL (§3.5). |
 
-`complete` is idempotent. If a retry arrives after the incoming object was already published, the server checks the
-public object and the index and answers the same asset.
+`complete` is idempotent but publishes only once. A retry after a partial failure finishes the index and answers the
+same asset. The token needs no separate "used" record: once `public/…` exists, the token can only ever return that
+same asset.
 
 ## Tests
 
-- `npm test` (node:test, no dependencies) runs 22 tests:
+- `npm test` (node:test, no dependencies) runs 28 tests:
   - SigV4 against AWS's documented examples (presigned GET; header auth with `Range`);
   - presign, complete, list, search, delete and `purgeTenant` on an in-memory S3, including forged and foreign
     tokens, fake magic bytes, size mismatches, traversal ids, other tenants' cursors and expiry;
+  - immutability: a re-upload, a concurrent publish and bytes changed after the check; replays after soft delete or
+    expiry;
+  - the client IP from `X-Forwarded-For` with N trusted hops, and rate-limit eviction under key spraying;
   - the HTTP layer: auth 401/403, generic 500, CORS / preflight, JSON-only and body limit, 429;
-  - configuration: refuses to start without `authorize`.
+  - configuration: refuses to start without `authorize`, and refuses `DEV_INSECURE` on a non-loopback host; server
+    timeouts; the audit file.
 - The repository's root `npm test` runs this suite too (`tests/server-package.test.ts`), so CI covers it.
 - `npm run e2e:minio`: the end-to-end check against real MinIO, described above.
 

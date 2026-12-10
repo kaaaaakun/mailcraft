@@ -14,7 +14,19 @@ export function fakeS3() {
     urlOf: (key = '') => `https://s3.test/test/${key}`,
     upload: (key, bytes) => put(key, bytes),
     async head(key, bytes = 16) { calls.push(['head', key]); const o = objects.get(key); return o ? { bytes: o.body.subarray(0, bytes), size: o.body.length, etag: o.etag } : null; },
-    async put(key, body, headers) { calls.push(['put', key]); put(key, body, headers); },
+    async put(key, body, headers = {}) {
+      calls.push(['put', key]);
+      if (headers['if-none-match'] === '*' && objects.has(key) && !this.ignoreIfNoneMatch) { const e = new Error('PreconditionFailed'); e.code = 'PreconditionFailed'; e.status = 412; throw e; }
+      put(key, body, headers);
+    },
+    async getBytes(key, { ifMatch, max = Infinity } = {}) {
+      calls.push(['getBytes', key]);
+      const o = objects.get(key);
+      if (!o) return null;
+      if (ifMatch && ifMatch !== o.etag) { const e = new Error('PreconditionFailed'); e.code = 'PreconditionFailed'; e.status = 412; throw e; }
+      if (o.body.length > max) { const e = new Error('EntityTooLarge'); e.code = 'EntityTooLarge'; throw e; }
+      return Buffer.from(o.body);
+    },
     async getText(key) { const o = objects.get(key); return o ? o.body.toString('utf8') : null; },
     async copy(from, to, { ifMatch, headers = {} } = {}) {
       calls.push(['copy', from, to]);
