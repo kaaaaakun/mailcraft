@@ -32,8 +32,38 @@ describe('breakLongRuns (issue #70, PR #74 review)', () => {
     const raw = `<!--[if mso]><v:roundrect href="${URL_}">${URL_}</v:roundrect><![endif]--><style>.${'a'.repeat(40)}{}</style><script>var ${'b'.repeat(40)};</script>`;
     expect(breakLongRuns(raw)).toBe(raw);
   });
-  it('markup it cannot tokenize (unclosed quote / comment, trusted HTML only) is left unchanged', () => {
-    for (const s of [`<a title="x ${'y'.repeat(40)}>z</a>`, `<!-- ${'c'.repeat(40)}`, `<p>${'w'.repeat(40)}</p><a href='x`]) expect(breakLongRuns(s)).toBe(s);
+  it('markup it cannot close (unclosed quote / tag / comment / raw-text element) is left as it is from there on', () => {
+    for (const s of [`<a title="x ${'y'.repeat(40)}>z</a>`, `<!-- ${'c'.repeat(40)}`, `<style>${'s'.repeat(40)}`, `<a ${'b'.repeat(40)}`]) expect(breakLongRuns(s)).toBe(s);
+    const w = 'w'.repeat(40);
+    expect(breakLongRuns(`<p>${w}</p><a href='x ${w}`)).toBe(`<p>${S}${w}</span></p><a href='x ${w}`);
+  });
+  it('&nbsp; separates runs like U+00A0 (PR #74 review nit)', () => {
+    const words = Array.from({ length: 8 }, () => 'word').join('&nbsp;');
+    expect(breakLongRuns(`<p>${words}</p>`)).toBe(`<p>${words}</p>`);
+    expect(breakLongRuns(`<p>${words.replaceAll('&nbsp;', '\u00a0')}</p>`)).toBe(`<p>${words.replaceAll('&nbsp;', '\u00a0')}</p>`);
+  });
+  it('linear time on malformed markup (PR #74 review: the regex version was quadratic)', () => {
+    const time = (s: string) => { const t0 = performance.now(); breakLongRuns(s); return performance.now() - t0; };
+    for (const unit of ['<a', '<!--', '<style>', '<a title="', '<p>' + 'x'.repeat(31) + ' ', '{{' + 'y'.repeat(31), '*|' + 'z'.repeat(31)]) {
+      const small = unit.repeat(Math.ceil(10_000 / unit.length));
+      const big = unit.repeat(Math.ceil(160_000 / unit.length));
+      time(small); // warm up
+      const ts = Math.max(time(small), 0.5);
+      const tb = time(big);
+      expect(tb, `${unit}: ${tb.toFixed(1)} ms for 160 KB`).toBeLessThan(Math.max(200, ts * 16 * 4)); // 16x input -> at most ~4x the linear growth
+    }
+    // the reviewer's case: 100 KB of "<a" in well under 50 ms
+    const t = time('<a'.repeat(50_000));
+    expect(t).toBeLessThan(50);
+  });
+  it('renderHtml: trusted Custom HTML is emitted verbatim (no spans), sanitized HTML is wrapped', () => {
+    const raw = `<div>${URL_}</div>`;
+    const d = { rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 'h', type: 'html', html: raw }] }] }] } as never;
+    expect(renderHtml(d, { trustedHtml: true })).toContain(raw);
+    expect(renderHtml(d)).toContain(`${S}${URL_}</span>`);
+    const t0 = performance.now();
+    renderHtml({ rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 'h', type: 'html', html: '<a'.repeat(40_000) }] }] }] } as never, { trustedHtml: true });
+    expect(performance.now() - t0).toBeLessThan(1000);
   });
   it('a Latin word between CJK characters is still a run on its own', () => {
     const w = 'Donaudampfschifffahrtsgesellschaft';
