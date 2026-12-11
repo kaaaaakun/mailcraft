@@ -11,6 +11,7 @@ import { createBlock, createDesign, createRow } from '../src/core/defaults';
 import { createSampleDesign } from '../src/templates/sample';
 import type { Block, Design } from '../src/core/types';
 import { HOSTILE } from './helpers/hostile';
+import { renderHtml } from '../src/core/render';
 
 const fixtures = import.meta.glob<Design>('./golden/fixtures/*.json', { eager: true, import: 'default' });
 const fx = (name: string) => structuredClone(fixtures[`./golden/fixtures/${name}.json`]);
@@ -223,8 +224,14 @@ describe('auditDesign: checks', () => {
     expect(codes(d)).toEqual(['dark-ignored']); // auto + no body dark background → "light"
     expect(codes(d, { renderOptions: { colorScheme: 'light dark' } })).toEqual([]);
     d.body.dark = { contentBackgroundColor: '#111111' };
-    // heading #111111 / text #333333 on #111111 in dark mode
-    expect(codes(d).filter((c) => c === 'dark-contrast-low')).toHaveLength(2);
+    // heading #111111 / text #333333 on #111111 in dark mode: the export derives #ffffff for both (autoDarkText, #107)
+    expect(codes(d).filter((c) => c === 'dark-contrast-low')).toEqual([]);
+    const out = renderHtml(d);
+    for (const re of [/<h\d class="mc-font (mc-dk\d+)"/, /<div class="mc-font (mc-dk\d+)"/]) expect(out).toContain(`.${re.exec(out)?.[1] ?? '?'}{color:#ffffff !important;}`);
+    // ... derived from body.dark.color: a too-dark one is still reported (the audit judges what is exported)
+    d.body.dark.color = '#222222';
+    expect(auditDesign(d).filter((i) => i.code === 'dark-contrast-low').map((i) => i.params.fg)).toEqual(['#222222', '#333333']); // a derived color worse than the own one is not used
+    delete d.body.dark.color;
     block<'heading'>(d, 0).dark = { color: '#ffffff' };
     block<'text'>(d, 1).dark = { color: '#dddddd' };
     expect(codes(d)).toEqual([]);

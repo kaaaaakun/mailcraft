@@ -7,7 +7,9 @@
  * source order wins. The real-browser equivalent (Chromium) is in the PR description; this keeps it in CI.
  */
 import { describe, expect, it } from 'vitest';
-import { contrastRatio } from '../src/core/color';
+import { contrastRatio, parseColorAlpha } from '../src/core/color';
+import { autoDarkText } from '../src/core/render/dark';
+import { htmlProblems } from './helpers/htmlCheck';
 import { createBlock, createDesign, createRow } from '../src/core/defaults';
 import { renderHtml } from '../src/core/render';
 import { auditDesign } from '../src/core/audit';
@@ -157,7 +159,8 @@ describe('dark-mode defaults only where something inherits them (issue #59)', ()
     d.body.dark = { contentBackgroundColor: '#111111' };
     d.rows = [rowOf([block('text', { html: '<p><a href="https://e.com" style="color:inherit">x</a></p>' })])];
     const html = renderHtml(d);
-    expect(colorRules(html)).toEqual([]);
+    // the block's own (light-mode) color gets a readable dark one (autoDarkText, #107); the wrapper gets no defaults
+    expect(colorRules(html)).toEqual(['.mc-dk1{color:#ffffff !important;}']);
     expect(html).toMatch(/class="mc-wrap" style="color:#000000;"/);
   });
 });
@@ -208,3 +211,37 @@ describe('image alt text and sanitized link colors (PR #60 review)', () => {
   });
 });
 
+
+describe('derived dark text colors for blocks with a light-mode color only (autoDarkText, #107)', () => {
+  const block = <T extends BlockType>(type: T, o: Partial<Extract<Block, { type: T }>> = {}) => ({ ...(createBlock(type) as Extract<Block, { type: T }>), ...o });
+  const rowOf = (blocks: Block[]) => ({ ...createRow(), columns: [{ ...createRow().columns[0], blocks }] });
+  const bd = (light: string, dark: string) => [parseColorAlpha(light)!, parseColorAlpha(dark)!] as const;
+  it('only where dark mode darkens the background and the light color fails AA there; never worse than before', () => {
+    const body = { ...createDesign().body };
+    const [l, dk] = bd('#ffffff', '#161a22');
+    expect(autoDarkText(body, '#1f2937', l, dk, false)).toBe('#ffffff');
+    expect(autoDarkText({ ...body, dark: { color: '#e5e7eb' } }, '#1f2937', l, dk, false)).toBe('#e5e7eb');
+    expect(autoDarkText(body, '#1f2937', l, l, false)).toBeUndefined(); // dark mode changes nothing here
+    expect(autoDarkText(body, '#9ca3af', l, dk, false)).toBeUndefined(); // already readable on the dark background
+    expect(autoDarkText(body, '#6b7280', l, dk, true)).toBeUndefined(); // 3.5:1 is enough for large text
+    expect(autoDarkText(body, '#6b7280', l, dk, false)).toBe('#ffffff');
+    const [, card] = bd('#ffffff', '#f5f5f5'); // a light card in dark mode: dark text stays
+    expect(autoDarkText(body, '#1f2937', l, card, false)).toBeUndefined();
+    expect(autoDarkText({ ...body, dark: { color: '#151515' } }, '#333333', l, bd('#fff', '#111111')[1], false)).toBeUndefined(); // derived is worse
+  });
+  it('in the export: a class with the derived color; none with colorScheme "light"; an own dark color wins', () => {
+    const d = createDesign();
+    d.body.dark = { contentBackgroundColor: '#161a22' };
+    d.rows = [rowOf([block('heading', { text: 'Hi', color: '#111827' }), block('text', { html: '<p>Body</p>', color: '#374151' })])];
+    const headingDark = (h: string) => { const c = /<h1 class="mc-font (mc-dk\d+)"/.exec(h)?.[1]; return c ? /\.(?:\S+)\{color:(#\w+) !important;\}/.exec(h.slice(h.indexOf(`.${c}{`)))?.[1] : undefined; };
+    let html = renderHtml(d);
+    expect(headingDark(html)).toBe('#ffffff');
+    expect(darkView(html, 'Body').text).toBe('#ffffff');
+    expect(renderHtml(d, { colorScheme: 'light' })).not.toContain('mc-dk');
+    (d.rows[0].columns[0].blocks[0] as Extract<Block, { type: 'heading' }>).dark = { color: '#fde68a' };
+    html = renderHtml(d);
+    expect(headingDark(html)).toBe('#fde68a');
+    expect(darkView(html, 'Body').text).toBe('#ffffff');
+    expect(htmlProblems(html)).toEqual([]);
+  });
+});
