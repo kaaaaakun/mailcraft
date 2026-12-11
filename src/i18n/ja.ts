@@ -330,6 +330,10 @@ export const ja: Messages = {
   secColors: '色',
   secText: 'テキスト',
   fText: 'テキスト',
+  fCount: '{n} / {max}',
+  fMaxChars: '{max} 文字まで',
+  fAtMax: '上限の {max} 文字に達しました',
+  fCutToMax: '上限の {max} 文字に収まるよう切りました(差し込みタグは分割していません)',
   fHeadingLevel: '見出しレベル',
   fFontSize: '文字サイズ',
   fLineHeight: '行の高さ(倍率)',
@@ -480,6 +484,7 @@ export const ja: Messages = {
   mtSamples: 'サンプル値',
   mtSamplesTitle: '差し込みタグをサンプル値で表示',
   mtInserted: '{name}を挿入しました',
+  mtNoRoom: 'この欄は {max} 文字までのため、{name}を入れられません',
   // --- end merge tags (6-1) ---
   // --- template gallery (4-4) ---
   glTitle: 'テンプレート',

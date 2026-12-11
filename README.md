@@ -500,7 +500,7 @@ renderHtml(design, { blocks });          // same output on the server; also rend
 
   ![A list field in the properties panel](docs/images/plugins/list-field.png)
 - **Versioned**: `version` + `migrate(attrs, from)` upgrade older saved attrs.
-- **Merge tags**: `text` / `url` / `textarea` panel fields get the same merge-tag `{ }` button as the built-in fields when the editor has `mergeTags` (opt out per field with `mergeTags: false`).
+- **Merge tags**: `text` / `url` / `textarea` panel fields get the same merge-tag `{ }` button as the built-in fields when the editor has `mergeTags` (opt out per field with `mergeTags: false`). A `string` attribute's `maxLength` is kept in the panel too (a counter near it, `aria-describedby`): text typed, pasted or committed past it is cut before a merge tag and between characters, never inside one, and a tag that does not fit is not inserted; a value over `maxLength` from the API / `loadDesign` is cut the same way on export (custom `mergeTagSyntax` included; the same tag scanner as the long-run wrapping).
 - **Never lost**: a `vendor/name` block whose plugin is not loaded is kept: its `attrs` and other top-level keys as JSON, a valid `v`, with `id` / `padding` validated like any block (placeholder in the editor, left out of the export with a `block-unknown` audit warning).
 - **Embed**: `mailcraft.init({ blocks })` (inline), or `startFrame({ blocks })` in the frame page for `isolation: 'iframe'`.
 - `getDesignJsonSchema(blocks)` / `getBlockTypes(blocks)` include the registered types (`designJsonSchema` stays built-in only).
