@@ -1,7 +1,7 @@
 /** scripts/email-lint.mjs: every rule fires on a broken snippet and stays quiet on the fixed one. */
 import { describe, expect, it } from 'vitest';
 import lintSource from '../scripts/email-lint.mjs?raw';
-import { lintEmail, classifyUrl, RULES, GMAIL_CLIP, STYLE_BLOCK_MAX } from '../scripts/email-lint.mjs';
+import { lintEmail, classifyUrl, decodeEntities, hasMergeTag, RULES, GMAIL_CLIP, STYLE_BLOCK_MAX } from '../scripts/email-lint.mjs';
 
 const HEAD = '<meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>T</title>';
 const doc = (body: string, head = '') => `<!DOCTYPE html><html lang="en"><head>${HEAD}${head}</head><body>${body}</body></html>`;
@@ -100,6 +100,79 @@ describe('email-lint', () => {
   it('bgcolor', () => {
     expect(rules(doc(T('', 'role="presentation" cellpadding="0" cellspacing="0" border="0" style="background-color:#fff"')))).toEqual(['bgcolor/warn']);
     expect(rules(doc(T('', 'role="presentation" cellpadding="0" cellspacing="0" border="0" bgcolor="#fff" style="background-color:#fff"')))).toEqual([]);
+  });
+
+  // ---- issue #113 ----
+  it('active content is an error (unsafe-markup), in both views', () => {
+    for (const bad of [
+      '<script>alert(1)</script>', '<iframe src="https://a.test"></iframe>', '<object data="x"></object>', '<embed src="x">',
+      '<form action="https://a.test"></form>', '<img src="https://a.test/a.png" alt="" width="1" style="display:block" onerror="alert(1)">',
+      '<div ONCLICK="x"></div>', '<iframe srcdoc="x"></iframe>', '<button formaction="https://a.test">x</button>',
+      '<div style="width:expression(alert(1))"></div>', '<div style="behavior:url(x.htc)"></div>',
+      '<!--[if mso]><script>x</script><![endif]-->',
+    ]) expect(rules(doc(bad)), bad).toContain('unsafe-markup/error');
+    expect(rules(doc('', '<meta http-equiv="refresh" content="0;url=https://a.test">'))).toEqual(['unsafe-markup/error']);
+    expect(rules(doc('', '<style>a{behavior:url(x.htc)}</style>'))).toEqual(['unsafe-markup/error']);
+    // ordinary markup is not flagged
+    expect(rules(doc('', '<meta http-equiv="X-UA-Compatible" content="IE=edge">'))).toEqual([]);
+    expect(rules(doc('<p data-onclick="x" title="javascript: the language">x</p>'))).toEqual([]);
+  });
+
+  it('URLs written with character references are decoded first', () => {
+    expect(decodeEntities('&#106;ava&#x73;cript&colon;x&amp;y')).toBe('javascript:x&y');
+    expect(decodeEntities('&#x6A&#97vascript:')).toBe('javascript:'); // numeric references without ";"
+    expect(decodeEntities('&unknown; &#0; &#xD800;')).toBe('&unknown; � �');
+    expect(decodeEntities('plain')).toBe('plain');
+    for (const href of ['&#106;avascript:alert(1)', 'java&#x73;cript:alert(1)', 'javascript&colon;alert(1)', 'jav&Tab;ascript:x', '&#x64;ata:text/html,x']) {
+      expect(rules(doc(`<a href="${href}">x</a>`)), href).toEqual(['link-href/error']);
+    }
+    expect(rules(doc('<a href="https://a.test/?a=1&amp;b=2">x</a>'))).toEqual([]);
+  });
+
+  it('merge tags are found in linear time, as the old /\\{\\{[^}]*\\}\\}|…/ pattern did', () => {
+    for (const s of ['{{x}}', '{{ x | default: "y" }}', '*|FNAME|*', '%%first%%', '{$x}', '[[x]]', 'a{{{x}}', '{{{{x}}']) expect(hasMergeTag(s), s).toBe(true);
+    for (const s of ['', '{{x}', '{x}}', '*|x', '%%x', '{{x}y}}', '[[x]', 'x']) expect(hasMergeTag(s), s).toBe(false);
+  });
+
+  it('CSS in <style> blocks is checked like style attributes', () => {
+    expect(rules(doc('', '<style>.a{display:flex}.b{ position : fixed }</style>'))).toEqual(['css-unsupported/error', 'css-unsupported/error']);
+    expect(rules(doc('', '<style>.a{float:left;width:calc(1px + 2px)}</style>'))).toEqual(['css-unsupported/warn', 'css-unsupported/warn']);
+    expect(rules(doc('', '<style>.a{background:#fff url(x.png)}</style>'))).toEqual(['css-unsupported/warn']);
+    expect(rules(doc('', '<style>@media (max-width:600px){.a{display:block!important;width:100%!important}}</style>'))).toEqual([]);
+    // Outlook-only blocks may use Word CSS
+    expect(rules(doc('', '<!--[if mso]><style>.a{display:flex}</style><![endif]-->'))).toEqual([]);
+  });
+
+  it('bgcolor: any CSS background color, not only hex', () => {
+    for (const bg of ['background-color:rgb(255,0,0)', 'background-color: hsl(0 0% 100%)', 'background:red', 'background:#fff url(x.png) no-repeat', 'background-color:#FFF !important']) {
+      expect(rules(doc(T('', `role="presentation" cellpadding="0" cellspacing="0" border="0" style="${bg}"`))), bg).toContain('bgcolor/warn');
+    }
+    for (const bg of ['background-color:transparent', 'background:none', 'background-color:inherit']) {
+      expect(rules(doc(T('', `role="presentation" cellpadding="0" cellspacing="0" border="0" style="${bg}"`))), bg).not.toContain('bgcolor/warn');
+    }
+  });
+
+  it('img-display: images inline in a line of text, or display:inline*, are fine', () => {
+    expect(rules(doc('<p>Rated <img src="https://a.test/s.png" alt="5 stars" width="60"> by readers</p>'))).toEqual([]);
+    expect(rules(doc('<p><b>New</b> <img src="https://a.test/s.png" alt="" width="16"></p>'))).toEqual([]);
+    expect(rules(doc('<img src="https://a.test/s.png" alt="" width="16" style="display:inline-block">'))).toEqual([]);
+    expect(rules(doc(T('<a href="https://a.test"><img src="https://a.test/s.png" alt="" width="16"></a>')))).toEqual(['img-display/warn']);
+  });
+
+  it('cid: images (MIME-embedded) are fine', () => {
+    expect(classifyUrl('cid:logo@example')).toBe('ok');
+    expect(rules(doc('<img src="cid:logo" alt="" width="1" style="display:block">'))).toEqual([]);
+  });
+
+  it('end tags HTML lets you omit are a warning; a tag that never ends is an error', () => {
+    expect(rules(doc('<p>a<p>b'))).toEqual(['tag-balance/warn', 'tag-balance/warn']);
+    expect(rules(doc('<ul><li>a<li>b</ul>'))).toEqual(['tag-balance/warn', 'tag-balance/warn']);
+    expect(rules(doc(T('a</td><td>b', 'role="presentation" cellpadding="0" cellspacing="0" border="0"').replace('</td></tr>', '</tr>')))).toEqual(['tag-balance/warn']);
+    expect(rules(doc('<p>a<div>b</div></p>'))).toContain('tag-balance/error'); // </p> after the <div> closed it: no open <p>
+    expect(rules(doc('<div><span></div>'))).toContain('tag-balance/error');
+    const r = lintEmail(doc('x<a href="https://a.test" title="never closed'));
+    expect(r.findings.map((x) => `${x.rule}/${x.severity}`)).toContain('tag-balance/error');
+    expect(r.findings.find((x) => x.rule === 'tag-balance')?.message).toMatch(/not terminated/);
   });
 
   it('every rule id the linter emits is documented in RULES', () => {

@@ -999,14 +999,18 @@ syntax and some hostile input, is exported and checked by `scripts/email-lint.mj
 
 - **Outlook view and normal view:** each is read separately. Tags and conditional comments must balance, and every VML
   button must match its HTML button.
-- **CSS:** caniemail-style rules.
-- **Images and links:** image attributes and link schemes are checked.
+- **CSS:** caniemail-style rules, in `style=""` and in `<style>` blocks.
+- **Images and links:** image attributes and link schemes are checked. Character references (`&#106;avascript:`) are
+  decoded first, as a browser does.
+- **Active content:** `<script>`, `<iframe>`, `<form>`, `on*` handlers, `<meta http-equiv="refresh">` and CSS that runs
+  code are errors (`unsafe-markup`).
 - **Size limits:** Gmail's 102 KB clip and the 16 KB `<style>` block limit.
 - **Dark mode:** the meta tag and the dark-mode classes.
 
 The findings are compared with an exact known-issues list in `tests/render-matrix.test.ts`, so a new finding fails the
 tests. `examples/render-matrix.html` shows every case at 600 / 320 px in light and dark next to its findings. The CLI is
-`node scripts/email-lint.mjs email.html`, which prints JSON Lines and exits 1 on errors. See
+`node scripts/email-lint.mjs email.html`, which prints JSON Lines and exits 1 on errors. The linter runs in linear time,
+also on hostile or broken input (a 1 MB file takes well under a second), and lists at most 500 findings per rule. See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 The exported HTML follows the usual "bulletproof" email patterns:

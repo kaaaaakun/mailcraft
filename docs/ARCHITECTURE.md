@@ -675,19 +675,24 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
 tests/fixtures/render-matrix.ts                       scripts/email-lint.mjs(依存ゼロ・CLI 可)
   全スターターテンプレート × en/ja/light only/minify ─┐   ┌ 通常ビューと Outlook(MSO)ビューを別々に読む
   全パターン × en/ja                                 ├─▶ │  タグの開閉 / 条件コメント / VML ボタン ↔ HTML ボタン
-  全ブロック・全列構成 / RTL / 長いニュースレター     │   │  caniemail 的 CSS(flex / grid / position は error)
+  全ブロック・全列構成 / RTL / 長いニュースレター     │   │  caniemail 的 CSS(flex / grid / position は error。style 属性と <style> の両方)
   差し込みタグ(Liquid / Mailchimp / %%)/ 悪意の入力 │   │  画像 alt / width / display:block、リンクの scheme
-  カスタムブロック(acme/product-card)               ┘   └  Gmail 102KB・<style> 16KB、ダークの meta / class 対応
+  カスタムブロック(acme/product-card)               ┘   │  Gmail 102KB・<style> 16KB、ダークの meta / class 対応
+                                                          └  危険なマークアップ(script / iframe / form / on* / meta refresh / CSS expression)
                     │
                     ├─ tests/render-matrix.test.ts: 指摘を case ごとに「rule/severity → 件数」で KNOWN と完全一致で比較
                     │    (新しい指摘 = 退行で失敗。直したら KNOWN から消さないと失敗 = リストは減る一方)
                     ├─ tests/email-lint.test.ts: 各規則が壊れた例で必ず発火し、直した例では黙ることを確認
+                    ├─ tests/email-lint-perf.test.ts: 病的な 1 MB 入力 14 種が線形時間で終わる(#113)
+                    ├─ tests/email-lint-cli.test.ts: CLI の JSON Lines / 終了コード / "#" を含むパス
                     ├─ examples/render-matrix.html: 一覧 + 指摘表 + 600 / 320 px × ライト / ダークのプレビュー
                     └─ tests/e2e/render-matrix-real.mjs: 実ブラウザで横スクロールなし・320 px で列が縦積み・
                          ダーク CSS が効く・文字のコントラスト 3:1 以上(既知の例外は件数で固定)
 ```
 
-- リンクの規則: `https:` / `mailto:` / `tel:` / `sms:` / `#アンカー` / 差し込みタグは OK、`http:`・相対・空・`#` だけは warn、`javascript:` などの危険な scheme と `data:` は error。
+- リンクの規則: `https:` / `mailto:` / `tel:` / `sms:` / `#アンカー` / 差し込みタグは OK、`http:`・相対・空・`#` だけは warn、`javascript:` などの危険な scheme と `data:` は error。属性値の文字参照(`&#106;avascript:`、`&colon;` など)はブラウザと同じく先に展開してから判定する。画像の `cid:`(MIME 埋め込み)は OK。
+- 省略できる終了タグ(`</p>`、`</li>`、`</td>` など。HTML として正しい)が暗黙に閉じられたら warn、本当に閉じていない要素と、終わらないタグ(`>` や引用符が閉じない = 以降が消える)は error。同じ問題が通常ビューと Outlook ビューで重なるときは 1 件にまとめる。
+- 計算量: すべて線形(トークン化は 1 回、小文字化は 1 回、表・VML ボタンは 1 パス、差し込みタグの検出も正規表現を使わず線形)。#113 以前は「`<a` が 50 万個」「`<table>` が 15 万個」などの病的な入力で 60 秒以上かかっていた。同じ規則・重大度の指摘は 500 件までで、残りは「… and N more」の 1 件にまとめる。
 - ダークのプレビューは、メールの `@media (prefers-color-scheme: dark)` を常に効かせた HTML(Apple Mail / iOS Mail のダーク相当)。e2e で本物の `prefers-color-scheme: dark` と色が一致することを確かめている。Outlook(Word)の描画はブラウザでは再現できないので、規則(条件コメント・VML)で見る。
 - CLI: `node scripts/email-lint.mjs a.html b.html` → 1 指摘 1 行の JSON Lines、error があれば終了コード 1。
 - 今の既知の指摘(直すのは別 PR):
