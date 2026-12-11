@@ -1,5 +1,6 @@
 import { createDesign } from '../core/defaults.js';
 import { normalizeSpecialLinks, type SpecialLink } from '../core/special-links.js';
+import { fontHostsOf } from '../core/styles.js';
 import { renderHtml } from '../core/render.js';
 import type { RenderOptions } from '../core/render/shared.js';
 import { EditorStore } from '../core/store.js';
@@ -93,6 +94,12 @@ export interface EditorOptions {
    * does not show WebP).
    */
   imageEditor?: boolean | { webp?: boolean };
+  /**
+   * Hosts the web fonts of the Styles section may be loaded from (https, exact host names), for the panel's check, the
+   * preview, copy / export and test sends. Same as `RenderOptions.fontHosts`; default `['fonts.googleapis.com']`. Add your
+   * Adobe Fonts (`use.typekit.net`) or self-hosted font host here.
+   */
+  fontHosts?: readonly string[];
   /**
    * Autosave: `save(design, meta)` is called after changes (debounced), when the page is hidden and on `saveNow()`; the
    * status bar shows Saving… / Saved / Not saved (Retry). With `recover()` the stored draft is offered for restoring when it differs from the canvas (also after a later `loadDesign`).
@@ -269,7 +276,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const mergeTags = createMergeTags(ctx, { getEditable: (id) => text.getEditable(id), announce: (m) => notice.announce(m) });
   let mergeSyntax = options.mergeTagSyntax;
   /** The options every export path uses (exportHtml, copyHtml, the test email), so they cannot drift apart. */
-  const exportOptions = (o: RenderOptions = {}): RenderOptions => ({ mergeTagSyntax: mergeSyntax, ...o, blocks: ctx.blocks.registry });
+  const exportOptions = (o: RenderOptions = {}): RenderOptions => ({ mergeTagSyntax: mergeSyntax, ...fontHostsOf(options), ...o, blocks: ctx.blocks.registry });
   const plainTextOptions = (o: PlainTextOptions = {}): PlainTextOptions => ({ ...o, blocks: ctx.blocks.registry });
   const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory(), mergeTags, onLiveEditable: (el, b) => slash.attach(el, b) });
   const focus = createFocus(ctx, { getEditable: text.getEditable });
@@ -327,7 +334,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));

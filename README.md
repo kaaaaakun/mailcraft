@@ -296,7 +296,8 @@ currently only lists `title` / `trustedHtml`; from TypeScript use `renderHtml(ed
 | `preheader` | `design.body.preheader` | hidden inbox preview text (escaped) |
 | `colorScheme` | `'auto'` | `color-scheme` meta: `'auto'` = `'light dark'` if `body.dark` has a background color, else `'light'`; or `'light'`, `'light dark'`, `'light only'`. With `'light'` / `'light only'` no dark overrides are emitted |
 | `minify` | `false` | drop the renderer's own newlines / indentation (user content untouched) |
-| `headHtml` | none | extra markup appended to `<head>` verbatim (web-font `<link>`, ESP tags). **Trusted input only, not sanitized** |
+| `headHtml` | none | extra markup appended to `<head>` verbatim (ESP tags). **Trusted input only, not sanitized** (for web fonts prefer `body.styles.fonts`, which is validated) |
+| `fontHosts` | `['fonts.googleapis.com']` | hosts the web fonts of `body.styles.fonts` may be loaded from (https, exact host names); `[]` drops every web-font `<link>` |
 | `trustedHtml` | `false` | emit Custom HTML blocks verbatim (see Security notes) |
 | `mergeTagSyntax` | — | the editor's merge-tag syntax; with custom delimiters (`{ open, close }`) long-run wrapping keeps those tags whole. The editor's export / preview and the embed SDK pass it; pass it yourself when you call `renderHtml` with custom delimiters |
 
@@ -394,11 +395,11 @@ export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: D
 }
 ```
 
-- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `mergeTags` / `mergeTagSyntax`, `media` (Media Library adapter), `onSelectImage` (your own image picker), `sections` (saved sections adapter), `blocks` (custom blocks from `defineBlocks`, inline mode only; a new registry with the same types / versions / trust does not recreate the editor, see docs/PLUGINS.md), `templates` / `patterns` (template gallery, inserter patterns), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
+- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `mergeTags` / `mergeTagSyntax`, `media` (Media Library adapter), `onSelectImage` (your own image picker), `sections` (saved sections adapter), `blocks` (custom blocks from `defineBlocks`, inline mode only; a new registry with the same types / versions / trust does not recreate the editor, see docs/PLUGINS.md), `templates` / `patterns` (template gallery, inserter patterns), `imageEditor`, `fontHosts` (web-font hosts), `specialLinks`, `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
 - **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `setMergeTags`, `openTemplateGallery` (with the `templates` prop), `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
 - **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
 - **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
-- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` / `mergeTags` + `mergeTagSyntax` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), the ids of `templates` / `patterns` (both are read at creation: to apply new content under the same id, change the id or remount, e.g. with a React `key`), adding / removing the `media` / `sections` adapter or one of its optional methods (a new adapter object per render does **not** recreate: calls always go to the latest one), and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: every edit since that `onChange` is lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`), and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (also on unmount, then up to 2 s after it). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
+- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` / `mergeTags` + `mergeTagSyntax` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), the ids of `templates` / `patterns` (both are read at creation: to apply new content under the same id, change the id or remount, e.g. with a React `key`), `imageEditor`, `fontHosts` and `specialLinks` (compared by value, so a new array with the same entries does not recreate), adding / removing the `media` / `sections` adapter or one of its optional methods (a new adapter object per render does **not** recreate: calls always go to the latest one), and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: every edit since that `onChange` is lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`), and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (also on unmount, then up to 2 s after it). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
 - **StrictMode / SSR / Next.js:** each mount creates and its cleanup destroys its own instance (StrictMode's double mount leaves one editor). Nothing touches `window` at import or during render; on the server the component renders its empty container (`npm run check:react-ssr` checks the built ESM + CJS in plain Node). The built files start with `'use client'` for the App Router.
 - **Example:** `examples/react` (Vite + React, `npm run build:examples`). Migration table from `react-email-editor`: [docs/EMBEDDING.md §5](docs/EMBEDDING.md#5-unlayer-からの移行).
 
@@ -719,7 +720,10 @@ While it saves, **Cancel**, **Escape**, **×** and the backdrop still work: they
 aborted `signal`; a slow `imageUploader` is no longer waited for) and nothing changes. If the host replaces the design
 (`loadDesign`) during the upload, the result is not applied and a notice says so. Sources larger than 40 MB or 40 million
 pixels are refused: the size is checked from `Content-Length` and while downloading, the pixel size from the file header
-(PNG / GIF / JPEG / WebP) before anything is decoded.
+(PNG / GIF / JPEG / WebP) before anything is decoded. For a JPEG the whole segment chain is walked, however long the
+EXIF / ICC data before the frame header. A file whose size cannot be read from its header is refused without being decoded
+(fail closed). That includes a JPEG with bytes other than `0xFF` fill between its segments (for example leading `0x00`
+junk), one whose frame header comes only after the scan, and one with two frame headers of different sizes.
 
 ```ts
 createEditor(el, { media, imageEditor: { webp: true } }); // default: on, JPEG / PNG only
@@ -977,6 +981,39 @@ Select a text or heading block, then select some of its text: a **floating toolb
 - **New text blocks start empty** and show a placeholder ("Type your text…" / 「テキストを入力…」). The placeholder is drawn by CSS from a `data-placeholder` attribute, so it never ends up in the design JSON or the exported HTML. Hosts that want an initial text can set `defaultText` **per locale** — every built-in dictionary (including `ja`) has it empty, and a locale's own value wins over `en`, so set it for each locale you use: `messages: { en: { defaultText: 'Write here…' }, ja: { defaultText: 'ここに入力…' } }`.
 - IME (Japanese etc.) composition is respected: the toolbar does not move or flicker while composing, and `Enter` confirms the candidate rather than submitting the link popover.
 - Everything the toolbar produces goes through `sanitizeRichText` before it is stored, like typing and pasting.
+
+## Global styles
+
+The email's brand colors and defaults, stored in the design as the optional `body.styles` (like WordPress's
+`theme.json`). A design without it renders exactly as before.
+
+```jsonc
+"body": {
+  "fontFamily": "'Inter', -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+  "styles": {
+    "palette": [{ "name": "Navy", "color": "#1e3a5f" }, { "name": "Coral", "color": "#ff6b5a" }], // up to 16
+    "text": { "color": "#333333", "fontSize": 16, "lineHeight": 1.6 },
+    "heading": { "color": "#1e3a5f" },
+    "button": { "backgroundColor": "#ff6b5a", "color": "#ffffff", "borderRadius": 20 },
+    "fonts": [{ "family": "Inter", "url": "https://fonts.googleapis.com/css2?family=Inter&display=swap" }] // up to 4
+  }
+}
+```
+
+- **Editor**: Email settings → **Styles**.
+  - Edit the palette, the defaults and one web font there.
+  - The palette shows up as swatches under every color picker (36px on touch screens).
+  - New text, heading and button blocks take the defaults. This covers the palette, `+`, `/`, drag and drop, and ⌘K.
+  - **Apply to existing blocks** restyles the whole email as one undo step. A block whose colors would read worse is kept as it was: a new contrast finding in light **or dark** mode (checked like the pre-send checks, after dropping the block's dark-mode override of a color that changes). The announcement says how many blocks kept theirs. For example, a white heading on a dark hero stays white.
+  - The web font appears in the Font menu as "Inter (web font)", in front of the sans-serif stack.
+- **Export**:
+  - The palette and defaults only matter in the editor: they are written into the blocks when they are inserted (or by **Apply to existing blocks**), so the export depends only on the blocks and the web fonts. `renderHtml` reads only `styles.fonts` (validated like `validateDesign` does), which keeps server-side renderers small.
+  - **Web fonts** are emitted only as `<link href rel="stylesheet">` inside `<!--[if !mso]><!-->`. The URL must be `https:` on an allowed host (`RenderOptions.fontHosts`, default `fonts.googleapis.com`), printable ASCII only (no credentials, port, quotes, whitespace or non-ASCII characters). It is never emitted as `@import` or `url()`. In the editor, `createEditor({ fontHosts })` (also the iframe SDK and React `fontHosts`) sets the same allowlist for the panel's check, the preview and export, e.g. `['fonts.googleapis.com', 'use.typekit.net']`.
+  - **Outlook's font stacks** (the `mso` style and VML button labels) leave the web font out, because Word falls back to Times New Roman on a font it cannot resolve.
+- **Validation**:
+  - Colors use the same allow-list as everywhere else, and numbers are clamped to the block limits.
+  - A font `family` must be a single name that passes the font-stack allow-list (no `,` `'` `"` `;` `{}` `()` `url` ...).
+  - Invalid entries are dropped and reported by `validateDesign`.
 
 ## Merge tags
 

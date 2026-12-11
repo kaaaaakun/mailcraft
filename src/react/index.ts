@@ -54,6 +54,8 @@ export interface MailcraftReactOptions {
   imageEditor?: boolean | { webp?: boolean };
   /** Special links (`EditorOptions.specialLinks`): unsubscribe, view in browser... Changing them re-creates the editor. */
   specialLinks?: SpecialLink[];
+  /** Hosts web fonts (Styles section) may be loaded from (`EditorOptions.fontHosts`). Changing it re-creates the editor. */
+  fontHosts?: string[];
   /** Debounce of `onChange` in ms (SDK `updateDebounceMs`, default 300). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (`{ }` buttons, typing `{{`); a change is applied in place with `setMergeTags`. */
@@ -314,7 +316,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
 
   // A change of these recreates the editor (design carried over).
   const iframe = options.mode === 'iframe';
-  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null, options.imageEditor ?? null, options.specialLinks ?? null,
+  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null, options.imageEditor ?? null, options.fontHosts ?? null, options.specialLinks ?? null,
     iframe ? null : registryKey(options.blocks),
     capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL), !!options.onSelectImage,
     capsOf(options.autosave, AUTOSAVE_OPTIONAL), options.autosave ? [options.autosave.debounceMs ?? null, options.autosave.warnUnsaved ?? null] : null, capsOf(options.revisions, REVISIONS_OPTIONAL),
@@ -338,7 +340,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       getDesign: () => via((i) => i.saveDesign()),
       loadDesign: (d) => via((i) => i.loadDesign(d)),
       // custom blocks render with the registry of the editor (inline mode; in iframe mode the host page has none)
-      renderHtml: (o) => via((i) => i.saveDesign()).then((d) => renderHtml(d, { ...(usedBlocks.current ? { blocks: usedBlocks.current } : {}), mergeTagSyntax: opts.current.mergeTagSyntax, ...o })),
+      renderHtml: (o) => via((i) => i.saveDesign()).then((d) => renderHtml(d, { ...(usedBlocks.current ? { blocks: usedBlocks.current } : {}), mergeTagSyntax: opts.current.mergeTagSyntax, ...(opts.current.fontHosts ? { fontHosts: opts.current.fontHosts } : {}), ...o })),
       audit: (o) => via((i) => i.audit(o)),
       undo: () => via((i) => i.undo()),
       redo: () => via((i) => i.redo()),
@@ -388,7 +390,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       propPending.current = false;
       const base = {
         design, locale: o.locale, messages: o.messages, theme: o.theme, appearance: o.appearance, layout: o.layout,
-        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns, imageEditor: o.imageEditor, specialLinks: o.specialLinks,
+        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns, imageEditor: o.imageEditor, fontHosts: o.fontHosts, specialLinks: o.specialLinks,
         mergeTags: o.mergeTags, mergeTagSyntax: o.mergeTagSyntax,
         // Always the latest prop; the SDK default (data URL) when none is given.
         imageUploader: o.imageUploader ? ((up) => (f: File) => (opts.current.imageUploader ?? up)(f))(o.imageUploader) : undefined,

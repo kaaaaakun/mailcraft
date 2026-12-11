@@ -45,6 +45,8 @@ export interface MailcraftSerializableOptions {
   imageEditor?: boolean | { webp?: boolean };
   /** Special links offered in the link popover and link fields (same as `createEditor({ specialLinks })`). */
   specialLinks?: SpecialLink[];
+  /** Hosts web fonts (Styles section) may be loaded from, https only (same as `createEditor({ fontHosts })`). Default `['fonts.googleapis.com']`. */
+  fontHosts?: string[];
   /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */

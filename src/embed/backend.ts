@@ -4,6 +4,7 @@
  */
 import { normalizeSpecialLinks } from '../core/special-links.js';
 import type { BlockRegistry } from '../core/blocks/custom-types.js';
+import { fontHostsOf } from '../core/styles.js';
 import { createEditor, type EditorInstance, type EditorOptions } from '../editor/editor.js';
 import { darkTheme, defaultTheme, type MailcraftTheme } from '../editor/theme.js';
 import { renderHtml } from '../core/render.js';
@@ -204,6 +205,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     ...(options.mergeTags !== undefined ? { mergeTags: options.mergeTags } : {}),
     ...(options.mergeTagSyntax !== undefined ? { mergeTagSyntax: options.mergeTagSyntax } : {}),
     ...(Array.isArray(options.specialLinks) ? { specialLinks: normalizeSpecialLinks(options.specialLinks) } : {}), // (over postMessage: re-validated)
+    ...fontHostsOf(options),
     ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
     ...(Array.isArray(options.patterns) ? { patterns: sanitizePatterns(options.patterns) } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
@@ -238,7 +240,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     const o: ExportHtmlOptions = {};
     if (typeof opts.title === 'string') o.title = opts.title;
     if (opts.trustedHtml === true) o.trustedHtml = true;
-    return { html: renderHtml(design, { ...o, blocks: hooks.blocks, mergeTagSyntax: syntax }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
+    return { html: renderHtml(design, { ...o, blocks: hooks.blocks, mergeTagSyntax: syntax, ...fontHostsOf(options) }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
   };
 
   /** `audit` params arrive over postMessage: only plain, typed fields are passed on (no functions, no message templates). */
