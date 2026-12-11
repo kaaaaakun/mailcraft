@@ -4,6 +4,7 @@
  */
 import { uid } from '../ids.js';
 import { clampNum, isSafeColor, pickEnum, toNumber } from '../safe.js';
+import type { Delims } from '../merge-tag-scan.js';
 import type { Padding } from '../types.js';
 import type { ValidationError } from '../validate.js';
 
@@ -31,7 +32,12 @@ const ID_RE = /^[A-Za-z0-9_:.-]{1,64}$/;
 export type Obj = Record<string, unknown>;
 export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-export interface Ctx { errors: ValidationError[]; ids: Set<string> }
+export interface Ctx {
+  errors: ValidationError[];
+  ids: Set<string>;
+  /** Custom merge-tag delimiters (the editor's / export's `mergeTagSyntax`): a length cut keeps such tags whole too. */
+  mergeDelims?: Delims;
+}
 export const newCtx = (): Ctx => ({ errors: [], ids: new Set() });
 export const err = (c: Ctx, path: string, message: string) => { c.errors.push({ path, message }); };
 
