@@ -3,6 +3,7 @@ import { breakLongRuns, customDelims, LONG_RUN } from '../src/core/render/wrap';
 import { renderHtml } from '../src/core/render';
 import { renderPlainText } from '../src/core/render/plaintext';
 import { applyMergeTagSamples, resolveMergeTags } from '../src/core/merge-tags';
+import { doubling } from './helpers/scaling';
 
 const S = '<span style="word-break:break-all;">';
 const URL_ = 'https://example.com/a/very/long/path/' + 'x'.repeat(60);
@@ -152,21 +153,11 @@ describe('huge input: no stack overflow, linear time (#96)', () => {
     ['a tag that never closes', (n) => `<p>${'a'.repeat(40)}<a ${'b'.repeat(n)}`],
   ];
   for (const [name, make] of cases) {
-    // Scaling, not wall-clock time (#124: an absolute budget failed under a loaded test run): the best of 3 runs at
-    // N/2 and at N; doubling the input must stay under 3x the time (linear ~2x, quadratic ~4x), plus a little slack
-    // for timer noise on fast runs.
+    // scaling, not wall-clock time (#124, tests/helpers/scaling.ts): N/2 against N, best of 3 each
     it(`${name}: 8M characters`, () => {
-      const best = (n: number) => {
-        const s = make(n);
-        let ms = Infinity;
-        let out = '';
-        for (let i = 0; i < 3; i++) { const t0 = performance.now(); out = breakLongRuns(s); ms = Math.min(ms, performance.now() - t0); }
-        return { ms, out };
-      };
-      const half = best(N / 2);
-      const full = best(N);
-      expect(full.out.length).toBeGreaterThanOrEqual(N);
-      expect(full.ms, `${full.ms.toFixed(0)} ms (N/2: ${half.ms.toFixed(0)} ms)`).toBeLessThan(half.ms * 3 + 50);
+      expect(breakLongRuns(make(N)).length).toBeGreaterThanOrEqual(N); // no RangeError, nothing lost
+      const r = doubling(make, (s) => breakLongRuns(s), N / 2);
+      expect(r.ok, r.message).toBe(true);
     }, 60_000);
   }
   it('renderHtml does not throw on an 8M-character word', () => {
