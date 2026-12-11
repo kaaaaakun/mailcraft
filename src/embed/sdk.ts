@@ -82,6 +82,8 @@ export function runImageCallback(fn: MailcraftCallbackMap['image'], file: File):
 }
 
 const SAVE_STATUSES: readonly SaveStatus[] = ['idle', 'pending', 'saving', 'saved', 'error'];
+/** A save id from the frame (`AutosaveMeta.id` shape, as the host's `autosave:save` handler accepts). */
+const SAVE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   if (!opts || typeof opts !== 'object') throw new TypeError('mailcraft.init: options object required');
@@ -115,6 +117,8 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   let draftPending = false;
   /** The latest design the frame reported (`design:updated` / `design:loaded`), for the host-side unload save. */
   let lastDesign: unknown = null;
+  /** The frame's save id for `lastDesign` (`design:updated`), reused by the host-side unload save (dedupable). */
+  let lastSaveId: string | null = null;
   const emit = <K extends keyof MailcraftEventMap>(e: K, d: MailcraftEventMap[K]) => {
     if (destroyed) return;
     if (e === 'save:status') {
@@ -129,7 +133,13 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       events.emit('save:status', s);
       return;
     }
-    if (e === 'design:updated' || e === 'design:loaded') lastDesign = (d as { design?: unknown }).design;
+    if (e === 'design:updated' || e === 'design:loaded') {
+      const { saveId, ...rest } = d as { design?: unknown; saveId?: unknown };
+      lastDesign = rest.design;
+      lastSaveId = e === 'design:updated' && typeof saveId === 'string' && SAVE_ID_RE.test(saveId) ? saveId : null;
+      events.emit(e, rest as MailcraftEventMap[K]);
+      return;
+    }
     events.emit(e, d);
   };
   // iframe mode: the frame cannot hold the host page's unload, so `warnUnsaved` is handled here, from `save:status`.
@@ -149,7 +159,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     if (!design || !opts.autosave) return;
     const time = Date.now();
     try {
-      void Promise.resolve(opts.autosave.save(design, { reason: 'hidden', time, id: `host-${time.toString(36)}`, ...(draftPending ? { draftPending: true } : {}) })).catch(() => { /* page is going away */ });
+      void Promise.resolve(opts.autosave.save(design, { reason: 'hidden', time, id: lastSaveId ?? `host-${time.toString(36)}`, ...(draftPending ? { draftPending: true } : {}) })).catch(() => { /* page is going away */ });
     } catch { /* page is going away */ }
   };
   const flushHere = opts.isolation === 'iframe' && !!opts.autosave && typeof window !== 'undefined';
