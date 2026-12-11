@@ -1,4 +1,4 @@
-import { createEditor, defineBlocks, type LayoutMode, type MergeTag, createSampleDesign, normalizeColor } from '../src';
+import { createEditor, defineBlocks, type LayoutMode, type MergeTag, type SendTestOptions, createSampleDesign, normalizeColor } from '../src';
 import { productCard } from '../examples/plugins/acme-product-card';
 import { TEMPLATE_MERGE_TAGS } from '../src/templates/merge-tags';
 import { createIndexedDbMediaAdapter } from './media-idb';
@@ -67,6 +67,16 @@ function demoMergeTags(l: 'en' | 'ja'): MergeTag[] {
   return rest.length ? [...groups, { name: l === 'ja' ? 'その他' : 'Other', mergeTags: rest.map(tag) }] : groups;
 }
 
+/** Demo "Send test": nothing is sent. The request is logged and kept on `window.mailcraftSentTests` (for the e2e script). */
+const demoSendTest: SendTestOptions = {
+  send: async (req) => {
+    await new Promise((r) => setTimeout(r, 500));
+    const w = window as unknown as { mailcraftSentTests?: unknown[] };
+    (w.mailcraftSentTests ??= []).push({ to: req.to, subject: req.subject, sampleData: req.sampleData, idempotencyKey: req.idempotencyKey, html: req.html.length, text: req.text.length, firstName: req.html.includes('{{first_name}}') });
+  },
+  subject: () => (lang === 'ja' ? '【テスト】今週のおすすめ' : '[Test] This week’s picks'),
+};
+
 const editor = createEditor($('editor'), {
   mergeTags: demoMergeTags(lang),
   design: saved ?? createSampleDesign(lang),
@@ -79,6 +89,8 @@ const editor = createEditor($('editor'), {
   ...(params.get('sections') !== '0' ? { sections: createLocalStorageSectionsAdapter() } : {}),
   // Built-in patterns for the inserter's Patterns tab and the slash menu (`?patterns=0` turns them off).
   ...(params.get('patterns') !== '0' ? { patterns: starterPatterns } : {}),
+  // "Send test" with a mock that only logs (a real app calls its mail API); `?sendtest=0` hides the button.
+  ...(params.get('sendtest') !== '0' ? { sendTest: demoSendTest } : {}),
   onLayoutChange: () => syncDemoUi(),
   // The template gallery's templates are loaded on first open (a separate chunk: the editor bundle carries no template copy).
   templates: () => import('../src/templates').then((m) => m.starterTemplates),

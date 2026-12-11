@@ -164,6 +164,25 @@ section = 'versions';
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- 3b. the demo keeps the latest work across a reload
+// (an edit, then a reload before the 1.5 s idle save: the page-hide save writes the saved design; no draft banner)
+section = 'reload';
+{
+  const { p, ctx, errors } = await fresh({ init: { fn: () => { if (sessionStorage.getItem('r')) return; sessionStorage.setItem('r', '1'); localStorage.clear(); }, arg: undefined } });
+  const count = () => p.evaluate(() => window.mailcraftEditor.getDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).length);
+  const n0 = await count();
+  await p.click('.mc-palette [data-block-type="divider"]');
+  await p.waitForTimeout(200);
+  check('an edit is not saved yet (status: unsaved)', await p.evaluate(() => window.mailcraftEditor.getSaveState().status === 'pending'));
+  await p.reload();
+  await p.waitForSelector('.mc-root');
+  await p.waitForTimeout(300);
+  check('reload right after an edit restores the edit', (await count()) === n0 + 1, { n0, now: await count() });
+  check('… with no draft banner to decide', (await p.locator('.mc-draft').count()) === 0);
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
 // ---------------------------------------------------------------- 4. 390px: bottom sheet, list → detail → back
 section = 'sheet';
 for (const [lang, dark] of [['en', false], ['ja', true]]) {
@@ -232,6 +251,7 @@ section = 'embed';
   const stored = await p.evaluate(() => { try { return JSON.parse(localStorage.getItem('mailcraft-embed-draft')); } catch { return null; } });
   const n = stored ? stored.design.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).length : -1;
   check('iframe: leaving the host page saves the latest design (host-side pagehide save)', n === blocks0 + 1, { n, blocks0 });
+  check("… under the frame's save id for that design (dedupable with the frame's own save, #98)", !!stored && typeof stored.id === 'string' && !stored.id.startsWith('host-'), stored?.id);
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }

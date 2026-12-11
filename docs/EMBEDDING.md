@@ -178,7 +178,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `updateDebounceMs` | `number` | `design:updated` のデバウンス(既定 300、上限 10000。0 でも非同期に 1 回へまとめる) |
 | `maxImageBytes` | `number` | 受け付ける画像の最大サイズ(既定 5 MB。形式は PNG / JPEG / GIF / WebP)。iframe モードでは、ホスト側でも同じ条件で再チェックする |
 | `templates` | `EditorTemplate[]` | テンプレートギャラリーに出すテンプレート(`mailcraft/templates` の `starterTemplates` や独自のもの。README「Template gallery」)。指定すると空のキャンバスに「テンプレートから始める」が出る。**SDK 側で純粋なデータに変換してから渡す**(`create()` はここで `locale` を渡して 1 回だけ呼ぶ。関数は postMessage を越えられないため)。エディタ側は `id` / `name` / `description` / `category` / `tags`(文字列、長さ上限あり)と、`validateDesign` を通したデザインだけを受け取る(最大 200 件)。**データ化は初期化時の 1 回だけ**なので、あとで `setLocale` してもテンプレートの文面(`create({ locale })` で作った本文)は切り替わらない(名前・説明が `{ en, ja }` なら表示は切り替わる) |
-| `patterns` | `EditorPattern[]` | インサーターの「パターン」タブとスラッシュに出すパターン(`mailcraft/templates` の `starterPatterns` や独自のもの。README「Patterns」)。`templates` と同じく **SDK 側で純粋なデータに変換**(`create({ locale })` を 1 回だけ呼んで行にする)。エディタ側は `id` / `name` / `description` / `category` / `tags` と、検証・無害化した行だけを受け取る(最大 200 件)。React では `patterns` プロパティ(id が変わると作り直し) |
+| `patterns` | `EditorPattern[]` | インサーターの「パターン」タブとスラッシュに出すパターン(`mailcraft/templates` の `starterPatterns` や独自のもの。README「Patterns」)。`templates` と同じく **SDK 側で純粋なデータに変換**(`create({ locale })` を 1 回だけ呼んで行にする)。**文言の言語は init 時の `locale` で固定**: 後から `setLocale('ja')` しても、パターン名の表示は切り替わるが挿入される本文は init 時の言語のまま(行はもう関数ではなくデータのため)。言語ごとに文言を変えたいときは、`setLocale` と一緒に作り直す(React なら `locale` を `key` に含める / 素の SDK なら `destroy()` して `patterns` を含め新しい `locale` で `init` し直す)。インラインモードは挿入のたびに `create({ locale })` を呼ぶので、現在の言語になる。エディタ側は `id` / `name` / `description` / `category` / `tags` と、検証・無害化した行だけを受け取る(最大 200 件)。React では `patterns` プロパティ(id が変わると作り直し) |
 | `imageUploader` | `(file) => Promise<string>` | 画像アップロード(`registerCallback('image')` が優先) |
 | `imageEditor` | `boolean \| { webp?: boolean }` | 画像の簡易編集(切り抜き・回転・注目点・表示幅と 2 倍画素。README「Image editing lite」)。既定はオン、`false` で隠す。`{ webp: true }` で出力形式に WebP を加える(既定は JPEG / PNG のみ)。編集はエディタ側(iframe モードではフレーム内)の canvas で行い、結果は通常のアップロード経路(`media` → `imageUploader` → data URL)で新しい画像として保存する。元画像のサーバーが CORS で読み取りを許可していないと編集できない |
 | `media` | `MediaAdapter` | メディアライブラリ(§3.5)。指定するとアップロードもこれを通る(`imageUploader` / `registerCallback('image')` より優先)。iframe モードでもアダプタは **ホスト側** で動く |
@@ -236,6 +236,7 @@ Content-Security-Policy: frame-ancestors https://app.example.com
 | `layout:changed` | `{ layout }` | ペイン配置(wide / compact / stacked)の切替時 |
 | `history:changed` | `{ history }` | undo 履歴の変化時(新しい手順・undo・redo・移動・読み込み)。`history` は `getHistory()` と同じ形。連続入力でまとめられた変更では発火しない |
 | `save:status` | `{ status, savedAt }` | 自動保存の状態の変化(`autosave` 指定時)。`status` は `idle` / `pending` / `saving` / `saved` / `error` |
+| `test:sent` | `{ to, subject, sampleData, idempotencyKey }` | テストメールを 1 通送ったとき(`sendTest.send` の完了後)。ホストが捨てた重複要求では発火しない |
 | `error` | `{ message }` | 起動失敗・不正メッセージの破棄など、呼び出し元に返せないエラー |
 
 `design:updated` の `type`(Unlayer と同じ名前)。デバウンス中に複数の変更があった場合は、上の行ほど優先して 1 つを報告します。
@@ -415,6 +416,8 @@ editor.addEventListener('save:status', ({ status, savedAt }) => {}); // idle / p
 - 型・エラーコード・上限は README「Autosave & versions」。どちらも無ければ状態表示・下書きバナー・「版の履歴…」は出ません。
 - 関数は **常にホストのページで動きます**。iframe モードではフレームが `autosave:*` / `revisions:*` で頼み、フレームへは「どの関数があるか」と `debounceMs` だけが渡ります。
 - `warnUnsaved` は iframe モードではホスト側の SDK が `save:status` を見て処理します(フレームの `beforeunload` はホストのページ離脱を止められないため)。ページを閉じる直前の保存については、フレームからの `'hidden'` 保存は postMessage を経由するため届かないことがあります。そこでホスト側の SDK も、ホストのページの `pagehide` で、フレームが最後に知らせたデザイン(`design:updated`、最大 `updateDebounceMs` 前のもの)を同期的に `autosave.save(design, { reason: 'hidden' })` へ渡します(未保存の状態のときだけ)。`autosave:save` には通常の要求タイムアウトを使わず、10 分まで待ちます。失敗後の再試行は同じ `meta.id` で届くので、サーバー側で重複を捨てられます。
+  - このホスト側の保存は **最善努力の予備** です。渡すのはフレームが最後に知らせたデザインなので、最大 `updateDebounceMs`(既定 300 ms)ぶん古いことがあります。その間の編集は、フレーム自身の `'hidden'` 保存が届いたときだけ残ります。
+  - `meta.id` には、フレームがそのデザインに付けた保存 id(`design:updated` と一緒に届く)を使います。同じ内容をフレーム自身の保存も送ってきた場合は同じ id になるので、サーバー側で重複を捨てられます。この id は SDK が取り除くので、ホストの `design:updated` リスナーには届きません。
 
 ```mermaid
 sequenceDiagram
@@ -436,6 +439,24 @@ sequenceDiagram
 | 許可リスト | Frame → Host: `autosave:save` `autosave:recover` `autosave:discard` `revisions:list` `revisions:load` `revisions:save` `revisions:delete` `revisions:abort`。関数が無ければエラー応答。Frame → Host のイベントに `save:status`(ホストで既知の状態だけ通す) |
 | 上限 | 一覧 200 件、デザイン JSON 5 MB、ラベル 120 文字、作成者 80 文字、`id` 200 文字、`opId` は `[A-Za-z0-9_-]{1,64}` |
 | 戻り値・保存内容 | ホスト側 **とフレーム側の両方** で検証・無害化。エラーは **コードだけ** |
+
+### 3.8 テスト送信(`sendTest`)
+
+`sendTest`(README「Send test」)を渡すと、ツールバーに「テスト送信」が出ます。`send` / `defaultRecipients` / `rememberRecipients` / `subject` はいつもホストのページで動きます。`isolation: 'iframe'` のときは、エディタのフレームが postMessage で呼びます。
+
+```
+frame (エディタ)                       host page (SendTestOptions)
+defaultRecipients() / subject() ── sendTest:defaults ──▶ { to, subject }(無害化・上限付き)
+send(req)                       ── sendTest:send ──▶ checkSendTestRequest ─▶ send ─▶ rememberRecipients
+        ◀── { ok } | { error: code }(エラーはコードだけ)
+```
+
+| 項目 | 約束 |
+| --- | --- |
+| 許可リスト | Frame → Host: `sendTest:defaults` `sendTest:send`。`sendTest` が無ければエラー応答 |
+| 能力 | `init` で `{ allowedRecipients, maxRecipients }` だけを通知(ヒント表示と早めのチェック用) |
+| ホストでの再チェック | 宛先の形式・許可ドメイン・件数(既定 5、最大 20)・件名 250 文字・HTML 5 MB。フレームが乗っ取られても、許可された宛先にしか送れない |
+| 重複 | `idempotencyKey` は同じ試行の再送で同じ値(ダイアログを閉じて開き直しても、送れるまで同じ)。ホスト側でも、送信中の同じキーは 1 回にまとめ、送信済みのキーは送らずに成功を返す。別のメールは 10 秒あけないと送れない(`rate_limited`) |
 
 ## 4. postMessage プロトコル(iframe モード)
 

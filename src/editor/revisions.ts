@@ -173,6 +173,11 @@ export interface SaveState {
   savedAt: number | null;
   /** A recovered draft waits for the user's Restore / Discard (idle saves are held; see `AutosaveMeta.draftPending`). */
   draftPending?: boolean;
+  /**
+   * Only from `getSaveState()`, while a change is not saved: the `AutosaveMeta.id` the current design is (or will be)
+   * saved with. A save of the same content elsewhere (the embed SDK's host-side unload save) can reuse it.
+   */
+  id?: string;
 }
 
 export const AUTOSAVE_DEFAULT_MS = 1500;
@@ -291,6 +296,12 @@ export function createAutosave(store: EditorStore, opts: AutosaveOptions | undef
   return {
     enabled: !!opts,
     state: () => state,
+    /** The save id of the current design while it is not saved (see `SaveState.id`); the same id its save will carry. */
+    pendingId: (): string | undefined => {
+      if (!opts || destroyed) return undefined;
+      const json = JSON.stringify(store.design);
+      return json === last ? undefined : metaFor('idle', json).id;
+    },
     /** Save now (flushes the debounce); resolves when the design is saved or the save failed. */
     saveNow: () => run('manual'),
     /** Retry after an error. */

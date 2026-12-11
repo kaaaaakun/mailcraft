@@ -166,6 +166,39 @@ describe('complete', () => {
     assert.equal(a.id, p.id);
     assert.equal(env.s3.objects.get(`public/acme/${p.id}.png`).body.toString(), 'first');
   });
+  test('two completes for the same upload at once: both answer with the asset, never 413 (issue #102)', async () => {
+    // (1) the other complete publishes and deletes the upload between our HEAD and our GET (GET → 404)
+    // (2) … between our HEAD and the If-Match GET after a re-upload (412); (3) … before our HEAD of the upload
+    for (const at of ['getBytes', 'precondition', 'head']) {
+      const env = setup();
+      const p = await uploaded(env, 'acme', 'a.png', pad(PNG, 64));
+      const other = () => env.store.complete('acme', { id: p.id, token: p.token });
+      let raced = false;
+      const race = async () => { if (raced) return; raced = true; await other(); if (at === 'precondition') env.s3.upload(`incoming/acme/${p.id}.png`, pad(PNG, 64).fill(2, 30)); };
+      const { getBytes, head } = env.s3;
+      if (at === 'head') env.s3.head = async (k, n) => { if (k.startsWith('incoming/')) await race(); return head.call(env.s3, k, n); };
+      else env.s3.getBytes = async (k, o) => { await race(); return getBytes.call(env.s3, k, o); };
+      // the first HEAD of public/ sees nothing yet: hide the object until the race ran
+      const realHead = env.s3.head;
+      let firstPublicHead = true;
+      env.s3.head = async (k, n) => { if (k.startsWith('public/') && firstPublicHead) { firstPublicHead = false; return null; } return realHead.call(env.s3, k, n); };
+      const a = await env.store.complete('acme', { id: p.id, token: p.token });
+      assert.equal(a.id, p.id, at);
+      assert.equal([...env.s3.objects.keys()].filter((k) => k.startsWith('index/acme/')).length, 1, at);
+      assert.ok(!env.s3.objects.has(`incoming/acme/${p.id}.png`), at);
+      assert.ok(env.log.some((e) => e.result === 'already-published'), at);
+      assert.ok(!env.log.some((e) => e.result === 'too_large'), at);
+    }
+  });
+  test('truly concurrent completes (no hooks): every one resolves to the same asset', async () => {
+    for (let round = 0; round < 20; round++) {
+      const env = setup();
+      const p = await uploaded(env, 'acme', 'a.png', pad(PNG, 64));
+      const all = await Promise.allSettled(Array.from({ length: 4 }, () => env.store.complete('acme', { id: p.id, token: p.token })));
+      assert.deepEqual(all.map((r) => r.status), ['fulfilled', 'fulfilled', 'fulfilled', 'fulfilled'], JSON.stringify(all.map((r) => r.reason?.code)));
+      assert.equal(new Set(all.map((r) => r.value.id)).size, 1);
+    }
+  });
   test('the bytes changed after the magic check (ETag): refused, nothing published', async () => {
     const env = setup();
     const p = await uploaded(env, 'acme', 'a.png', pad(PNG, 64));

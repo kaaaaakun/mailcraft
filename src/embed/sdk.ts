@@ -12,6 +12,7 @@ import { assertDesignInput, MailcraftError } from './errors.js';
 import { createIframeTransport, type Transport } from './host.js';
 import { createPreviewOverlay } from './preview.js';
 import { sanitizeStoredDesign, type SaveState, type SaveStatus } from '../editor/revisions.js';
+import type { SendTestOptions } from '../editor/send-test.js';
 import type {
   ExportHtmlOptions, ExportHtmlResult, LoadDesignResult, MailcraftCallbackMap, MailcraftEventMap, MailcraftIframeOptions,
   AuditResult, MailcraftInitOptions, MailcraftInstance, MailcraftSerializableOptions, PreviewDevice,
@@ -81,6 +82,8 @@ export function runImageCallback(fn: MailcraftCallbackMap['image'], file: File):
 }
 
 const SAVE_STATUSES: readonly SaveStatus[] = ['idle', 'pending', 'saving', 'saved', 'error'];
+/** A save id from the frame (`AutosaveMeta.id` shape, as the host's `autosave:save` handler accepts). */
+const SAVE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   if (!opts || typeof opts !== 'object') throw new TypeError('mailcraft.init: options object required');
@@ -88,6 +91,16 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   if (opts.design !== undefined) assertDesignInput(opts.design);
   const container = resolveContainer(opts);
   const events = new Emitter<MailcraftEventMap>();
+  /** `opts.sendTest` with `test:sent` fired after each send (in both modes: the host page's own `send` is wrapped). */
+  const hostSendTest = opts.sendTest;
+  const sendTest: SendTestOptions | undefined = hostSendTest && {
+    ...hostSendTest,
+    send: async (req) => {
+      const r: unknown = await hostSendTest.send(req);
+      if (!destroyed) events.emit('test:sent', { to: [...req.to], subject: req.subject, sampleData: req.sampleData, idempotencyKey: req.idempotencyKey });
+      return r;
+    },
+  };
   const callbacks: Partial<MailcraftCallbackMap> = {};
   const preview = createPreviewOverlay(container);
   const init = pickSerializable(opts);
@@ -104,6 +117,8 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   let draftPending = false;
   /** The latest design the frame reported (`design:updated` / `design:loaded`), for the host-side unload save. */
   let lastDesign: unknown = null;
+  /** The frame's save id for `lastDesign` (`design:updated`), reused by the host-side unload save (dedupable). */
+  let lastSaveId: string | null = null;
   const emit = <K extends keyof MailcraftEventMap>(e: K, d: MailcraftEventMap[K]) => {
     if (destroyed) return;
     if (e === 'save:status') {
@@ -118,7 +133,13 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       events.emit('save:status', s);
       return;
     }
-    if (e === 'design:updated' || e === 'design:loaded') lastDesign = (d as { design?: unknown }).design;
+    if (e === 'design:updated' || e === 'design:loaded') {
+      const { saveId, ...rest } = d as { design?: unknown; saveId?: unknown };
+      lastDesign = rest.design;
+      lastSaveId = e === 'design:updated' && typeof saveId === 'string' && SAVE_ID_RE.test(saveId) ? saveId : null;
+      events.emit(e, rest as MailcraftEventMap[K]);
+      return;
+    }
     events.emit(e, d);
   };
   // iframe mode: the frame cannot hold the host page's unload, so `warnUnsaved` is handled here, from `save:status`.
@@ -138,7 +159,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     if (!design || !opts.autosave) return;
     const time = Date.now();
     try {
-      void Promise.resolve(opts.autosave.save(design, { reason: 'hidden', time, id: `host-${time.toString(36)}`, ...(draftPending ? { draftPending: true } : {}) })).catch(() => { /* page is going away */ });
+      void Promise.resolve(opts.autosave.save(design, { reason: 'hidden', time, id: lastSaveId ?? `host-${time.toString(36)}`, ...(draftPending ? { draftPending: true } : {}) })).catch(() => { /* page is going away */ });
     } catch { /* page is going away */ }
   };
   const flushHere = opts.isolation === 'iframe' && !!opts.autosave && typeof window !== 'undefined';
@@ -148,7 +169,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   let iframe: HTMLIFrameElement | null = null;
   let ready: Promise<void>;
   if (opts.isolation === 'iframe') {
-    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, autosave: opts.autosave, revisions: opts.revisions });
+    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, autosave: opts.autosave, revisions: opts.revisions, sendTest });
     transport = t;
     iframe = t.iframe;
     ready = t.ready.then((r) => {
@@ -158,7 +179,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if (initial) emit('design:loaded', initial);
     });
   } else {
-    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, blocks: (opts as { blocks?: BlockRegistry }).blocks, autosave: opts.autosave, revisions: opts.revisions });
+    const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, blocks: (opts as { blocks?: BlockRegistry }).blocks, autosave: opts.autosave, revisions: opts.revisions, sendTest });
     transport = {
       request: async (method, params = {}) => {
         if (destroyed) throw new MailcraftError('destroyed', 'mailcraft: instance destroyed');
@@ -222,6 +243,7 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     openTemplateGallery: () => call<void>('openTemplateGallery'),
     openRevisions: async () => { await call('openRevisions'); },
     saveNow: async () => { await call('saveNow'); },
+    openSendTest: async () => { await call('openSendTest'); },
     audit: (o) => call<AuditResult>('audit', { opts: o ? { subject: o.subject, locale: o.locale, disable: o.disable, placeholders: o.placeholders } : {} }),
 
     showPreview: async (arg) => {

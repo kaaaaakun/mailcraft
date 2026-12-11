@@ -117,9 +117,17 @@ export function scoreItem(item: InserterItem, q: string): number {
   return best;
 }
 
+/** Display order of the groups (the user's own sections before the built-in patterns, issue #84). */
+export const GROUP_ORDER: readonly InserterGroup[] = ['blocks', 'rows', 'sections', 'patterns'];
+/**
+ * Group an item is shown in. While searching, saved sections and built-in patterns share one group ranked by score (a
+ * section that only partly matches does not jump ahead of an exact pattern; on equal scores the section comes first).
+ */
+const shownGroup = (g: InserterGroup, searching: boolean): InserterGroup => (searching && g === 'sections' ? 'patterns' : g);
+
 /**
  * Filter + rank items for a free-text query. A leading `/` is ignored (slash command). Multi-word queries ("2 columns", "画像 写真")
- * also match when every word matches on its own. Ties keep the original order.
+ * also match when every word matches on its own. Equal scores: saved sections before built-in patterns, then list order.
  */
 export function searchItems(items: InserterItem[], query: string): InserterItem[] {
   const raw = query.trim().replace(/^\/+/, '');
@@ -134,7 +142,10 @@ export function searchItems(items: InserterItem[], query: string): InserterItem[
     }
     return { item, s, i };
   }).filter((x) => x.s > 0);
-  scored.sort((a, b) => b.s - a.s || a.i - b.i);
+  // equal scores: the user's saved sections before the built-in patterns (someone typing their own section's name means
+  // it, issue #84), otherwise list order
+  const tie = (x: InserterItem) => (x.group === 'patterns' ? 1 : 0);
+  scored.sort((a, b) => b.s - a.s || tie(a.item) - tie(b.item) || a.i - b.i);
   return scored.map((x) => x.item);
 }
 
@@ -288,15 +299,19 @@ export function createInserter(ctx: EditorCtx, deps: {
     }, visual, h('span', { class: 'mc-ins-opt-label' }, item.label));
   }
 
+  /** Sections and patterns shown as one group (a query is typed): set by renderBody, used by move. */
+  let merged = false;
+
   function renderBody() {
     if (!pop || !body || !input || !tabsEl || !countEl || !srEl) return;
-    // in display order (grouped: blocks, rows, patterns, sections; ranked within a group), so the active index, the
-    // option ids and Enter all point at the same item
-    const GROUPS: InserterGroup[] = ['blocks', 'rows', 'patterns', 'sections'];
+    const hasQuery = !!query.trim().replace(/^\/+/, '');
+    const searching = hasQuery || !!opts.inline;
+    // with a query, sections and patterns form one group in score order (a bare "/" keeps them apart, with headings);
+    // results are in display order so the active index, the option ids, the arrow keys (move) and Enter all agree
+    merged = hasQuery;
     const vis = visibleItems();
-    results = GROUPS.flatMap((g) => vis.filter((r) => r.group === g));
+    results = GROUP_ORDER.flatMap((g) => vis.filter((r) => shownGroup(r.group, merged) === g));
     if (active >= results.length) active = results.length - 1;
-    const searching = !!query.trim().replace(/^\/+/, '') || !!opts.inline;
     tabsEl.hidden = searching;
     for (const b of Array.from(tabsEl.children) as HTMLElement[]) {
       const on = b.dataset.insTab === tab;
@@ -313,11 +328,12 @@ export function createInserter(ctx: EditorCtx, deps: {
       body.replaceChildren(h('div', { class: 'mc-ins-empty' }, h('p', {}, t('insNoResults', { q: query.trim() }))), list);
     } else {
       let i = 0;
-      const groupLabel = (g: InserterGroup) => (g === 'sections' ? deps.extraLabel?.() ?? t('insTabPatterns') : g === 'patterns' ? t('insTabPatterns') : t(g === 'rows' ? 'insTabRows' : 'insTabBlocks'));
-      // the Patterns tab shows its two groups (built-in patterns, My sections) with headings when both are there
+      const mixed = merged && results.some((r) => r.group === 'sections') && results.some((r) => r.group === 'patterns');
+      const groupLabel = (g: InserterGroup) => (mixed && g === 'patterns' ? t('insPatternsSections') : g === 'sections' ? deps.extraLabel?.() ?? t('insTabPatterns') : g === 'patterns' ? t('insTabPatterns') : t(g === 'rows' ? 'insTabRows' : 'insTabBlocks'));
+      // the Patterns tab shows its two groups (My sections, built-in patterns) with headings when both are there
       const both = tab === 'patterns' && results.some((r) => r.group === 'patterns') && results.some((r) => r.group === 'sections');
-      for (const g of ['blocks', 'rows', 'patterns', 'sections'] as InserterGroup[]) {
-        const items = results.filter((r) => r.group === g);
+      for (const g of GROUP_ORDER) {
+        const items = results.filter((r) => shownGroup(r.group, merged) === g);
         if (!items.length) continue;
         const grid = h('div', { class: opts.inline ? 'mc-ins-list1' : `mc-ins-grid mc-ins-grid-${g}`, role: 'group', 'aria-label': groupLabel(g) });
         if (searching || both) list.append(h('div', { class: 'mc-ins-group', 'aria-hidden': 'true' }, groupLabel(g)));
@@ -359,8 +375,10 @@ export function createInserter(ctx: EditorCtx, deps: {
     if (active < 0) { setActive(key === 'ArrowUp' || key === 'ArrowLeft' ? results.length - 1 : 0); return; }
     if (key === 'ArrowLeft') return setActive(active - 1);
     if (key === 'ArrowRight') return setActive(active + 1);
-    const g = results[active].group;
-    const groupIdx = results.map((r, i) => (r.group === g ? i : -1)).filter((i) => i >= 0);
+    // the groups as shown (renderBody): with a query, sections and patterns are one grid
+    const grp = (r: InserterItem) => shownGroup(r.group, merged);
+    const g = grp(results[active]);
+    const groupIdx = results.map((r, i) => (grp(r) === g ? i : -1)).filter((i) => i >= 0);
     const pos = groupIdx.indexOf(active);
     const cols = colsOf(g);
     const col = pos % cols;
@@ -368,15 +386,15 @@ export function createInserter(ctx: EditorCtx, deps: {
       if (pos + cols < groupIdx.length) return setActive(groupIdx[pos + cols]);
       if (Math.floor(pos / cols) < Math.floor((groupIdx.length - 1) / cols)) return setActive(groupIdx[groupIdx.length - 1]); // short last row
       const next = groupIdx[groupIdx.length - 1] + 1;
-      if (next < results.length) { const ng = results[next].group; const n = results.filter((r) => r.group === ng).length; return setActive(next + Math.min(col, n - 1)); }
+      if (next < results.length) { const ng = grp(results[next]); const n = results.filter((r) => grp(r) === ng).length; return setActive(next + Math.min(col, n - 1)); }
       return setActive(active); // stay
     }
     if (key === 'ArrowUp') {
       if (pos - cols >= 0) return setActive(groupIdx[pos - cols]);
       const prev = groupIdx[0] - 1;
       if (prev >= 0) {
-        const pg = results[prev].group;
-        const pIdx = results.map((r, i) => (r.group === pg ? i : -1)).filter((i) => i >= 0);
+        const pg = grp(results[prev]);
+        const pIdx = results.map((r, i) => (grp(r) === pg ? i : -1)).filter((i) => i >= 0);
         const lastRow = Math.floor((pIdx.length - 1) / colsOf(pg)) * colsOf(pg);
         return setActive(pIdx[Math.min(lastRow + col, pIdx.length - 1)]);
       }
