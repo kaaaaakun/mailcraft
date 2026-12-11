@@ -3,7 +3,7 @@ import { breakLongRuns, customDelims, LONG_RUN } from '../src/core/render/wrap';
 import { renderHtml } from '../src/core/render';
 import { renderPlainText } from '../src/core/render/plaintext';
 import { applyMergeTagSamples, resolveMergeTags } from '../src/core/merge-tags';
-import { doubling } from './helpers/scaling';
+import { expectLinear } from './helpers/perf';
 
 const S = '<span style="word-break:break-all;">';
 const URL_ = 'https://example.com/a/very/long/path/' + 'x'.repeat(60);
@@ -153,11 +153,14 @@ describe('huge input: no stack overflow, linear time (#96)', () => {
     ['a tag that never closes', (n) => `<p>${'a'.repeat(40)}<a ${'b'.repeat(n)}`],
   ];
   for (const [name, make] of cases) {
-    // scaling, not wall-clock time (#124, tests/helpers/scaling.ts): N/2 against N, best of 3 each
+    // scaling, not wall-clock time (#124): growth exponent from n/4 to n (tests/helpers/perf.ts). The merge-tag run is
+    // allocation-heavy (~2 s at 8M; GC makes it measure 1.1-1.25 even though it is linear): its scaling is measured up to
+    // 2M with more runs and a looser bound that still fails a real quadratic (~2). An injected quadratic term in
+    // breakLongRuns is caught by the four other cases, which run the same code (PR #126 description).
     it(`${name}: 8M characters`, () => {
       expect(breakLongRuns(make(N)).length).toBeGreaterThanOrEqual(N); // no RangeError, nothing lost
-      const r = doubling(make, (s) => breakLongRuns(s), N / 2);
-      expect(r.ok, r.message).toBe(true);
+      if (name === 'a run of merge tags') expectLinear(make, (s) => breakLongRuns(s), N / 4, { runs: 5, maxExponent: 1.5 });
+      else expectLinear(make, (s) => breakLongRuns(s), N);
     }, 60_000);
   }
   it('renderHtml does not throw on an 8M-character word', () => {
