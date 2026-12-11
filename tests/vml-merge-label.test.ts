@@ -45,4 +45,36 @@ describe('Outlook button with a merge-tag label', () => {
     const html = renderHtml(withButton({ text: '{{cta_label}}' }));
     expect(html.match(/<a [^>]*href="https:\/\/example\.com\/go"/g)).toHaveLength(2); // Outlook table + HTML button
   });
+
+  it('custom mergeTagSyntax: a label in the custom delimiters gets the table button too (#120 review M1)', () => {
+    const d = withButton({ text: 'Go [[cta]]' });
+    const custom = renderHtml(d, { mergeTagSyntax: { open: '[[', close: ']]' } });
+    expect(msoParts(custom)).not.toContain('v:roundrect');
+    expect(msoParts(custom)).toContain('>Go [[cta]]</a>');
+    expect(lintEmail(custom).findings.filter((f) => f.rule === 'vml-merge-label')).toEqual([]);
+    // without the option, `[[cta]]` is plain text: VML as before
+    expect(msoParts(renderHtml(d))).toContain('<v:roundrect');
+    // an opener without a close, or a close only before it, is not a tag
+    for (const text of ['[[cta', 'cta]] [[x']) expect(msoParts(renderHtml(withButton({ text }), { mergeTagSyntax: { open: '[[', close: ']]' } }))).toContain('<v:roundrect');
+  });
+
+  it('custom delimiters: the scan stays linear (many openers, one far close)', () => {
+    const text = '[['.repeat(100_000) + 'x'.repeat(600) + ']]';
+    const t0 = Date.now();
+    const html = renderHtml(withButton({ text }), { mergeTagSyntax: { open: '[[', close: ']]' } });
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(msoParts(html)).toContain('<v:roundrect'); // the only close is more than 500 characters after every opener: not a tag
+  });
+
+  it.each([
+    ['rgb(29, 78, 216)', ' bgcolor="#1d4ed8"'],
+    ['hsl(220 80% 50%)', ' bgcolor="#195de6"'],
+    ['#1d4ed8cc', ' bgcolor="#1d4ed8"'],
+    ['#abc', ' bgcolor="#aabbcc"'],
+    ['transparent', ''],
+    ['rgba(0, 0, 0, 0)', ''],
+  ])('Outlook cell fill %s → Word-readable bgcolor (#120 review M2)', (bg, attr) => {
+    const mso = msoParts(renderHtml(withButton({ text: '{{cta}}', backgroundColor: bg })));
+    expect(mso).toContain(`<td align="center"${attr} style="padding:`);
+  });
 });

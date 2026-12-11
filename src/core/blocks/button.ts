@@ -1,8 +1,8 @@
 import { pad } from '../ids.js';
 import { classAttr } from '../render/dark.js';
-import { estimateTextWidth, MSO_FONT_CLASS, msoFontStack, msoOnly, notMso, vmlColor, vmlFill } from '../render/mso.js';
-import { esc, safeUrl } from '../safe.js';
+import { estimateTextWidth, msoBgcolor, MSO_FONT_CLASS, msoFontStack, msoOnly, notMso, vmlColor, vmlFill } from '../render/mso.js';
 import { hasMergeTagText } from '../render/wrap.js';
+import { esc, safeUrl } from '../safe.js';
 import type { ButtonBlock } from '../types.js';
 import { ALIGNS, LIMITS } from './fields.js';
 import { defineBlock, type BlockSchema } from './types.js';
@@ -33,13 +33,14 @@ export const buttonBlock = defineBlock<ButtonBlock>({
       `</td></tr></table>`;
     if (!x) return html;
 
-    if (hasMergeTagText(b.text)) {
+    if (hasMergeTagText(b.text, x.delims)) {
       // The label is filled in by the ESP: its real length is unknown, and a VML shape has a fixed width (estimated from
       // the tag text, it clips longer values). Outlook (Word) gets a table button that grows with its text instead:
       // a filled cell with the padding (Word ignores padding on <a>), square corners. Other clients keep the HTML button.
+      // The fill goes through the same conversion as the VML one (Word reads `#rrggbb`, not rgb() / hsl() / 8-digit hex).
       const mso =
         `<table role="presentation" align="${b.align}" cellpadding="0" cellspacing="0" border="0"><tr>` +
-        `<td align="center" bgcolor="${esc(b.backgroundColor)}" style="padding:${b.innerPaddingY}px ${b.innerPaddingX}px;">` +
+        `<td align="center"${msoBgcolor(b.backgroundColor)} style="padding:${b.innerPaddingY}px ${b.innerPaddingX}px;">` +
         `<a href="${href}" target="_blank" class="${MSO_FONT_CLASS}" style="font-family:${esc(msoFontStack(x.fontFamily))};font-size:${b.fontSize}px;font-weight:bold;line-height:${LINE};color:${esc(vmlColor(b.color))};text-decoration:none;">${esc(b.text)}</a>` +
         `</td></tr></table>`;
       return msoOnly(mso) + notMso(html);

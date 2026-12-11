@@ -631,11 +631,13 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
 - VML に入る値はすべて `esc()` 済み(ラベル・URL・色・フォント)か数値。URL は `safeUrl` を通す(不正なら `#`)。`<head>` の MSO 用 `<style>` に入るフォント名は検証済み + 文字種フィルタ(`msoFontStack`)。
 - MSO 用 `<style>` のフォント指定(`!important`)は、レンダラが付けた `.mc-font` クラス(ブロックの `<td>`、text ブロックの `<div>`、見出し `<h1-3>`、VML の `<center>`)だけが対象。Outlook は見出しなどへフォントを確実には継承しないため、レンダラが出す要素には直接付ける。作成者が text / html ブロックの中で指定したフォント(`<span style="font-family:…">`、`<font face>`)は Outlook でもそのまま効く。
 - 透明なボタン背景(`transparent`、alpha 0)は VML で `filled="f"`(塗らない)にする。VML の幅は列幅を超えない。
-- 文言に差し込みタグ(`{{x}}` / `{{{x}}}` / `{% %}` / `*|X|*` / `%%x%%`。`render/wrap.ts` の `hasMergeTagText`)があるボタンは、Outlook 向けに VML ではなく **テーブルのボタン** を出す。
+- 文言に差し込みタグがあるボタンは、Outlook 向けに VML ではなく **テーブルのボタン** を出す。
+  - 判定は `render/wrap.ts` の `hasMergeTagText`。プリセットの書式(`{{x}}` / `{{{x}}}` / `{% %}` / `*|X|*` / `%%x%%`)に加え、独自の区切り(`RenderOptions.mergeTagSyntax: { open, close }`)も対象。独自の区切りは `ExportCtx.delims` でブロックに渡し、indexOf で探す(ホストの入力から正規表現は作らない。閉じの位置を使い回すので線形)。
   - 理由: VML の図形は幅が固定で、タグの文字列から見積もった幅では、ESP が入れる実際の値が長いと切れる。
-  - 中身: 塗った `<td bgcolor>` に padding を付ける(Word は `<a>` の padding を無視する)。文字に合わせて伸びるが、角は四角で、クリックできるのは文字の部分だけ。
+  - 中身: 塗った `<td bgcolor>` に padding を付ける(Word は `<a>` の padding を無視する)。文字に合わせて伸びる。
+  - 色: `bgcolor` は VML と同じ変換(`msoBgcolor`: `rgb()` / `hsl()` / 8 桁 hex → `#rrggbb`、alpha 0 なら `bgcolor` を付けない)。
+  - 角は四角で、クリックできるのは文字の部分だけ。これは技術的な限界ではなく、今後の改善点: `mso-padding-alt` + `mso-font-width` / `mso-text-raise` のスペーサーでボタン全体をクリック可能にできる見込み(実機の Outlook で未検証のため #122 で扱う)。
   - 他のクライアントには従来どおりの HTML ボタン。
-  - 独自の区切り(`mergeTagSyntax: { open, close }`)だけは判定できないため、VML のまま。
 
 ### ダークモード
 
