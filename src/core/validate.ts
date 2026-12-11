@@ -181,6 +181,6 @@ export function validateDesign(input: unknown): ValidationResult {
     const { design, errors } = run(input, normalizeStyles);
     return { ok: errors.length === 0, errors, design };
   } catch (e) {
-    return { ok: false, errors: [{ path: '', message: `unexpected error: ${(e as Error)?.message ?? e}` }], design: normalizeDesign(undefined) };
+    return { ok: false, errors: [{ path: '', message: `unexpected error: ${String((e as { message?: unknown } | null | undefined)?.message ?? e)}` }], design: normalizeDesign(undefined) };
   }
 }

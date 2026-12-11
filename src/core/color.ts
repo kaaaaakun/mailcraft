@@ -43,7 +43,7 @@ export const MAX_COLOR_LENGTH = 256;
 export const MAX_COLOR_INPUT = 4096;
 
 function parseParts(body: string): string[] | null {
-  const [main, alpha, ...rest] = body.split('/');
+  const [main, alpha, ...rest] = body.split('/') as [string, string?, ...string[]];
   if (rest.length) return null;
   // = split(/\s*,\s*|\s+/).filter(Boolean) (empty pieces dropped either way), without the overlapping alternatives
   const parts = main.trim().split(/[\s,]+/).filter(Boolean);
@@ -64,7 +64,7 @@ function parse(input: unknown, hueUnits: boolean): RGBA | null {
   if (!s) return null;
   if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
   if (NAMED_COLOR_HEX[s]) s = NAMED_COLOR_HEX[s];
-  if (s[0] === '#') {
+  if (s.startsWith('#')) {
     const hex = s.slice(1);
     if (!/^[0-9a-f]+$/.test(hex)) return null;
     if (hex.length === 3 || hex.length === 4) return { r: parseInt(hex[0] + hex[0], 16), g: parseInt(hex[1] + hex[1], 16), b: parseInt(hex[2] + hex[2], 16), a: hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1 };
@@ -74,12 +74,13 @@ function parse(input: unknown, hueUnits: boolean): RGBA | null {
   const m = FN_RE.exec(s);
   if (!m) return null;
   const parts = parseParts(m[2]);
-  if (!parts || !parts.every((p) => NUM_RE.test(p))) return null;
+  if (!parts?.every((p) => NUM_RE.test(p))) return null;
   if (!hueUnits && /(?:turn|rad|grad)$/.test(parts[0])) return null;
   const n = (p: string) => parseFloat(p);
   const unit = (p: string) => /[a-z%]+$/.exec(p)?.[0] ?? '';
-  if (parts[3] !== undefined && !['', '%'].includes(unit(parts[3]))) return null;
-  const a = parts[3] === undefined ? 1 : clamp(parts[3].endsWith('%') ? n(parts[3]) / 100 : n(parts[3]), 0, 1);
+  const alpha = parts[3] as string | undefined; // 3 or 4 parts
+  if (alpha !== undefined && !['', '%'].includes(unit(alpha))) return null;
+  const a = alpha === undefined ? 1 : clamp(alpha.endsWith('%') ? n(alpha) / 100 : n(alpha), 0, 1);
   if (m[1].startsWith('rgb')) {
     if (parts.slice(0, 3).some((p) => !['', '%'].includes(unit(p)))) return null;
     const ch = (p: string) => (p.endsWith('%') ? (n(p) / 100) * 255 : n(p));
