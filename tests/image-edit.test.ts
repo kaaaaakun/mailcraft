@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, createMemoryMediaAdapter, type EditorInstance, type MediaAsset } from '../src';
-import { canEditSrc, editedName, headerSize, MAX_SOURCE_BYTES } from '../src/editor/image-edit';
+import { blobHeaderSize, canEditSrc, editedName, headerSize, MAX_SOURCE_BYTES } from '../src/editor/image-edit';
 import { ASPECTS, applyAspect, fitAspect, keyStep, moveRect, outputSize, resizeRect, rotateBy, rotatedSize, shrinkStep, MIN_CROP } from '../src/editor/image-edit-geometry';
 import type { Design, ImageBlock } from '../src/core/types';
 
@@ -88,6 +88,34 @@ describe('geometry', () => {
     expect(emoji).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
   });
 
+  it('JPEG: the frame header is found after any amount of APPn data (5 × 64 KB APP2, issue #106)', async () => {
+    const app2 = (n: number) => { const seg = new Uint8Array(n + 4); seg.set([0xff, 0xe2, ((n + 2) >> 8) & 255, (n + 2) & 255]); return seg; };
+    const sof = new Uint8Array([0xff, 0xc0, 0, 17, 8, 0x3e, 0x80, 0x3e, 0x80, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const parts = [new Uint8Array([0xff, 0xd8]), ...Array.from({ length: 5 }, () => app2(65533)), sof, new Uint8Array([0xff, 0xda, 0, 2])];
+    const blob = new Blob(parts, { type: 'image/jpeg' });
+    expect(blob.size).toBeGreaterThan(256 * 1024);
+    expect(await blobHeaderSize(blob)).toEqual({ w: 16000, h: 16000 });
+    // the other formats still read their header; a chain without a frame header gives null
+    const png = new Uint8Array(32); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 10, 0, 0, 0, 20]);
+    expect(await blobHeaderSize(new Blob([png]))).toEqual({ w: 10, h: 20 });
+    expect(await blobHeaderSize(new Blob([new Uint8Array([0xff, 0xd8]), app2(100), new Uint8Array([0xff, 0xd9])]))).toBeNull();
+    expect(await blobHeaderSize(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 1])]))).toBeNull();
+  });
+
+  it('JPEG walk: fill-byte runs, RST floods and empty APPn are cheap; no frame header (cap, end, scan first) → null', async () => {
+    const SOF = [0xff, 0xc0, 0, 17, 8, 0x3e, 0x80, 0x3e, 0x80, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const jpeg = (...parts: number[][]) => new Blob([new Uint8Array([0xff, 0xd8, ...parts.flat()])]);
+    const big = { w: 16000, h: 16000 };
+    // 5000 fill bytes / 5000 RST markers / 5000 empty APP1 segments before the frame header: still found
+    expect(await blobHeaderSize(jpeg(Array<number>(5000).fill(0xff), SOF))).toEqual(big);
+    expect(await blobHeaderSize(jpeg(Array.from({ length: 5000 }, () => [0xff, 0xd0]).flat(), SOF))).toEqual(big);
+    expect(await blobHeaderSize(jpeg(Array.from({ length: 5000 }, () => [0xff, 0xe1, 0, 2]).flat(), SOF))).toEqual(big);
+    // fail closed: too many markers (the cap), the end of the file, a scan before any frame header
+    expect(await blobHeaderSize(jpeg(Array.from({ length: 70000 }, () => [0xff, 0xd0]).flat(), SOF))).toBeNull();
+    expect(await blobHeaderSize(jpeg([0xff, 0xe1, 0, 4, 1, 2]))).toBeNull();
+    expect(await blobHeaderSize(jpeg([0xff, 0xda, 0, 2], SOF))).toBeNull();
+  });
+
   it('pixel size from the file header (PNG / GIF / JPEG / WebP), before any decoding', () => {
     const png = new Uint8Array(24); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x3e, 0x80, 0, 0, 0x3e, 0x80]);
     expect(headerSize(png)).toEqual({ w: 16000, h: 16000 });
@@ -127,6 +155,15 @@ function stubCanvas(opts: { sizeOf?: (w: number, h: number, type: string, q: num
   });
   return { ctxs, blobs };
 }
+/** A file header with this pixel size (the editor reads it before decoding and refuses files without one). */
+function fakeHeader(type: string, w: number, h: number): Uint8Array {
+  const b = new Uint8Array(64);
+  if (type === 'image/png') b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, w >> 8, w & 255, 0, 0, h >> 8, h & 255]);
+  else if (type === 'image/gif') b.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, w & 255, w >> 8, h & 255, h >> 8]);
+  else if (type === 'image/webp') { b.set(Array.from('RIFF\0\0\0\0WEBPVP8X', (c) => c.charCodeAt(0))); b.set([0, 0, 0, 0, 0, 0, 0, 0, (w - 1) & 255, (w - 1) >> 8, 0, (h - 1) & 255, (h - 1) >> 8, 0], 16); }
+  else { b.set([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3]); b.set([0xff, 0xda, 0, 2], 21); } // SOF0 (17 bytes), then the scan
+  return b;
+}
 function stubSource(o: { width?: number; height?: number; type?: string; fail?: boolean; bytes?: Uint8Array; headers?: Record<string, string>; chunks?: number[] } = {}) {
   const bitmapCalls: unknown[] = [];
   const fetches: { url: string; init?: RequestInit }[] = [];
@@ -137,7 +174,8 @@ function stubSource(o: { width?: number; height?: number; type?: string; fail?: 
     const type = o.type ?? 'image/jpeg';
     const headers = new Headers({ 'content-type': type, ...o.headers });
     // a streamed body: `chunks` = sizes of the chunks (default: one chunk with `bytes`)
-    const sizes = o.chunks ?? [o.bytes?.length ?? 64];
+    const bytes = o.bytes ?? fakeHeader(type, o.width ?? 1600, o.height ?? 900);
+    const sizes = o.chunks ?? [bytes.length];
     let i = 0;
     const body = {
       getReader: () => ({
@@ -145,7 +183,7 @@ function stubSource(o: { width?: number; height?: number; type?: string; fail?: 
           if (i >= sizes.length) return { done: true, value: undefined };
           read.chunks++;
           const n = sizes[i++];
-          return { done: false, value: i === 1 && o.bytes ? o.bytes : new Uint8Array(n) };
+          return { done: false, value: i === 1 && !o.chunks ? bytes : new Uint8Array(n) };
         },
         cancel: async () => { read.cancelled = true; },
       }),
@@ -446,4 +484,42 @@ describe('image editor dialog', () => {
     await tick(450);
     expect(live.textContent).toContain('1568 × 891 px');
   });
+  it('JPEG walk across windows: fill runs at every boundary, no size confusion, a second frame header, junk (review #108)', async () => {
+    const SOF = (w: number, h: number) => [0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1];
+    const SOS = [0xff, 0xda, 0, 2];
+    const file = (...parts: (number[] | Uint8Array)[]) => new Blob([new Uint8Array([0xff, 0xd8]), ...parts.map((p) => new Uint8Array(p))]);
+    const fill = (n: number) => new Uint8Array(n).fill(0xff);
+    for (const n of [65_535, 65_536, 65_537, 65_538, 65_539, 65_540, 131_071, 131_072, 131_073, 131_074, 131_075]) {
+      expect(await blobHeaderSize(file(fill(n), SOF(16000, 16000), SOS)), String(n)).toEqual({ w: 16000, h: 16000 });
+    }
+    // the reviewer's shape: 65,537 fill bytes, then APP15 segments whose payload holds a fake 1×1 frame header where a
+    // parser that lost its place would jump; the real frame header follows (what a decoder uses)
+    const app15 = (payload: number[]) => [0xff, 0xef, ((payload.length + 2) >> 8) & 255, (payload.length + 2) & 255, ...payload];
+    const decoy = Array<number>(300).fill(0).concat(SOF(1, 1), SOS, Array<number>(200).fill(0));
+    expect(await blobHeaderSize(file(fill(65_537), app15(decoy), app15(decoy), SOF(16000, 16000), SOS))).toEqual({ w: 16000, h: 16000 });
+    // a second frame header with other dimensions → refused; the same one again is fine
+    expect(await blobHeaderSize(file(SOF(10, 10), SOF(16000, 16000), SOS))).toBeNull();
+    expect(await blobHeaderSize(file(SOF(10, 10), SOF(10, 10), SOS))).toEqual({ w: 10, h: 10 });
+    // junk between segments (e.g. leading 0x00 bytes) and an over-long fill run → refused
+    expect(await blobHeaderSize(file([0, 0, 0], SOF(10, 10), SOS))).toBeNull();
+    expect(await blobHeaderSize(file(fill(1024 * 1024 + 2), SOF(10, 10), SOS))).toBeNull();
+  });
+
+  it('the dialog refuses a file without a readable size before decoding it (fail closed)', async () => {
+    stubCanvas();
+    const flood = new Uint8Array(2 + 70000 * 2 + 19);
+    flood.set([0xff, 0xd8]);
+    for (let k = 0; k < 70000; k++) flood.set([0xff, 0xd0], 2 + k * 2);
+    flood.set([0xff, 0xc0, 0, 17, 8, 0x3e, 0x80, 0x3e, 0x80, 3], 2 + 70000 * 2);
+    for (const bytes of [flood, new Uint8Array(64)]) {
+      vi.unstubAllGlobals();
+      const s = stubSource({ bytes });
+      mount();
+      q<HTMLButtonElement>('.mc-panel [data-image-edit]')!.click();
+      await until(() => !!q('.mc-ie-err')?.textContent);
+      expect(q('.mc-ie-err')!.textContent).toMatch(/cannot be edited|could not be read|can.t be/i);
+      expect(s.bitmapCalls).toHaveLength(0);
+    }
+  });
+
 });

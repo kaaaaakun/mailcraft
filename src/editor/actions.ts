@@ -1,3 +1,4 @@
+import { applyStyles, stylesOf } from '../core/styles.js';
 import { createBlock, createRow } from '../core/defaults.js';
 import { duplicateBlock, duplicateRow, findBlock, findColumn, insertBlock, insertRow, removeBlock, removeRow, shiftBlock, shiftRow } from '../core/ops.js';
 import type { Block, Design, Row } from '../core/types.js';
@@ -107,7 +108,8 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
 
   /** Insert a new block at `at`, select it, scroll it into view and announce its position. */
   function insertBlockAt(type: string, at: InsertAt, opts: InsertOptions = {}): Block {
-    const block = ctx.blocks.create(type, labels()) ?? createBlock('text', labels());
+    // (global styles: new blocks match the email)
+    const block = applyStyles(ctx.blocks.create(type, labels()) ?? createBlock('text', labels()), stylesOf(store.design));
     // explicit: a second default block next to an identical one would otherwise be inferred as "Duplicate"
     store.change((d) => {
       const where = resolveAt(d, at);

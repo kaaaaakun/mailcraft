@@ -74,7 +74,14 @@ describe('bundle size: starter templates tree-shake', () => {
   // derived dark color where dark mode darkens their background (WCAG check in the renderer, shared with auditDesign).
   // It brings `contrastRatio` / `toHex` from core/color.ts into the render path: main 35d3d8b 39,061 B / 14,781 B gzip
   // -> 39,882 B / 15,079 B (+298 B gzip).
-  const RENDER_ONLY_GZIP_BASELINE = 15_079;
+  //
+  // Re-baselined in the global-styles PR (ROADMAP 4-1): renderHtml reads only `body.styles.fonts` (validate.ts
+  // `normalizeForExport` -> styles.ts `exportStyles`; the palette / block-default validator and the editor parts stay out,
+  // since the defaults are written into blocks at insert time; "Apply to existing" lives in core/restyle.ts, editor only),
+  // emits the web-font `<link>` (https + host allow-list, `webFontUrl`) hidden from Outlook, and leaves the web font out of
+  // Outlook's font stacks (`withoutWebFonts`). Measured on main 56c520b + this PR: 41,209 B minified / 15,608 B gzip
+  // (main alone 15,079 B, so +529 B): validating the font entries, the host check, the `<link>` and the Outlook stack.
+  const RENDER_ONLY_GZIP_BASELINE = 15_608;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
