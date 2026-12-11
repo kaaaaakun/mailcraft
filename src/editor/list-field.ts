@@ -48,9 +48,12 @@ export function listField(o: ListFieldOptions): HTMLElement {
   // the panel element stays while its content is replaced: the re-rendered controls are looked up there
   const host = () => fs.closest('.mc-panel') ?? fs.ownerDocument;
   const find = (sel: string) => Array.from(host().querySelectorAll<HTMLElement>('.mc-list')).find((l) => l.dataset.list === o.name)?.querySelector<HTMLElement>(sel) ?? null;
-  const focusAfter = (sel: string, fallback = '.mc-list-add') => {
-    const el = find(sel) ?? find(fallback);
-    el?.focus({ preventScroll: false });
+  /** Focus the first of the selectors that matches an enabled control (a disabled button cannot take focus). */
+  const focusAfter = (...sels: string[]) => {
+    for (const sel of [...sels, '.mc-list-add']) {
+      const el = find(sel);
+      if (el && !(el as HTMLButtonElement).disabled) { el.focus({ preventScroll: false }); return; }
+    }
   };
 
   function move(from: number, to: number, via: 'up' | 'down' | 'grip') {
@@ -67,7 +70,9 @@ export function listField(o: ListFieldOptions): HTMLElement {
     const { name } = o.title(i);
     o.apply({ op: 'remove', index: i });
     const left = o.count - 1;
-    focusAfter(left ? `.mc-list-item[data-index="${Math.min(i, left - 1)}"] [data-list-act="remove"]` : '.mc-list-add');
+    // the neighbour's remove button (removing in a row), or its grip once the minimum is reached
+    const at = `.mc-list-item[data-index="${Math.min(i, left - 1)}"]`;
+    focusAfter(...(left ? [`${at} [data-list-act="remove"]`, `${at} [data-list-act="grip"]`] : []));
     o.announce?.(tt('listRemoved', { item: name, count: left }));
   }
   function add() {

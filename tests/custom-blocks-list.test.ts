@@ -115,10 +115,10 @@ describe('list field (panel)', () => {
     expect(listOf()).toHaveLength(3);
     expect(listOf()[2]).toEqual({ label: '', url: '#', bold: false });
     expect(document.activeElement).toBe(items(el)[2].querySelector('[data-attr="label"]'));
-    expect(live(el)).toBe('Link 3 added. 3 items.');
+    expect(live(el)).toBe('Link 3 added (3 in the list).');
     const add = el.querySelector<HTMLButtonElement>('.mc-panel .mc-list-add')!;
     expect(add.disabled).toBe(true);
-    expect(el.querySelector('.mc-panel .mc-list-limit')!.textContent).toBe('At most 3 items.');
+    expect(el.querySelector('.mc-panel .mc-list-limit')!.textContent).toBe('Maximum reached (3).');
     ed!.undo(); // one step
     expect(listOf()).toHaveLength(2);
   });
@@ -128,10 +128,11 @@ describe('list field (panel)', () => {
     btn(el, 2, 'remove').click();
     expect(labels()).toEqual(['A', 'B']);
     expect(document.activeElement).toBe(btn(el, 1, 'remove'));
-    expect(live(el)).toBe('C removed. 2 items left.');
+    expect(live(el)).toBe('C removed (2 left).');
     btn(el, 0, 'remove').click();
     expect(labels()).toEqual(['B']);
     expect(btn(el, 0, 'remove').disabled).toBe(true); // min 1
+    expect(document.activeElement).toBe(btn(el, 0, 'grip')); // (not the disabled remove button: focus is not lost)
     ed!.undo();
     expect(labels()).toEqual(['A', 'B']);
     ed!.undo();
@@ -180,6 +181,6 @@ describe('list field (panel)', () => {
     expect(live(el)).toBe('Bを 2 件中 1 番目に移動しました。');
     btn(el, 0, 'remove').click();
     expect(live(el)).toBe('Bを削除しました。残り 1 件です。');
-    expect(el.querySelector('.mc-panel .mc-list-limit')!.textContent).toBe('最低 1 件は残ります。');
+    expect(el.querySelector('.mc-panel .mc-list-limit')!.textContent).toBe('下限(1 件)に達しました。');
   });
 });
