@@ -27,6 +27,16 @@ export const LONG_RUN = 30;
 // `+`, not `{30,}`: V8 keeps a backtrack entry per character for a `{n,}` loop and overflows the stack on a run of a few
 // million characters (#96); the length is checked in the callback instead
 const WORD_RE = /[^\s\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+/g;
+// non-global copy for `.test` (a /g regex keeps lastIndex between calls)
+const TAG_TEST = new RegExp(TAG_RE.source);
+/**
+ * Whether `s` contains a merge tag: one of the preset syntaxes (`{{x}}`, `{{{x}}}`, `{% x %}`, `*|X|*`, `%%x%%`) or,
+ * with `delims`, an opener followed by a close (merge-tag-scan.ts: indexOf only, the same 500-char limit).
+ */
+export function hasMergeTagText(s: string, delims?: Delims): boolean {
+  if (TAG_TEST.test(s)) return true;
+  return !!delims && !customTagSpans(s, delims).next().done;
+}
 const SPAN = (s: string) => (s ? `<span style="word-break:break-all;">${s}</span>` : '');
 const NBSP_RE = /(&nbsp;|&#160;|&#x0*a0;)/i;
 

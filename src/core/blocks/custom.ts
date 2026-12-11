@@ -452,7 +452,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
     const bd = new Builder();
     let out: string | undefined;
     try {
-      const r: unknown = def.render(attrsOf(b, x?.mergeDelims ? { ...newCtx(), mergeDelims: x.mergeDelims } : undefined), renderCtx(bd, x, x?.width ?? canvasWidth));
+      const r: unknown = def.render(attrsOf(b, x?.delims ? { ...newCtx(), mergeDelims: x.delims } : undefined), renderCtx(bd, x, x?.width ?? canvasWidth));
       out = typeof r === 'object' && r ? bd.made.get(r) : undefined;
       if (out === undefined) throw new TypeError('render must return ctx.html`...` (or a ctx helper result)');
       bd.checkConditionals(out);

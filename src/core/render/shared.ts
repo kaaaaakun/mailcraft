@@ -1,6 +1,6 @@
 import type { Padding } from '../types.js';
-import type { Delims } from '../merge-tag-scan.js';
 import type { DarkSink } from './dark.js';
+import type { Delims } from './wrap.js';
 import type { BlockRegistry } from '../blocks/custom-types.js';
 
 export interface RenderOptions {
@@ -57,8 +57,8 @@ export interface ExportCtx {
   fontFamily: string;
   /** Collects dark-mode overrides (export only). */
   dark: DarkSink;
-  /** Custom merge-tag delimiters of the export (`mergeTagSyntax`): plugin attributes cut to `maxLength` keep them whole. */
-  mergeDelims?: Delims;
+  /** Custom merge-tag delimiters (`RenderOptions.mergeTagSyntax` as an object), when set. */
+  delims?: Delims;
 }
 
 export const paddingCss = (p: Padding) => `${p.top}px ${p.right}px ${p.bottom}px ${p.left}px`;

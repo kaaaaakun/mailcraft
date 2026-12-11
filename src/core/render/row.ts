@@ -36,7 +36,7 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
         const width = Math.max(1, colPx[ci] - b.padding.left - b.padding.right);
         // long URLs / words wrap instead of widening the column (issue #70): only the long runs get a breakable span
         // (wrap.ts); `overflow-wrap:break-word` does not change min-content, so columns still size to amounts etc.
-        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};overflow-wrap:break-word;">${wrapLong(b, renderNormalizedBlock(b, trustedHtml, { width, fontFamily: msoFont, dark, ...(delims ? { mergeDelims: delims } : {}) }, reg))}</td></tr>`;
+        return `<tr><td class="${MSO_FONT_CLASS}" style="padding:${paddingCss(b.padding)};font-family:${esc(font)};overflow-wrap:break-word;">${wrapLong(b, renderNormalizedBlock(b, trustedHtml, { width, fontFamily: msoFont, dark, delims }, reg))}</td></tr>`;
       })
       .join('');
     return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${blocks || `<tr><td style="font-size:0;line-height:0;">&nbsp;</td></tr>`}</table>`;
