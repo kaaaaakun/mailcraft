@@ -10,7 +10,7 @@
 import { AUDIT_BLOCK_NAMES, AUDIT_MESSAGES, LINK_REJECTIONS, type AuditCode } from './audit-messages.js';
 import { contrastRatio, over, parseColorAlpha, toHex, type RGBA } from './color.js';
 import { createBlock } from './defaults.js';
-import { backdrops, darkDefaults, rowBackdrop } from './render/dark.js';
+import { autoDarkText, backdrops, darkDefaults, rowBackdrop } from './render/dark.js';
 import { renderHtmlWithReport, GMAIL_CLIP_BYTES } from './render/report.js';
 import type { RenderOptions } from './render/shared.js';
 import { findMergeTagProblems, mergeTagDelims, resolveMergeTags, type MergeTagsInput, type MergeTagSyntax } from './merge-tags.js';
@@ -368,8 +368,9 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
         };
         const darkCheck = (fgLight: string, large: boolean, bgDarkOverride?: RGBA) => {
           if (!darkOn) return;
-          const fg = col(dark?.color) ?? col(fgLight);
           const bg = bgDarkOverride ?? bgD;
+          // what the export uses: the block's dark color, else the derived one (autoDarkText), else the light color
+          const fg = col(dark?.color) ?? col((bgDarkOverride ? undefined : autoDarkText(d.body, fgLight, bgL, bgD, large)) ?? fgLight);
           // only report what dark mode changes (light-mode problems are reported once, as contrast-low)
           if (toHex(bg) === toHex(bgL) && !dark?.color) return;
           checkContrast('dark-contrast-low', fg, bg, large, path, ids);
