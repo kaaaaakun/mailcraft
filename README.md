@@ -331,6 +331,15 @@ Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, conten
   output only changes for designs that have a dark background somewhere in dark mode (body or a row, incl. a forced
   `colorScheme: 'light dark'`) **and** such content there. The `dark-html-uncolored` check uses the same computation and reports
   Custom HTML whose inherited color has less than 4.5:1 (e.g. a too-dark `body.dark.color`).
+- **Text and headings with only a light-mode color.**
+  - When dark mode darkens the background behind a text or heading block, the light-mode color can fall under WCAG AA
+    there (4.5:1, or 3:1 for large text). If the block has no `dark.color`, the exporter then emits the dark default of
+    that background: `body.dark.color`, else `#ffffff`. It does this only when the default reads better.
+  - Example: `#1f2937` on a `#161a22` dark content area was about 1.2:1 and unreadable. It now becomes white in dark mode.
+  - An own `dark.color` always wins. Light mode and `colorScheme: 'light'` are unchanged.
+  - The pre-send check (`dark-contrast-low`) judges the color that is actually exported, so it reports only what is
+    still hard to read.
+  - Found by the render matrix (#107).
 - **Limits.** `text.dark.color` / `heading.dark.color` set the color of the block element only. Elements inside rich text
   that have their own inline color (`<a style="color:…">`, `<span style="color:…">`, e.g. an "Unsubscribe" link) keep
   their light-mode color in dark mode. The VML button (Outlook for Windows) has no dark colors. The editor UI does not
