@@ -202,7 +202,7 @@ export function safeColor(v: unknown, fallback: string): string {
 // eslint-disable-next-line no-control-regex
 const FONT_BAD = /[;{}()\\<>&:/@!*=[\]`|^~$%#+?\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 export function isSafeFontFamily(v: unknown): v is string {
-  return typeof v === 'string' && v.trim().length > 0 && v.length <= 200 && !FONT_BAD.test(v) && !/url|expression|javascript|import/i.test(v);
+  return typeof v === 'string' && v.trim().length > 0 && v.length <= 200 && !FONT_BAD.test(v) && !/url\s*\(|expression\s*\(|javascript\s*:|@import/i.test(v); // (tokens, not substrings: "Curlz", "Important" are fonts)
 }
 export function safeFontFamily(v: unknown, fallback: string): string {
   return isSafeFontFamily(v) ? v.trim() : fallback;

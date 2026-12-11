@@ -448,7 +448,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
               if (bytes > AUDIT_LIMITS.dataImageBytes) add('image-too-large', path, { kb: Math.ceil(bytes / 1024), bytes }, ids);
             } else if (/^http:/i.test(src)) add('image-insecure', path, { src }, ids);
             if (b.href.trim() === '#') add('link-empty', path, { href: '#', text: b.alt }, ids);
-            else if (!href && unsupportedLink(b.href.trim())) add('link-unsupported', path, { href: b.href.trim(), text: b.alt, ...why(b.href) }, ids);
+            else if (!href && unsupportedLink(b.href.trim())) add('link-unsupported', path, { href: b.href.trim(), text: b.alt.trim() || blockName('image'), ...why(b.href) }, ids);
             else if (linked && PLACEHOLDER_HOST.test(href)) add('link-placeholder', path, { href, text: b.alt }, ids);
             else if (linked && /^http:/i.test(href)) add('link-insecure', path, { href }, ids);
             break;

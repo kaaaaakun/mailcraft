@@ -30,6 +30,7 @@ and be unique in the design.
 | `lang` | string (optional) | BCP 47 tag of the content (`en`, `ja`, `pt-BR`); exported as `<html lang>`, default `en` |
 | `dir` | `"ltr" \| "rtl" \| "auto"` (optional) | text direction, default `ltr` |
 | `dark` | object (optional) | `{ backgroundColor?, contentBackgroundColor?, color? }` colors used in dark mode (`color`: text without its own color, on areas whose painted dark-mode background is dark, default `#ffffff`) |
+| `styles` | object (optional) | global styles: `palette` (≤16 `{ name, color }`), defaults for new blocks `text { color, fontSize, lineHeight }`, `heading { color }`, `button { backgroundColor, color, borderRadius }`, and `fonts` (≤4 `{ family, url }`: one font name + an `https://fonts.googleapis.com/...` stylesheet; put the family first in `fontFamily`). `text.color` is the inherited text color. Use the palette colors in the blocks |
 
 ### Row
 
@@ -84,7 +85,7 @@ with `width height valign bgcolor cellpadding cellspacing border colspan rowspan
 ```json
 {
   "version": 1,
-  "body": { "backgroundColor": "#f3f4f6", "contentBackgroundColor": "#ffffff", "contentWidth": 600, "fontFamily": "Arial, Helvetica, sans-serif", "preheader": "Our spring sale starts today" },
+  "body": { "backgroundColor": "#f3f4f6", "contentBackgroundColor": "#ffffff", "contentWidth": 600, "fontFamily": "Arial, Helvetica, sans-serif", "preheader": "Our spring sale starts today", "styles": { "palette": [{ "name": "Brand", "color": "#2f6fed" }], "heading": { "color": "#111111" } } },
   "rows": [
     {
       "id": "row_hero",
