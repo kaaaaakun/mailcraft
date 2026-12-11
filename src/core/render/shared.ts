@@ -1,5 +1,6 @@
 import type { Padding } from '../types.js';
 import type { DarkSink } from './dark.js';
+import type { Delims } from './wrap.js';
 import type { BlockRegistry } from '../blocks/custom-types.js';
 
 export interface RenderOptions {
@@ -26,6 +27,11 @@ export interface RenderOptions {
    */
   headHtml?: string;
   /**
+   * Hosts the web fonts of `design.body.styles.fonts` may be loaded from (https only, exact host names). Default
+   * `['fonts.googleapis.com']`; `[]` drops every web-font `<link>` (the rest of the font stack is used).
+   */
+  fontHosts?: readonly string[];
+  /**
    * Skip sanitization of the custom `html` block only (text blocks are always sanitized). Default false.
    * Enable it only when every design author is trusted: the block is then emitted verbatim.
    */
@@ -51,6 +57,8 @@ export interface ExportCtx {
   fontFamily: string;
   /** Collects dark-mode overrides (export only). */
   dark: DarkSink;
+  /** Custom merge-tag delimiters (`RenderOptions.mergeTagSyntax` as an object), when set. */
+  delims?: Delims;
 }
 
 export const paddingCss = (p: Padding) => `${p.top}px ${p.right}px ${p.bottom}px ${p.left}px`;

@@ -3,15 +3,15 @@
  * (isolation 'none') and behind postMessage (isolation 'iframe', see frame.ts), so both modes behave identically.
  */
 import type { BlockRegistry } from '../core/blocks/custom-types.js';
-import { createEditor, type EditorInstance, type EditorOptions } from '../editor/editor.js';
+import { fontHostsOf } from '../core/styles.js';
+import { createEditor, type EditorInstance } from '../editor/editor.js';
 import { darkTheme, defaultTheme, type MailcraftTheme } from '../editor/theme.js';
 import { renderHtml } from '../core/render.js';
 import { sanitizeHtml } from '../core/sanitize-html.js';
-import { validateDesign, type ValidationError } from '../core/validate.js';
+import { normalizeDesign, validateDesign, type ValidationError } from '../core/validate.js';
 import { AUDIT_CODES, countAuditIssues, type AuditCode, type AuditOptions } from '../core/audit.js';
 import type { Design } from '../core/types.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
-import type { MailcraftLayoutInput } from '../editor/layout.js';
 import type { EditorTemplate, LocalizedString } from '../editor/gallery.js';
 import { MAX_PATTERNS, type EditorPattern } from '../editor/patterns.js';
 import { sanitizeSectionRows } from '../editor/sections.js';
@@ -64,6 +64,7 @@ export interface Backend {
 /** Unlayer theme names -> mailcraft presets. Objects are partial mailcraft themes. */
 export function appearanceToTheme(appearance: MailcraftAppearance | undefined): Partial<MailcraftTheme> | undefined {
   const t = appearance?.theme;
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- untyped JS callers: checked at runtime
   if (t === undefined || t === null) return undefined;
   if (typeof t === 'object') return t;
   if (typeof t !== 'string') return undefined;
@@ -138,7 +139,7 @@ export function sanitizeTemplates(list: unknown): EditorTemplate[] {
     const name = localized(t.name, 200);
     const d = t.design;
     if (!id || !name || !isObj(d) || !Array.isArray(d.rows)) continue;
-    const tpl: EditorTemplate = { id, name, design: validateDesign(d).design! };
+    const tpl: EditorTemplate = { id, name, design: validateDesign(d).design ?? normalizeDesign(undefined) };
     const description = localized(t.description, 500);
     if (description) tpl.description = description;
     const category = text(t.category, 40);
@@ -202,6 +203,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     ...(options.imageEditor === false ? { imageEditor: false } : typeof options.imageEditor === 'object' ? { imageEditor: { webp: options.imageEditor.webp === true } } : {}),
     ...(options.mergeTags !== undefined ? { mergeTags: options.mergeTags } : {}),
     ...(options.mergeTagSyntax !== undefined ? { mergeTagSyntax: options.mergeTagSyntax } : {}),
+    ...fontHostsOf(options),
     ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
     ...(Array.isArray(options.patterns) ? { patterns: sanitizePatterns(options.patterns) } : {}),
     imageUploader: (file) => hooks.uploadImage(file),
@@ -222,7 +224,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     assertDesignInput(design); // reject instead of silently replacing the user's work with an empty design
     const res = validateDesign(design);
     loading = true;
-    try { editor.loadDesign(res.design!); } finally { loading = false; }
+    try { editor.loadDesign(res.design ?? normalizeDesign(undefined)); } finally { loading = false; }
     updated.cancel(); // a pending update refers to the replaced design
     base = editor.getDesign();
     hooks.emit('design:loaded', { design: editor.getDesign(), warnings: res.errors });
@@ -236,7 +238,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     const o: ExportHtmlOptions = {};
     if (typeof opts.title === 'string') o.title = opts.title;
     if (opts.trustedHtml === true) o.trustedHtml = true;
-    return { html: renderHtml(design, { ...o, blocks: hooks.blocks, mergeTagSyntax: syntax }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
+    return { html: renderHtml(design, { ...o, blocks: hooks.blocks, mergeTagSyntax: syntax, ...fontHostsOf(options) }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
   };
 
   /** `audit` params arrive over postMessage: only plain, typed fields are passed on (no functions, no message templates). */
@@ -268,7 +270,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
         if (!isObj(dict)) continue;
         m[loc] = Object.fromEntries(Object.entries(dict).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
       }
-      o.messages = p.messages == null ? undefined : (m as EditorOptions['messages']);
+      o.messages = p.messages == null ? undefined : m;
     }
     editor.setOptions(o);
     if (has('updateDebounceMs')) {
@@ -283,13 +285,13 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
   const handlers: Backend['handlers'] = {
     loadDesign: (p) => loadDesign(p.design),
     saveDesign: () => editor.getDesign(),
-    exportHtml: (p) => exportHtml(isObj(p.opts) ? (p.opts as ExportHtmlOptions) : {}),
+    exportHtml: (p) => exportHtml(isObj(p.opts) ? p.opts : {}),
     undo: () => { editor.undo(); },
     redo: () => { editor.redo(); },
     setLocale: (p) => { editor.setLocale(str(p.locale, 'locale')); },
-    setTheme: (p) => { editor.setTheme(obj(p.theme, 'theme') as Partial<MailcraftTheme>); },
-    setAppearance: (p) => { const t = appearanceToTheme(obj(p.appearance, 'appearance') as MailcraftAppearance); if (t) editor.setTheme(t); },
-    setLayout: (p) => { editor.setLayout(obj(p.layout, 'layout') as MailcraftLayoutInput); },
+    setTheme: (p) => { editor.setTheme(obj(p.theme, 'theme')); },
+    setAppearance: (p) => { const t = appearanceToTheme(obj(p.appearance, 'appearance')); if (t) editor.setTheme(t); },
+    setLayout: (p) => { editor.setLayout(obj(p.layout, 'layout')); },
     getLayout: () => ({ layout: editor.getLayout(), resolved: editor.getResolvedLayout() }),
     audit: (p) => audit(isObj(p.opts) ? p.opts : {}),
     getHistory: () => editor.getHistory(),

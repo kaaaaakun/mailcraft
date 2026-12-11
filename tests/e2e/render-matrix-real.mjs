@@ -22,10 +22,12 @@ const exe = process.env.CHROME ?? process.env.HOME + '/.cache/ms-playwright/chro
 const b = await chromium.launch({ executablePath: exe });
 /**
  * Known low-contrast text per case (count of elements under 3:1), asserted exactly like KNOWN in tests/render-matrix.test.ts:
- * fixes must shrink it. Fixture designs set light-mode text colors without dark overrides: in dark mode the background
- * turns dark and the text stays dark (bug: core/render should derive a readable dark color, or the audit should flag it).
+ * fixes must shrink it. Text / heading blocks with only a light-mode color get a derived dark color (autoDarkText; this
+ * was 20 elements per all-blocks case). Left: the fixture's Custom HTML block paints its own light background
+ * (`bgcolor="#fef3c7"`) around uncolored text, which takes the dark-mode default (#ffffff) of the dark content area: the
+ * exporter cannot see backgrounds inside author HTML (limitation, documented; give such text its own color).
  */
-const FIXTURE_DARK = { light: 0, dark: 20 };
+const FIXTURE_DARK = { light: 0, dark: 1 };
 const KNOWN_LOW_CONTRAST = { 'fixture/all-blocks': FIXTURE_DARK, 'fixture/all-blocks/minify': FIXTURE_DARK, 'fixture/rtl': FIXTURE_DARK };
 let fails = 0;
 const check = (name, ok, info = '') => {

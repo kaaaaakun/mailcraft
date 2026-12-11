@@ -296,7 +296,8 @@ currently only lists `title` / `trustedHtml`; from TypeScript use `renderHtml(ed
 | `preheader` | `design.body.preheader` | hidden inbox preview text (escaped) |
 | `colorScheme` | `'auto'` | `color-scheme` meta: `'auto'` = `'light dark'` if `body.dark` has a background color, else `'light'`; or `'light'`, `'light dark'`, `'light only'`. With `'light'` / `'light only'` no dark overrides are emitted |
 | `minify` | `false` | drop the renderer's own newlines / indentation (user content untouched) |
-| `headHtml` | none | extra markup appended to `<head>` verbatim (web-font `<link>`, ESP tags). **Trusted input only, not sanitized** |
+| `headHtml` | none | extra markup appended to `<head>` verbatim (ESP tags). **Trusted input only, not sanitized** (for web fonts prefer `body.styles.fonts`, which is validated) |
+| `fontHosts` | `['fonts.googleapis.com']` | hosts the web fonts of `body.styles.fonts` may be loaded from (https, exact host names); `[]` drops every web-font `<link>` |
 | `trustedHtml` | `false` | emit Custom HTML blocks verbatim (see Security notes) |
 | `mergeTagSyntax` | — | the editor's merge-tag syntax; with custom delimiters (`{ open, close }`) long-run wrapping keeps those tags whole. The editor's export / preview and the embed SDK pass it; pass it yourself when you call `renderHtml` with custom delimiters |
 
@@ -331,6 +332,15 @@ Designs may carry optional dark-mode colors: `body.dark.{backgroundColor, conten
   output only changes for designs that have a dark background somewhere in dark mode (body or a row, incl. a forced
   `colorScheme: 'light dark'`) **and** such content there. The `dark-html-uncolored` check uses the same computation and reports
   Custom HTML whose inherited color has less than 4.5:1 (e.g. a too-dark `body.dark.color`).
+- **Text and headings with only a light-mode color.**
+  - When dark mode darkens the background behind a text or heading block, the light-mode color can fall under WCAG AA
+    there (4.5:1, or 3:1 for large text). If the block has no `dark.color`, the exporter then emits the dark default of
+    that background: `body.dark.color`, else `#ffffff`. It does this only when the default reads better.
+  - Example: `#1f2937` on a `#161a22` dark content area was about 1.2:1 and unreadable. It now becomes white in dark mode.
+  - An own `dark.color` always wins. Light mode and `colorScheme: 'light'` are unchanged.
+  - The pre-send check (`dark-contrast-low`) judges the color that is actually exported, so it reports only what is
+    still hard to read.
+  - Found by the render matrix (#107).
 - **Limits.** `text.dark.color` / `heading.dark.color` set the color of the block element only. Elements inside rich text
   that have their own inline color (`<a style="color:…">`, `<span style="color:…">`, e.g. an "Unsubscribe" link) keep
   their light-mode color in dark mode. The VML button (Outlook for Windows) has no dark colors. The editor UI does not
@@ -708,7 +718,10 @@ While it saves, **Cancel**, **Escape**, **×** and the backdrop still work: they
 aborted `signal`; a slow `imageUploader` is no longer waited for) and nothing changes. If the host replaces the design
 (`loadDesign`) during the upload, the result is not applied and a notice says so. Sources larger than 40 MB or 40 million
 pixels are refused: the size is checked from `Content-Length` and while downloading, the pixel size from the file header
-(PNG / GIF / JPEG / WebP) before anything is decoded.
+(PNG / GIF / JPEG / WebP) before anything is decoded. For a JPEG the whole segment chain is walked, however long the
+EXIF / ICC data before the frame header. A file whose size cannot be read from its header is refused without being decoded
+(fail closed). That includes a JPEG with bytes other than `0xFF` fill between its segments (for example leading `0x00`
+junk), one whose frame header comes only after the scan, and one with two frame headers of different sizes.
 
 ```ts
 createEditor(el, { media, imageEditor: { webp: true } }); // default: on, JPEG / PNG only
@@ -967,6 +980,39 @@ Select a text or heading block, then select some of its text: a **floating toolb
 - IME (Japanese etc.) composition is respected: the toolbar does not move or flicker while composing, and `Enter` confirms the candidate rather than submitting the link popover.
 - Everything the toolbar produces goes through `sanitizeRichText` before it is stored, like typing and pasting.
 
+## Global styles
+
+The email's brand colors and defaults, stored in the design as the optional `body.styles` (like WordPress's
+`theme.json`). A design without it renders exactly as before.
+
+```jsonc
+"body": {
+  "fontFamily": "'Inter', -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+  "styles": {
+    "palette": [{ "name": "Navy", "color": "#1e3a5f" }, { "name": "Coral", "color": "#ff6b5a" }], // up to 16
+    "text": { "color": "#333333", "fontSize": 16, "lineHeight": 1.6 },
+    "heading": { "color": "#1e3a5f" },
+    "button": { "backgroundColor": "#ff6b5a", "color": "#ffffff", "borderRadius": 20 },
+    "fonts": [{ "family": "Inter", "url": "https://fonts.googleapis.com/css2?family=Inter&display=swap" }] // up to 4
+  }
+}
+```
+
+- **Editor**: Email settings → **Styles**.
+  - Edit the palette, the defaults and one web font there.
+  - The palette shows up as swatches under every color picker (36px on touch screens).
+  - New text, heading and button blocks take the defaults. This covers the palette, `+`, `/`, drag and drop, and ⌘K.
+  - **Apply to existing blocks** restyles the whole email as one undo step. A block whose colors would read worse is kept as it was: a new contrast finding in light **or dark** mode (checked like the pre-send checks, after dropping the block's dark-mode override of a color that changes). The announcement says how many blocks kept theirs. For example, a white heading on a dark hero stays white.
+  - The web font appears in the Font menu as "Inter (web font)", in front of the sans-serif stack.
+- **Export**:
+  - The palette and defaults only matter in the editor: they are written into the blocks when they are inserted (or by **Apply to existing blocks**), so the export depends only on the blocks and the web fonts. `renderHtml` reads only `styles.fonts` (validated like `validateDesign` does), which keeps server-side renderers small.
+  - **Web fonts** are emitted only as `<link href rel="stylesheet">` inside `<!--[if !mso]><!-->`. The URL must be `https:` on an allowed host (`RenderOptions.fontHosts`, default `fonts.googleapis.com`), printable ASCII only (no credentials, port, quotes, whitespace or non-ASCII characters). It is never emitted as `@import` or `url()`. In the editor, `createEditor({ fontHosts })` (also the iframe SDK and React `fontHosts`) sets the same allowlist for the panel's check, the preview and export, e.g. `['fonts.googleapis.com', 'use.typekit.net']`.
+  - **Outlook's font stacks** (the `mso` style and VML button labels) leave the web font out, because Word falls back to Times New Roman on a font it cannot resolve.
+- **Validation**:
+  - Colors use the same allow-list as everywhere else, and numbers are clamped to the block limits.
+  - A font `family` must be a single name that passes the font-stack allow-list (no `,` `'` `"` `;` `{}` `()` `url` ...).
+  - Invalid entries are dropped and reported by `validateDesign`.
+
 ## Merge tags
 
 Personalization placeholders such as `{{first_name}}`. Give the editor the list your ESP supports; the design and the export keep the **plain tag text**, so any ESP syntax works and designs without tags export exactly as before.
@@ -1000,14 +1046,20 @@ syntax and some hostile input, is exported and checked by `scripts/email-lint.mj
 
 - **Outlook view and normal view:** each is read separately. Tags and conditional comments must balance, and every VML
   button must match its HTML button.
-- **CSS:** caniemail-style rules.
-- **Images and links:** image attributes and link schemes are checked.
+- **CSS:** caniemail-style rules, in `style=""` and in `<style>` blocks.
+- **Images and links:** image attributes and link schemes are checked. Character references (`&#106;avascript:`) are
+  decoded first, as a browser does.
+- **Active content:** `<script>`, `<iframe>`, `<form>`, `on*` handlers, `<meta http-equiv="refresh">`, script URLs in
+  other URL attributes (SVG `xlink:href` / `<animate>` / `<set>`, VML `href`, `background`, `srcset`) and CSS that runs
+  code (also behind CSS escapes or comments) are errors (`unsafe-markup`). Comments end where a browser ends them
+  (`<!-->`, `--!>`).
 - **Size limits:** Gmail's 102 KB clip and the 16 KB `<style>` block limit.
 - **Dark mode:** the meta tag and the dark-mode classes.
 
 The findings are compared with an exact known-issues list in `tests/render-matrix.test.ts`, so a new finding fails the
 tests. `examples/render-matrix.html` shows every case at 600 / 320 px in light and dark next to its findings. The CLI is
-`node scripts/email-lint.mjs email.html`, which prints JSON Lines and exits 1 on errors. See
+`node scripts/email-lint.mjs email.html`, which prints JSON Lines and exits 1 on errors. The linter runs in linear time,
+also on hostile or broken input (a 1 MB file takes well under a second), and lists at most 500 findings per rule. See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 The exported HTML follows the usual "bulletproof" email patterns:
@@ -1018,7 +1070,10 @@ The exported HTML follows the usual "bulletproof" email patterns:
   pixel cells (`<!--[if mso]>`). Rows with `stackOnMobile: false` are plain percentage tables.
 - **Outlook (Windows, Word engine)**: `xmlns:v` / `xmlns:o` on `<html>`, `OfficeDocumentSettings` with `PixelsPerInch` 96,
   `mso-line-height-rule:exactly`, a font stack without `-apple-system`, **VML `v:roundrect` buttons** (with the HTML button
-  as fallback for every other client), spacers as table cells.
+  as fallback for every other client), spacers as table cells. A button whose label contains a merge tag (`{{name}}`,
+  `*|FNAME|*`, `%%x%%`, …, or your custom `mergeTagSyntax`) gets a table button in Outlook instead (a filled cell with
+  padding that grows with the text, square corners, only the text clickable for now: #122), because a VML shape has a
+  fixed width and its estimate from the tag text would clip a longer value.
 - **Long URLs / words** wrap inside their column instead of widening narrow columns or the email: in the export every run
   of 30+ characters without a space (outside tags; CJK text and merge tags such as `{{order_total}}` excluded) is wrapped
   in `<span style="word-break:break-all;">` (not in trusted Custom HTML, which stays verbatim), and block cells get `overflow-wrap:break-word`. Short tokens (amounts,

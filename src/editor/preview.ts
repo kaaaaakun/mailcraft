@@ -1,4 +1,5 @@
 import { renderHtml, type RenderOptions } from '../core/render.js';
+import { fontHostsOf } from '../core/styles.js';
 import type { Design } from '../core/types.js';
 import { h } from './dom.js';
 import type { EditorCtx } from './context.js';
@@ -205,7 +206,7 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
 
   function build(): HTMLElement {
     const id = `mc-pv-${++seq}`;
-    const html = renderHtml(store.design, { blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, mergeTagSyntax: deps.mergeTagSyntax?.() });
+    const html = renderHtml(store.design, { blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, mergeTagSyntax: deps.mergeTagSyntax?.(), ...fontHostsOf(ctx.options) });
     const bytes = htmlBytes(html);
     const level = sizeLevel(bytes);
     const info = inboxInfo(store.design, html);
