@@ -134,9 +134,9 @@ describe('auditDesign: checks', () => {
     const d = clean();
     for (const pre of [`<script>var s='<a href="x">';</script>`, '<!-- <a href="old"> -->', '<!--[if mso]><a href="https://e.com/vml">x</a><![endif]-->', '<svg><a href="#q"></a></svg>']) {
       block<'text'>(d, 1).html = '<p>Long enough paragraph of real text here.</p>';
-      push(d, { ...(createBlock('html') as Extract<Block, { type: 'html' }>), html: `${pre}<p>Bye. <a href="*|UNSUB|*">Unsubscribe</a></p>` });
+      push(d, { ...(createBlock('html') as Extract<Block, { type: 'html' }>), html: `${pre}<p>Bye. <a href="[unsubscribe]">Unsubscribe</a></p>` });
       const issue = auditDesign(d).find((i) => i.code === 'link-unsupported');
-      expect(issue?.params.href, pre).toBe('*|UNSUB|*');
+      expect(issue?.params.href, pre).toBe('[unsubscribe]');
       d.rows[0].columns[0].blocks.pop();
     }
   });
@@ -316,14 +316,24 @@ describe('auditDesign: review fixes (#29)', () => {
 
   it('unsupported merge-tag hrefs: own code, the original href in the message', () => {
     const d = clean();
-    block<'text'>(d, 1).html = '<p>Long enough paragraph of real text here. <a href="*|UNSUB|*">Unsubscribe</a></p>';
+    block<'text'>(d, 1).html = '<p>Long enough paragraph of real text here. <a href="[unsubscribe]">Unsubscribe</a></p>';
     const [i] = auditDesign(d);
     expect(i.code).toBe('link-unsupported');
-    expect(i.params.href).toBe('*|UNSUB|*');
-    expect(i.message).toContain('*|UNSUB|*');
-    block<'button'>(d, 2).href = '%%=RedirectTo(@url)=%%';
-    expect(auditDesign(d).map((x) => [x.code, x.params.href])).toContainEqual(['link-unsupported', '%%=RedirectTo(@url)=%%']);
+    expect(i.params.href).toBe('[unsubscribe]');
+    expect(i.message).toContain('[unsubscribe]');
+    block<'button'>(d, 2).href = '{% unsubscribe_url %}';
+    expect(auditDesign(d).map((x) => [x.code, x.params.href])).toContainEqual(['link-unsupported', '{% unsubscribe_url %}']);
     expect(codes(d)).not.toContain('button-link-missing');
+  });
+
+  it('Mailchimp / percent merge-tag hrefs are kept (whole tag, or tag + path), {{x}}javascript: is not', () => {
+    const d = clean();
+    block<'text'>(d, 1).html = '<p>Long enough paragraph of real text here. <a href="*|UNSUB|*">Unsubscribe</a></p>';
+    expect(codes(d)).toEqual([]);
+    block<'button'>(d, 2).href = '%%=RedirectTo(@url)=%%';
+    expect(codes(d)).toEqual([]);
+    block<'button'>(d, 2).href = '{{x}}javascript:alert(1)';
+    expect(auditDesign(d).map((x) => [x.code, x.params.href])).toContainEqual(['link-unsupported', '{{x}}javascript:alert(1)']); // dropped on export
   });
 
   it('more unsubscribe wordings', () => {
