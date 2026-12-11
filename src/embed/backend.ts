@@ -11,7 +11,7 @@ import { sanitizeHtml } from '../core/sanitize-html.js';
 import { normalizeDesign, validateDesign, type ValidationError } from '../core/validate.js';
 import { AUDIT_CODES, countAuditIssues, type AuditCode, type AuditOptions } from '../core/audit.js';
 import type { Design } from '../core/types.js';
-import type { DisplayCondition } from '../core/conditions.js';
+import { CONDITION_LIMITS, type DisplayCondition } from '../core/conditions.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { EditorTemplate, LocalizedString } from '../editor/gallery.js';
 import { MAX_PATTERNS, type EditorPattern } from '../editor/patterns.js';
@@ -179,7 +179,8 @@ export function sanitizePatterns(list: unknown): EditorPattern[] {
 export function conditionsData(v: unknown): DisplayCondition[] | undefined {
   if (!Array.isArray(v)) return undefined;
   const str = (x: unknown, max: number) => (typeof x === 'string' ? x.slice(0, max) : '');
-  return v.slice(0, 200).filter(isObj).map((c) => ({ id: str(c.id, 64), label: str(c.label, 120), before: str(c.before, 1000), after: str(c.after, 1000), ...(typeof c.description === 'string' ? { description: str(c.description, 500) } : {}) }));
+  const L = CONDITION_LIMITS;
+  return v.slice(0, L.count).filter(isObj).map((c) => ({ id: str(c.id, L.id), label: str(c.label, L.label), before: str(c.before, L.code), after: str(c.after, L.code), ...(typeof c.description === 'string' ? { description: str(c.description, L.description) } : {}) }));
 }
 
 export function createBackend(container: HTMLElement, options: MailcraftSerializableOptions, hooks: BackendHooks): Backend {

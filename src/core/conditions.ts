@@ -12,7 +12,11 @@
  * Placement: the code goes inside HTML comments between the rows. Template engines (Liquid, Handlebars, Jinja,
  * Mailchimp `*|IF:|*`, AMPscript) run before the HTML is parsed and see the code wherever it is, so a false condition
  * removes the row; the HTML stays valid in every case (text between `<tr>`s would be moved out of the table by an HTML
- * parser), and previews / the editor simply show every row. Do not run the export through a tool that strips comments.
+ * parser), and previews / the editor simply show every row.
+ *
+ * Fail-open: if something removes the HTML comments before the template engine runs (a minifier / inliner, or the ESP
+ * itself: Marketo strips every comment when a template is approved), the condition is gone and EVERY recipient gets the
+ * row. Test-send to a recipient who does not match before relying on a condition (README "Display conditions").
  */
 import type { Row } from './types.js';
 
@@ -36,14 +40,23 @@ export interface RowCondition {
   label?: string;
 }
 
+/** Size limits of a condition (also applied to a list that arrives over postMessage, embed/backend.ts). */
+export const CONDITION_LIMITS = { id: 64, label: 120, code: 1000, description: 500, count: 200 } as const;
 export const CONDITION_ID_RE = /^[A-Za-z0-9_:.-]{1,64}$/;
-const CODE_MAX = 1000;
-const LABEL_MAX = 120;
 
-/** `code` can be put in an HTML comment: it must not end it early (`-->`, `--!>`, a leading `>` / `->`, a trailing `-`) or
- * open markup in it (`<!-`); `<` alone (`{% if n < 3 %}`) is fine. At most 1000 characters. */
-const codeOk = (code: unknown): code is string =>
-  typeof code === 'string' && !!code.trim() && code.length <= CODE_MAX && !/-->|--!>|<!-|^-?>|-$/.test(code);
+/**
+ * Code that cannot go in an HTML comment, with the reason (conservative: real template code never needs any of these).
+ * - `--` (ends a comment in old SGML-style parsers; `-->` / `--!>` in every parser), `<!` (nested markup), a leading `>` /
+ *   `->` (`<!-->` / `<!--->` are whole comments), a trailing `-` (`--->`);
+ * - an Outlook conditional-comment lookalike (`[if mso]>` / `<![endif]`): Word would read the comment as a condition;
+ * - control characters other than tab / CR / LF.
+ */
+const CODE_RULES: [RegExp, string][] = [
+  [/--|<!|^-?>|-$/, 'would end the HTML comment it is placed in (--, <!, a leading > / -> or a trailing -)'],
+  [/^\s*\[if\b|\[endif\]/i, 'looks like an Outlook conditional comment ([if …] / [endif])'],
+  // eslint-disable-next-line no-control-regex -- the point of the rule
+  [/[\0-\x08\x0b\x0c\x0e-\x1f]/, 'contains a control character'],
+];
 
 /**
  * Why `code` cannot be used as a condition's `before` / `after`, or '' when it can (for host diagnostics; the renderer
@@ -51,9 +64,11 @@ const codeOk = (code: unknown): code is string =>
  */
 export function conditionCodeProblem(code: unknown): string {
   if (typeof code !== 'string' || !code.trim()) return 'empty';
-  if (code.length > CODE_MAX) return `longer than ${CODE_MAX} characters`;
-  return codeOk(code) ? '' : 'would end the HTML comment it is placed in (-->, --!>, <!-, a leading > / -> or a trailing -)';
+  if (code.length > CONDITION_LIMITS.code) return `longer than ${CONDITION_LIMITS.code} characters`;
+  for (const [re, why] of CODE_RULES) if (re.test(code)) return why;
+  return '';
 }
+const codeOk = (code: unknown): code is string => !conditionCodeProblem(code);
 
 /**
  * The host's usable conditions by id: a valid id, a label, and code that can be placed in a comment (see
@@ -64,7 +79,7 @@ export function conditionsById(list: unknown): Map<string, DisplayCondition> {
   if (Array.isArray(list)) for (const c of list as unknown[]) {
     const { id, label, before, after, description } = (c ?? {}) as Partial<Record<keyof DisplayCondition, unknown>>;
     if (typeof id === 'string' && CONDITION_ID_RE.test(id) && !byId.has(id) && typeof label === 'string' && label.trim() && codeOk(before) && codeOk(after)) {
-      byId.set(id, { id, label: label.trim().slice(0, LABEL_MAX), before, after, ...(typeof description === 'string' ? { description } : {}) });
+      byId.set(id, { id, label: label.trim().slice(0, CONDITION_LIMITS.label), before, after, ...(typeof description === 'string' ? { description: description.slice(0, CONDITION_LIMITS.description) } : {}) });
     }
   }
   return byId;
@@ -94,7 +109,7 @@ export function normalizeRowCondition(raw: unknown, onError: (message: string) =
   if (raw === undefined || raw === null) return undefined;
   const { id, label } = (typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
   if (typeof id !== 'string' || !CONDITION_ID_RE.test(id)) { onError('invalid; removed'); return undefined; }
-  const l = typeof label === 'string' ? label.trim().slice(0, LABEL_MAX) : '';
+  const l = typeof label === 'string' ? label.trim().slice(0, CONDITION_LIMITS.label) : '';
   return { id, ...(l ? { label: l } : {}) };
 }
 

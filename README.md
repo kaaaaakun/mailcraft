@@ -1061,9 +1061,20 @@ renderPlainText(design, { displayConditions });
   reported by `auditDesign` (`condition-unknown`, pass the list in `renderOptions.displayConditions`).
 - **Where the code goes:** in HTML comments around the row, `<!--{% if customer.vip %}--><tr>…</tr><!--{% endif %}-->`.
   Template engines run before the HTML is parsed, so a false condition removes the row, and the HTML is valid either
-  way (the canvas and the preview show every row). Do not run the export through a tool that removes comments. Code that
-  would end the comment (`-->`, `--!>`, `<!-`, a leading `>` / `->`, a trailing `-`) is refused. In the plain-text version
-  the code is on lines of its own around the row's text.
+  way (the canvas and the preview show every row). Code that could end the comment or be read as markup is refused
+  (`--`, `<!`, a leading `>` / `->`, a trailing `-`), as are Outlook conditional-comment lookalikes (`[if mso]>`,
+  `[endif]`) and control characters; `conditionProblems(list)` says why.
+- **Warning: it fails open when comments are removed.** If anything strips HTML comments before your ESP's template engine runs,
+  the condition disappears and **every recipient gets the row**. That can be a minifier / CSS inliner in your pipeline or
+  the ESP itself: Marketo removes all HTML comments when a template is approved. What is known per syntax:
+  - Liquid (Shopify, Klaviyo, Braze…), Handlebars, Jinja: the engine reads the template as text, so code inside comments
+    runs (Shopify: "HTML comments can't be used to comment out Liquid").
+  - Mailchimp `*|IF:|*`, AMPscript `%%[ ]%%`: not documented either way for code inside comments. Mailchimp also needs
+    each `*|IF:|*` to close in the same content block.
+  - **Before relying on a condition, send a test to a recipient who does NOT match it** and check the row is gone.
+- **Plain text:** the code is on lines of its own around the row's text, and the row's links stay inline (`text (url)`)
+  even with `links: 'footnotes'`: the footnote list is outside every condition, so a VIP-only URL there would reach
+  everyone.
 - **Editor:** a badge on the row ("Only: VIP customers", also in the row's accessible name), and the picker in the row
   panel (one undo step per pick).
 

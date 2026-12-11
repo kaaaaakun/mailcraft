@@ -69,7 +69,10 @@ describe('display conditions: core', () => {
   });
 
   it('host code that would break out of the comment is refused', () => {
-    for (const code of ['', '  ', '{% if a %}-->', '--!>', '<!-- x', '> x', '-> x', 'x -', 'a'.repeat(1001), 3]) expect(conditionCodeProblem(code), String(code)).not.toBe('');
+    for (const code of ['', '  ', '{% if a %}-->', '--!>', '<!-- x', '> x', '-> x', 'x -', 'a'.repeat(1001), 3, 'a -- > b', '<![CDATA[', '[if mso]>', ' [IF !mso]><!', '<![endif]', 'x [endif] y', 'a\u0000b', 'a\u001bb']) expect(conditionCodeProblem(code), JSON.stringify(code)).not.toBe('');
+    expect(conditionCodeProblem('[if mso]>')).toMatch(/Outlook/);
+    expect(conditionCodeProblem('a\u0000')).toMatch(/control/);
+    for (const code of ['{% if a %}\n', '{%- if x -%}\t', '{% if list[0] %}']) expect(conditionCodeProblem(code), JSON.stringify(code)).toBe('');
     for (const code of ['{% if n < 3 %}', '{{#if vip}}', '*|IF:VIP|*', '%%[ IF @vip == "true" THEN ]%%', '{%- if x -%}']) expect(conditionCodeProblem(code), code).toBe('');
     const hostList = [VIP, { ...VIP }, { id: 'x y', label: 'x', before: 'a', after: 'b' }, { id: 'evil', label: 'Evil', before: '--><script>alert(1)</script><!--', after: 'b' }, { id: 'nolabel', label: '', before: 'a', after: 'b' }, null];
     const byId = conditionsById(hostList);
@@ -89,6 +92,26 @@ describe('display conditions: core', () => {
     expect(b).toBeGreaterThan(a + 1);
     expect(lines.slice(a + 1, b).join('\n').trim()).not.toBe('');
     expect(renderPlainText(withCondition({ id: 'gone' }), { displayConditions: LIST })).toBe(renderPlainText(createSampleDesign()));
+  });
+
+  it('plain text with footnotes: a conditioned row keeps its links inline, so a false condition leaks no URL (PR #130 review M1)', () => {
+    const d = createSampleDesign();
+    d.rows = d.rows.slice(0, 2);
+    d.rows[1].columns = [{ id: 'cv', blocks: [{ id: 'bv', type: 'text', padding: { top: 0, right: 0, bottom: 0, left: 0 }, html: '<p><a href="https://shop.test/vip-coupon-XYZ">Secret coupon</a></p>' } as never] }];
+    d.rows[1].ratios = [1];
+    d.rows[1].condition = { id: 'vip' };
+    d.rows.push({ ...structuredClone(d.rows[1]), id: 'r-open', condition: undefined, columns: [{ id: 'co', blocks: [{ id: 'bo', type: 'text', padding: { top: 0, right: 0, bottom: 0, left: 0 }, html: '<p><a href="https://shop.test/">Hello shop</a></p>' } as never] }] });
+    const text = renderPlainText(d, { displayConditions: LIST, links: 'footnotes' });
+    const off = text.replace(/\{% if [^%]*%\}[\s\S]*?\{% endif %\}/g, '');
+    expect(text).toContain('https://shop.test/vip-coupon-XYZ');
+    expect(off).not.toContain('vip-coupon');
+    expect(off).toContain('Hello shop [1]'); // the open row's footnote numbering has no hole
+    expect(off).toContain('[1] https://shop.test/');
+    // same for the HTML
+    expect(esp(renderHtml(d, { displayConditions: LIST }), false)).not.toContain('vip-coupon');
+    // an unknown condition: an ordinary row (footnotes as usual)
+    d.rows[1].condition = { id: 'gone' };
+    expect(renderPlainText(d, { displayConditions: LIST, links: 'footnotes' })).toContain('[1] https://shop.test/vip-coupon-XYZ');
   });
 
   it('email-lint: a conditioned export has the same findings as without', () => {

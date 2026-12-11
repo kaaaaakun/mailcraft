@@ -477,13 +477,16 @@ export function renderPlainText(input: Design, opts: PlainTextOptions = {}): str
   const chunks: string[][] = [];
   if (o.includePreheader && d.body.preheader.trim()) chunks.push(formatPara({ text: d.body.preheader.trim(), first: '', rest: '' }, o.width));
   const conds = conditionsById(opts.displayConditions);
+  // a conditioned row's links stay inline even with footnotes: the footnote list is outside every condition, so a
+  // VIP-only URL there would reach every recipient (PR #130 review)
+  const inline: LinkSink = { ref: (url) => `(${showUrl(url)})` };
   for (const row of d.rows) {
     const rowChunks: string[][] = [];
+    const c = conditionOf(row, conds);
     for (const col of row.columns) for (const b of col.blocks) {
-      const lines = blockLines(b, o, links, opts.blocks);
+      const lines = blockLines(b, o, c ? inline : links, opts.blocks);
       if (lines.some((l) => l.trim())) rowChunks.push(lines);
     }
-    const c = conditionOf(row, conds);
     // a conditioned row: its code on a line of its own before / after the row's text (one chunk, so no blank line
     // inside the condition: a false condition leaves only the separators of the rows around it)
     if (c && rowChunks.length) chunks.push([c.before, ...rowChunks.flatMap((x, i) => (i ? ['', ...x] : x)), c.after]);
