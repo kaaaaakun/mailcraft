@@ -707,7 +707,8 @@ tests/fixtures/render-matrix.ts                       scripts/email-lint.mjs(依
   - `sms:` リンクがサニタイザで落ち、href のない `<a>` になる。
   - Mailchimp `*|TAG|*` / `%%tag%%` の URL が落ちる(本文リンクは href なし、ボタンは `#`)。
   - ボタンの文言が差し込みタグだと、VML の幅はタグの文字列から見積もるので Outlook で切れることがある(仕様上の限界)。
-  - ブロックに明るいモード用の文字色だけを指定し、ダーク用の色がないと、ダークで背景だけ暗くなり文字が読めない(fixture/all-blocks で 20 か所)。
+  - ~~ブロックに明るいモード用の文字色だけを指定し、ダーク用の色がないと、ダークで背景だけ暗くなり文字が読めない(fixture/all-blocks で 20 か所)。~~ → `autoDarkText` で解消(「ダークモード」節)。
+  - Custom HTML が自分で明るい背景(`bgcolor` など)を塗り、その中の文字に色がないと、ダーク時に本文エリアの既定色(`#ffffff`)を継承して読めない(fixture/all-blocks で 1 か所)。レンダラーは作者 HTML の中の背景を見ないので限界。その文字に色を付けること。
 
 ## プレーンテキスト版 (`renderPlainText`) 📝
 
