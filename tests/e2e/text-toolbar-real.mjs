@@ -54,6 +54,23 @@ const geom = (p, sel = '.mc-tt') => p.evaluate((sel) => {
   return { t: { top: t.top, bottom: t.bottom, left: t.left, right: t.right }, r: r && { top: r.top, bottom: r.bottom }, overlap: !!overlap, inside, placement: document.querySelector(sel).dataset.placement };
 }, sel);
 
+/** Whether the visible format bar intersects the selected block's toolbar (.mc-chrome); `near`: the bar sits right above /
+ * below the selection or the block toolbar (gap 8px). */
+const chromeHit = (p) => p.evaluate(() => {
+  const tt = document.querySelector('.mc-tt');
+  const ch = document.querySelector('.mc-block.selected > .mc-chrome');
+  const t = tt.getBoundingClientRect();
+  const c = ch && getComputedStyle(ch).display !== 'none' && getComputedStyle(ch).visibility !== 'hidden' ? ch.getBoundingClientRect() : null;
+  const shown = !tt.hidden && !tt.classList.contains('mc-tt-off') && t.height > 0;
+  const hit = !!(shown && c && c.width > 0 && t.left < c.right && t.right > c.left && t.top < c.bottom && t.bottom > c.top);
+  const s = window.getSelection();
+  const r = s.rangeCount ? s.getRangeAt(0).getBoundingClientRect() : null;
+  const close = (a, b) => Math.abs(a - b) < 2.5;
+  const near = !!r && (close(t.bottom, r.top - 8) || close(t.top, r.bottom + 8) || (!!c && (close(t.bottom, c.top - 8) || close(t.top, c.bottom + 8))));
+  const f = (x) => x && { top: Math.round(x.top), bottom: Math.round(x.bottom), left: Math.round(x.left), right: Math.round(x.right) };
+  return { hit, shown, near, tt: f(t), ch: f(c), sel: f(r) };
+});
+
 /** Select the n-th text block and select a word in it with a real double click. */
 async function selectWord(p, n = 0, kind = 'text') {
   const sel = kind === 'text' ? '[data-editable]' : '[data-heading-editable]';
@@ -264,26 +281,77 @@ async function selectWord(p, n = 0, kind = 'text') {
   await tick(p, 250);
   g = await geom(p);
   check('T6 after scrolling it follows the text and goes back above', g.placement === 'above' && !g.overlap && g.inside, g);
-  // Follow scroll: compare the toolbar's movement with the selection's, using the scroll distance actually applied. (The old
-  // check assumed 60px of room above; after the #34 sample redesign the first text block sits near the top, so scrollTop hit 0
-  // after the previous step and nothing moved at all. Scroll whichever way has room, by a distance that keeps the placement.)
+  // Follow scroll, then settle (PR #111 review): while scrolling the toolbar moves exactly with the text (sampled in the
+  // first frame after the scroll); once scrolling stops it is placed from scratch: next to the text, clear of the text
+  // and of the block toolbar. (The old check compared the settled positions and assumed the dodge never changes, which
+  // is not true when the block toolbar itself moved; the review traced main's +6px to that.)
   const before = g;
-  const applied = await p.evaluate(() => {
+  const mid = await p.evaluate(() => new Promise((res) => {
     const w = document.querySelector('.mc-canvas-wrap');
+    const s = window.getSelection().getRangeAt(0);
+    const t0 = document.querySelector('.mc-tt').getBoundingClientRect().top;
+    const s0 = s.getBoundingClientRect().top;
     const from = w.scrollTop;
     w.scrollTop = from >= 40 ? from - 40 : from + 30;
-    return w.scrollTop - from;
-  });
-  await tick(p, 250);
+    const applied = w.scrollTop - from;
+    requestAnimationFrame(() => res({ applied, dSel: s.getBoundingClientRect().top - s0, dBar: document.querySelector('.mc-tt').getBoundingClientRect().top - t0 }));
+  }));
+  check('T6 scroll actually applied', Math.abs(mid.applied) >= 20, mid);
+  check('T6 while scrolling it moves exactly with the text', Math.abs(mid.dBar - mid.dSel) < 2 && Math.abs(mid.dSel + mid.applied) < 2, mid);
+  await tick(p, 300);
   g = await geom(p);
-  const dSel = g.r.top - before.r.top;
-  const dBar = g.t.top - before.t.top;
-  check('T6 scroll actually applied', Math.abs(applied) >= 20, { applied });
-  check('T6 follows scroll (moves exactly with the text)', Math.abs(dBar - dSel) < 2 && Math.abs(dSel + applied) < 2 && g.placement === before.placement && !g.overlap && g.inside, { applied, dSel, dBar, placement: g.placement });
+  const settled = await chromeHit(p);
+  check('T6 after scrolling stops: clear of the text and of the block toolbar, inside, next to the text', !g.overlap && g.inside && !settled.hit && settled.near, { ...settled, placement: g.placement, before: before.placement });
   // selection near the right edge: clamped horizontally inside the canvas area
   await p.setViewportSize({ width: 900, height: 700 }); await tick(p, 300);
   g = await geom(p);
   check('T6 still inside after resize', g.inside, g);
+  await ctx.close();
+}
+
+// ---------------------------------------------------------------- T6b no settled overlap with the block toolbar (PR #111 review)
+// Real wheel scrolls of 14px, 20 steps each way, starting with the selection near the bottom of the canvas; a word in the
+// first four text blocks. After each step has settled, the format bar must not cover the selected block's toolbar.
+for (const [name, q, vp, opts] of [
+  ['desktop en', '', { width: 1400, height: 700 }, {}],
+  ['desktop ja', '?lang=ja', { width: 1400, height: 700 }, { locale: 'ja-JP' }],
+  ['desktop rtl', '', { width: 1400, height: 700 }, { rtl: true }],
+  ['900x600', '', { width: 900, height: 600 }, {}],
+  ['390 touch', '', { width: 390, height: 844 }, { touch: true }],
+]) {
+  const ctx = await b.newContext({ locale: opts.locale ?? 'en-US', viewport: vp, ...(opts.touch ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  const p = await ctx.newPage(); p.setDefaultTimeout(5000);
+  if (opts.rtl) await p.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { document.documentElement.dir = 'rtl'; }));
+  await p.addInitScript(() => { try { localStorage.clear(); } catch { /* storage blocked */ } });
+  await p.goto(BASE + q);
+  await p.waitForSelector('.mc-root');
+  let steps = 0;
+  const hits = [];
+  for (let n = 0; n < 4; n++) {
+    if (!(await p.locator('.mc-block:has([data-editable])').nth(n).count())) break;
+    try { await selectWord(p, n); } catch { continue; }
+    if (!(await barVisible(p))) continue;
+    // the selection near the bottom of the visible canvas
+    await p.evaluate(() => {
+      const w = document.querySelector('.mc-canvas-wrap');
+      const r = window.getSelection().getRangeAt(0).getBoundingClientRect();
+      const v = w.getBoundingClientRect();
+      w.scrollTop += r.bottom - Math.min(v.bottom, innerHeight) + 24;
+    });
+    await tick(p, 250);
+    const box = await p.locator('.mc-canvas-wrap').boundingBox();
+    await p.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height, vp.height - box.y) / 2);
+    for (const dir of [1, -1]) {
+      for (let i = 0; i < 20; i++) {
+        await p.mouse.wheel(0, 14 * dir);
+        await tick(p, 200);
+        const h = await chromeHit(p);
+        steps++;
+        if (h.hit) hits.push({ block: n, dir, i, tt: h.tt, ch: h.ch });
+      }
+    }
+  }
+  check(`T6b ${name}: after each scroll step settles, the format bar never covers the block toolbar`, steps >= 40 && hits.length === 0, { steps, hits: hits.length, first: hits.slice(0, 3) });
   await ctx.close();
 }
 
