@@ -67,7 +67,7 @@ change rich-text elements that carry their own inline `color` (e.g. `<a style="c
 CSS color name (black, white, red, green, blue, gray, ...). Anything else (including `var()`, `url()`, or text with `;`)
 is replaced by the default.
 
-**URLs** (`href`, `image.src`): `https://`, `http://`, `mailto:`, `tel:`, `#anchor`, root-relative `/path`, or a
+**URLs** (`href`, `image.src`): `https://`, `http://`, `mailto:`, `tel:`, `sms:`, `#anchor`, root-relative `/path`, or a
 URL led by merge tags (`{{x}}`, `{{{x}}}`, `*|X|*`, `%%x%%`) with no `:` before the first `/` `?` `#` and no `//` right after the tags (`{{site_url}}/blog`, `{{url}}&utm=1`). `image.src` may also be a base64 `data:image/png|jpeg|gif|webp`. `javascript:`, `data:text/html`,
 SVG data URLs etc. are dropped.
 

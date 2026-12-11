@@ -17,7 +17,7 @@ const URL_CTRL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
  * `\/(?![/\\])` = root-relative path (`/path`). Protocol-relative `//host` and `/\host` (browsers treat `\` like `/`)
  * point at another origin, so they are rejected.
  */
-const SAFE_URL = /^(?:https?:|mailto:|tel:|#|\/(?![/\\]))/i;
+const SAFE_URL = /^(?:https?:|mailto:|tel:|sms:|#|\/(?![/\\]))/i;
 const SAFE_IMG = /^(?:https?:|\/(?![/\\]))/i;
 /**
  * A merge tag in one of the built-in syntaxes: `{{x}}` / `{{ x | filter: "a" }}`, triple-brace `{{{ pm:unsubscribe }}}`
@@ -134,7 +134,7 @@ function urlWhy(v: string, safe: RegExp): UrlRejection | '' {
 
 /**
  * Why a link (or, with `img`, an image source) is dropped on export, '' when it is kept: `scheme` (a scheme other than
- * http(s) / mailto / tel could form, in some branch), `host` (a protocol-relative `//host`), `chars` (backslash, control
+ * http(s) / mailto / tel / sms could form, in some branch), `host` (a protocol-relative `//host`), `chars` (backslash, control
  * character or space after the tags), `helpers-unbalanced` / `helpers-too-many` (block helpers), `unsupported` (anything
  * else: relative paths, other tag syntaxes). For the pre-send checks (`link-unsupported`).
  */

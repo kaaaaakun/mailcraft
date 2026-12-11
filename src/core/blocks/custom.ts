@@ -36,7 +36,7 @@ export type ScalarAttributeSpec =
   | { type: 'number'; default?: number; min?: number; max?: number; /** Round to an integer (default true). */ integer?: boolean }
   | { type: 'boolean'; default?: boolean }
   | { type: 'color'; default?: string; /** Allow '' (no color). */ allowEmpty?: boolean }
-  /** A link / image URL: http(s), mailto, tel, #, /path or {{merge_tag}}; anything else becomes the default. */
+  /** A link / image URL: http(s), mailto, tel, sms, #, /path or {{merge_tag}}; anything else becomes the default. */
   | { type: 'url'; default?: string }
   | { type: 'enum'; options: readonly string[]; default?: string };
 
@@ -129,7 +129,7 @@ export interface CustomRenderCtx {
   html(strings: TemplateStringsArray, ...values: unknown[]): SafeHtml;
   /** Escape for text or a quoted attribute. */
   esc(v: unknown): string;
-  /** A safe link URL (http(s), mailto, tel, #, /path, {{merge_tag}}) or `fallback` (default '#'). Interpolate it with `html`. */
+  /** A safe link URL (http(s), mailto, tel, sms, #, /path, {{merge_tag}}) or `fallback` (default '#'). Interpolate it with `html`. */
   url(v: unknown, fallback?: string): string;
   /** A safe image source (http(s), /path, {{merge_tag}}, raster data URL) or ''. */
   imageSrc(v: unknown): string;

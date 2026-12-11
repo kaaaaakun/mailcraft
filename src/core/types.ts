@@ -94,7 +94,7 @@ export interface HtmlBlock extends BlockBase {
   /**
    * Custom HTML. Sanitized on export and on the canvas with the `html` allow-list profile (tables, basic tags, safe inline
    * styles, `{{merge_tags}}`). Removed: comments incl. MSO conditional comments, `<style>` / `<script>` / `<svg>` ...,
-   * `class` / `id` / event handlers, and URLs other than http(s) / mailto / tel / # / `/path` / `{{...}}` (e.g. `cid:`,
+   * `class` / `id` / event handlers, and URLs other than http(s) / mailto / tel / sms / # / `/path` / `{{...}}` (e.g. `cid:`,
    * relative `images/a.png`, `*|UNSUB|*`). `renderHtml(d, { trustedHtml: true })` emits it verbatim (trusted authors only).
    */
   html: string;

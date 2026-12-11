@@ -428,7 +428,7 @@ export const en = {
   linkApply: 'Apply',
   linkRemove: 'Remove link',
   linkErrEmpty: 'Enter a URL.',
-  linkErrUnsafe: 'This link cannot be used. Use https://…, mailto:, tel:, # or a {{merge_tag}}.',
+  linkErrUnsafe: 'This link cannot be used. Use https://…, mailto:, tel:, sms:, # or a {{merge_tag}}.',
   phText: 'Type your text…',
   phHeading: 'Heading',
   formatHint: 'Select text on the canvas to format it. Shortcuts: Ctrl/⌘+B, I, U, K (link), Alt+F10 (toolbar).',
