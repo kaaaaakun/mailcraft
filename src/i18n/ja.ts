@@ -425,6 +425,20 @@ export const ja: Messages = {
   // --- custom blocks (Phase 3) ---
   cbMissing: 'プラグインがありません: {type}',
   cbMissingHint: 'このブロックのプラグインは、このエディタに読み込まれていません。内容はそのまま残りますが、書き出しには含まれません。',
+  // --- プラグインブロックのパネルの繰り返しリスト ---
+  listItem: '項目',
+  listAdd: '{item}を追加',
+  listCount: '{count} / {max}',
+  listEmpty: 'まだ項目がありません。',
+  listFull: '上限({max} 件)に達しました。',
+  listMin: '下限({min} 件)に達しました。',
+  listGrip: '{item}の並べ替え: ドラッグ、または上下の矢印キー',
+  listMoveUp: '{item}を上へ移動',
+  listMoveDown: '{item}を下へ移動',
+  listRemove: '{item}を削除',
+  listMoved: '{item}を {count} 件中 {pos} 番目に移動しました。',
+  listAdded: '{item}を追加しました。全 {count} 件です。',
+  listRemoved: '{item}を削除しました。残り {count} 件です。',
   cbMissingPanel: 'このブロック({type})のプラグインはここでは読み込まれていません。内容は変更せずに残し、プラグインが追加されるまで書き出しには含めません。',
   cbCustom: 'カスタムブロック',
   // --- end custom blocks (Phase 3) ---

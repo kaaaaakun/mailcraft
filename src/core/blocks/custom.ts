@@ -30,8 +30,8 @@ export type { BlockRegistry, IconShape } from './custom-types.js';
 import { pickText, type LocalizedText } from '../localize.js';
 export { pickText, type LocalizedText };
 
-/** Declared attribute. Values are coerced / clamped / allow-listed like the built-in blocks' fields. */
-export type AttributeSpec =
+/** A declared single value. Values are coerced / clamped / allow-listed like the built-in blocks' fields. */
+export type ScalarAttributeSpec =
   | { type: 'string'; default?: string; /** Default 5000 characters. */ maxLength?: number }
   | { type: 'number'; default?: number; min?: number; max?: number; /** Round to an integer (default true). */ integer?: boolean }
   | { type: 'boolean'; default?: boolean }
@@ -40,10 +40,29 @@ export type AttributeSpec =
   | { type: 'url'; default?: string }
   | { type: 'enum'; options: readonly string[]; default?: string };
 
-export type Attrs = Record<string, string | number | boolean>;
+/**
+ * A repeatable list of items (e.g. a menu's links), each with the declared single values (no nested lists). The list
+ * is cut to `max` (default 50, at most 200) and filled up to `min` (default 0) with default items.
+ */
+export interface ListAttributeSpec {
+  type: 'list';
+  item: Readonly<Record<string, ScalarAttributeSpec>>;
+  min?: number;
+  max?: number;
+  default?: readonly ListItem[];
+}
 
-/** A control in the properties panel (labels are text, per language). `key` is the attribute it edits. */
-export type CustomPanelField =
+/** Declared attribute. */
+export type AttributeSpec = ScalarAttributeSpec | ListAttributeSpec;
+
+/** One item of a list attribute. */
+export type ListItem = Record<string, string | number | boolean>;
+export type Attrs = Record<string, string | number | boolean | ListItem[]>;
+
+import { listBounds } from './list-bounds.js';
+
+/** A control for a single value (also used inside a list item, where `key` is the item's value). */
+export type CustomScalarField =
   | {
     kind: 'text' | 'url' | 'textarea'; key: string; label: LocalizedText; placeholder?: LocalizedText;
     /** The merge-tag `{ }` button next to the input when the editor has merge tags (default true; `false` hides it). */
@@ -55,6 +74,26 @@ export type CustomPanelField =
   | { kind: 'select'; key: string; label: LocalizedText; options: readonly (readonly [string, LocalizedText])[] }
   | { kind: 'align'; key: string; label?: LocalizedText }
   | { kind: 'hint'; text: LocalizedText };
+
+/**
+ * An editor for a `list` attribute: one card per item with the item's `fields`, add / remove (within the attribute's
+ * `min` / `max`) and reorder by the arrow buttons, the keyboard (arrow keys on the drag handle, Alt+Up / Alt+Down in an
+ * item) or dragging the handle. Each add / remove / move is one undo step.
+ */
+export interface CustomListField {
+  kind: 'list';
+  key: string;
+  label: LocalizedText;
+  /** Controls per item; their `key`s are the item's values (declared in the attribute's `item`). */
+  fields: readonly CustomScalarField[];
+  /** What one item is called, numbered in its card ("Link" -> "Link 1"). Default "Item". */
+  itemLabel?: LocalizedText;
+  /** An item value shown next to the number and used in announcements (e.g. the link text). */
+  titleKey?: string;
+}
+
+/** A control in the properties panel (labels are text, per language). `key` is the attribute it edits. */
+export type CustomPanelField = CustomScalarField | CustomListField;
 
 export interface CustomPanelSection {
   /** Stable id (keeps the user's collapsed state). */
@@ -215,8 +254,11 @@ export function parseIcon(svg: string): IconShape[] | null {
 
 // ---- attributes -------------------------------------------------------------------------------------------------
 
-const specDefault = (s: AttributeSpec): string | number | boolean => {
+type AttrValue = Attrs[string];
+
+const specDefault = (s: AttributeSpec): AttrValue => {
   switch (s.type) {
+    case 'list': return normList(newCtx(), {}, 'x', s, '');
     case 'number': return s.default ?? (s.min !== undefined && s.min > 0 ? s.min : 0);
     case 'boolean': return s.default ?? false;
     case 'enum': return s.default ?? s.options[0];
@@ -224,7 +266,28 @@ const specDefault = (s: AttributeSpec): string | number | boolean => {
   }
 };
 
-function normAttr(c: Ctx, raw: Obj, key: string, s: AttributeSpec, path: string): string | number | boolean {
+/** One list item: each declared value normalized (an item that is not an object counts as empty). */
+function normItem(c: Ctx, o: unknown, s: ListAttributeSpec, path: string): ListItem {
+  if (!isObj(o)) err(c, path, 'expected an object');
+  const src: Obj = isObj(o) ? o : {};
+  return Object.fromEntries(Object.entries(s.item).map(([k, is]) => [k, normAttr(c, src, k, is, path) as string | number | boolean]));
+}
+
+function normList(c: Ctx, raw: Obj, key: string, s: ListAttributeSpec, path: string): ListItem[] {
+  const { min, max } = listBounds(s);
+  const v = raw[key];
+  let src: readonly unknown[];
+  if (v === undefined) src = Array.isArray(s.default) ? s.default : [];
+  else if (Array.isArray(v)) src = v;
+  else { err(c, `${path}.${key}`, 'expected an array; default used'); src = Array.isArray(s.default) ? s.default : []; }
+  if (src.length > max) err(c, `${path}.${key}`, `more than ${max} items; cut`);
+  const list = src.slice(0, max).map((o, i) => normItem(c, o, s, `${path}.${key}[${i}]`));
+  while (list.length < min) list.push(normItem(newCtx(), {}, s, ''));
+  return list;
+}
+
+function normAttr(c: Ctx, raw: Obj, key: string, s: AttributeSpec, path: string): AttrValue {
+  if (s.type === 'list') return normList(c, raw, key, s, path);
   const d = specDefault(s);
   switch (s.type) {
     case 'string': {
@@ -428,10 +491,17 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
   if (typeof def.render !== 'function') fail(type, 'render(attrs, ctx) is required');
   if (!def.title || (typeof def.title !== 'string' && typeof def.title !== 'object')) fail(type, 'title is required');
   if (!isObj(def.attributes)) fail(type, 'attributes must be an object');
-  for (const [k, s] of Object.entries(def.attributes)) {
-    if (!isObj(s) || !['string', 'number', 'boolean', 'color', 'url', 'enum'].includes(s.type)) fail(type, `attribute "${k}": unknown type`);
+  const checkSpec = (k: string, s: AttributeSpec, inList: boolean) => {
+    if (!isObj(s) || !['string', 'number', 'boolean', 'color', 'url', 'enum', ...(inList ? [] : ['list'])].includes(s.type)) fail(type, `attribute "${k}": unknown type${inList ? ' (lists cannot be nested)' : ''}`);
     if (s.type === 'enum' && (!Array.isArray(s.options) || !s.options.length)) fail(type, `attribute "${k}": enum needs options`);
-  }
+    if ((s as AttributeSpec).type === 'list') {
+      const ls = s as unknown as ListAttributeSpec; // (narrowed by the checks above)
+      if (!isObj(ls.item) || !Object.keys(ls.item).length) fail(type, `attribute "${k}": a list needs \`item\` with at least one value`);
+      for (const [ik, is] of Object.entries(ls.item)) checkSpec(`${k}.${ik}`, is, true);
+      if (ls.default !== undefined && !Array.isArray(ls.default)) fail(type, `attribute "${k}": default must be an array of items`);
+    }
+  };
+  for (const [k, s] of Object.entries(def.attributes)) checkSpec(k, s, false);
   const v0 = def.version;
   const version = typeof v0 === 'number' && Number.isInteger(v0) && v0 > 0 ? v0 : 1;
   /* eslint-enable @typescript-eslint/no-unnecessary-condition */
