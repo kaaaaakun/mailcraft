@@ -441,8 +441,8 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
         mode: 'search', owner: b, anchor: () => b.getBoundingClientRect(),
         onPick: (tag) => {
           field.focus();
-          // setRangeText ignores `maxlength`: a tag that does not fit is not inserted at all (never half of it, #115)
-          const max = field.maxLength;
+          // a field with a length limit (panel.ts `limitText`): a tag that does not fit is not inserted (never half of it, #115)
+          const max = Number(field.dataset.maxlength) || 0;
           if (max > 0 && field.value.length - (end - s) + tag.value.length > max) {
             field.setSelectionRange(s, end);
             const msg = t('mtNoRoom', { name: tag.name, max });

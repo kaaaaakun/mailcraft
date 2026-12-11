@@ -53,19 +53,26 @@ describe('custom blocks in the editor', () => {
     href.dispatchEvent(new Event('input', { bubbles: true }));
     expect(ed!.exportHtml()).toContain('href="{{order_url}}"');
   });
-  // #115: the attribute limit is on the input, a tag that does not fit is not inserted, and a counter shows near the limit
-  it('panel: maxlength from the attribute spec, counter near the limit, a tag that does not fit is refused', () => {
+  // #115: the attribute limit is kept by the editor (not the native maxlength, which cuts pastes mid-tag; PR #118 review)
+  const typeIn = (input: HTMLInputElement, value: string, caret = value.length) => {
+    input.value = value;
+    input.setSelectionRange(caret, caret);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  it('panel: limit from the attribute spec, counter near it, a tag that does not fit is refused', () => {
     const tags = [{ name: 'First name', value: '{{first_name}}' }];
     const el = mount({ design: design('acme/product-card', { name: 'x'.repeat(100), price: '$1' }), blocks, locale: 'en', mergeTags: tags });
     el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
     const input = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="name"]')!;
-    expect(input.maxLength).toBe(120); // name: maxLength 120
-    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="badge"]')!.maxLength).toBe(20);
-    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!.maxLength).toBe(-1); // url: no limit
+    expect(input.maxLength).toBe(-1); // no native maxlength
+    expect(input.dataset.maxlength).toBe('120');
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="badge"]')!.dataset.maxlength).toBe('20');
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!.dataset.maxlength).toBeUndefined(); // url
+    const hint = document.getElementById(input.getAttribute('aria-describedby')!)!;
+    expect(hint.textContent).toBe('Up to 120 characters');
     const count = input.closest('label')!.querySelector<HTMLElement>('.mc-count')!;
     expect(count.hidden).toBe(true); // 100 of 120: not near yet
-    input.value = 'x'.repeat(110);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+    typeIn(input, 'x'.repeat(110));
     expect(count.hidden).toBe(false);
     expect(count.textContent).toBe('110 / 120');
     const pick = () => {
@@ -78,19 +85,48 @@ describe('custom blocks in the editor', () => {
       search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     };
     const name = () => (ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: Record<string, unknown> }).attrs.name;
-    pick(); // 110 + 14 > 120: refused, announced
+    pick(); // 110 + 14 > 120: refused, announced, shown
     expect(input.value).toBe('x'.repeat(110));
     expect(name()).toBe('x'.repeat(110));
     expect(el.querySelector('.mc-live')?.textContent).toContain('No room for First name');
-    expect(count.hidden).toBe(false);
     expect(count.textContent).toContain('No room for First name');
-    input.value = 'x'.repeat(106);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+    typeIn(input, 'x'.repeat(106));
     pick(); // 106 + 14 = 120: fits
     expect(name()).toBe(`${'x'.repeat(106)}{{first_name}}`);
     expect(count.textContent).toBe('120 / 120');
     expect(count.classList.contains('mc-count-full')).toBe(true);
     expect(ed!.exportHtml()).toContain('{{first_name}}'); // (the long x run gets its break span; the tag is whole)
+  });
+  it('panel: a paste / commit past the limit is cut before the tag, the rest of the value kept (B1)', () => {
+    const el = mount({ design: design('acme/product-card', { name: 'x'.repeat(110), price: '$1' }), blocks, locale: 'en' });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    const input = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="name"]')!;
+    const name = () => (ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: Record<string, unknown> }).attrs.name;
+    // at the end: "{{first_name}} rest" does not fit → the tag goes whole, nothing half
+    typeIn(input, `${'x'.repeat(110)}{{first_name}} rest`);
+    expect(input.value).toBe('x'.repeat(110));
+    expect(name()).toBe('x'.repeat(110));
+    expect(input.closest('label')!.querySelector('.mc-count')!.textContent).toContain('Cut to the limit of 120');
+    expect(el.querySelector('.mc-live')?.textContent).toContain('Cut to the limit of 120');
+    // in the middle: the pasted part is cut, the text after the caret is kept
+    typeIn(input, `${'x'.repeat(50)}abc {{last_name}}${'x'.repeat(60)}`, 50 + 17);
+    expect(input.value).toBe(`${'x'.repeat(50)}abc ${'x'.repeat(60)}`);
+    expect(input.selectionStart).toBe(54);
+    // plain text is cut at the limit, by characters (no half emoji)
+    typeIn(input, 'y'.repeat(110));
+    typeIn(input, `${'y'.repeat(110)}0123456789😀`);
+    expect(input.value).toBe(`${'y'.repeat(110)}0123456789`);
+    // during IME composition nothing is cut; the commit is
+    const c = new InputEvent('input', { bubbles: true, isComposing: true });
+    input.value = `${'y'.repeat(110)}0123456789にほんご`;
+    input.dispatchEvent(c);
+    expect(input.value.length).toBe(124);
+    input.dispatchEvent(new CompositionEvent('compositionend', { data: 'にほんご' }));
+    expect(input.value).toBe(`${'y'.repeat(110)}0123456789`);
+    expect(name()).toBe(`${'y'.repeat(110)}0123456789`);
+    // deleting from an over-long stored value is not blocked
+    typeIn(input, 'y'.repeat(5));
+    expect(name()).toBe('y'.repeat(5));
   });
   it('panel: an over-long stored value is cut before a custom-delimiter tag when another field is edited', () => {
     const el = mount({ design: design('acme/product-card', { name: `${'x'.repeat(110)}[[first_name]]`, price: '$1' }), blocks, locale: 'ja', mergeTagSyntax: { open: '[[', close: ']]' }, mergeTags: [{ name: 'N', value: '[[n]]' }] });

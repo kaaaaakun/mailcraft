@@ -4,7 +4,7 @@
  */
 import { uid } from '../ids.js';
 import { clampNum, isSafeColor, pickEnum, toNumber } from '../safe.js';
-import type { TagDelims } from '../text-cut.js';
+import type { Delims } from '../merge-tag-scan.js';
 import type { Padding } from '../types.js';
 import type { ValidationError } from '../validate.js';
 
@@ -36,7 +36,7 @@ export interface Ctx {
   errors: ValidationError[];
   ids: Set<string>;
   /** Custom merge-tag delimiters (the editor's / export's `mergeTagSyntax`): a length cut keeps such tags whole too. */
-  mergeDelims?: TagDelims;
+  mergeDelims?: Delims;
 }
 export const newCtx = (): Ctx => ({ errors: [], ids: new Set() });
 export const err = (c: Ctx, path: string, message: string) => { c.errors.push({ path, message }); };

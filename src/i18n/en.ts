@@ -333,6 +333,9 @@ export const en = {
   // fields
   fText: 'Text',
   fCount: '{n} / {max}',
+  fMaxChars: 'Up to {max} characters',
+  fAtMax: 'Limit reached: {max} characters',
+  fCutToMax: 'Cut to the limit of {max} characters (no merge tag was split)',
   fHeadingLevel: 'Heading level',
   fFontSize: 'Font size',
   fLineHeight: 'Line height',

@@ -18,13 +18,15 @@
  *   it is, so a span can never land inside a tag, an attribute value or a comment.
  * - Not applied to trusted Custom HTML (`trustedHtml: true` emits it verbatim, see row.ts).
  */
+import { customTagSpans, TAG_RE, type Delims } from '../merge-tag-scan.js';
+
+export type { Delims };
+
 export const LONG_RUN = 30;
 
 // `+`, not `{30,}`: V8 keeps a backtrack entry per character for a `{n,}` loop and overflows the stack on a run of a few
 // million characters (#96); the length is checked in the callback instead
 const WORD_RE = /[^\s\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+/g;
-// bounded: a merge tag is short, and a bounded loop needs no per-character stack whatever the input
-const TAG_RE = /\{\{\{\{[^{}]{0,500}\}\}\}\}|\{\{\{[^{}]{0,500}\}\}\}|\{\{[^{}]{0,500}\}\}|\{%[^{}]{0,500}%\}|\*\|[^|]{0,500}\|\*|%%[^%\s]{0,500}%%/g;
 const SPAN = (s: string) => (s ? `<span style="word-break:break-all;">${s}</span>` : '');
 const NBSP_RE = /(&nbsp;|&#160;|&#x0*a0;)/i;
 
@@ -80,8 +82,6 @@ function wrapTags(text: string): string {
   return out + wrapPlain(chunk + text.slice(last));
 }
 
-/** Custom merge-tag delimiters (`RenderOptions.mergeTagSyntax` as an object). */
-export interface Delims { open: string; close: string }
 
 /** Valid custom delimiters (the editor's rules: 1-8 characters, nothing that is markup or whitespace), else undefined. */
 export function customDelims(syntax: unknown): Delims | undefined {
@@ -102,17 +102,9 @@ function wrapCustom(text: string, d: Delims | undefined): string {
   if (!d) return wrapTags(text);
   let out = '';
   let pos = 0;
-  let from = 0;
-  let close = -2; // first close at or after the current opener's content (-1 = none left)
-  for (let o; (o = text.indexOf(d.open, from)) >= 0;) {
-    const start = o + d.open.length;
-    if (close !== -1 && close < start) close = text.indexOf(d.close, start);
-    if (close < 0) break;
-    if (close - start > 500) { from = o + 1; continue; }
-    const end = close + d.close.length;
+  for (const [o, end] of customTagSpans(text, d)) {
     out += wrapTags(text.slice(pos, o)) + text.slice(o, end);
-    pos = from = end;
-    close = -2;
+    pos = end;
   }
   return out + wrapTags(text.slice(pos));
 }

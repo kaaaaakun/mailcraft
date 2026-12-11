@@ -44,9 +44,27 @@ describe('cutText', () => {
     // the %% cut lands inside the {{…}} tag, which then goes too
     expect(cutText('a {{x %%y%% z}} b', 9)).toBe('a ');
   });
-  it('never splits a surrogate pair', () => {
+  it('never splits a user-perceived character (Intl.Segmenter graphemes)', () => {
     expect(cutText('ab😀cd', 3)).toBe('ab');
     expect(cutText('ab😀cd', 4)).toBe('ab😀');
+    expect(cutText('ab👨‍👩‍👧cd', 5)).toBe('ab'); // ZWJ family: not "ab👨‍"
+    expect(cutText('ab🇯🇵cd', 4)).toBe('ab'); // flag: not a lone regional indicator
+    expect(cutText('ab👍🏽cd', 4)).toBe('ab'); // skin tone kept with its emoji
+    expect(cutText('cafe\u0301!', 4)).toBe('caf'); // e + combining accent stay together
+    expect(cutText('{{a}}\u0301xyz', 5)).toBe(''); // a mark on the tag's last brace: before the tag, not inside it
+  });
+  // PR #118 review M1: the same scanner as wrap.ts (#95), so plain text is never taken for a tag
+  it('agrees with wrap.ts on what a tag is (no over-cut of plain text)', () => {
+    expect(cutText('50%% off and 20%% more today', 12)).toBe('50%% off and'); // %% with spaces between: text
+    const mid = `Save 10%% now! ${'x'.repeat(200)} 5%% later`;
+    expect(cutText(mid, 100)).toBe(mid.slice(0, 100));
+    const far = `Use {{ to open a tag. ${'y'.repeat(4000)} end }}`;
+    expect(cutText(far, 300)).toBe(far.slice(0, 300)); // body over 500: not a tag
+    // a single pass over the scanner's tags (no fixed point): here `{{ … }}` is one tag for wrap.ts as well (pipes are
+    // allowed inside, Liquid filters), so it goes whole; a broken mix of kinds only drops the tag that crosses the limit
+    const mixed = `{{a ${'b'.repeat(40)} |* *|a ${'c'.repeat(40)} }}`;
+    expect(cutText(mixed, 70)).toBe('');
+    expect(cutText(`ok ${'d'.repeat(30)} *|a ${'e'.repeat(40)} }} {{x`, 70)).toBe(`ok ${'d'.repeat(30)} *|a ${'e'.repeat(32)}`);
   });
   it('linear on floods of openers (no close / far close)', () => {
     for (const v of ['{{'.repeat(200_000), `${'{{'.repeat(100_000)}${'x'.repeat(200_000)}}}`, '%%x'.repeat(130_000), '*|'.repeat(200_000)]) {

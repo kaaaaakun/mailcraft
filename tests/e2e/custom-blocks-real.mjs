@@ -259,9 +259,27 @@ const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('t
   await p.waitForTimeout(300);
   const name = p.locator('.mc-panel input[data-attr="name"]');
   const count = p.locator('.mc-panel .mc-field:has(input[data-attr="name"]) .mc-count');
-  check('Name input has maxlength 120 (attribute spec)', (await name.getAttribute('maxlength')) === '120');
-  await name.fill('x'.repeat(130));
-  check('typing stops at the limit', (await name.inputValue()).length === 120, (await name.inputValue()).length);
+  check('no native maxlength (it would cut pastes mid-tag); the limit is described', (await name.getAttribute('maxlength')) === null && (await name.getAttribute('data-maxlength')) === '120'
+    && (await p.locator(`#${await name.getAttribute('aria-describedby')}`).textContent()) === 'Up to 120 characters');
+  await name.fill('x'.repeat(115));
+  await name.press('End');
+  await p.keyboard.type('abcdefghij');
+  check('typing stops at the limit', (await name.inputValue()) === `${'x'.repeat(115)}abcde`, (await name.inputValue()).length);
+  // PR #118 review B1: a paste / IME commit / autofill across the limit (insertText = one committed insertion)
+  await name.fill('x'.repeat(110));
+  await name.press('End');
+  await p.keyboard.insertText('{{first_name}} rest');
+  await p.waitForTimeout(150);
+  check('insertText across the limit: the tag goes whole, nothing half', (await name.inputValue()) === 'x'.repeat(110), await name.inputValue());
+  check('… stored without a half tag', customIn(await savedDesign(p)).at(-1)?.attrs?.name === 'x'.repeat(110));
+  check('… and the cut is said under the field', ((await count.textContent()) ?? '').includes('Cut to the limit of 120'), await count.textContent());
+  await name.fill('x'.repeat(115));
+  await name.press('End');
+  await p.keyboard.insertText('{{last_name}}');
+  check('… also when only part of the tag would fit (115 + {{last_name}})', (await name.inputValue()) === 'x'.repeat(115), await name.inputValue());
+  await name.evaluate((i) => { i.focus(); i.setSelectionRange(10, 10); });
+  await p.keyboard.insertText('ab {{first_name}}');
+  check('a paste in the middle keeps the text after it', (await name.inputValue()) === `${'x'.repeat(10)}ab ${'x'.repeat(105)}`, await name.inputValue());
   await name.fill('x'.repeat(110));
   await p.waitForTimeout(100);
   check('counter shows near the limit (110 / 120)', (await count.isVisible()) && (await count.textContent()) === '110 / 120', await count.textContent());
