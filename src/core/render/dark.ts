@@ -9,7 +9,7 @@
  * Class names are generated (never user data) and every color has passed `isSafeColor` in `normalizeDesign`, which
  * excludes `;{}<>` so a value cannot leave its declaration or the `<style>` element.
  */
-import { over, parseColorAlpha, relativeLuminance, type RGB, type RGBA } from '../color.js';
+import { contrastRatio, over, parseColorAlpha, relativeLuminance, toHex, type RGB, type RGBA } from '../color.js';
 import { isSafeColor } from '../safe.js';
 import type { BodySettings, Row } from '../types.js';
 
@@ -45,6 +45,24 @@ export const rowBackdrop = (row: Row, base: RGBA, dark: boolean): RGBA => {
  */
 export const darkDefaults = (b: BodySettings, bg: RGB) => (isDarkBg(bg) ? { text: b.dark?.color || DARK_TEXT, link: DARK_LINK } : { text: LIGHT_TEXT, link: LIGHT_LINK });
 
+/**
+ * Dark-mode color for text that has a light-mode `color` but no `dark.color` of its own. Only when dark mode changes the
+ * painted background behind it (`bgLight` → `bgDark`) and the light color would fall under WCAG AA there (4.5:1, 3:1
+ * for large text): then the dark-mode default of that background (`darkDefaults`), if it reads better. Otherwise
+ * undefined (the light color stays). Shared by the renderer and `auditDesign`, so the pre-send check judges what is
+ * exported.
+ */
+export function autoDarkText(b: BodySettings, light: string, bgLight: RGBA, bgDark: RGBA, large: boolean): string | undefined {
+  const fg = col(light);
+  if (!fg || toHex(bgLight) === toHex(bgDark)) return undefined;
+  const min = large ? 3 : 4.5;
+  const before = contrastRatio(over(fg, bgDark), bgDark);
+  if (before >= min) return undefined;
+  const text = darkDefaults(b, bgDark).text;
+  const t = col(text);
+  return t && contrastRatio(over(t, bgDark), bgDark) > before ? text : undefined;
+}
+
 /** Whether exported (sanitized) markup has an `<a>` without its own inline `color` (it takes the inherited link color). */
 export const hasUncoloredLink = (html: string) =>
   [...html.matchAll(/<a\b([^>]*)>/gi)].some((m) => !/style\s*=\s*["'](?:[^"']*[;\s])?color\s*:/i.test(m[1]));
@@ -64,6 +82,10 @@ export interface DarkSink {
   readonly size: number;
   /** CSS for the `<style>` element ('' when nothing was registered). `nl` separates rules ('' when minifying). */
   css(nl: string): string;
+  /** Painted backgrounds behind the blocks being rendered (set per row by renderRow); used by `autoText`. */
+  backdrop: { body: BodySettings; light: RGBA; dark: RGBA } | null;
+  /** `autoDarkText` for a block in the current row (undefined when there is no backdrop or nothing to fix). */
+  autoText(light: string, large: boolean): string | undefined;
 }
 
 /** `enabled: false` (color scheme "light" / "light only") registers nothing: no classes, no CSS. */
@@ -91,6 +113,11 @@ export function createDarkSink(enabled = true): DarkSink {
     },
     get size() {
       return n;
+    },
+    backdrop: null,
+    autoText(light, large) {
+      const bd = this.backdrop;
+      return enabled && bd ? autoDarkText(bd.body, light, bd.light, bd.dark, large) : undefined;
     },
     css(nl) {
       if (!n) return '';
