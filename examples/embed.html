@@ -92,7 +92,7 @@
   let autosave, revisions;
   if (q.get('revisions') === '1') {
     autosave = {
-      save: (design, meta) => { log('autosave:save', { reason: meta.reason, rows: design.rows.length }); localStorage.setItem('mailcraft-embed-draft', JSON.stringify({ design, savedAt: meta.time })); },
+      save: (design, meta) => { log('autosave:save', { reason: meta.reason, rows: design.rows.length }); localStorage.setItem('mailcraft-embed-draft', JSON.stringify({ design, savedAt: meta.time, id: meta.id })); },
       recover: () => { const raw = localStorage.getItem('mailcraft-embed-draft'); log('autosave:recover', { found: !!raw }); return raw ? JSON.parse(raw) : null; },
       discard: () => { log('autosave:discard', {}); localStorage.removeItem('mailcraft-embed-draft'); },
       warnUnsaved: true,

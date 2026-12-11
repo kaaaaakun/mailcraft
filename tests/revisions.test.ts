@@ -477,6 +477,33 @@ describe('autosave / versions over the embed SDK', () => {
     await expect(noHooks.handle('revisions:list', { opId: 'a' })).rejects.toThrow();
   });
 
+  it('getSaveState().id: the id the pending design is saved with; design:updated carries it only internally (#98)', async () => {
+    const ids: string[] = [];
+    ed = createEditor(el, { locale: 'en', design: sample(), autosave: { save: (_d, m) => { ids.push(m.id); }, debounceMs: 200 } });
+    expect(ed.getSaveState().id).toBeUndefined(); // nothing unsaved
+    ed.loadDesign(withText(sample(), 'x'));
+    expect(ed.getSaveState().id).toBeUndefined(); // loaded = saved
+    q('.mc-palette [data-block-type="divider"]').click();
+    const id = ed.getSaveState().id;
+    expect(id).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(ed.getSaveState().id).toBe(id); // stable for the same content
+    await ed.saveNow();
+    expect(ids).toEqual([id]);
+    expect(ed.getSaveState().id).toBeUndefined();
+    ed.destroy();
+    // the SDK takes the internal saveId off design:updated before host listeners see it
+    const { createMailcraft } = await import('../src');
+    const mc = createMailcraft({ container: el, design: sample(), locale: 'en', autosave: { save: () => {} }, updateDebounceMs: 0 });
+    await mc.ready;
+    const seen: unknown[] = [];
+    mc.on('design:updated', (d) => seen.push(d));
+    q('.mc-palette [data-block-type="divider"]').click();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((d) => !('saveId' in (d as object)))).toBe(true);
+    mc.destroy();
+  });
+
   it('inline SDK: saveNow / openRevisions / save:status (and onStatus)', async () => {
     const { createMailcraft } = await import('../src');
     const onStatus = vi.fn();

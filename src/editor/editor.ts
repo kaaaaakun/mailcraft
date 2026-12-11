@@ -434,7 +434,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     openSendTest: () => { void sendTest.open(); },
     openRevisions: () => rvUi.open(),
     saveNow: () => autosave.saveNow(),
-    getSaveState: () => autosave.state(),
+    getSaveState: () => { const id = autosave.pendingId(); return id ? { ...autosave.state(), id } : autosave.state(); },
     destroy: () => { autosave.destroy(); rvUi.destroy(); sendTest.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); picker.destroy(); imageEditor.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;

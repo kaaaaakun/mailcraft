@@ -481,6 +481,7 @@ renderHtml(design, { blocks });          // same output on the server; also rend
 
 - **Safe by default**: attrs are normalized from `attributes` before `render`; `render` builds markup only with `ctx.html` (values escaped) and helpers (`button`, `image`, `box`, `mso` / `notMso`, `url`, `color`, ...), and the result is sanitized like the Custom HTML block. Outlook / VML / dark-mode markup comes from the helpers, never from raw strings. Only the host can skip sanitizing a type: `defineBlocks(defs, { trustedBlocks: ['acme/notice'] })`.
 - **Versioned**: `version` + `migrate(attrs, from)` upgrade older saved attrs.
+- **Merge tags**: `text` / `url` / `textarea` panel fields get the same merge-tag `{ }` button as the built-in fields when the editor has `mergeTags` (opt out per field with `mergeTags: false`).
 - **Never lost**: a `vendor/name` block whose plugin is not loaded is kept: its `attrs` and other top-level keys as JSON, a valid `v`, with `id` / `padding` validated like any block (placeholder in the editor, left out of the export with a `block-unknown` audit warning).
 - **Embed**: `mailcraft.init({ blocks })` (inline), or `startFrame({ blocks })` in the frame page for `isolation: 'iframe'`.
 - `getDesignJsonSchema(blocks)` / `getBlockTypes(blocks)` include the registered types (`designJsonSchema` stays built-in only).
@@ -764,7 +765,7 @@ Saves follow a few rules:
 - It runs again after a later `loadDesign`, so hosts that load their copy once the editor is ready still get the offer.
 - Until the user decides, idle saves wait so the draft is not overwritten. Page hide, `saveNow()` and `destroy()` still save, with `meta.draftPending: true`: store that design without touching the draft.
 - `destroy()` saves a pending change once more (fire-and-forget), so an unmount or route change loses nothing.
-- `meta.id` is the same for a retry of the same content, so your server can drop duplicates.
+- `meta.id` is the same for a retry of the same content, so your server can drop duplicates. `getSaveState().id` is that id for the current unsaved design. In iframe mode the SDK's host-side unload save reuses it, so a copy that also arrives from the frame has the same id.
 
 **`revisions`**: named, restorable versions. The History popover gets a **Versions…** entry, and `openRevisions()` opens the same dialog. The dialog:
 - lists versions, newest first;

@@ -44,7 +44,11 @@ export type Attrs = Record<string, string | number | boolean>;
 
 /** A control in the properties panel (labels are text, per language). `key` is the attribute it edits. */
 export type CustomPanelField =
-  | { kind: 'text' | 'url' | 'textarea'; key: string; label: LocalizedText; placeholder?: LocalizedText }
+  | {
+    kind: 'text' | 'url' | 'textarea'; key: string; label: LocalizedText; placeholder?: LocalizedText;
+    /** The merge-tag `{ }` button next to the input when the editor has merge tags (default true; `false` hides it). */
+    mergeTags?: boolean;
+  }
   | { kind: 'number'; key: string; label: LocalizedText; min?: number; max?: number; step?: number }
   | { kind: 'color'; key: string; label: LocalizedText }
   | { kind: 'toggle'; key: string; label: LocalizedText }
