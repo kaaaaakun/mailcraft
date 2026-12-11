@@ -260,6 +260,20 @@ describe('global styles: "Apply to existing blocks" never makes a starter templa
       expect(res.changed + res.kept).toBeGreaterThan(0);
     }
   });
+  it('keeps a dark override that still reads well when dropping it would not (the sample email: navy headings, light in dark mode)', async () => {
+    const { restyleDesign } = await import('../src/core/restyle');
+    const { createSampleDesign } = await import('../src');
+    const d = createSampleDesign('en');
+    d.body.styles = { heading: { color: '#1e3a5f' } };
+    const heads = () => d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).filter((b) => b.type === 'heading');
+    const before = heads().map((h) => [h.color, 'dark' in h ? h.dark : undefined]);
+    restyleDesign(d);
+    heads().forEach((h, i) => {
+      if (before[i][0] === '#ffffff') expect(h.color).toBe('#ffffff'); // on the dark hero
+      else expect([h.color, 'dark' in h ? h.dark : undefined]).toEqual(['#1e3a5f', before[i][1]]);
+    });
+    expect(auditDesign(d).filter((i) => i.code.includes('contrast'))).toEqual([]);
+  });
   it('drops a stale dark override of a color it changes (the dark pair then follows the new colors)', async () => {
     const { restyleDesign } = await import('../src/core/restyle');
     const d = createDesign();

@@ -8,7 +8,6 @@ import { applyStyles } from './styles.js';
 import type { Block, Design } from './types.js';
 
 const CONTRAST_CODES = new Set(['contrast-low', 'dark-contrast-low']);
-const COLOR_KEYS = ['color', 'backgroundColor'] as const;
 
 /** Contrast findings per block id, light and dark mode, exactly as the pre-send checks compute them (same backdrops). */
 function contrastFindings(d: Design): Map<string, number> {
@@ -17,49 +16,58 @@ function contrastFindings(d: Design): Map<string, number> {
   return out;
 }
 
-/** `b` with the defaults applied. A dark-mode override of a color that changes is dropped: it was chosen for the old color. */
-function restyled(b: Block, d: Design, colors: boolean): Block {
+/**
+ * `b` with the defaults applied (`colors: false`: only the non-color ones). `dropDark`: a dark-mode override of a color
+ * that changes is dropped (it was chosen for the old color); otherwise it stays and the audit judges the pair it makes.
+ */
+function restyled(b: Block, d: Design, colors: boolean, dropDark: boolean): Block {
   const styles = d.body.styles;
   const next = applyStyles(structuredClone(b), colors ? styles : styles && { ...styles, text: styles.text && { ...styles.text, color: undefined }, heading: undefined, button: styles.button && { borderRadius: styles.button.borderRadius } });
   const was = b as unknown as Record<string, unknown>;
   const now = next as unknown as Record<string, unknown>;
-  const dark = now.dark as Record<string, unknown> | undefined;
-  if (dark) {
-    for (const k of COLOR_KEYS) if (k in dark && now[k] !== was[k]) delete dark[k];
+  const dark = now.dark as { color?: unknown; backgroundColor?: unknown } | undefined;
+  if (dark && dropDark) {
+    if (now.color !== was.color) delete dark.color;
+    if (now.backgroundColor !== was.backgroundColor) delete dark.backgroundColor;
     if (!Object.keys(dark).length) delete now.dark;
   }
   return next;
 }
 
 /**
- * Restyle every text / heading / button with the defaults, in place. A block whose colors would read worse than before
- * (a new `contrast-low` or `dark-contrast-low` finding: text 4.5:1 / large text 3:1 against where it sits, a button label
- * against its fill, in light AND dark mode, with stale dark overrides dropped) keeps its colors; its other defaults
- * (sizes, radius) still apply when they do not make it worse either. So a white heading on a dark hero stays white and
- * a dark-mode-ready button keeps a readable dark pair. Returns how many blocks changed and how many kept their colors.
+ * Restyle every text / heading / button with the defaults, in place, without making any block harder to read: each
+ * block takes the first of these that adds no `contrast-low` / `dark-contrast-low` finding for it (the pre-send checks:
+ * text 4.5:1, large text 3:1, a button label against its fill, light AND dark mode):
+ * 1. the defaults, with its dark-mode overrides of changed colors dropped (the dark pair follows the new colors);
+ * 2. the defaults, keeping its dark-mode overrides (a navy heading keeps its light dark-mode color on a dark background);
+ * 3. only the non-color defaults (sizes, radius); 4. the block as it was.
+ * So a white heading on a dark hero stays white. Returns how many blocks changed and how many kept their colors.
  */
 export function restyleDesign(d: Design): { changed: number; kept: number } {
   if (!d.body.styles) return { changed: 0, kept: 0 };
   const before = contrastFindings(d);
+  const steps: ((b: Block) => Block)[] = [(b) => restyled(b, d, true, true), (b) => restyled(b, d, true, false), (b) => restyled(b, d, false, false), (b) => b];
   const original = new Map<string, Block>();
-  const pass = (pick: (b: Block, orig: Block) => Block) => {
-    for (const row of d.rows) for (const col of row.columns) col.blocks = col.blocks.map((b) => { const o = original.get(b.id); return o ? pick(b, o) : b; });
+  const step = new Map<string, number>();
+  const each = (fn: (b: Block, o: Block) => Block) => {
+    for (const row of d.rows) for (const col of row.columns) col.blocks = col.blocks.map((b) => { const o = original.get(b.id); return o ? fn(b, o) : b; });
   };
-  const worse = (after: Map<string, number>, id: string) => (after.get(id) ?? 0) > (before.get(id) ?? 0);
-  // 1. everything
   for (const row of d.rows) for (const col of row.columns) col.blocks = col.blocks.map((b) => {
-    const next = restyled(b, d, true);
+    const next = steps[0](b);
     if (JSON.stringify(next) === JSON.stringify(b)) return b;
-    original.set(b.id, b);
+    original.set(b.id, b); step.set(b.id, 0);
     return next;
   });
-  // 2. blocks that read worse: only the non-color defaults; 3. still worse: as they were
-  const kept = new Set<string>();
-  let after = contrastFindings(d);
-  pass((b, o) => (worse(after, b.id) ? (kept.add(b.id), restyled(o, d, false)) : b));
-  after = contrastFindings(d);
-  pass((b, o) => (kept.has(b.id) && worse(after, b.id) ? o : b));
+  for (let i = 1; i < steps.length; i++) {
+    const after = contrastFindings(d);
+    each((b, o) => {
+      if ((after.get(b.id) ?? 0) <= (before.get(b.id) ?? 0)) return b;
+      step.set(b.id, i);
+      return steps[i](o);
+    });
+  }
   let changed = 0;
-  pass((b, o) => { if (JSON.stringify(b) !== JSON.stringify(o)) changed++; return b; });
-  return { changed, kept: kept.size };
+  let kept = 0;
+  each((b, o) => { if (JSON.stringify(b) !== JSON.stringify(o)) changed++; if ((step.get(b.id) ?? 0) >= 2) kept++; return b; });
+  return { changed, kept };
 }
