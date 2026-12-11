@@ -27,6 +27,11 @@ export interface RenderOptions {
    */
   headHtml?: string;
   /**
+   * Hosts the web fonts of `design.body.styles.fonts` may be loaded from (https only, exact host names). Default
+   * `['fonts.googleapis.com']`; `[]` drops every web-font `<link>` (the rest of the font stack is used).
+   */
+  fontHosts?: readonly string[];
+  /**
    * Skip sanitization of the custom `html` block only (text blocks are always sanitized). Default false.
    * Enable it only when every design author is trusted: the block is then emitted verbatim.
    */

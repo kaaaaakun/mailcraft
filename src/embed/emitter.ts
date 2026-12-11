@@ -5,17 +5,20 @@ export class Emitter<M extends object> {
   on<K extends keyof M>(event: K, fn: (data: M[K]) => void): () => void {
     let set = this.map.get(event);
     if (!set) this.map.set(event, (set = new Set()));
-    set.add(fn as (d: never) => void);
+    set.add(fn);
     return () => this.off(event, fn);
   }
 
   off<K extends keyof M>(event: K, fn: (data: M[K]) => void): void {
-    this.map.get(event)?.delete(fn as (d: never) => void);
+    this.map.get(event)?.delete(fn);
   }
 
   emit<K extends keyof M>(event: K, data: M[K]): void {
     for (const fn of [...(this.map.get(event) ?? [])]) {
-      try { (fn as (d: M[K]) => void)(data); } catch (e) { console.error('[mailcraft] listener error', e); }
+      try { (fn as (d: M[K]) => void)(data); } catch (e) {
+        // eslint-disable-next-line no-console -- a host listener threw: reported, and the other listeners still run
+        console.error('[mailcraft] listener error', e);
+      }
     }
   }
 

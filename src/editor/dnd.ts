@@ -1,3 +1,4 @@
+import { applyStyles, stylesOf } from '../core/styles.js';
 import { createBlock, createRow } from '../core/defaults.js';
 import { findBlock, insertBlock, insertRow, moveBlock, moveRow, removeBlock } from '../core/ops.js';
 import type { Block, BlockType } from '../core/types.js';
@@ -127,7 +128,7 @@ export function createDnd(ctx: EditorCtx, deps: {
 
   /** One fresh block, or one image block per dropped file. */
   const newBlocks = (type: string, files: File[]): Block[] =>
-    files.length ? files.map(() => createBlock('image', actions.labels())) : [ctx.blocks.create(type, actions.labels())].filter((b): b is Block => !!b);
+    files.length ? files.map(() => createBlock('image', actions.labels())) : [ctx.blocks.create(type, actions.labels())].filter((b): b is Block => !!b).map((b) => applyStyles(b, stylesOf(store.design)));
 
   const indexByPointer = (parent: HTMLElement, selector: string, y: number) => {
     const items = Array.from(parent.querySelectorAll<HTMLElement>(`:scope > ${selector}`));

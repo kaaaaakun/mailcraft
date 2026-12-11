@@ -42,10 +42,11 @@ describe('dark mode (2-5)', () => {
     expect(html).toContain('@media (prefers-color-scheme:dark){');
     expect(html).toContain('.mc-dk0{background-color:#000000 !important;}');
     expect(html).toContain('[data-ogsb] .mc-dk0{background-color:#000000 !important;}');
-    expect(html).toContain('[data-ogsc] .mc-dk3{color:#eeeeee !important;}');
+    // (class numbers moved: a block with a light-mode color and no dark one now gets a derived dark color, autoDarkText)
+    expect(html).toContain('[data-ogsc] .mc-dk4{color:#eeeeee !important;}');
     expect(html).toContain('<body class="mc-dk0"');
     expect(html).toContain('class="mc-container mc-dk1"');
-    expect(html).toContain('<div class="mc-font mc-dk3" style="font-size:17px;');
+    expect(html).toContain('<div class="mc-font mc-dk4" style="font-size:17px;');
     expect(htmlProblems(html)).toEqual([]);
   });
 

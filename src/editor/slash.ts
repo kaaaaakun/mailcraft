@@ -1,3 +1,4 @@
+import { applyStyles, stylesOf } from '../core/styles.js';
 import { findBlock, insertBlock, insertRow, removeBlock, removeRow } from '../core/ops.js';
 import { sanitizeRichText } from '../core/sanitize.js';
 import { createRow } from '../core/defaults.js';
@@ -221,8 +222,9 @@ export function createSlash(ctx: EditorCtx, deps: {
       if (loc.block.type === 'text') loc.block.html = html;
       const rowIndex = d.rows.indexOf(loc.row);
       if (item.blockType) {
-        const block = ctx.blocks.create(item.blockType, { text: t('defaultText'), heading: t('defaultHeading'), button: t('defaultButton') });
-        if (!block) return;
+        const created = ctx.blocks.create(item.blockType, { text: t('defaultText'), heading: t('defaultHeading'), button: t('defaultButton') });
+        if (!created) return;
+        const block = applyStyles(created, stylesOf(d));
         newBlock = block;
         newId = block.id;
         if (empty) { removeBlock(d, id); insertBlock(d, loc.column.id, loc.index, block); } else insertBlock(d, loc.column.id, loc.index + 1, block);

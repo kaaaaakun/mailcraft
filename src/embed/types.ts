@@ -42,6 +42,8 @@ export interface MailcraftSerializableOptions {
   maxImageBytes?: number;
   /** Image editing lite (crop / rotate / focal point / width). Default on; `false` hides it; `{ webp: true }` adds WebP output. */
   imageEditor?: boolean | { webp?: boolean };
+  /** Hosts web fonts (Styles section) may be loaded from, https only (same as `createEditor({ fontHosts })`). Default `['fonts.googleapis.com']`. */
+  fontHosts?: string[];
   /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */
@@ -230,7 +232,9 @@ export type MailcraftListener<K extends MailcraftEventName> = (data: MailcraftEv
 export type ImageCallback = (
   file: { file: File; attachments: File[] },
   done: (result: { url: string; progress?: number }) => void,
-) => void | string | { url: string } | Promise<string | { url: string }>;
+) =>
+  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- public type: a callback that only calls `done` returns nothing
+  void | string | { url: string } | Promise<string | { url: string }>;
 
 export interface MailcraftCallbackMap {
   image: ImageCallback;
@@ -246,6 +250,7 @@ export interface MailcraftInstance {
   /** The iframe in `isolation: 'iframe'` mode, otherwise `null`. */
   readonly iframe: HTMLIFrameElement | null;
 
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- `Design` documents the expected shape (the value is validated)
   loadDesign(design: Design | unknown): Promise<LoadDesignResult>;
   /** Unlayer-compatible: `saveDesign(cb)` and/or `await saveDesign()`. */
   saveDesign(callback?: (design: Design) => void): Promise<Design>;
