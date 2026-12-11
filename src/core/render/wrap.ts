@@ -25,6 +25,25 @@ export const LONG_RUN = 30;
 const WORD_RE = /[^\s\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+/g;
 // bounded: a merge tag is short, and a bounded loop needs no per-character stack whatever the input
 const TAG_RE = /\{\{\{\{[^{}]{0,500}\}\}\}\}|\{\{\{[^{}]{0,500}\}\}\}|\{\{[^{}]{0,500}\}\}|\{%[^{}]{0,500}%\}|\*\|[^|]{0,500}\|\*|%%[^%\s]{0,500}%%/g;
+// non-global copy for `.test` (a /g regex keeps lastIndex between calls)
+const TAG_TEST = new RegExp(TAG_RE.source);
+/**
+ * Whether `s` contains a merge tag: one of the preset syntaxes (`{{x}}`, `{{{x}}}`, `{% x %}`, `*|X|*`, `%%x%%`) or,
+ * with `delims`, an opener followed by a close (indexOf only: no regex built from host input; same 500-char limit as
+ * `wrapCustom`).
+ */
+export function hasMergeTagText(s: string, delims?: Delims): boolean {
+  if (TAG_TEST.test(s)) return true;
+  if (!delims) return false;
+  let c = -2; // first close at or after the current opener's content, reused for the next openers (linear scan)
+  for (let o = s.indexOf(delims.open); o >= 0; o = s.indexOf(delims.open, o + 1)) {
+    const start = o + delims.open.length;
+    if (c < start) c = s.indexOf(delims.close, start);
+    if (c < 0) return false;
+    if (c - start <= 500) return true;
+  }
+  return false;
+}
 const SPAN = (s: string) => (s ? `<span style="word-break:break-all;">${s}</span>` : '');
 const NBSP_RE = /(&nbsp;|&#160;|&#x0*a0;)/i;
 
