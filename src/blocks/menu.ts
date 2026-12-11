@@ -92,10 +92,14 @@ export const menuBlock: CustomBlockDefinition<MenuAttrs> = {
     const half = Math.round(a.spacing / 2);
     const sep = SEPARATORS[a.separator] ?? '|';
     const linkStyle = linkCss(a, ctx);
-    const sepStyle = `${a.separatorColor ? `color:${ctx.color(a.separatorColor, '#9ca3af')};` : ''}padding:0 ${half}px;`;
+    // the space between two units (the line-break opportunity) already adds about 0.27em on the left of the separator:
+    // take it off its left padding so the separator sits in the middle
+    const space = Math.round(a.fontSize * 0.27);
+    const pad = `padding:0 ${half}px 0 ${Math.max(0, half - space)}px;`;
+    const sepStyle = `${a.separatorColor ? `color:${ctx.color(a.separatorColor, '#9ca3af')};` : ''}${pad}`;
     const parts: SafeHtml[] = items.map((it, i) => {
       const link = html`<a href="${ctx.url(it.url)}" style="${linkStyle}">${it.label}</a>`;
-      const lead = i === 0 ? null : sep ? html`<span style="${sepStyle}">${sep}</span>` : html`<span style="padding:0 ${half}px;"></span>`;
+      const lead = i === 0 ? null : sep ? html`<span style="${sepStyle}">${sep}</span>` : html`<span style="${pad}"></span>`;
       // one unbreakable unit per item (separator + label): wrapping happens between items only; a space between the
       // units is the break opportunity
       return html`<span style="white-space:nowrap;">${lead}${link}</span> `;

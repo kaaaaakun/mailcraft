@@ -43,7 +43,7 @@ describe('mailcraft/menu: render', () => {
     expect(m).toContain('href="mailto:help@shop.test"');
     expect(m).toContain('text-align:left');
     expect(m).toContain('font-size:16px');
-    expect(m).toContain('padding:0 10px');
+    expect(m).toContain('padding:0 10px 0 6px'); // spacing 20 -> 10 each side, minus the space (0.27em of 16px)
     expect(m).toContain('color:#ff0000');
     expect(m).toContain('color:#00ff00');
     expect(m).toContain('text-transform:uppercase');
