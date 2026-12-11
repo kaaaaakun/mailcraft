@@ -1,5 +1,5 @@
 import { esc } from '../safe.js';
-import { LANG_RE, normalizeDesign } from '../validate.js';
+import { LANG_RE, normalizeForExport } from '../validate.js';
 import type { Design } from '../types.js';
 import { backdrops, classAttr, createDarkSink, darkDefaults, isDarkBg, LIGHT_LINK, LIGHT_TEXT } from './dark.js';
 import { inherits } from './inherits.js';
@@ -7,6 +7,7 @@ import { msoHead } from './mso.js';
 import { renderRow } from './row.js';
 import { customDelims } from './wrap.js';
 import type { RenderOptions } from './shared.js';
+import { stylesOf, webFontLinks, withoutWebFonts } from '../styles.js';
 
 /**
  * Invisible characters appended to the preheader so clients do not fill the inbox preview with the first lines of
@@ -18,10 +19,10 @@ const SCHEMES = ['light', 'light dark', 'light only'] as const;
 
 /**
  * Design JSON → table-based, inline-styled, responsive email HTML.
- * The input is first run through `normalizeDesign` (never throws; one O(size) pass), so partial / hostile JSON is safe.
+ * The input is first run through `normalizeForExport` (= `normalizeDesign` for everything the export uses; never throws; one O(size) pass), so partial / hostile JSON is safe.
  */
 export function renderHtml(input: Design, opts: RenderOptions = {}): string {
-  const d = normalizeDesign(input);
+  const d = normalizeForExport(input);
   const trusted = !!opts.trustedHtml;
   const nl = opts.minify ? '' : '\n';
   const w = d.body.contentWidth;
@@ -29,6 +30,8 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
   const dir = [opts.dir, d.body.dir].find((v): v is (typeof DIRS)[number] => (DIRS as readonly unknown[]).includes(v)) ?? 'ltr';
   const title = esc(typeof opts.title === 'string' ? opts.title : '');
   const preheader = typeof opts.preheader === 'string' ? opts.preheader : d.body.preheader;
+  const styles = stylesOf(d);
+  const fontLinks = webFontLinks(styles, Array.isArray(opts.fontHosts) ? opts.fontHosts : undefined);
 
   // "auto": declare dark support only when the page / content background has a dark color. Declaring `light dark`
   // makes clients switch the UA default text / link colors to light ones, which is only readable on a dark background.
@@ -90,7 +93,8 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
     `<meta name="color-scheme" content="${scheme}">`,
     `<meta name="supported-color-schemes" content="${scheme}">`,
     `<title>${title}</title>`,
-    msoHead(d.body.fontFamily),
+    msoHead(withoutWebFonts(d.body.fontFamily, styles)),
+    ...(fontLinks ? [fontLinks] : []),
     `<style>`,
     css + (darkCss ? nl + darkCss : ''),
     `</style>`,

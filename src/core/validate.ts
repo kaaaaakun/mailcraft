@@ -7,6 +7,7 @@ import { ALIGNS, err, fColor, fDark, fId, fieldReader, fNum, fPadding, fStr, isO
 import { blockTypes, getBlockDef } from './blocks/registry.js';
 import { createBlock, FONT_FAMILIES } from './defaults.js';
 import { clampNum, isSafeFontFamily, toNumber } from './safe.js';
+import { exportStyles, normalizeStyles } from './styles.js';
 import type { Block, BlockType, Column, CustomBlock, Design, Padding, Row } from './types.js';
 import { pad } from './ids.js';
 
@@ -120,7 +121,10 @@ function fLang(c: Ctx, o: Obj): { lang?: string; dir?: (typeof DIRS)[number] } {
   return out;
 }
 
-function normalizeBody(raw: unknown, c: Ctx): Design['body'] {
+/** How `body.styles` is read: in full (`normalizeStyles`), or only what the export uses (`exportStyles`, renderHtml). */
+type StylesReader = (raw: unknown, c: Ctx) => ReturnType<typeof normalizeStyles>;
+
+function normalizeBody(raw: unknown, c: Ctx, styles: StylesReader): Design['body'] {
   const o: Obj = isObj(raw) ? raw : {};
   if (raw !== undefined && !isObj(raw)) err(c, 'body', 'expected an object; defaults used');
   let fontFamily = DEFAULT_FONT;
@@ -136,17 +140,21 @@ function normalizeBody(raw: unknown, c: Ctx): Design['body'] {
     preheader: fStr(c, o, 'preheader', 'body', ''),
     ...fDark(c, o, 'body', ['backgroundColor', 'contentBackgroundColor', 'color']),
     ...fLang(c, o),
+    ...withStyles(styles(o.styles, c)),
   };
 }
 
-function run(input: unknown): { design: Design; errors: ValidationError[] } {
+/** `{ styles }` only when there are valid styles (a design without them keeps exactly the same JSON). */
+const withStyles = (styles: ReturnType<typeof normalizeStyles>) => (styles ? { styles } : {});
+
+function run(input: unknown, styles: StylesReader): { design: Design; errors: ValidationError[] } {
   const c = newCtx();
   if (!isObj(input)) {
     err(c, '', 'design must be an object');
-    return { design: { version: 1, body: normalizeBody(undefined, c), rows: [] }, errors: c.errors };
+    return { design: { version: 1, body: normalizeBody(undefined, c, styles), rows: [] }, errors: c.errors };
   }
   if (input.version !== undefined && input.version !== 1) err(c, 'version', 'unsupported version; treated as 1');
-  const body = normalizeBody(input.body, c);
+  const body = normalizeBody(input.body, c, styles);
   const rows: Row[] = [];
   if (!Array.isArray(input.rows)) err(c, 'rows', 'required array; treated as empty');
   else input.rows.forEach((r, i) => { const row = normalizeRow(r, c, `rows[${i}]`); if (row) rows.push(row); });
@@ -155,13 +163,22 @@ function run(input: unknown): { design: Design; errors: ValidationError[] } {
 
 /** Tolerant: always returns a valid Design, never throws. Cost: one O(size) walk that allocates a fresh copy. */
 export function normalizeDesign(input: unknown): Design {
-  try { return run(input).design; } catch { return { version: 1, body: normalizeBody(undefined, newCtx()), rows: [] }; }
+  return normalizeWith(input, normalizeStyles);
+}
+
+/** `normalizeDesign` for the export: `body.styles` keeps only what renderHtml uses (core/styles.ts `exportStyles`). */
+export function normalizeForExport(input: unknown): Design {
+  return normalizeWith(input, exportStyles);
+}
+
+function normalizeWith(input: unknown, styles: StylesReader): Design {
+  try { return run(input, styles).design; } catch { return { version: 1, body: normalizeBody(undefined, newCtx(), styles), rows: [] }; }
 }
 
 /** Like `normalizeDesign` but also reports every problem found. `ok` is true when nothing had to be fixed. */
 export function validateDesign(input: unknown): ValidationResult {
   try {
-    const { design, errors } = run(input);
+    const { design, errors } = run(input, normalizeStyles);
     return { ok: errors.length === 0, errors, design };
   } catch (e) {
     return { ok: false, errors: [{ path: '', message: `unexpected error: ${(e as Error)?.message ?? e}` }], design: normalizeDesign(undefined) };
