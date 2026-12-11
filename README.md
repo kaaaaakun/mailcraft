@@ -718,7 +718,10 @@ While it saves, **Cancel**, **Escape**, **×** and the backdrop still work: they
 aborted `signal`; a slow `imageUploader` is no longer waited for) and nothing changes. If the host replaces the design
 (`loadDesign`) during the upload, the result is not applied and a notice says so. Sources larger than 40 MB or 40 million
 pixels are refused: the size is checked from `Content-Length` and while downloading, the pixel size from the file header
-(PNG / GIF / JPEG / WebP) before anything is decoded.
+(PNG / GIF / JPEG / WebP) before anything is decoded. For a JPEG the whole segment chain is walked, however long the
+EXIF / ICC data before the frame header. A file whose size cannot be read from its header is refused without being decoded
+(fail closed). That includes a JPEG with bytes other than `0xFF` fill between its segments (for example leading `0x00`
+junk), one whose frame header comes only after the scan, and one with two frame headers of different sizes.
 
 ```ts
 createEditor(el, { media, imageEditor: { webp: true } }); // default: on, JPEG / PNG only
