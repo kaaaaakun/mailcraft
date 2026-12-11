@@ -22,6 +22,7 @@ export interface BlockLabels {
 /** A new block of `type` with default values (definitions: core/blocks/*.ts). */
 export function createBlock(type: BlockType, labels: BlockLabels = {}): Block {
   const id = uid('blk');
+  // eslint-disable-next-line @typescript-eslint/non-nullable-type-assertion-style -- an unregistered type gives undefined at runtime (kept: callers check)
   return getBlockDef(type as string)?.create(id, labels) as Block;
 }
 
