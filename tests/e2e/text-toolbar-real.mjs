@@ -309,51 +309,117 @@ async function selectWord(p, n = 0, kind = 'text') {
   await ctx.close();
 }
 
-// ---------------------------------------------------------------- T6b no settled overlap with the block toolbar (PR #111 review)
-// Real wheel scrolls of 14px, 20 steps each way, starting with the selection near the bottom of the canvas; a word in the
-// first four text blocks. After each step has settled, the format bar must not cover the selected block's toolbar.
-for (const [name, q, vp, opts] of [
-  ['desktop en', '', { width: 1400, height: 700 }, {}],
-  ['desktop ja', '?lang=ja', { width: 1400, height: 700 }, { locale: 'ja-JP' }],
-  ['desktop rtl', '', { width: 1400, height: 700 }, { rtl: true }],
-  ['900x600', '', { width: 900, height: 600 }, {}],
-  ['390 touch', '', { width: 390, height: 844 }, { touch: true }],
-]) {
-  const ctx = await b.newContext({ locale: opts.locale ?? 'en-US', viewport: vp, ...(opts.touch ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
-  const p = await ctx.newPage(); p.setDefaultTimeout(5000);
-  if (opts.rtl) await p.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { document.documentElement.dir = 'rtl'; }));
+// ---------------------------------------------------------------- T6b settled placement sweep (PR #111 reviews)
+// After every scroll step has settled (220 ms: past scrollend / the 120 ms fallback), the format bar must cover neither
+// the selected text nor the selected block's toolbar. Steps: real wheel scrolls of 14px (20 down, 20 up), or keyboard
+// (Shift+Down / Shift+Up: the caret drives the scroll), starting with a word near the bottom of the canvas, in the first
+// four text blocks. Variants: en / ja / rtl / 900x600 / 390 touch, no `scrollend` support (timer fallback), keyboard,
+// and the iframe embed (examples/embed.html?mode=iframe, served from the repo root; needs `npm run build:lib`).
+// Counts are logged per variant (selHits / chromeHits) so they can be compared with main using the same probe
+// (main 976e575: selection 0 everywhere; block toolbar en 4, ja 4, rtl 0, 900x600 6, 390 touch 40, no scrollend 4,
+// keyboard 0, iframe 4. This PR: 0 / 0 in every variant).
+const { createServer } = await import('node:http');
+const { existsSync, readFileSync, statSync } = await import('node:fs');
+const { extname, join, normalize } = await import('node:path');
+const ROOT = new URL('../../', import.meta.url).pathname;
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.cjs': 'text/javascript', '.css': 'text/css' };
+const rootServer = createServer((req, rsp) => {
+  const f = join(ROOT, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, ''));
+  if (!f.startsWith(ROOT) || !existsSync(f) || statSync(f).isDirectory()) { rsp.writeHead(404); return rsp.end(); }
+  rsp.writeHead(200, { 'content-type': MIME[extname(f)] ?? 'application/octet-stream' });
+  rsp.end(readFileSync(f));
+});
+await new Promise((r) => rootServer.listen(0, '127.0.0.1', r)); // a free port of its own
+const EMBED = `http://127.0.0.1:${rootServer.address().port}/examples/embed.html?mode=iframe`;
+
+/** Format bar vs selection and vs block toolbar, in the document that holds the editor. */
+const overlaps = (doc) => doc.evaluate(() => {
+  const tt = document.querySelector('.mc-tt');
+  const t = tt.getBoundingClientRect();
+  const shown = !tt.hidden && !tt.classList.contains('mc-tt-off') && t.height > 0;
+  const ch = document.querySelector('.mc-block.selected > .mc-chrome');
+  const c = ch && getComputedStyle(ch).display !== 'none' && getComputedStyle(ch).visibility !== 'hidden' ? ch.getBoundingClientRect() : null;
+  const s = window.getSelection();
+  const r = s.rangeCount ? s.getRangeAt(0).getBoundingClientRect() : null;
+  const x = (a) => !!(shown && a && a.width > 0 && t.left < a.right && t.right > a.left && t.top < a.bottom && t.bottom > a.top);
+  const f = (a) => a && { top: Math.round(a.top), bottom: Math.round(a.bottom) };
+  return { shown, chrome: x(c), sel: x(r), tt: f(t), ch: f(c), r: f(r) };
+});
+
+async function sweep(name, { q = '', vp, locale = 'en-US', touch = false, rtl = false, noScrollEnd = false, keys = false, embed = false }) {
+  const ctx = await b.newContext({ locale, viewport: vp, ...(touch ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  const p = await ctx.newPage(); p.setDefaultTimeout(8000);
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  if (rtl) await p.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { document.documentElement.dir = 'rtl'; }));
+  // a browser without `scrollend`: the listener never fires, the 120 ms quiet-time fallback has to settle
+  if (noScrollEnd) await p.addInitScript(() => { const add = EventTarget.prototype.addEventListener; EventTarget.prototype.addEventListener = function (type, ...rest) { if (type === 'scrollend') return undefined; return add.call(this, type, ...rest); }; });
   await p.addInitScript(() => { try { localStorage.clear(); } catch { /* storage blocked */ } });
-  await p.goto(BASE + q);
-  await p.waitForSelector('.mc-root');
+  await p.goto(embed ? EMBED : BASE + q);
+  let doc = p;
+  if (embed) {
+    const fe = await p.waitForSelector('iframe');
+    doc = await fe.contentFrame();
+  }
+  await doc.waitForSelector('.mc-root .mc-block [data-editable]');
+  const fe = embed ? await (await doc.frameElement()).boundingBox() : { x: 0, y: 0 };
   let steps = 0;
-  const hits = [];
+  const selHits = [];
+  const chromeHits = [];
   for (let n = 0; n < 4; n++) {
-    if (!(await p.locator('.mc-block:has([data-editable])').nth(n).count())) break;
-    try { await selectWord(p, n); } catch { continue; }
-    if (!(await barVisible(p))) continue;
+    const blk = doc.locator('.mc-block:has([data-editable])').nth(n);
+    if (!(await blk.count())) break;
+    try {
+      await blk.click();
+      await p.waitForTimeout(150);
+      const ed = doc.locator('.mc-block.selected [data-editable]');
+      const box = await ed.boundingBox(); // page coordinates
+      const pt = await ed.evaluate((e, b) => { // frame coordinates
+        for (let y = b.y + 10; y < b.y + b.height; y += 4) if (e.contains(document.elementFromPoint(b.x + 12, y))) return { x: b.x + 12, y };
+        return { x: b.x + 12, y: b.y + 10 };
+      }, { x: box.x - fe.x, y: box.y - fe.y, height: box.height });
+      await p.mouse.dblclick(pt.x + fe.x, pt.y + fe.y);
+      await p.waitForTimeout(250);
+    } catch { continue; }
+    if (!(await overlaps(doc)).shown) continue;
     // the selection near the bottom of the visible canvas
-    await p.evaluate(() => {
+    await doc.evaluate(() => {
       const w = document.querySelector('.mc-canvas-wrap');
       const r = window.getSelection().getRangeAt(0).getBoundingClientRect();
       const v = w.getBoundingClientRect();
       w.scrollTop += r.bottom - Math.min(v.bottom, innerHeight) + 24;
     });
-    await tick(p, 250);
-    const box = await p.locator('.mc-canvas-wrap').boundingBox();
-    await p.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height, vp.height - box.y) / 2);
+    await p.waitForTimeout(250);
+    const wb = await doc.locator('.mc-canvas-wrap').boundingBox();
+    await p.mouse.move(wb.x + wb.width / 2, wb.y + Math.min(wb.height, vp.height - wb.y) / 2);
     for (const dir of [1, -1]) {
       for (let i = 0; i < 20; i++) {
-        await p.mouse.wheel(0, 14 * dir);
-        await tick(p, 200);
-        const h = await chromeHit(p);
+        if (keys) await p.keyboard.press(dir > 0 ? 'Shift+ArrowDown' : 'Shift+ArrowUp');
+        else await p.mouse.wheel(0, 14 * dir);
+        await p.waitForTimeout(220);
+        const o = await overlaps(doc);
+        if (!o.shown) continue;
         steps++;
-        if (h.hit) hits.push({ block: n, dir, i, tt: h.tt, ch: h.ch });
+        if (o.sel) selHits.push({ block: n, dir, i, tt: o.tt, r: o.r, ch: o.ch });
+        if (o.chrome) chromeHits.push({ block: n, dir, i, tt: o.tt, ch: o.ch, r: o.r });
       }
     }
   }
-  check(`T6b ${name}: after each scroll step settles, the format bar never covers the block toolbar`, steps >= 40 && hits.length === 0, { steps, hits: hits.length, first: hits.slice(0, 3) });
+  const info = { steps, selHits: selHits.length, chromeHits: chromeHits.length, firstSel: selHits.slice(0, 2), firstChrome: chromeHits.slice(0, 2) };
+  check(`T6b ${name}: settled after each step, the format bar never covers the selected text`, steps >= 20 && selHits.length === 0, info);
+  check(`T6b ${name}: settled after each step, the format bar does not cover the block toolbar`, chromeHits.length === 0, info);
+  check(`T6b ${name}: no page errors`, errors.length === 0, errors);
   await ctx.close();
 }
+await sweep('desktop en', { vp: { width: 1400, height: 700 } });
+await sweep('desktop ja', { q: '?lang=ja', vp: { width: 1400, height: 700 }, locale: 'ja-JP' });
+await sweep('desktop rtl', { vp: { width: 1400, height: 700 }, rtl: true });
+await sweep('900x600', { vp: { width: 900, height: 600 } });
+await sweep('390 touch', { vp: { width: 390, height: 844 }, touch: true });
+await sweep('no scrollend (timer fallback)', { vp: { width: 1400, height: 700 }, noScrollEnd: true });
+await sweep('keyboard (Shift+Arrow)', { vp: { width: 1400, height: 700 }, keys: true });
+await sweep('iframe embed', { vp: { width: 1400, height: 800 }, embed: true });
+rootServer.close();
 
 // ---------------------------------------------------------------- T7 placeholders
 for (const [locale, ph, q] of [['en-US', 'Type your text…', ''], ['ja-JP', 'テキストを入力…', '?lang=ja']]) {
