@@ -234,6 +234,19 @@ describe('floating text toolbar', () => {
     expect(document.activeElement).toBe(q('[contenteditable="true"]'));
   });
 
+  it('special links (6-2): the link popover offers them; a click links the selection to the merge tag as is', async () => {
+    mount({ specialLinks: [{ label: { en: 'Unsubscribe', ja: '配信停止' }, url: '{{unsubscribe_url}}' }, { label: 'Bad', url: 'javascript:alert(1)' }] });
+    const el = await selectText(0, 4);
+    const id = el.dataset.editable!;
+    key(el, 'k', { ctrlKey: true });
+    const chips = qa<HTMLButtonElement>('.mc-tt-link .mc-sl-chip');
+    expect(chips.map((c) => c.textContent)).toEqual(['Unsubscribe']); // (the unsafe entry is dropped)
+    expect(q('.mc-tt-link .mc-sl').getAttribute('aria-label')).toBe('Special links');
+    chips[0].click();
+    expect(linkPop().hidden).toBe(true);
+    expect(textBlock(id).html).toMatch(/<a href="\{\{unsubscribe_url\}\}"[^>]*>.{4}<\/a>/);
+  });
+
   it('editing an existing link shows its URL and can remove it', async () => {
     const d = createSampleDesign();
     const tb = d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((b) => b.type === 'text')!;

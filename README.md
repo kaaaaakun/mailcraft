@@ -409,6 +409,7 @@ In the editor the checks run live: a badge in the bottom-right corner of the can
 ```ts
 const editor = createEditor(el, {
   audit: { subject: () => subjectInput.value, disable: { 'unsubscribe-missing': true } }, // or `false` to hide badge + tab
+  specialLinks: [{ label: 'Unsubscribe', url: '{{unsubscribe_url}}', required: true }], // also checked (link-required-missing)
   onAudit: (issues) => { sendButton.disabled = issues.some((i) => i.severity === 'error'); }, // after each (debounced) run
 });
 const issues = editor.audit();                 // run now (sync), editor locale + the options above
@@ -437,6 +438,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `preheader-missing` / `preheader-long` | warning / info | empty; > 140 characters |
 | `size-gmail-clip` / `size-near-clip` | error / warning | exported HTML > 102KB (Gmail clips) / > 80KB |
 | `unsubscribe-missing` | warning | no link whose URL or text looks like an unsubscribe link (`{{unsubscribe_url}}`, `*\|UNSUB\|*`, "Unsubscribe", "配信停止", ...). In a URL, "preferences" / "subscription" count only as a preference-center path (`/preferences`, `/email-preferences`, `/manage-subscription`), not e.g. `/subscription-box` |
+| `link-required-missing` | warning | a `required` special link (`specialLinks`, [Special links](#special-links)) that no link in the email points to (`params.label`, `params.url`) |
 | `all-images` | warning | images but fewer than 50 visible characters |
 | `image-src-missing` | error | invalid / missing `src` (the image is dropped from the export) |
 | `image-alt-missing` / `image-link-alt-missing` | info / error | no `alt`: fine for a purely decorative image (`alt=""`), but a linked image then has no accessible name |
@@ -1001,6 +1003,25 @@ editor.setMergeTags(otherList); // e.g. after switching audiences or languages
 - **Preview**: the preview's "Sample values" toggle (on by default when any tag has a `sample`) shows the samples instead of the tags; the export, the size figure and the plain-text tab always keep the tags.
 - **Safety**: names, values and samples are only ever set as text / attributes through the DOM (never parsed as HTML); samples in the preview are escaped, and in a link / image URL a sample is URL-encoded and must still pass `safeUrl` / `safeImgSrc` (a `javascript:` sample leaves the tag in place). Chips are read by screen readers as "Merge tag: First name" (`role=img` + `aria-label`), and only one inline list is open at a time (`{{` typed while the `/` list is open stays text). URLs accept `{{…}}` tags (`safeUrl`); `*|X|*` / `%%x%%` in a link URL are still dropped by the exporter (reported by the `link-unsupported` check).
 - Helpers: `resolveMergeTags(list, syntax)` (flattened list), `mergeTagPattern(tags, syntax)`, `applyMergeTagSamples(html, tags)`.
+
+### Special links
+
+Links your ESP or app defines once, such as unsubscribe, view in browser or email preferences. They are offered as one-click suggestions under the URL box of the link popover and under the link fields (button / image link, custom `url` fields):
+
+```ts
+createEditor(el, {
+  specialLinks: [
+    { label: { en: 'Unsubscribe', ja: '配信停止' }, url: '{{unsubscribe_url}}', required: true, unsubscribe: true },
+    { label: 'View in browser', url: '{{web_version_url}}' },
+    { label: 'Preferences', url: 'https://example.com/email-preferences' },
+  ],
+});
+```
+
+- A click puts `url` into the link **as is**, usually a merge tag of your ESP. With text selected, the selection becomes the link. With nothing selected, the label is inserted as the link text.
+- **Checks**: while no link in the email points to a `required` entry, the pre-send checks report `link-required-missing` ("No "Unsubscribe" link …"). A link to an `unsubscribe` entry counts as the unsubscribe link even when its URL and text do not look like one.
+- **Safety**: every `url` must pass `safeUrl`, the same check as any typed link. Entries that do not pass (`javascript:`, `data:`, `#`, or a tag syntax the exporter drops) are ignored. Labels are set as text. At most 20 entries.
+- **SDK and React**: also available as `mailcraft.init({ specialLinks })` (re-validated inside the frame) and the React `specialLinks` prop. Changing the prop re-creates the editor. `normalizeSpecialLinks(list)` shows which entries are kept.
 
 ## Email client compatibility
 

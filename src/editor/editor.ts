@@ -1,4 +1,5 @@
 import { createDesign } from '../core/defaults.js';
+import { normalizeSpecialLinks, type SpecialLink } from '../core/special-links.js';
 import { renderHtml } from '../core/render.js';
 import type { RenderOptions } from '../core/render/shared.js';
 import { EditorStore } from '../core/store.js';
@@ -153,6 +154,14 @@ export interface EditorOptions {
    * The design and the export contain the tag text (`value`) as is; the canvas shows it as a chip, the preview can show `sample`.
    */
   mergeTags?: MergeTagsInput;
+  /**
+   * Special links (ROADMAP 6-2): unsubscribe, view in browser, preferences... offered in the link popover and under link
+   * fields, e.g. `[{ label: { en: 'Unsubscribe', ja: '配信停止' }, url: '{{unsubscribe_url}}', required: true, unsubscribe: true }]`.
+   * The URL is inserted as is (a merge tag of your ESP, or an https URL) and must pass the link checks (`safeUrl`); entries
+   * that do not are ignored. `required` makes the pre-send checks report `link-required-missing` while no link points to it;
+   * `unsubscribe` makes such a link count as the unsubscribe link. At most 20.
+   */
+  specialLinks?: readonly SpecialLink[];
   /** Delimiters for tags without a `value` and for the typed trigger: `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%`, or `{ open, close }`. */
   mergeTagSyntax?: MergeTagSyntax;
   /**
@@ -226,6 +235,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const store = new EditorStore(options.design ? normalizeDesign(options.design) : createDesign());
   let userTheme: Partial<MailcraftTheme> = mergeThemeInput({}, options.theme);
   const collapsed = new Set<string>(); // panel sections the user collapsed (kept across panel re-renders)
+  const specialLinks = normalizeSpecialLinks(options.specialLinks); // (6-2: validated once; unusable entries dropped)
 
   // ---------- skeleton ----------
   const indicator = h('div', { class: 'mc-indicator' });
@@ -304,7 +314,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const rvUi = createRevisionsUi(ctx, { autosave, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   revisionsUi = rvUi;
   const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
-  const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
+  const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory(), specialLinks });
   textToolbar.addItem(mergeTags.toolbarItem);
 
   /** Text color swatches: the host's brand colors as given (not the dark-mode-adapted chrome tones), else the resolved palette. */
@@ -317,7 +327,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));

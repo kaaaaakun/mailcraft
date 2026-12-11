@@ -18,6 +18,7 @@ import { decodeAttrEntities, sanitizeHtml } from './sanitize-html.js';
 import type { Block, CustomBlock, Design, Row } from './types.js';
 import type { BlockRegistry } from './blocks/custom-types.js';
 import { pickText } from './localize.js';
+import { normalizeSpecialLinks, specialLinkLabel, type SpecialLink } from './special-links.js';
 import { normalizeDesign } from './validate.js';
 
 export type { AuditCode } from './audit-messages.js';
@@ -60,6 +61,11 @@ export interface AuditOptions {
   placeholders?: readonly string[];
   /** Custom blocks (`defineBlocks`): their `audit` hooks run, and plugin blocks without a definition are reported. */
   blocks?: BlockRegistry;
+  /**
+   * The host's special links (`EditorOptions.specialLinks`): a `required` one that no link in the email points to is reported
+   * as `link-required-missing`; a link to an `unsubscribe` one counts as the unsubscribe link.
+   */
+  specialLinks?: readonly SpecialLink[];
 }
 
 /** Thresholds used by the checks (exported for documentation / UI). */
@@ -83,6 +89,7 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'size-gmail-clip': 'error',
   'size-near-clip': 'warning',
   'unsubscribe-missing': 'warning',
+  'link-required-missing': 'warning',
   'all-images': 'warning',
   'image-src-missing': 'error',
   'image-alt-missing': 'info', // alt="" is correct for decorative images; the schema cannot tell them apart
@@ -244,21 +251,30 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   let visibleText = 0;
   let images = 0;
   let unsubscribe = false;
+  const hrefs = new Set<string>(); // every link target as written (for the special links)
   for (const b of blocks) {
     const c = clean.get(b);
     if (c) {
       visibleText += c.text.length;
-      for (const a of c.links) if (UNSUB_HREF.test(a.rawHref ?? '') || UNSUB_TEXT.test(a.text)) unsubscribe = true;
+      for (const a of c.links) {
+        hrefs.add((a.rawHref ?? '').trim());
+        if (UNSUB_HREF.test(a.rawHref ?? '') || UNSUB_TEXT.test(a.text)) unsubscribe = true;
+      }
     } else if (b.type === 'heading') visibleText += b.text.trim().length;
     else if (b.type === 'button') {
       visibleText += b.text.trim().length;
+      hrefs.add(b.href.trim());
       if (UNSUB_HREF.test(b.href) || UNSUB_TEXT.test(b.text)) unsubscribe = true;
     } else if (b.type === 'image' && safeImgSrc(b.src)) {
       images++;
+      hrefs.add(b.href.trim());
       if (UNSUB_HREF.test(b.href) || UNSUB_TEXT.test(b.alt)) unsubscribe = true;
     }
   }
+  const special = normalizeSpecialLinks(opts.specialLinks);
+  if (special.some((l) => l.unsubscribe && hrefs.has(l.url))) unsubscribe = true;
   if (blocks.length && !unsubscribe) add('unsubscribe-missing', '');
+  if (blocks.length) for (const l of special) if (l.required && !hrefs.has(l.url)) add('link-required-missing', '', { label: specialLinkLabel(l, lang), url: l.url });
   if (images > 0 && visibleText < AUDIT_LIMITS.minTextWithImages) add('all-images', '', { images, characters: visibleText });
 
   // ---- dark mode ------------------------------------------------------------------------------------------------

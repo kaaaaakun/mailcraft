@@ -3,6 +3,7 @@
  * The instance API is the same for `isolation: 'none'` (editor mounted in the host page) and `isolation: 'iframe'`
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
+import type { SpecialLink } from '../core/special-links.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
@@ -42,6 +43,8 @@ export interface MailcraftSerializableOptions {
   maxImageBytes?: number;
   /** Image editing lite (crop / rotate / focal point / width). Default on; `false` hides it; `{ webp: true }` adds WebP output. */
   imageEditor?: boolean | { webp?: boolean };
+  /** Special links offered in the link popover and link fields (same as `createEditor({ specialLinks })`). */
+  specialLinks?: SpecialLink[];
   /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */
