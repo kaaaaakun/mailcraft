@@ -335,7 +335,8 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
     const fg = col(color);
     const bgD = rowBg(row, true);
     if (!darkOn || !fg || toHex(bgD) === toHex(rowBg(row, false))) return null;
-    return Math.round(contrastRatio(over(fg, bgD), bgD) * 100) / 100;
+    // unrounded: a hook compares it with 4.5 (rounding first would let 4.495 pass), and rounds only for display
+    return contrastRatio(over(fg, bgD), bgD);
   };
 
   const checkContrast = (code: 'contrast-low' | 'dark-contrast-low', fg: RGBA | null, bg: RGBA, large: boolean, path: string, ids: Record<string, string>) => {

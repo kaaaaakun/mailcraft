@@ -3,6 +3,7 @@ import { auditDesign, createDesign, createRow, defineBlocks, normalizeDesign, re
 import { productCard } from '../examples/plugins/acme-product-card';
 import { parseIcon } from '../src/core/blocks/custom';
 import { renderBlockContent } from '../src/core/render';
+import { contrastRatio } from '../src/core/color';
 
 const blocks = defineBlocks([productCard]);
 function withBlock(b: Partial<CustomBlock> & { type: string }): Design {
@@ -294,5 +295,37 @@ describe('custom blocks: audit ignores preserved top-level keys (re-review nit)'
     const d = withBlock({ type: 'acme/product-card', attrs: { name: 'Hat' }, dark: { color: '#ffffff' } } as never);
     const codes = auditDesign(d, { blocks: defineBlocks([productCard]) }).map((i) => i.code);
     expect(codes).not.toContain('dark-ignored');
+  });
+});
+
+// CustomAuditCtx.darkContrast (PR #121 / re-review nits): the row's dark background, unrounded
+describe('custom blocks: audit ctx.darkContrast', () => {
+  const seen: (number | null)[] = [];
+  const probe: CustomBlockDefinition<{ c: string }> = {
+    type: 'test/dark-probe', title: 'Probe', attributes: { c: { type: 'string', default: '#737373' } },
+    render: (_a, ctx) => ctx.html`<p>x</p>`,
+    audit: (a, ctx) => { seen.push(ctx.darkContrast(a.c)); },
+  };
+  const reg = defineBlocks([probe]);
+  const design = (body: Partial<Design['body']>, rowDark?: string) => {
+    const d = createDesign();
+    Object.assign(d.body, body);
+    const r = createRow([1]);
+    if (rowDark) r.dark = { backgroundColor: rowDark };
+    r.columns[0].blocks.push({ id: 'p1', type: 'test/dark-probe', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: {} });
+    d.rows.push(r);
+    return d;
+  };
+  it('is the exact ratio on the row\'s dark background, null without dark mode', () => {
+    seen.length = 0;
+    auditDesign(design({ dark: { backgroundColor: '#000000', contentBackgroundColor: '#000000' } }), { blocks: reg });
+    expect(seen[0]).toBe(contrastRatio('#737373', '#000000')); // not rounded to 2 decimals
+    expect(String(seen[0]).split('.')[1]?.length ?? 0).toBeGreaterThan(2);
+    seen.length = 0;
+    auditDesign(design({ dark: { backgroundColor: '#000000', contentBackgroundColor: '#000000' } }, '#333333'), { blocks: reg });
+    expect(seen[0]).toBe(contrastRatio('#737373', '#333333')); // the row's own dark background
+    seen.length = 0;
+    auditDesign(design({}), { blocks: reg });
+    expect(seen[0]).toBeNull();
   });
 });

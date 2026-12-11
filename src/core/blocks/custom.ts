@@ -174,9 +174,11 @@ export interface CustomAuditCtx {
   /** Audit language ("en", "ja"). */
   readonly locale: string;
   /**
-   * Contrast ratio of a color (e.g. a custom text / link color, which the export keeps as it is in dark mode) on the
-   * block's dark-mode background; null when the export has no dark mode or dark mode does not change that background.
-   * Report below 4.5 (3 for large text) like the built-in `dark-contrast-low` check.
+   * Contrast ratio (unrounded) of a color (e.g. a custom text / link color, which the export keeps as it is in dark mode)
+   * on the dark-mode background of the block's row (the row's dark background over the content's); null when the export
+   * has no dark mode or dark mode does not change that background. Report below 4.5 (3 for large text) like the
+   * built-in `dark-contrast-low` check; round only for the message. A required member: a mock ctx in a plugin's own
+   * tests needs it too (e.g. `darkContrast: () => null`).
    */
   darkContrast(color: string): number | null;
 }

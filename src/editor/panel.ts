@@ -9,7 +9,7 @@ import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { ChangeOptions, EditorStore } from '../core/store.js';
 import type { Align, BlockType, BuiltinBlock, CustomBlock, Design, Padding, Row } from '../core/types.js';
 import { pickText } from '../core/localize.js';
-import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField } from '../core/blocks/custom.js';
+import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField, ListItem } from '../core/blocks/custom.js';
 import { listBounds } from '../core/blocks/list-bounds.js';
 import { listField } from './list-field.js';
 import { createEditorBlocks, type EditorBlocks } from './blocks.js';
@@ -470,9 +470,15 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     const items = values[f.key];
     if (spec?.type !== 'list' || !Array.isArray(items)) return null; // not a declared list attribute: ignored
     const kind = f.itemLabel ? txt(f.itemLabel) : t('listItem');
+    // read from the current design (not this render's snapshot): typing in the title field changes names (PR #128 review)
+    const current = (): ListItem[] => {
+      const blk = findBlock(ctx.store.design, b.id)?.block;
+      const l = blk && 'attrs' in blk ? def.attrs(blk)[f.key] : undefined;
+      return Array.isArray(l) ? l : items;
+    };
     const title = (i: number) => {
       const num = `${kind} ${i + 1}`;
-      const v = f.titleKey ? items[i]?.[f.titleKey] : undefined;
+      const v = f.titleKey ? current()[i]?.[f.titleKey] : undefined;
       const name = typeof v === 'string' ? v.trim().slice(0, 40) : '';
       return { label: name ? `${num} · ${name}` : num, name: name || num };
     };
