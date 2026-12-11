@@ -296,3 +296,30 @@ describe('custom blocks: audit ignores preserved top-level keys (re-review nit)'
     expect(codes).not.toContain('dark-ignored');
   });
 });
+
+describe('custom blocks: ESP merge-tag URLs (#123)', () => {
+  // A footer-like plugin block: a `url` attribute linked through ctx.url, as menus / footers do (#121).
+  const footer: CustomBlockDefinition = {
+    type: 'acme/footer-link', title: 'Footer link',
+    attributes: { href: { type: 'url', default: '' } },
+    render: (a, c) => c.html`<p><a href="${c.url(a.href)}">Link</a></p>`,
+  };
+  const reg = defineBlocks([footer]);
+  const exported = (href: string) => renderHtml(normalizeDesign(withBlock({ type: 'acme/footer-link', attrs: { href } })), { blocks: reg });
+
+  it.each(['*|ARCHIVE|*', '*|UNSUB|*', '%%view_email_url%%', '%%=RedirectTo(@u)=%%', 'https://a.test/?e=*|EMAIL|*', '{{unsubscribe_url}}'])('%s: kept by ctx.url, the stored attribute and the export href', (href) => {
+    const urls: string[] = [];
+    const probe = defineBlocks([{ ...footer, type: 'acme/probe', render: (a, c) => { urls.push(c.url(a.href)); return c.html`<p>x</p>`; } }]);
+    renderHtml(normalizeDesign(withBlock({ type: 'acme/probe', attrs: { href } })), { blocks: probe });
+    expect(urls).toEqual([href]);
+    const d = normalizeDesign(withBlock({ type: 'acme/footer-link', attrs: { href } }));
+    expect((d.rows[0].columns[0].blocks[0] as CustomBlock).attrs.href).toBe(href);
+    expect(exported(href)).toContain(`href="${href.replace(/"/g, '&quot;')}"`);
+  });
+
+  it.each(['*|X|*javascript:alert(1)', '%%x%%javascript:alert(1)', 'javascript:alert(1)', '*|X|*data:text/html,x'])('%s: rejected (ctx.url falls back to "#")', (href) => {
+    const html = exported(href);
+    expect(html).toContain('href="#"');
+    expect(html).not.toMatch(/javascript:|data:text/);
+  });
+});
