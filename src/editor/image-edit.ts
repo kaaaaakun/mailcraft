@@ -122,28 +122,40 @@ export function headerSize(b: Uint8Array): Size | null {
   return null;
 }
 
-/** Most JPEG segments walked before the frame header (beyond this: give up, the pixel cap after decoding still applies). */
-const JPEG_MAX_SEGMENTS = 4096;
+/** Most JPEG markers looked at before the frame header; beyond this the file is refused (fail closed). */
+const JPEG_MAX_MARKERS = 65536;
+/** Bytes read from the Blob at a time while walking the JPEG segment chain. */
+const JPEG_WINDOW = 64 * 1024;
 
 /**
  * `headerSize` for a whole Blob. A JPEG's frame header (SOFn) can come after any number of APPn segments (EXIF, ICC
- * profiles, XMP: often several 64 KB APP2 segments), so the segment chain is walked across the Blob with small slice
- * reads instead of looking at a fixed window (issue #106).
+ * profiles, XMP: often several 64 KB APP2 segments), so the segment chain is walked across the Blob in 64 KB windows
+ * instead of looking at a fixed prefix (issue #106). Runs of 0xFF fill bytes are skipped inside a window. null = no
+ * frame header found (end of file, a scan first, a malformed chain or too many markers): the caller refuses the file.
  */
 export async function blobHeaderSize(blob: Blob): Promise<Size | null> {
   const read = async (from: number, n: number) => new Uint8Array(await blob.slice(from, from + n).arrayBuffer());
   const head = await read(0, 32);
   if (!(head[0] === 0xff && head[1] === 0xd8)) return headerSize(head);
+  let buf = new Uint8Array(0);
+  let base = 0;
+  /** Offset of byte `i` in `buf`, with at least `n` bytes after it loaded (when the file has them). */
+  const at = async (i: number, n: number) => {
+    if (i < base || i + n > base + buf.length) { base = i; buf = await read(i, Math.max(JPEG_WINDOW, n)); }
+    return i - base;
+  };
   let i = 2;
-  for (let seg = 0; seg < JPEG_MAX_SEGMENTS && i + 9 <= blob.size; seg++) {
-    const b = await read(i, 9);
-    if (b[0] !== 0xff) return null;
-    const m = b[1];
-    if (m === 0xff) { i++; continue; } // fill byte
+  for (let k = 0; k < JPEG_MAX_MARKERS; k++) {
+    let o = await at(i, 10);
+    if (buf[o] !== 0xff) return null;
+    while (o + 1 < buf.length && buf[o + 1] === 0xff) { o++; i++; } // fill bytes (any number)
+    o = await at(i, 10);
+    if (o + 9 > buf.length) return null; // end of file before a frame header
+    const m = buf[o + 1];
     if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; } // markers without a length
     if (m === 0xd9 || m === 0xda) return null; // end / scan before a frame header
-    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: (b[7] << 8) | b[8], h: (b[5] << 8) | b[6] };
-    const len = (b[2] << 8) | b[3];
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: (buf[o + 7] << 8) | buf[o + 8], h: (buf[o + 5] << 8) | buf[o + 6] };
+    const len = (buf[o + 2] << 8) | buf[o + 3];
     if (len < 2) return null;
     i += 2 + len;
   }
@@ -189,7 +201,9 @@ async function defaultDecode(src: string, signal: AbortSignal): Promise<EditSour
   if (!/^image\/(png|jpeg|gif|webp)$/.test(type)) throw new EditError('ieLoadFailed');
   // refuse oversized dimensions before decoding (the JPEG frame header may sit after a large EXIF / ICC segment)
   const head = await blobHeaderSize(blob);
-  if (head && head.w * head.h > MAX_SOURCE_PIXELS) throw new EditError('ieTooBig');
+  // fail closed: without a readable size in the header the file is not decoded at all (it could be a bomb)
+  if (!head || !(head.w > 0 && head.h > 0)) throw new EditError('ieLoadFailed');
+  if (head.w * head.h > MAX_SOURCE_PIXELS) throw new EditError('ieTooBig');
   let image: CanvasImageSource, width: number, height: number, close: (() => void) | undefined;
   try {
     if (typeof createImageBitmap === 'function') {

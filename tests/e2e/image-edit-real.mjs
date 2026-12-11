@@ -278,6 +278,18 @@ section = 'cancel-and-bomb';
   check('a JPEG bomb behind 320 KB of APP2 segments is refused from its header, quickly', /too large/i.test(await jp.ed.locator('.mc-ie-err').textContent()) && Date.now() - t2 < 1500, { ms: Date.now() - t2, bytes: jbomb.length });
   check('no page errors', jp.errors.length === 0, jp.errors);
   await jp.ctx.close();
+
+  // review #108 M1: 70,000 RST markers (140 KB) before the frame header exhaust the walk → refused, never decoded (fail closed)
+  const rst = Buffer.alloc(70000 * 2); for (let k = 0; k < 70000; k++) rst.set([0xff, 0xd0], k * 2);
+  const flood = Buffer.concat([Buffer.from([0xff, 0xd8]), rst, Buffer.from([0xff, 0xc0, 0, 17, 8, 0x3e, 0x80, 0x3e, 0x80, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]), Buffer.alloc(4096)]);
+  srcs.set('flood', seed('flood.jpg', flood, 'image/jpeg').url);
+  const fp = await open({ src: 'flood' });
+  const t3 = Date.now();
+  await fp.ed.locator('.mc-panel [data-image-edit]').click();
+  await fp.ed.locator('.mc-ie-err p').waitFor();
+  check('a JPEG whose frame header cannot be reached is refused without decoding, quickly', /cannot be edited/i.test(await fp.ed.locator('.mc-ie-err').textContent()) && Date.now() - t3 < 1500, { ms: Date.now() - t3 });
+  check('no page errors', fp.errors.length === 0, fp.errors);
+  await fp.ctx.close();
 }
 
 // ------------------------------------------------------------ 390 px, touch, Japanese

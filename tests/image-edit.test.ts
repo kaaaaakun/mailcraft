@@ -102,6 +102,20 @@ describe('geometry', () => {
     expect(await blobHeaderSize(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 1])]))).toBeNull();
   });
 
+  it('JPEG walk: fill-byte runs, RST floods and empty APPn are cheap; no frame header (cap, end, scan first) → null', async () => {
+    const SOF = [0xff, 0xc0, 0, 17, 8, 0x3e, 0x80, 0x3e, 0x80, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const jpeg = (...parts: number[][]) => new Blob([new Uint8Array([0xff, 0xd8, ...parts.flat()])]);
+    const big = { w: 16000, h: 16000 };
+    // 5000 fill bytes / 5000 RST markers / 5000 empty APP1 segments before the frame header: still found
+    expect(await blobHeaderSize(jpeg(Array<number>(5000).fill(0xff), SOF))).toEqual(big);
+    expect(await blobHeaderSize(jpeg(Array.from({ length: 5000 }, () => [0xff, 0xd0]).flat(), SOF))).toEqual(big);
+    expect(await blobHeaderSize(jpeg(Array.from({ length: 5000 }, () => [0xff, 0xe1, 0, 2]).flat(), SOF))).toEqual(big);
+    // fail closed: too many markers (the cap), the end of the file, a scan before any frame header
+    expect(await blobHeaderSize(jpeg(Array.from({ length: 70000 }, () => [0xff, 0xd0]).flat(), SOF))).toBeNull();
+    expect(await blobHeaderSize(jpeg([0xff, 0xe1, 0, 4, 1, 2]))).toBeNull();
+    expect(await blobHeaderSize(jpeg([0xff, 0xda, 0, 2], SOF))).toBeNull();
+  });
+
   it('pixel size from the file header (PNG / GIF / JPEG / WebP), before any decoding', () => {
     const png = new Uint8Array(24); png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x3e, 0x80, 0, 0, 0x3e, 0x80]);
     expect(headerSize(png)).toEqual({ w: 16000, h: 16000 });
@@ -141,6 +155,15 @@ function stubCanvas(opts: { sizeOf?: (w: number, h: number, type: string, q: num
   });
   return { ctxs, blobs };
 }
+/** A file header with this pixel size (the editor reads it before decoding and refuses files without one). */
+function fakeHeader(type: string, w: number, h: number): Uint8Array {
+  const b = new Uint8Array(64);
+  if (type === 'image/png') b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, w >> 8, w & 255, 0, 0, h >> 8, h & 255]);
+  else if (type === 'image/gif') b.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, w & 255, w >> 8, h & 255, h >> 8]);
+  else if (type === 'image/webp') { b.set(Array.from('RIFF\0\0\0\0WEBPVP8X', (c) => c.charCodeAt(0))); b.set([0, 0, 0, 0, 0, 0, 0, 0, (w - 1) & 255, (w - 1) >> 8, 0, (h - 1) & 255, (h - 1) >> 8, 0], 16); }
+  else b.set([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3]);
+  return b;
+}
 function stubSource(o: { width?: number; height?: number; type?: string; fail?: boolean; bytes?: Uint8Array; headers?: Record<string, string>; chunks?: number[] } = {}) {
   const bitmapCalls: unknown[] = [];
   const fetches: { url: string; init?: RequestInit }[] = [];
@@ -151,7 +174,8 @@ function stubSource(o: { width?: number; height?: number; type?: string; fail?: 
     const type = o.type ?? 'image/jpeg';
     const headers = new Headers({ 'content-type': type, ...o.headers });
     // a streamed body: `chunks` = sizes of the chunks (default: one chunk with `bytes`)
-    const sizes = o.chunks ?? [o.bytes?.length ?? 64];
+    const bytes = o.bytes ?? fakeHeader(type, o.width ?? 1600, o.height ?? 900);
+    const sizes = o.chunks ?? [bytes.length];
     let i = 0;
     const body = {
       getReader: () => ({
@@ -159,7 +183,7 @@ function stubSource(o: { width?: number; height?: number; type?: string; fail?: 
           if (i >= sizes.length) return { done: true, value: undefined };
           read.chunks++;
           const n = sizes[i++];
-          return { done: false, value: i === 1 && o.bytes ? o.bytes : new Uint8Array(n) };
+          return { done: false, value: i === 1 && !o.chunks ? bytes : new Uint8Array(n) };
         },
         cancel: async () => { read.cancelled = true; },
       }),
@@ -460,4 +484,21 @@ describe('image editor dialog', () => {
     await tick(450);
     expect(live.textContent).toContain('1568 × 891 px');
   });
+  it('the dialog refuses a file without a readable size before decoding it (fail closed)', async () => {
+    stubCanvas();
+    const flood = new Uint8Array(2 + 70000 * 2 + 19);
+    flood.set([0xff, 0xd8]);
+    for (let k = 0; k < 70000; k++) flood.set([0xff, 0xd0], 2 + k * 2);
+    flood.set([0xff, 0xc0, 0, 17, 8, 0x3e, 0x80, 0x3e, 0x80, 3], 2 + 70000 * 2);
+    for (const bytes of [flood, new Uint8Array(64)]) {
+      vi.unstubAllGlobals();
+      const s = stubSource({ bytes });
+      mount();
+      q<HTMLButtonElement>('.mc-panel [data-image-edit]')!.click();
+      await until(() => !!q('.mc-ie-err')?.textContent);
+      expect(q('.mc-ie-err')!.textContent).toMatch(/cannot be edited|could not be read|can.t be/i);
+      expect(s.bitmapCalls).toHaveLength(0);
+    }
+  });
+
 });
