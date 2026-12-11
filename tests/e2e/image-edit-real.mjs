@@ -269,7 +269,7 @@ section = 'cancel-and-bomb';
 
   // issue #106: a JPEG whose frame header (16000 × 16000) comes after 5 × 64 KB of APP2 data
   const app2 = Buffer.alloc(65537); app2.set([0xff, 0xe2, 0xff, 0xff]);
-  const jbomb = Buffer.concat([Buffer.from([0xff, 0xd8]), app2, app2, app2, app2, app2, Buffer.from([0xff, 0xc0, 0, 17, 8, 0x3e, 0x80, 0x3e, 0x80, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]), Buffer.alloc(4096)]);
+  const jbomb = Buffer.concat([Buffer.from([0xff, 0xd8]), app2, app2, app2, app2, app2, Buffer.from([0xff, 0xc0, 0, 17, 8, 0x3e, 0x80, 0x3e, 0x80, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xda, 0, 2]), Buffer.alloc(4096)]);
   srcs.set('jbomb', seed('jbomb.jpg', jbomb, 'image/jpeg').url);
   const jp = await open({ src: 'jbomb' });
   const t2 = Date.now();
@@ -290,6 +290,21 @@ section = 'cancel-and-bomb';
   check('a JPEG whose frame header cannot be reached is refused without decoding, quickly', /cannot be edited/i.test(await fp.ed.locator('.mc-ie-err').textContent()) && Date.now() - t3 < 1500, { ms: Date.now() - t3 });
   check('no page errors', fp.errors.length === 0, fp.errors);
   await fp.ctx.close();
+
+  // review #108 (2nd): 65,537 fill bytes across the 64 KB window, then APP15 segments hiding a fake 1×1 frame header,
+  // then the real 16000² one: read as 16000² (no size confusion) → refused before decoding
+  const sof = (w, h) => [0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1];
+  const decoy = [...Array(300).fill(0), ...sof(1, 1), 0xff, 0xda, 0, 2, ...Array(200).fill(0)];
+  const app15 = [0xff, 0xef, ((decoy.length + 2) >> 8) & 255, (decoy.length + 2) & 255, ...decoy];
+  const confusing = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(65537, 0xff), Buffer.from([...app15, ...app15, ...sof(16000, 16000), 0xff, 0xda, 0, 2]), Buffer.alloc(4096)]);
+  srcs.set('confusing', seed('confusing.jpg', confusing, 'image/jpeg').url);
+  const cp = await open({ src: 'confusing' });
+  const t4 = Date.now();
+  await cp.ed.locator('.mc-panel [data-image-edit]').click();
+  await cp.ed.locator('.mc-ie-err p').waitFor();
+  check('fill bytes across a window boundary do not hide the real frame header (16000² refused, not read as 1×1)', /too large/i.test(await cp.ed.locator('.mc-ie-err').textContent()) && Date.now() - t4 < 1500, { ms: Date.now() - t4 });
+  check('no page errors', cp.errors.length === 0, cp.errors);
+  await cp.ctx.close();
 }
 
 // ------------------------------------------------------------ 390 px, touch, Japanese

@@ -124,14 +124,18 @@ export function headerSize(b: Uint8Array): Size | null {
 
 /** Most JPEG markers looked at before the frame header; beyond this the file is refused (fail closed). */
 const JPEG_MAX_MARKERS = 65536;
+/** Most 0xFF fill bytes accepted before one marker (beyond this: refused). */
+const JPEG_MAX_FILL = 1024 * 1024;
 /** Bytes read from the Blob at a time while walking the JPEG segment chain. */
 const JPEG_WINDOW = 64 * 1024;
 
 /**
  * `headerSize` for a whole Blob. A JPEG's frame header (SOFn) can come after any number of APPn segments (EXIF, ICC
  * profiles, XMP: often several 64 KB APP2 segments), so the segment chain is walked across the Blob in 64 KB windows
- * instead of looking at a fixed prefix (issue #106). Runs of 0xFF fill bytes are skipped inside a window. null = no
- * frame header found (end of file, a scan first, a malformed chain or too many markers): the caller refuses the file.
+ * instead of looking at a fixed prefix (issue #106). Runs of 0xFF fill bytes are skipped, also across windows. The
+ * size is the first frame header's, read up to the start of the scan; null = none found before the scan, the end of the
+ * file, junk between segments, a second frame header with other dimensions, or too many markers / fill bytes: the
+ * caller refuses the file (fail closed).
  */
 export async function blobHeaderSize(blob: Blob): Promise<Size | null> {
   const read = async (from: number, n: number) => new Uint8Array(await blob.slice(from, from + n).arrayBuffer());
@@ -145,18 +149,34 @@ export async function blobHeaderSize(blob: Blob): Promise<Size | null> {
     return i - base;
   };
   let i = 2;
+  let first: Size | null = null;
   for (let k = 0; k < JPEG_MAX_MARKERS; k++) {
     let o = await at(i, 10);
-    if (buf[o] !== 0xff) return null;
-    while (o + 1 < buf.length && buf[o + 1] === 0xff) { o++; i++; } // fill bytes (any number)
+    if (o >= buf.length) return first; // end of file
+    if (buf[o] !== 0xff) return null; // junk between segments (also leading 0x00 bytes): refused
+    // fill bytes: any number of 0xFF before the marker, also across window boundaries (bounded by JPEG_MAX_FILL)
+    for (let fill = 0; ; ) {
+      o = await at(i, 10);
+      if (o + 1 >= buf.length) return first; // end of file (a truncated file still has its frame header, or none)
+      if (buf[o + 1] !== 0xff) break;
+      while (o + 1 < buf.length && buf[o + 1] === 0xff) { o++; i++; fill++; }
+      if (fill > JPEG_MAX_FILL) return null;
+    }
     o = await at(i, 10);
-    if (o + 9 > buf.length) return null; // end of file before a frame header
     const m = buf[o + 1];
     if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; } // markers without a length
-    if (m === 0xd9 || m === 0xda) return null; // end / scan before a frame header
-    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: (buf[o + 7] << 8) | buf[o + 8], h: (buf[o + 5] << 8) | buf[o + 6] };
+    // end / start of scan: the frame header must have come first
+    if (m === 0xd9 || m === 0xda) return first;
+    if (o + 4 > buf.length) return first; // end of file inside a segment header
     const len = (buf[o + 2] << 8) | buf[o + 3];
     if (len < 2) return null;
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      if (o + 9 > buf.length) return null;
+      const size = { w: (buf[o + 7] << 8) | buf[o + 8], h: (buf[o + 5] << 8) | buf[o + 6] };
+      // defense in depth: a second frame header with other dimensions (a decoder could pick either) → refused
+      if (first && (first.w !== size.w || first.h !== size.h)) return null;
+      first ??= size;
+    }
     i += 2 + len;
   }
   return null;

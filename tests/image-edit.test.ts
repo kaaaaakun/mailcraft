@@ -161,7 +161,7 @@ function fakeHeader(type: string, w: number, h: number): Uint8Array {
   if (type === 'image/png') b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, w >> 8, w & 255, 0, 0, h >> 8, h & 255]);
   else if (type === 'image/gif') b.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, w & 255, w >> 8, h & 255, h >> 8]);
   else if (type === 'image/webp') { b.set(Array.from('RIFF\0\0\0\0WEBPVP8X', (c) => c.charCodeAt(0))); b.set([0, 0, 0, 0, 0, 0, 0, 0, (w - 1) & 255, (w - 1) >> 8, 0, (h - 1) & 255, (h - 1) >> 8, 0], 16); }
-  else b.set([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3]);
+  else { b.set([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3]); b.set([0xff, 0xda, 0, 2], 21); } // SOF0 (17 bytes), then the scan
   return b;
 }
 function stubSource(o: { width?: number; height?: number; type?: string; fail?: boolean; bytes?: Uint8Array; headers?: Record<string, string>; chunks?: number[] } = {}) {
@@ -484,6 +484,27 @@ describe('image editor dialog', () => {
     await tick(450);
     expect(live.textContent).toContain('1568 × 891 px');
   });
+  it('JPEG walk across windows: fill runs at every boundary, no size confusion, a second frame header, junk (review #108)', async () => {
+    const SOF = (w: number, h: number) => [0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1];
+    const SOS = [0xff, 0xda, 0, 2];
+    const file = (...parts: (number[] | Uint8Array)[]) => new Blob([new Uint8Array([0xff, 0xd8]), ...parts.map((p) => (p instanceof Uint8Array ? p : new Uint8Array(p)))]);
+    const fill = (n: number) => new Uint8Array(n).fill(0xff);
+    for (const n of [65_535, 65_536, 65_537, 65_538, 65_539, 65_540, 131_071, 131_072, 131_073, 131_074, 131_075]) {
+      expect(await blobHeaderSize(file(fill(n), SOF(16000, 16000), SOS)), String(n)).toEqual({ w: 16000, h: 16000 });
+    }
+    // the reviewer's shape: 65,537 fill bytes, then APP15 segments whose payload holds a fake 1×1 frame header where a
+    // parser that lost its place would jump; the real frame header follows (what a decoder uses)
+    const app15 = (payload: number[]) => [0xff, 0xef, ((payload.length + 2) >> 8) & 255, (payload.length + 2) & 255, ...payload];
+    const decoy = Array<number>(300).fill(0).concat(SOF(1, 1), SOS, Array<number>(200).fill(0));
+    expect(await blobHeaderSize(file(fill(65_537), app15(decoy), app15(decoy), SOF(16000, 16000), SOS))).toEqual({ w: 16000, h: 16000 });
+    // a second frame header with other dimensions → refused; the same one again is fine
+    expect(await blobHeaderSize(file(SOF(10, 10), SOF(16000, 16000), SOS))).toBeNull();
+    expect(await blobHeaderSize(file(SOF(10, 10), SOF(10, 10), SOS))).toEqual({ w: 10, h: 10 });
+    // junk between segments (e.g. leading 0x00 bytes) and an over-long fill run → refused
+    expect(await blobHeaderSize(file([0, 0, 0], SOF(10, 10), SOS))).toBeNull();
+    expect(await blobHeaderSize(file(fill(1024 * 1024 + 2), SOF(10, 10), SOS))).toBeNull();
+  });
+
   it('the dialog refuses a file without a readable size before decoding it (fail closed)', async () => {
     stubCanvas();
     const flood = new Uint8Array(2 + 70000 * 2 + 19);
