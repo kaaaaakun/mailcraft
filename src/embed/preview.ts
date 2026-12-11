@@ -8,8 +8,8 @@ import type { Messages } from '../i18n/index.js';
 import type { PreviewDevice } from './types.js';
 
 export interface PreviewOverlay {
-  show(html: string, device: PreviewDevice, locale: string | undefined, messages?: Record<string, Partial<Messages>>): void;
-  hide(): void;
+  show: (html: string, device: PreviewDevice, locale: string | undefined, messages?: Record<string, Partial<Messages>>) => void;
+  hide: () => void;
   readonly open: boolean;
   destroy(): void;
 }
@@ -26,7 +26,8 @@ export function createPreviewOverlay(container: HTMLElement): PreviewOverlay {
 
   const show: PreviewOverlay['show'] = (html, device, locale, messages) => {
     hide();
-    const t = createI18n(locale, messages).t;
+    const i18n = createI18n(locale, messages);
+    const t: typeof i18n.t = (k, p) => i18n.t(k, p);
     if (getComputedStyle(container).position === 'static') { restorePosition = container.style.position; container.style.position = 'relative'; }
     const overlay = document.createElement('div');
     overlay.className = 'mc-embed-preview';

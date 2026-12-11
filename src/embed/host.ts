@@ -109,10 +109,10 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
     const url = httpUrl(opts.frameUrl, 'frameUrl');
     expectedOrigin = opts.frameOrigin ?? url.origin;
     iframe.src = url.href;
-  } else {
+  } else if (opts.scriptUrl) {
     expectedOrigin = opts.frameOrigin ?? location.origin;
-    iframe.srcdoc = buildSrcdoc(opts.scriptUrl!, opts.styleUrl, location.origin);
-  }
+    iframe.srcdoc = buildSrcdoc(opts.scriptUrl, opts.styleUrl, location.origin);
+  } else throw new MailcraftError('invalid-options', "isolation 'iframe' needs `frameUrl` or `scriptUrl`"); // (checked above)
 
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const readyTimeoutMs = opts.readyTimeoutMs ?? 30_000;
@@ -171,8 +171,7 @@ export function createIframeTransport(container: HTMLElement, opts: MailcraftIfr
     },
   });
 
-  let readyTimer: ReturnType<typeof setTimeout> | undefined;
-  readyTimer = setTimeout(() => abort(new TimeoutError('ready', readyTimeoutMs)), readyTimeoutMs);
+  const readyTimer = setTimeout(() => abort(new TimeoutError('ready', readyTimeoutMs)), readyTimeoutMs);
   const ready = Promise.race([
     hello.then(() => peer.request<{ initial: { design: Design; warnings: ValidationError[] } | null }>('init', { options: init, media: mediaCaps(hooks.media), sections: sectionsCaps(hooks.sections), autosave: autosaveCaps(hooks.autosave), revisions: revisionsCaps(hooks.revisions), selectImage: !!hooks.onSelectImage, sendTest: sendTestCaps(hooks.sendTest) }, timeoutMs)),
     aborted,

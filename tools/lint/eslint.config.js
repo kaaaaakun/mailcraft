@@ -29,8 +29,8 @@ export default tseslint.config(
       parserOptions: { projectService: true, tsconfigRootDir: root },
       globals: { ...globals.browser, ...globals.node },
     },
-    // 'warn' until the fix PRs drop the one stale directive (src/react/index.ts: react-hooks/exhaustive-deps); then 'error'
-    linterOptions: { reportUnusedDisableDirectives: 'warn' },
+    // a disable comment that no longer suppresses anything is an error (the stale react-hooks one is gone, #87)
+    linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules: {
       'no-restricted-syntax': ['error', ...HTML_SINKS],
       'no-console': 'error',

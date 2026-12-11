@@ -14,12 +14,17 @@ import { createPreviewOverlay } from './preview.js';
 import { sanitizeStoredDesign, type SaveState, type SaveStatus } from '../editor/revisions.js';
 import type { SendTestOptions } from '../editor/send-test.js';
 import type {
-  ExportHtmlOptions, ExportHtmlResult, LoadDesignResult, MailcraftCallbackMap, MailcraftEventMap, MailcraftIframeOptions,
+  ExportHtmlOptions, ExportHtmlResult, LoadDesignResult, MailcraftCallbackMap, MailcraftEventMap,
   AuditResult, MailcraftInitOptions, MailcraftInstance, MailcraftSerializableOptions, PreviewDevice,
 } from './types.js';
 
 const readAsDataUrl = (f: File) =>
-  new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(f); });
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => { if (typeof r.result === 'string') res(r.result); else rej(new Error('mailcraft: could not read the file')); };
+    r.onerror = () => { rej(r.error ?? new Error('mailcraft: could not read the file')); };
+    r.readAsDataURL(f);
+  });
 
 function pickSerializable(o: MailcraftSerializableOptions): MailcraftSerializableOptions {
   const out: MailcraftSerializableOptions = {};
@@ -31,16 +36,21 @@ function pickSerializable(o: MailcraftSerializableOptions): MailcraftSerializabl
   return out;
 }
 
+/** A copy of a tag list (untyped input: kept only when it is an array; the frame validates the items). */
+const stringsOf = (v: unknown): string[] | undefined => (Array.isArray(v) ? (v as unknown[]).map((x) => x as string) : undefined);
+
 /** Patterns as plain data (`create()` called once with `locale`), so they cross postMessage; failing ones are left out. */
 export function patternsToData(list: readonly EditorPattern[], locale = typeof navigator !== 'undefined' ? navigator.language : 'en'): EditorPattern[] {
   const out: EditorPattern[] = [];
   for (const p of list) {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- untyped JS callers: checked at runtime
     if (!p || typeof p !== 'object') continue;
     let rows: Row[] | undefined;
     try { rows = typeof p.create === 'function' ? p.create({ locale }) : p.rows; } catch { continue; }
     if (!Array.isArray(rows)) continue;
     const pick = (v: unknown) => (typeof v === 'string' ? v : v && typeof v === 'object' ? { ...(v as Record<string, string>) } : undefined);
-    out.push({ id: p.id, name: pick(p.name)!, description: pick(p.description), category: p.category, tags: Array.isArray(p.tags) ? [...p.tags] : undefined, rows });
+    // (a missing name is left for the frame's own pattern validation to reject, as before)
+    out.push({ id: p.id, name: pick(p.name) as EditorPattern['name'], description: pick(p.description), category: p.category, tags: stringsOf(p.tags), rows });
   }
   return out;
 }
@@ -49,12 +59,14 @@ export function patternsToData(list: readonly EditorPattern[], locale = typeof n
 export function templatesToData(list: readonly EditorTemplate[], locale = typeof navigator !== 'undefined' ? navigator.language : 'en'): EditorTemplate[] {
   const out: EditorTemplate[] = [];
   for (const t of list) {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- untyped JS callers: checked at runtime
     if (!t || typeof t !== 'object') continue;
     let design: Design | undefined;
     try { design = typeof t.create === 'function' ? t.create({ locale }) : t.design; } catch { continue; }
     if (!design) continue;
     const pick = (v: unknown) => (typeof v === 'string' ? v : v && typeof v === 'object' ? { ...(v as Record<string, string>) } : undefined);
-    out.push({ id: t.id, name: pick(t.name)!, description: pick(t.description), category: t.category, tags: Array.isArray(t.tags) ? [...t.tags] : undefined, design });
+    // (a missing name is left for the frame's own template validation to reject, as before)
+    out.push({ id: t.id, name: pick(t.name) as EditorTemplate['name'], description: pick(t.description), category: t.category, tags: stringsOf(t.tags), design });
   }
   return out;
 }
@@ -75,9 +87,19 @@ export function runImageCallback(fn: MailcraftCallbackMap['image'], file: File):
       if (url) resolve(url); else reject(new Error('image callback returned no url'));
     };
     try {
-      const ret = fn({ file, attachments: [file] }, (r) => { if (r && (r.progress === undefined || r.progress >= 100)) accept(r); });
-      if (ret !== undefined && ret !== null) Promise.resolve(ret).then(accept, reject);
-    } catch (e) { reject(e); }
+      const ret = fn({ file, attachments: [file] }, (r) => {
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- untyped JS callers: checked at runtime
+        if (r && (r.progress === undefined || r.progress >= 100)) accept(r);
+      });
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- untyped JS callers: checked at runtime
+      if (ret !== undefined && ret !== null) Promise.resolve(ret).then(accept, (e: unknown) => {
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the host callback's own rejection value, passed through
+        reject(e);
+      });
+    } catch (e) {
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- what the host callback threw, passed through
+      reject(e);
+    }
   });
 }
 
@@ -86,7 +108,9 @@ const SAVE_STATUSES: readonly SaveStatus[] = ['idle', 'pending', 'saving', 'save
 const SAVE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- untyped JS callers: checked at runtime
   if (!opts || typeof opts !== 'object') throw new TypeError('mailcraft.init: options object required');
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- untyped JS callers: checked at runtime
   if (opts.displayMode !== undefined && opts.displayMode !== 'email') throw new Error(`mailcraft: displayMode "${String(opts.displayMode)}" is not supported (only "email")`);
   if (opts.design !== undefined) assertDesignInput(opts.design);
   const container = resolveContainer(opts);
@@ -169,23 +193,25 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
   let iframe: HTMLIFrameElement | null = null;
   let ready: Promise<void>;
   if (opts.isolation === 'iframe') {
-    const t = createIframeTransport(container, opts as MailcraftIframeOptions, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, autosave: opts.autosave, revisions: opts.revisions, sendTest });
+    const t = createIframeTransport(container, opts, init, { onEvent: emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, autosave: opts.autosave, revisions: opts.revisions, sendTest });
     transport = t;
     iframe = t.iframe;
     ready = t.ready.then((r) => {
       isReady = true;
       emit('editor:ready', {});
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the frame's answer: checked at runtime
       const initial = r && typeof r === 'object' ? r.initial : null;
       if (initial) emit('design:loaded', initial);
     });
   } else {
     const backend = createBackend(container, init, { emit, uploadImage, media: opts.media, sections: opts.sections, onSelectImage: opts.onSelectImage, blocks: (opts as { blocks?: BlockRegistry }).blocks, autosave: opts.autosave, revisions: opts.revisions, sendTest });
     transport = {
-      request: async (method, params = {}) => {
-        if (destroyed) throw new MailcraftError('destroyed', 'mailcraft: instance destroyed');
+      request: (method, params = {}) => {
+        if (destroyed) return Promise.reject(new MailcraftError('destroyed', 'mailcraft: instance destroyed'));
         const h = backend.handlers[method as BackendMethod];
-        if (!h) throw new Error(`unknown method ${method}`);
-        return h(params);
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- `method` is any string (the cast only names the lookup)
+        if (!h) return Promise.reject(new Error(`unknown method ${method}`));
+        return Promise.resolve().then(() => h(params));
       },
       destroy: () => backend.destroy(),
     };
@@ -219,19 +245,20 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       emit('html:exported', result);
       cb?.(result);
       return result;
-    }) as MailcraftInstance['exportHtml'],
-    undo: () => call<void>('undo'),
-    redo: () => call<void>('redo'),
+    }),
+    undo: () => call<undefined>('undo'),
+    redo: () => call<undefined>('redo'),
     getHistory: () => call('getHistory'),
-    goToHistory: (index) => call<void>('goToHistory', { index }),
+    goToHistory: (index) => call<undefined>('goToHistory', { index }),
 
     setLocale: async (code) => { await call('setLocale', { locale: code }); locale = code; },
-    setTheme: (theme) => call<void>('setTheme', { theme }),
-    setAppearance: (appearance) => call<void>('setAppearance', { appearance }),
-    setLayout: (layout) => call<void>('setLayout', { layout }),
+    setTheme: (theme) => call<undefined>('setTheme', { theme }),
+    setAppearance: (appearance) => call<undefined>('setAppearance', { appearance }),
+    setLayout: (layout) => call<undefined>('setLayout', { layout }),
     setOptions: async (o) => {
       const params: Record<string, unknown> = {};
       // `undefined` cannot cross postMessage as a present key: sent as null (= restore the default)
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- untyped JS callers may pass nothing
       for (const k of ['statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs'] as const) if (o && k in o) params[k] = o[k] ?? null;
       await call('setOptions', params);
       // the host side keeps what it uses itself: the preview's dictionaries, the iframe upload limit
@@ -239,8 +266,8 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
       if ('maxImageBytes' in params) init.maxImageBytes = o.maxImageBytes;
     },
     getLayout: () => call('getLayout'),
-    setMergeTags: (mergeTags, syntax) => call<void>('setMergeTags', { mergeTags, ...(syntax !== undefined ? { syntax } : {}) }),
-    openTemplateGallery: () => call<void>('openTemplateGallery'),
+    setMergeTags: (mergeTags, syntax) => call<undefined>('setMergeTags', { mergeTags, ...(syntax !== undefined ? { syntax } : {}) }),
+    openTemplateGallery: () => call<undefined>('openTemplateGallery'),
     openRevisions: async () => { await call('openRevisions'); },
     saveNow: async () => { await call('saveNow'); },
     openSendTest: async () => { await call('openSendTest'); },
@@ -263,11 +290,12 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
     removeEventListener: (event, fn) => events.off(event, fn),
 
     registerCallback: (name, fn) => {
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- untyped JS callers: checked at runtime
       if (name !== 'image') throw new Error(`mailcraft: unsupported callback "${String(name)}"`);
       if (typeof fn !== 'function') throw new TypeError('mailcraft: callback must be a function');
       callbacks[name] = fn;
     },
-    unregisterCallback: (name) => { delete callbacks[name]; },
+    unregisterCallback: (name) => { Reflect.deleteProperty(callbacks, name); },
 
     destroy: () => {
       if (destroyed) return;
