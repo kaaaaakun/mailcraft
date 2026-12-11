@@ -46,7 +46,7 @@ describe('special links: pre-send checks', () => {
   const codes = (d: Design, locale = 'en') => auditDesign(d, { specialLinks: [UNSUB, PREFS], locale }).filter((i) => i.code === 'link-required-missing' || i.code === 'unsubscribe-missing');
   it('a required link nobody links to is reported (en / ja, with its label); text links, buttons and image links count', () => {
     const none = codes(design([text('<p>Hello</p>')]));
-    expect(none.map((i) => [i.code, i.params?.label, i.severity])).toEqual([
+    expect(none.map((i) => [i.code, i.params.label, i.severity])).toEqual([
       ['unsubscribe-missing', undefined, 'warning'],
       ['link-required-missing', 'Unsubscribe', 'warning'],
       ['link-required-missing', 'Preferences', 'warning'],
