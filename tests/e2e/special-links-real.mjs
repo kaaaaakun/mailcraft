@@ -87,8 +87,8 @@ async function selectStart(p, id, n) {
   await selectStart(p, 't0', 0);
   await p.keyboard.press('End'); await p.keyboard.type(' '); await tick(p, 100);
   await p.keyboard.press('Control+k'); await tick(p, 200);
-  // Tab from the URL box: Apply, then the first suggestion
-  await p.keyboard.press('Tab'); await p.keyboard.press('Tab');
+  // Tab from the URL box: Apply, "Open in new tab", then the first suggestion (the suggestions come last: #125 review M2)
+  await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.press('Tab');
   const focused = await p.evaluate(() => document.activeElement?.textContent);
   check('L2 the suggestions are reachable with Tab', focused === 'Unsubscribe', focused);
   await p.keyboard.press('Tab'); await p.keyboard.press('Enter'); await tick(p, 300); // "Email preferences"

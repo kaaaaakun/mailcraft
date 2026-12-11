@@ -401,11 +401,12 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
         input,
         h('button', { type: 'button', class: 'mc-tt-apply', 'on:click': apply }, t('linkApply'))),
       err,
-      // the host's special links (unsubscribe, view in browser, ...): one click links the selection (or inserts the label)
-      specialLinkChips(ctx.i18n, deps.specialLinks ?? [], input.value, (l, label) => { input.value = l.url; applyLink(l.url, newTab.checked, label); }) ?? '',
       h('div', { class: 'mc-tt-row mc-tt-row-sub' },
         h('label', { class: 'mc-tt-check' }, newTab, h('span', {}, t('linkNewTab'))),
         editingLink ? h('button', { type: 'button', class: 'mc-tt-unlink', 'on:click': unlink }, ttIcon('unlink', 14), h('span', {}, t('linkRemove'))) : null),
+      // the host's special links (unsubscribe, view in browser, ...), after the new-tab / remove row (Tab order: URL, Apply,
+      // new tab, remove, then the suggestions): one click links the selection (or inserts the label)
+      specialLinkChips(ctx.i18n, deps.specialLinks ?? [], input.value, (l, label) => { input.value = l.url; applyLink(l.url, newTab.checked, label); }) ?? '',
     );
     linkPop.onkeydown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return;

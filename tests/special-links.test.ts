@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { auditDesign, createBlock, createDesign, createEditor, createRow, normalizeSpecialLinks, type Block, type Design } from '../src';
+import { auditDesign, createBlock, createDesign, createEditor, createRow, defineBlocks, normalizeSpecialLinks, type Block, type Design } from '../src';
+import { menuBlock } from '../src/blocks';
+import { specialLinkKey } from '../src/core/special-links';
 import { EditorStore } from '../src/core/store';
 import { renderPanel } from '../src/editor/panel';
 import { createI18n } from '../src/i18n';
@@ -95,5 +97,48 @@ describe('special links: panel and editor', () => {
     expect(ed.audit().some((i) => i.code === 'link-required-missing')).toBe(true);
     ed.destroy();
     host.remove();
+  });
+});
+
+describe('special links: #125 review (plugin blocks, other ESP syntaxes, spacing in tags, hostile input)', () => {
+  const missing = (d: Design, links: unknown[], blocks?: ReturnType<typeof defineBlocks>) =>
+    auditDesign(d, { specialLinks: links as never, ...(blocks ? { blocks } : {}) }).filter((i) => i.code === 'link-required-missing' || i.code === 'unsubscribe-missing').map((i) => i.code);
+  it('M1: a plugin block\'s url attribute counts (menu item), also when the plugin is not loaded here', () => {
+    const d = design([text('<p>Hi</p>')]);
+    d.rows[0].columns[0].blocks.push({ id: 'm1', type: 'mailcraft/menu', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { label1: 'Bye', url1: '{{unsubscribe_url}}' } } as never);
+    expect(missing(d, [UNSUB], defineBlocks([menuBlock]))).toEqual([]);
+    expect(missing(d, [UNSUB])).toEqual([]); // (not loaded: the attrs still say where it links)
+  });
+  it('M1: a link a plugin writes in its own markup counts', () => {
+    const footer = defineBlocks([{ type: 'acme/footer', title: 'Footer', attributes: { note: { type: 'string', default: '' } },
+      render: (_a: unknown, c: { html: (s: TemplateStringsArray, ...v: unknown[]) => never }) => c.html`<p><a href="{{unsubscribe_url}}">Unsubscribe</a></p>` }] as never);
+    const d = design([text('<p>Hi</p>')]);
+    d.rows[0].columns[0].blocks.push({ id: 'f1', type: 'acme/footer', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { note: '' } } as never);
+    expect(missing(d, [UNSUB], footer)).toEqual([]);
+    expect(missing(design([text('<p>Hi</p>')]), [UNSUB], footer)).toEqual(['unsubscribe-missing', 'link-required-missing']);
+  });
+  it('m1: Mailchimp *|UNSUB|*, %%…%% and {{{…}}} special links are kept (#89) and matched', () => {
+    const esp = [
+      { label: 'Unsubscribe', url: '*|UNSUB|*', required: true, unsubscribe: true },
+      { label: 'View', url: '%%view_email_url%%', required: true },
+      { label: 'Prefs', url: '{{{preferences}}}', required: true },
+    ];
+    expect(normalizeSpecialLinks(esp).map((l) => l.url)).toEqual(['*|UNSUB|*', '%%view_email_url%%', '{{{preferences}}}']);
+    const d = design([text('<p><a href="*|UNSUB|*">a</a> <a href="%%view_email_url%%">b</a></p>'), button('{{{preferences}}}')]);
+    expect(missing(d, esp)).toEqual([]);
+    expect(missing(design([text('<p><a href="*|UNSUB|*">a</a></p>')]), esp)).toEqual(['link-required-missing', 'link-required-missing']);
+  });
+  it('nit: spacing inside a tag does not matter for matching', () => {
+    expect(specialLinkKey(' {{ unsubscribe_url }} ')).toBe('{{unsubscribe_url}}');
+    expect(specialLinkKey('*| UNSUB |*')).toBe('*|UNSUB|*');
+    expect(specialLinkKey('{{{ x }}}/a?b={{ y }}')).toBe('{{{x}}}/a?b={{y}}');
+    expect(missing(design([text('<p><a href="{{ unsubscribe_url }}">x</a></p>')]), [UNSUB])).toEqual([]);
+    expect(normalizeSpecialLinks([UNSUB, { label: 'Dup', url: '{{ unsubscribe_url }}' }])).toHaveLength(1);
+  });
+  it('nit: throwing getters are skipped; only the first 200 entries are looked at', () => {
+    const evil = { get url(): string { throw new Error('x'); }, label: 'E' };
+    expect(normalizeSpecialLinks([evil, PREFS])).toEqual([PREFS]);
+    const many = [...Array.from({ length: 200 }, () => ({ label: '', url: '' })), PREFS];
+    expect(normalizeSpecialLinks(many)).toEqual([]);
   });
 });

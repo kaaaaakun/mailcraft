@@ -19,7 +19,7 @@ import { decodeAttrEntities, sanitizeHtml } from './sanitize-html.js';
 import type { Block, CustomBlock, Design, Row } from './types.js';
 import type { BlockRegistry } from './blocks/custom-types.js';
 import { pickText } from './localize.js';
-import { normalizeSpecialLinks, specialLinkLabel, type SpecialLink } from './special-links.js';
+import { normalizeSpecialLinks, specialLinkKey, specialLinkLabel, type SpecialLink } from './special-links.js';
 import { normalizeDesign } from './validate.js';
 
 export type { AuditCode } from './audit-messages.js';
@@ -303,30 +303,54 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   let visibleText = 0;
   let images = 0;
   let unsubscribe = false;
-  const hrefs = new Set<string>(); // every link target as written (for the special links)
+  const hrefs = new Set<string>(); // every link target (`specialLinkKey`), for the special links
+  const href = (u: string) => hrefs.add(specialLinkKey(u));
+  let attrStrings = 0;
+  /** Strings in a plugin block's attrs (bounded walk): a menu / footer plugin's link fields, also inside list items. */
+  const attrLinks = (v: unknown, depth: number): void => {
+    if (attrStrings > 500 || depth > 4) return;
+    if (typeof v === 'string') { attrStrings++; if (v.length <= 2000) href(v); }
+    else if (Array.isArray(v)) for (const x of v.slice(0, 100)) attrLinks(x, depth + 1);
+    else if (v && typeof v === 'object') for (const x of Object.values(v).slice(0, 100)) attrLinks(x, depth + 1);
+  };
   for (const b of blocks) {
     const c = clean.get(b);
-    if (c) {
+    if (b.type.includes('/')) { // plugin block: its url attributes are links (also when the plugin is not loaded here)
+      const cb = b as CustomBlock;
+      attrLinks(cb.attrs, 0);
+      const def = opts.blocks?.get(b.type);
+      if (def) for (const [k, spec] of Object.entries(def.attributes)) {
+        const v = cb.attrs[k];
+        if (spec.type === 'url' && typeof v === 'string' && UNSUB_HREF.test(v)) unsubscribe = true;
+      }
+    } else if (c) {
       visibleText += c.text.length;
       for (const a of c.links) {
-        hrefs.add((a.rawHref ?? '').trim());
+        href(a.rawHref ?? '');
         if (UNSUB_HREF.test(a.rawHref ?? '') || UNSUB_TEXT.test(a.text)) unsubscribe = true;
       }
     } else if (b.type === 'heading') visibleText += b.text.trim().length;
     else if (b.type === 'button') {
       visibleText += b.text.trim().length;
-      hrefs.add(b.href.trim());
+      href(b.href);
       if (UNSUB_HREF.test(b.href) || UNSUB_TEXT.test(b.text)) unsubscribe = true;
     } else if (b.type === 'image' && safeImgSrc(b.src)) {
       images++;
-      hrefs.add(b.href.trim());
+      href(b.href);
       if (UNSUB_HREF.test(b.href) || UNSUB_TEXT.test(b.alt)) unsubscribe = true;
     }
   }
   const special = normalizeSpecialLinks(opts.specialLinks);
-  if (special.some((l) => l.unsubscribe && hrefs.has(l.url))) unsubscribe = true;
+  // a plugin may write a special link in its own markup (a footer block with a fixed {{unsubscribe_url}}): when one is
+  // still missing and the design has loaded plugin blocks, look at the links of their rendered output too
+  const unmatched = () => special.some((l) => (l.required || (l.unsubscribe && !unsubscribe)) && !hrefs.has(specialLinkKey(l.url)));
+  if (opts.blocks && unmatched() && blocks.some((b) => b.type.includes('/') && opts.blocks?.get(b.type))) {
+    const html = renderHtmlWithReport({ ...d, rows: d.rows.filter((r) => r.columns.some((c) => c.blocks.some((b) => b.type.includes('/')))) }, { ...ro, blocks: opts.blocks }).html;
+    for (const m of html.matchAll(/\shref="([^"]*)"/gi)) href(decodeAttrEntities(m[1]));
+  }
+  if (special.some((l) => l.unsubscribe && hrefs.has(specialLinkKey(l.url)))) unsubscribe = true;
   if (blocks.length && !unsubscribe) add('unsubscribe-missing', '');
-  if (blocks.length) for (const l of special) if (l.required && !hrefs.has(l.url)) add('link-required-missing', '', { label: specialLinkLabel(l, lang), url: l.url });
+  if (blocks.length) for (const l of special) if (l.required && !hrefs.has(specialLinkKey(l.url))) add('link-required-missing', '', { label: specialLinkLabel(l, lang), url: l.url });
   if (images > 0 && visibleText < AUDIT_LIMITS.minTextWithImages) add('all-images', '', { images, characters: visibleText });
 
   // ---- dark mode ------------------------------------------------------------------------------------------------

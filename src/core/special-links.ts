@@ -17,33 +17,50 @@ export interface SpecialLink {
   unsubscribe?: boolean;
 }
 
-export const SPECIAL_LINK_LIMITS = { count: 20, label: 80, url: 2000 } as const;
+export const SPECIAL_LINK_LIMITS = { count: 20, label: 80, url: 2000, inspected: 200 } as const;
+
+/**
+ * A URL as compared with the special links: trimmed, with the spacing inside merge tags removed, so a link written
+ * `{{ unsubscribe_url }}` (or `*| UNSUB |*`, `%% view %%`, `{{{ x }}}`) matches `{{unsubscribe_url}}`.
+ */
+export function specialLinkKey(u: string): string {
+  return u.trim()
+    .replace(/\{\{\{\s*([^{}]*?)\s*\}\}\}/g, '{{{$1}}}')
+    .replace(/\{\{\s*([^{}]*?)\s*\}\}/g, '{{$1}}')
+    .replace(/\*\|\s*([^|]*?)\s*\|\*/g, '*|$1|*')
+    .replace(/%%\s*([^%]*?)\s*%%/g, '%%$1%%');
+}
 
 const labelOk = (s: unknown): s is string => typeof s === 'string' && s.trim().length > 0 && s.length <= SPECIAL_LINK_LIMITS.label;
 
 /**
  * The usable entries of untyped input (host options, postMessage): a label (string or per-language strings), a URL that
- * `safeUrl` keeps unchanged (not `#`), at most 20. Anything else is dropped. Duplicated URLs keep the first entry.
+ * `safeUrl` keeps unchanged (not `#`), at most 20 kept of the first 200 looked at. Anything else (also an entry whose
+ * getters throw) is dropped. Duplicated URLs (same `specialLinkKey`) keep the first entry.
  */
 export function normalizeSpecialLinks(v: unknown): SpecialLink[] {
   if (!Array.isArray(v)) return [];
   const out: SpecialLink[] = [];
   const seen = new Set<string>();
-  for (const x of v as unknown[]) {
-    if (out.length >= SPECIAL_LINK_LIMITS.count) break;
-    if (!x || typeof x !== 'object') continue;
+  const add = (x: unknown): void => {
+    if (!x || typeof x !== 'object') return;
     const o = x as Record<string, unknown>;
-    const url = typeof o.url === 'string' ? o.url.trim() : '';
-    if (!url || url.length > SPECIAL_LINK_LIMITS.url || url === '#' || safeUrl(url) !== url || seen.has(url)) continue;
+    const [rawUrl, rawLabel, required, unsubscribe] = [o.url, o.label, o.required, o.unsubscribe]; // (each getter read once)
+    const url = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!url || url.length > SPECIAL_LINK_LIMITS.url || url === '#' || safeUrl(url) !== url || seen.has(specialLinkKey(url))) return;
     let label: LocalizedText;
-    if (labelOk(o.label)) label = o.label.trim();
-    else if (o.label && typeof o.label === 'object' && !Array.isArray(o.label)) {
-      const per = Object.fromEntries(Object.entries(o.label as Record<string, unknown>).filter((e): e is [string, string] => labelOk(e[1])).map(([k, s]) => [k, s.trim()]));
-      if (!Object.keys(per).length) continue;
+    if (labelOk(rawLabel)) label = rawLabel.trim();
+    else if (rawLabel && typeof rawLabel === 'object' && !Array.isArray(rawLabel)) {
+      const per = Object.fromEntries(Object.entries(rawLabel as Record<string, unknown>).filter((e): e is [string, string] => labelOk(e[1])).map(([k, t]) => [k, t.trim()]));
+      if (!Object.keys(per).length) return;
       label = per;
-    } else continue;
-    seen.add(url);
-    out.push({ label, url, ...(o.required === true ? { required: true } : {}), ...(o.unsubscribe === true ? { unsubscribe: true } : {}) });
+    } else return;
+    seen.add(specialLinkKey(url));
+    out.push({ label, url, ...(required === true ? { required: true } : {}), ...(unsubscribe === true ? { unsubscribe: true } : {}) });
+  };
+  const n = Math.min(v.length, SPECIAL_LINK_LIMITS.inspected); // (a huge list is not scanned to the end)
+  for (let i = 0; i < n && out.length < SPECIAL_LINK_LIMITS.count; i++) {
+    try { add(v[i]); } catch { /* an entry with a throwing getter (or a hostile proxy) is skipped */ }
   }
   return out;
 }
