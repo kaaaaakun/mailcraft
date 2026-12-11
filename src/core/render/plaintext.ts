@@ -63,8 +63,10 @@ const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
 const charWidth = (g: string) => {
   const c = g.replace(ZERO_WIDTH, '');
   if (!c) return 0;
-  return WIDE.test(c) || EMOJI.test(c) || c.codePointAt(0)! > 0xffff ? 2 : 1;
+  return WIDE.test(c) || EMOJI.test(c) || (c.codePointAt(0) ?? 0) > 0xffff ? 2 : 1;
 };
+/** The last element, or undefined for an empty array. */
+const last = <T>(a: readonly T[]): T | undefined => a[a.length - 1];
 interface Segmenter { segment(s: string): Iterable<{ segment: string }> }
 const segmenter: Segmenter | null = (() => {
   try {
@@ -82,9 +84,11 @@ const segmenter: Segmenter | null = (() => {
  * own cluster, so the (slow) Intl.Segmenter is skipped: plain CJK / kana / precomposed Hangul / accented Latin text
  * (issue #33). Checked against Intl.Segmenter for every code point (tests/plaintext-perf.test.ts).
  */
+// eslint-disable-next-line no-misleading-character-class -- a set of single code points (marks included on purpose), not a sequence
 const CLUSTERING = /[\p{M}\p{Cf}\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u1100-\u11ff\ua960-\ua97f\ud7b0-\ud7ff\u0e33\u0eb3\u0d4e\uff9e\uff9f\u{11000}-\u{11fff}\u{16d40}-\u{16d7f}\r]/u;
 /** User-perceived characters: grapheme clusters via Intl.Segmenter, code points as a fallback (which only over-counts). */
 function graphemes(s: string): string[] {
+  // eslint-disable-next-line no-control-regex, @typescript-eslint/no-misused-spread -- an ASCII range check; code points are the documented fallback
   if (!segmenter || /^[\x00-\x7f]*$/.test(s) || !CLUSTERING.test(s)) return [...s];
   const out: string[] = [];
   for (const x of segmenter.segment(s)) out.push(x.segment);
@@ -145,6 +149,7 @@ function wrapLine(line: string, width: number, firstRoom: number, restRoom: numb
       cw = need;
       continue;
     }
+    // eslint-disable-next-line no-control-regex -- an ASCII range check
     if (tw > room && !UNBREAKABLE.test(tok) && /[^\x00-\x7f]/.test(tok)) {
       // CJK-ish long token: fill the current line, then continue on new lines.
       const left = cur ? room - cw - 1 : room;
@@ -237,6 +242,7 @@ export function isHiddenStyle(style: string): boolean {
   return false;
 }
 /** Invisible filler (ZWNJ, ZWSP, word joiner, BOM, CGJ, soft hyphen), e.g. `&zwnj;&nbsp;` preheader padding. ZWJ is kept (emoji). */
+// eslint-disable-next-line no-misleading-character-class -- single invisible code points (CGJ U+034F included on purpose)
 const FILLER = /[​‌⁠﻿͏­]/g;
 
 /**
@@ -303,20 +309,21 @@ function htmlToParas(html: string, links: LinkSink): Para[] {
   };
   const addText = (t: string) => {
     cur += t;
-    const a = anchors[anchors.length - 1];
+    const a = last(anchors);
     if (a && a.text.length < 2048) a.text += t;
   };
 
   for (const m of html.matchAll(/<(\/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>|([^<]+)/g)) {
-    if (m[4] !== undefined) {
+    const text = m[4] as string | undefined; // unmatched groups are undefined
+    if (text !== undefined) {
       if (hidden) continue;
-      const t = decodeText(m[4]).replace(FILLER, '');
+      const t = decodeText(text).replace(FILLER, '');
       addText(pre ? t : t.replace(/\s+/g, ' '));
       continue;
     }
     const close = m[1] === '/';
     const tag = m[2].toLowerCase();
-    const attrs = m[3] ?? '';
+    const attrs = (m[3] as string | undefined) ?? '';
     if (hidden) {
       if (tag === hidden.tag && !VOID_TAGS.has(tag)) {
         if (!close) hidden.depth++;
@@ -397,7 +404,7 @@ function htmlToParas(html: string, links: LinkSink): Para[] {
     } else if (tag === 'li') {
       if (close) first = null; // an empty item outputs nothing
       else {
-        const l = lists[lists.length - 1];
+        const l = last(lists);
         first = l?.ordered ? `${listLabel(++l.n, l.type)}. ` : '- ';
         if (l) l.pad = ' '.repeat(first.length);
       }

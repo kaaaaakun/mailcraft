@@ -278,6 +278,13 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   // Painted backgrounds, computed exactly as renderHtml does (render/dark.ts).
   const { contentLight, contentDark } = backdrops(d.body);
   const rowBg = (row: Row, dark: boolean): RGBA => rowBackdrop(row, dark ? contentDark : contentLight, dark);
+  /** A plugin color on the row's dark backdrop (null: no dark mode, or dark mode keeps the light backdrop). */
+  const customDarkContrast = (row: Row, color: string): number | null => {
+    const fg = col(color);
+    const bgD = rowBg(row, true);
+    if (!darkOn || !fg || toHex(bgD) === toHex(rowBg(row, false))) return null;
+    return Math.round(contrastRatio(over(fg, bgD), bgD) * 100) / 100;
+  };
 
   const checkContrast = (code: 'contrast-low' | 'dark-contrast-low', fg: RGBA | null, bg: RGBA, large: boolean, path: string, ids: Record<string, string>) => {
     if (!fg) return;
@@ -304,7 +311,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
         if (b.type.includes('/')) { // plugin block (Phase 3): its own hook, or "not loaded"
           const def = opts.blocks?.get(b.type);
           if (!def) add('block-unknown', path, { type: b.type }, ids);
-          else for (const f of def.audit(b as CustomBlock, lang)) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+          else for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c) => customDarkContrast(row, c) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
           return;
         }
         const bgL = rowBg(row, false);

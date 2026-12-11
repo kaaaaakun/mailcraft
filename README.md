@@ -490,11 +490,32 @@ renderHtml(design, { blocks });          // same output on the server; also rend
 ```
 
 - **Safe by default**: attrs are normalized from `attributes` before `render`; `render` builds markup only with `ctx.html` (values escaped) and helpers (`button`, `image`, `box`, `mso` / `notMso`, `url`, `color`, ...), and the result is sanitized like the Custom HTML block. Outlook / VML / dark-mode markup comes from the helpers, never from raw strings. Only the host can skip sanitizing a type: `defineBlocks(defs, { trustedBlocks: ['acme/notice'] })`.
+- **Repeatable lists**: a `list` attribute (`item` values, `min` / `max`) with a `list` panel field: one card per item, add / remove within the bounds, reorder by buttons, keyboard (arrow keys / Home / End on the grip, Alt+Up / Alt+Down in a card) or dragging the grip (mouse, touch, pen; Escape cancels). Each add / remove / move is one undo step, focus stays on the moved item, and the result is announced (en / ja). See [docs/PLUGINS.md](docs/PLUGINS.md#繰り返しの一覧list).
+
+  ![A list field in the properties panel](docs/images/plugins/list-field.png)
 - **Versioned**: `version` + `migrate(attrs, from)` upgrade older saved attrs.
 - **Merge tags**: `text` / `url` / `textarea` panel fields get the same merge-tag `{ }` button as the built-in fields when the editor has `mergeTags` (opt out per field with `mergeTags: false`). A `string` attribute's `maxLength` is kept in the panel too (a counter near it, `aria-describedby`): text typed, pasted or committed past it is cut before a merge tag and between characters, never inside one, and a tag that does not fit is not inserted; a value over `maxLength` from the API / `loadDesign` is cut the same way on export (custom `mergeTagSyntax` included; the same tag scanner as the long-run wrapping).
 - **Never lost**: a `vendor/name` block whose plugin is not loaded is kept: its `attrs` and other top-level keys as JSON, a valid `v`, with `id` / `padding` validated like any block (placeholder in the editor, left out of the export with a `block-unknown` audit warning).
 - **Embed**: `mailcraft.init({ blocks })` (inline), or `startFrame({ blocks })` in the frame page for `isolation: 'iframe'`.
 - `getDesignJsonSchema(blocks)` / `getBlockTypes(blocks)` include the registered types (`designJsonSchema` stays built-in only).
+
+### First-party blocks (`mailcraft/blocks`)
+
+Blocks built only with the public custom-block API, in a separate, side-effect-free entry. Nothing is registered
+globally, and the main / render-only bundles do not grow.
+
+```ts
+import { menuBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
+```
+
+- **`mailcraft/menu`**: a row of up to six navigation links.
+  - Options: separator, alignment, size, spacing, bold, uppercase, underline, and optional link / separator colors (empty means the email's defaults, kept readable in dark mode).
+  - It wraps between whole items on narrow screens, with no media queries.
+  - The audit warns about items without a link.
+  - Six fixed slots for now; leave a label empty to hide that item.
+
+See [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ## Starter templates
 

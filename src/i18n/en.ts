@@ -438,6 +438,20 @@ export const en = {
   // --- custom blocks (Phase 3) ---
   cbMissing: 'Missing plugin: {type}',
   cbMissingHint: 'This block comes from a plugin that is not loaded in this editor. It is kept as it is, but it is not exported.',
+  // --- repeatable list field of a plugin block's panel ---
+  listItem: 'Item',
+  listAdd: 'Add {item}',
+  listCount: '{count} / {max}',
+  listEmpty: 'No items yet.',
+  listFull: 'Maximum reached ({max}).',
+  listMin: 'Minimum reached ({min}).',
+  listGrip: 'Reorder {item}: drag, or press the up and down arrow keys',
+  listMoveUp: 'Move {item} up',
+  listMoveDown: 'Move {item} down',
+  listRemove: 'Remove {item}',
+  listMoved: '{item} moved to position {pos} of {count}.',
+  listAdded: '{item} added ({count} in the list).',
+  listRemoved: '{item} removed ({count} left).',
   cbMissingPanel: 'This block ({type}) comes from a plugin that is not loaded here. Its content is kept unchanged and is left out of the export until the plugin is added.',
   cbCustom: 'Custom block',
   // --- end custom blocks (Phase 3) ---
