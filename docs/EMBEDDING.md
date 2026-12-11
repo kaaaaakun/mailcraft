@@ -416,6 +416,8 @@ editor.addEventListener('save:status', ({ status, savedAt }) => {}); // idle / p
 - 型・エラーコード・上限は README「Autosave & versions」。どちらも無ければ状態表示・下書きバナー・「版の履歴…」は出ません。
 - 関数は **常にホストのページで動きます**。iframe モードではフレームが `autosave:*` / `revisions:*` で頼み、フレームへは「どの関数があるか」と `debounceMs` だけが渡ります。
 - `warnUnsaved` は iframe モードではホスト側の SDK が `save:status` を見て処理します(フレームの `beforeunload` はホストのページ離脱を止められないため)。ページを閉じる直前の保存については、フレームからの `'hidden'` 保存は postMessage を経由するため届かないことがあります。そこでホスト側の SDK も、ホストのページの `pagehide` で、フレームが最後に知らせたデザイン(`design:updated`、最大 `updateDebounceMs` 前のもの)を同期的に `autosave.save(design, { reason: 'hidden' })` へ渡します(未保存の状態のときだけ)。`autosave:save` には通常の要求タイムアウトを使わず、10 分まで待ちます。失敗後の再試行は同じ `meta.id` で届くので、サーバー側で重複を捨てられます。
+  - このホスト側の保存は **最善努力の予備** です。渡すのはフレームが最後に知らせたデザインなので、最大 `updateDebounceMs`(既定 300 ms)ぶん古いことがあります。その間の編集は、フレーム自身の `'hidden'` 保存が届いたときだけ残ります。
+  - `meta.id` には、フレームがそのデザインに付けた保存 id(`design:updated` と一緒に届く)を使います。同じ内容をフレーム自身の保存も送ってきた場合は同じ id になるので、サーバー側で重複を捨てられます。この id は SDK が取り除くので、ホストの `design:updated` リスナーには届きません。
 
 ```mermaid
 sequenceDiagram

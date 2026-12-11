@@ -251,6 +251,7 @@ section = 'embed';
   const stored = await p.evaluate(() => { try { return JSON.parse(localStorage.getItem('mailcraft-embed-draft')); } catch { return null; } });
   const n = stored ? stored.design.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).length : -1;
   check('iframe: leaving the host page saves the latest design (host-side pagehide save)', n === blocks0 + 1, { n, blocks0 });
+  check("… under the frame's save id for that design (dedupable with the frame's own save, #98)", !!stored && typeof stored.id === 'string' && !stored.id.startsWith('host-'), stored?.id);
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }
