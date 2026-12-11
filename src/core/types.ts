@@ -140,6 +140,34 @@ export interface Row {
   dark?: { backgroundColor?: string };
 }
 
+/* ---------- global styles (ROADMAP 4-1; validated in core/styles.ts) ---------- */
+
+/** One named color of the palette (shown as a swatch in every color picker). */
+export interface PaletteColor {
+  name: string;
+  color: string;
+}
+
+/** A web font: `family` is the name used in the font stack, `url` the stylesheet that defines it (e.g. Google Fonts). */
+export interface WebFont {
+  family: string;
+  url: string;
+}
+
+/** `design.body.styles`: a brand palette, defaults for new blocks, web fonts. A design without it renders as before. */
+export interface DesignStyles {
+  /** Brand colors (at most 16). */
+  palette?: PaletteColor[];
+  /** Defaults for new text blocks. */
+  text?: { color?: string; fontSize?: number; lineHeight?: number };
+  /** Defaults for new headings. */
+  heading?: { color?: string };
+  /** Defaults for new buttons. */
+  button?: { backgroundColor?: string; color?: string; borderRadius?: number };
+  /** Web fonts loaded in clients that support them (at most 4). Outlook (Word) never loads them and uses the rest of the stack. */
+  fonts?: WebFont[];
+}
+
 export interface BodySettings {
   backgroundColor: string;
   contentBackgroundColor: string;
@@ -156,6 +184,8 @@ export interface BodySettings {
   lang?: string;
   /** Text direction of the email content. Default "ltr". */
   dir?: 'ltr' | 'rtl' | 'auto';
+  /** Global styles (palette, defaults for new text / heading / button blocks, web fonts). */
+  styles?: DesignStyles;
 }
 
 export interface Design {

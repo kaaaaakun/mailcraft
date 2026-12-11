@@ -3,6 +3,7 @@
  * The schema describes what is accepted WITHOUT any correction; `normalizeDesign` is more lenient (it fixes
  * numeric strings, missing fields, out-of-range numbers, ...).
  */
+import { STYLE_LIMITS } from './styles.js';
 import { COLOR_PATTERN } from './safe.js';
 import type { BlockRegistry } from './blocks/custom-types.js';
 import type { AttributeSpec } from './blocks/custom.js';
@@ -62,6 +63,22 @@ export const designJsonSchema = {
         dark: dark('backgroundColor', 'contentBackgroundColor', 'color'),
         lang: { type: 'string', pattern: LANG_RE.source, description: 'BCP 47 language tag of the content, exported as <html lang>. Default "en".' },
         dir: { enum: [...DIRS], description: 'Text direction of the content. Default "ltr".' },
+        styles: {
+          type: 'object',
+          description: 'Global styles: brand palette (color-picker swatches), defaults for new blocks, web fonts. Optional.',
+          properties: {
+            palette: { type: 'array', maxItems: STYLE_LIMITS.palette, items: { type: 'object', required: ['color'], properties: { name: { type: 'string', maxLength: STYLE_LIMITS.name }, color } } },
+            text: { type: 'object', properties: { color, fontSize: range(LIMITS.fontSize), lineHeight: range(LIMITS.lineHeight, false) } },
+            heading: { type: 'object', properties: { color } },
+            button: { type: 'object', properties: { backgroundColor: color, color, borderRadius: range(LIMITS.borderRadius) } },
+            fonts: {
+              type: 'array',
+              maxItems: STYLE_LIMITS.fonts,
+              description: 'Web fonts loaded with <link> (https, allowed hosts only: RenderOptions.fontHosts, default fonts.googleapis.com). Put the family first in body.fontFamily, followed by fallbacks.',
+              items: { type: 'object', required: ['family', 'url'], properties: { family: { type: 'string', maxLength: STYLE_LIMITS.name, pattern: "^[^,'\";{}()\\\\<>&:/@!*=\\[\\]`|^~$%#+?\\u0000-\\u001f\\u007f-\\u009f]+$" }, url: { type: 'string', pattern: '^https://', maxLength: STYLE_LIMITS.url } } },
+            },
+          },
+        },
       },
     },
     row: {
