@@ -183,4 +183,19 @@ describe('list field (panel)', () => {
     expect(live(el)).toBe('Bを削除しました。残り 1 件です。');
     expect(el.querySelector('.mc-panel .mc-list-limit')!.textContent).toBe('下限(1 件)に達しました。');
   });
+  // #115 × #128: a list item's text field keeps the item value's maxLength (its own spec, not the block attribute's)
+  it('an item text field: limit from the item spec, a paste cut before a merge tag, counter', () => {
+    const el = mount({ links: [{ label: 'x'.repeat(10), url: 'https://a.example/' }] });
+    const input = items(el)[0].querySelector<HTMLInputElement>('input[data-attr="label"]')!;
+    expect(input.dataset.maxlength).toBe('20');
+    expect(input.maxLength).toBe(-1);
+    expect(document.getElementById(input.getAttribute('aria-describedby')!)!.textContent).toBe('Up to 20 characters');
+    expect(items(el)[0].querySelector('input[data-attr="url"]')!.getAttribute('data-maxlength')).toBeNull();
+    input.value = `${'x'.repeat(10)}ab {{first_name}}`;
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(input.value).toBe(`${'x'.repeat(10)}ab `);
+    expect(labels()).toEqual([`${'x'.repeat(10)}ab `]);
+    expect(input.closest('label')!.querySelector('.mc-count')!.textContent).toContain('Cut to the limit of 20');
+  });
 });

@@ -9,6 +9,9 @@ import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { ChangeOptions, EditorStore } from '../core/store.js';
 import type { Align, BlockType, BuiltinBlock, CustomBlock, Design, Padding, Row } from '../core/types.js';
 import { pickText } from '../core/localize.js';
+import { newCtx } from '../core/blocks/fields.js';
+import type { Delims } from '../core/merge-tag-scan.js';
+import { cutText } from '../core/text-cut.js';
 import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField, ListItem } from '../core/blocks/custom.js';
 import { listBounds } from '../core/blocks/list-bounds.js';
 import { listField } from './list-field.js';
@@ -30,6 +33,8 @@ export interface PanelContext {
   collapsed: Set<string>;
   /** Block types of the editor (names / icons; custom blocks' panel declarations). Default: the built-ins only. */
   blocks?: EditorBlocks;
+  /** The editor's custom merge-tag delimiters (`mergeTagSyntax: { open, close }`), so a length cut keeps those tags whole. */
+  mergeDelims?: () => Delims | undefined;
   /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
   mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
   /** Hosts web fonts may come from (`EditorOptions.fontHosts`); default fonts.googleapis.com. */
@@ -82,6 +87,108 @@ function textField(label: string, value: string, onInput: (v: string) => void, m
     : h('input', { type: 'text', value, ...attrs, 'on:input': (e: Event) => onInput((e.target as HTMLInputElement).value) });
   const btn = tagButton?.(el);
   return field(label, btn ? h('span', { class: 'mc-input-tag' }, el, btn) : el);
+}
+
+/**
+ * The length limit of a plugin text field (#115), kept by the editor instead of the native `maxlength`: the browser cuts a
+ * paste / IME commit / autofill at exactly `max` and would leave half a merge tag (`…{{first_na`). Here the inserted text
+ * is cut with `cutText` (never inside a tag or a character), the rest of the value is kept, and the user is told.
+ *
+ * - "118 / 120" under the field near the limit (the last 10 %, at least 10 characters), and why text was cut or a tag
+ *   was not inserted (until the next edit). Screen readers: "up to 120 characters" via `aria-describedby`, and one polite
+ *   announcement on reaching the limit or on a cut.
+ * - Runs in the capture phase on the field's label, so the store only ever sees the cut value. During IME composition
+ *   nothing is cut; the commit (`compositionend`) is.
+ */
+let limitUid = 0;
+function limitText(fieldLabel: HTMLElement, max: number, deps: { t: I18n['t']; delims: () => Delims | undefined; announce?: (m: string) => void }) {
+  const input = fieldLabel.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+  if (!input) return;
+  const { t } = deps;
+  input.dataset.maxlength = String(max); // (read by the merge-tag button: a tag that does not fit is not inserted)
+  const hintId = `mc-limit-${++limitUid}`;
+  const hint = h('span', { class: 'mc-vh', id: hintId }, t('fMaxChars', { max }));
+  input.setAttribute('aria-describedby', hintId);
+  const near = Math.max(10, Math.ceil(max / 10));
+  const out = h('span', { class: 'mc-count', 'aria-hidden': 'true' });
+  let prev = input.value;
+  let note = '';
+  const update = () => {
+    const n = input.value.length;
+    out.hidden = !note && n < max - near;
+    out.textContent = note || t('fCount', { n, max });
+    out.classList.toggle('mc-count-full', !!note || n >= max);
+  };
+  /** Cut what was just inserted so the value fits; true when something was cut. */
+  /**
+   * Where the edit goes: the selection just before it (`beforeinput`, or `compositionstart` for an IME commit). A diff of
+   * the old and new value alone is ambiguous when the inserted text repeats what follows the caret (`{{a}}` pasted right
+   * before `{{b}}`) and would put the cut inside a tag (PR #118 review); it is only the fallback.
+   */
+  let sel: [number, number] | null = null;
+  const mark = () => { sel = [input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length]; };
+  fieldLabel.addEventListener('beforeinput', (e) => { if (e.target === input && !e.isComposing) mark(); }, true);
+  input.addEventListener('compositionstart', mark);
+  /** The inserted part of `v` as [start, chars kept after it], from the selection when it explains `v`, else by diff. */
+  const insertedRange = (v: string): [number, number] => {
+    if (sel) {
+      const [a, b] = sel;
+      const len = v.length - prev.length + (b - a);
+      if (a <= b && b <= prev.length && len >= 0 && v.startsWith(prev.slice(0, a)) && v.endsWith(prev.slice(b)) && a + len + (prev.length - b) === v.length) return [a, prev.length - b];
+    }
+    let p = 0;
+    while (p < prev.length && p < v.length && prev[p] === v[p]) p++;
+    let q = 0;
+    while (q < prev.length - p && q < v.length - p && prev[prev.length - 1 - q] === v[v.length - 1 - q]) q++;
+    return [p, q];
+  };
+  /** Cut what was just inserted so the value fits; true when something was cut. */
+  const enforce = (): boolean => {
+    const v = input.value;
+    const range = v.length > max && v.length > prev.length ? insertedRange(v) : null;
+    sel = null;
+    if (!range) { prev = v; return false; }
+    const [p, q] = range;
+    const ins = cutText(v.slice(p, v.length - q), Math.max(0, max - p - q), deps.delims());
+    input.value = v.slice(0, p) + ins + v.slice(v.length - q);
+    input.setSelectionRange(p + ins.length, p + ins.length);
+    prev = input.value;
+    return true;
+  };
+  /** Shown under the field each time; said once per streak of cut edits (typing on at the limit is not re-announced). */
+  let cutting = false;
+  let redispatch = false;
+  const cutNote = () => {
+    note = t('fCutToMax', { max });
+    if (!cutting) deps.announce?.(note);
+    cutting = true;
+  };
+  fieldLabel.addEventListener('input', (e) => {
+    if (e.target !== input || e.isComposing) return;
+    if (redispatch) return; // (ours, after a cut IME commit: the store gets the value; the note stays)
+    const wasFull = prev.length >= max;
+    note = '';
+    if (enforce()) cutNote();
+    else {
+      cutting = false;
+      if (!wasFull && input.value.length >= max) deps.announce?.(t('fAtMax', { max }));
+    }
+    update();
+  }, true);
+  input.addEventListener('compositionend', () => {
+    if (!enforce()) return;
+    cutNote();
+    update();
+    redispatch = true;
+    try { input.dispatchEvent(new Event('input', { bubbles: true })); } finally { redispatch = false; }
+  });
+  // a merge tag that did not fit (merge-tags.ts): say why under the field until the next edit
+  input.addEventListener('mc-noroom', (e) => {
+    note = (e as CustomEvent<string>).detail;
+    update();
+  });
+  update();
+  fieldLabel.append(hint, out);
 }
 
 const decimalsOf = (step: number) => (String(step).split('.')[1] ?? '').length;
@@ -426,7 +533,9 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const t = ctx.i18n.t.bind(ctx.i18n);
   const def = ctx.blocks.custom(b.type);
   if (!def) return [h('p', { class: 'mc-hint mc-cb-missing', role: 'note' }, icon('warn', 14), h('span', {}, t('cbMissingPanel', { type: b.type })))];
-  const values = def.attrs(b);
+  // normalized with the editor's delimiters: an over-long value is cut before a merge tag, whatever its syntax (#115)
+  const norm = (blk: CustomBlock) => { const md = ctx.mergeDelims?.(); return def.attrs(blk, md ? { ...newCtx(), mergeDelims: md } : undefined); };
+  const values = norm(b);
   const txt = (v: Parameters<typeof pickText>[0]) => pickText(v, locale);
   /** Writes the block's attrs: based on the migrated + normalized attrs and normalized again (list bounds, item defaults). */
   const write = (fn: (a: Attrs) => void, opts: ChangeOptions) => ctx.store.change((d) => {
@@ -435,9 +544,9 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     const blk = loc.block;
     // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
     // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
-    const a = structuredClone(def.attrs(blk));
+    const a = structuredClone(norm(blk));
     fn(a);
-    blk.attrs = def.attrs({ ...blk, ...(def.version > 1 ? { v: def.version } : {}), attrs: a });
+    blk.attrs = norm({ ...blk, ...(def.version > 1 ? { v: def.version } : {}), attrs: a });
     if (def.version > 1) blk.v = def.version;
   }, opts);
   const set = (key: string) => (v: unknown) => write((a) => { a[key] = v as string; }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
@@ -448,9 +557,16 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     const v = vals[f.key];
     if (Array.isArray(v)) return null; // a single-value control for a list attribute: ignored (that needs kind 'list')
     switch (f.kind) {
-      case 'text': case 'url': case 'textarea':
+      case 'text': case 'url': case 'textarea': {
+        // the attribute's limit, kept as you type / paste (#115): never by the native maxlength (it splits merge tags)
+        // the field's own spec (an attribute, or a list item's value: #128)
+        const spec = specs[f.key] as AttributeSpec | undefined;
+        const max = spec?.type === 'string' ? spec.maxLength ?? 5000 : undefined;
         // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field
-        return textField(txt(f.label), String(v), setter(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
+        const el = textField(txt(f.label), String(v), setter(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
+        if (max) limitText(el, max, { t, delims: () => ctx.mergeDelims?.(), announce: ctx.announce });
+        return el;
+      }
       case 'number': {
         const spec = specs[f.key];
         const lim: { min?: number; max?: number } = spec.type === 'number' ? spec : {};

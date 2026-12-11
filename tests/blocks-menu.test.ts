@@ -264,6 +264,20 @@ describe('mailcraft/menu: in the editor', () => {
     expect(labels()).toEqual(['Shop', 'New in', 'Sale', 'About']);
   });
 
+  // #118 + #128: a list item's text field gets its own declared limit (label maxLength 40) while typing
+  it('a link text is kept within its maxLength (40) while typing in the list card', () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    ed = createEditor(el, { locale: 'en', design: withMenu(), blocks });
+    el.querySelector<HTMLElement>('.mc-block[data-id="m1"]')!.click();
+    const input = el.querySelector<HTMLInputElement>('.mc-panel .mc-list-item[data-index="0"] input[data-attr="label"]')!;
+    input.value = 'x'.repeat(55);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(input.value).toHaveLength(40);
+    const links = blocks.get('mailcraft/menu')!.attrs(ed.getDesign().rows[0].columns[0].blocks[0] as never).links as MenuLink[];
+    expect(links[0].label).toHaveLength(40);
+  });
+
   // PR #128 review m1: the item name follows the text while typing (card title, button names, announcements)
   it('typing the link text renames its card, its buttons and the move announcement right away', () => {
     const el = document.createElement('div');
