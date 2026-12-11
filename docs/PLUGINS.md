@@ -27,6 +27,13 @@ auditDesign(design, { blocks });
 
 ![カスタムブロックのフィールドで差し込みタグを選ぶ](images/plugins/custom-block-merge-tags.png)
 
+`string` 属性の `maxLength`(既定 5000)は入力欄の `maxlength` にもなり、上限に近づくと欄の下に「110 / 120」と出ます。入りきらない
+差し込みタグは挿入せず、理由を欄の下と読み上げで知らせます。API や `loadDesign` で上限を超えた値が来たときは、書き出し・正規化で上限まで
+切りますが、**差し込みタグの途中では切りません**(`…{{first_na` のような壊れたタグを送らないよう、タグの手前で切ります。`{{ }}`
+`{{{ }}}` `{% %}` `*| |*` `%% %%` と、エディタ / `renderHtml` の `mergeTagSyntax: { open, close }`)(#115)。
+
+![上限に入りきらない差し込みタグ](images/plugins/custom-block-maxlength.png)
+
 ## 全体像
 
 ```mermaid

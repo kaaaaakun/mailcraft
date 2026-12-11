@@ -19,6 +19,7 @@ import { classAttr } from '../render/dark.js';
 import { paddingCss, type ExportCtx } from '../render/shared.js';
 import { esc, isSafeColor, safeImgSrc, safeUrl } from '../safe.js';
 import { sanitizeHtml } from '../sanitize-html.js';
+import { cutText } from '../text-cut.js';
 import type { Align, CustomBlock, Padding } from '../types.js';
 import { buttonBlock } from './button.js';
 import { ALIGNS, err, fColor, fieldReader, fNum, fStr, isObj, newCtx, type Ctx, type Obj } from './fields.js';
@@ -220,7 +221,8 @@ function normAttr(c: Ctx, raw: Obj, key: string, s: AttributeSpec, path: string)
     case 'string': {
       const v = fStr(c, raw, key, path, d as string);
       const max = s.maxLength ?? 5000;
-      if (v.length > max) { err(c, `${path}.${key}`, `longer than ${max} characters; cut`); return v.slice(0, max); }
+      // never inside a merge tag (#115): `…{{first_na` would be sent as it is
+      if (v.length > max) { err(c, `${path}.${key}`, `longer than ${max} characters; cut`); return cutText(v, max, c.mergeDelims); }
       return v;
     }
     case 'number': return fNum(c, raw, key, path, [s.min ?? -1e9, s.max ?? 1e9], d as number, s.integer !== false);
@@ -450,7 +452,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
     const bd = new Builder();
     let out: string | undefined;
     try {
-      const r: unknown = def.render(attrsOf(b), renderCtx(bd, x, x?.width ?? canvasWidth));
+      const r: unknown = def.render(attrsOf(b, x?.mergeDelims ? { ...newCtx(), mergeDelims: x.mergeDelims } : undefined), renderCtx(bd, x, x?.width ?? canvasWidth));
       out = typeof r === 'object' && r ? bd.made.get(r) : undefined;
       if (out === undefined) throw new TypeError('render must return ctx.html`...` (or a ctx helper result)');
       bd.checkConditionals(out);

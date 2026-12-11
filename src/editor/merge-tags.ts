@@ -441,6 +441,15 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
         mode: 'search', owner: b, anchor: () => b.getBoundingClientRect(),
         onPick: (tag) => {
           field.focus();
+          // setRangeText ignores `maxlength`: a tag that does not fit is not inserted at all (never half of it, #115)
+          const max = field.maxLength;
+          if (max > 0 && field.value.length - (end - s) + tag.value.length > max) {
+            field.setSelectionRange(s, end);
+            const msg = t('mtNoRoom', { name: tag.name, max });
+            deps.announce(msg);
+            field.dispatchEvent(new CustomEvent('mc-noroom', { detail: msg })); // shown under the field (panel.ts)
+            return;
+          }
           field.setRangeText(tag.value, s, end, 'end');
           field.dispatchEvent(new Event('input', { bubbles: true }));
           deps.announce(t('mtInserted', { name: tag.name }));

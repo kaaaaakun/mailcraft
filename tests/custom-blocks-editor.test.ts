@@ -53,6 +53,55 @@ describe('custom blocks in the editor', () => {
     href.dispatchEvent(new Event('input', { bubbles: true }));
     expect(ed!.exportHtml()).toContain('href="{{order_url}}"');
   });
+  // #115: the attribute limit is on the input, a tag that does not fit is not inserted, and a counter shows near the limit
+  it('panel: maxlength from the attribute spec, counter near the limit, a tag that does not fit is refused', () => {
+    const tags = [{ name: 'First name', value: '{{first_name}}' }];
+    const el = mount({ design: design('acme/product-card', { name: 'x'.repeat(100), price: '$1' }), blocks, locale: 'en', mergeTags: tags });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    const input = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="name"]')!;
+    expect(input.maxLength).toBe(120); // name: maxLength 120
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="badge"]')!.maxLength).toBe(20);
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!.maxLength).toBe(-1); // url: no limit
+    const count = input.closest('label')!.querySelector<HTMLElement>('.mc-count')!;
+    expect(count.hidden).toBe(true); // 100 of 120: not near yet
+    input.value = 'x'.repeat(110);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(count.hidden).toBe(false);
+    expect(count.textContent).toBe('110 / 120');
+    const pick = () => {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      input.parentElement!.querySelector<HTMLButtonElement>('.mc-mt-ins')!.click();
+      const search = document.querySelector<HTMLInputElement>('.mc-mt-search')!;
+      search.value = 'first';
+      search.dispatchEvent(new Event('input'));
+      search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    };
+    const name = () => (ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: Record<string, unknown> }).attrs.name;
+    pick(); // 110 + 14 > 120: refused, announced
+    expect(input.value).toBe('x'.repeat(110));
+    expect(name()).toBe('x'.repeat(110));
+    expect(el.querySelector('.mc-live')?.textContent).toContain('No room for First name');
+    expect(count.hidden).toBe(false);
+    expect(count.textContent).toContain('No room for First name');
+    input.value = 'x'.repeat(106);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    pick(); // 106 + 14 = 120: fits
+    expect(name()).toBe(`${'x'.repeat(106)}{{first_name}}`);
+    expect(count.textContent).toBe('120 / 120');
+    expect(count.classList.contains('mc-count-full')).toBe(true);
+    expect(ed!.exportHtml()).toContain('{{first_name}}'); // (the long x run gets its break span; the tag is whole)
+  });
+  it('panel: an over-long stored value is cut before a custom-delimiter tag when another field is edited', () => {
+    const el = mount({ design: design('acme/product-card', { name: `${'x'.repeat(110)}[[first_name]]`, price: '$1' }), blocks, locale: 'ja', mergeTagSyntax: { open: '[[', close: ']]' }, mergeTags: [{ name: 'N', value: '[[n]]' }] });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    const price = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="price"]')!;
+    price.value = '$2';
+    price.dispatchEvent(new Event('input', { bubbles: true }));
+    const attrs = (ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: Record<string, unknown> }).attrs;
+    expect(attrs.name).toBe('x'.repeat(110));
+    expect(ed!.exportHtml()).not.toContain('[[first');
+  });
   it('panel: no merge-tag button on plugin fields when the editor has no merge tags', () => {
     const el = mount({ design: design(), blocks, locale: 'en' });
     el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();

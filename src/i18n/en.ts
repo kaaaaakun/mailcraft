@@ -332,6 +332,7 @@ export const en = {
   secText: 'Text',
   // fields
   fText: 'Text',
+  fCount: '{n} / {max}',
   fHeadingLevel: 'Heading level',
   fFontSize: 'Font size',
   fLineHeight: 'Line height',
@@ -443,6 +444,7 @@ export const en = {
   mtSamples: 'Sample values',
   mtSamplesTitle: 'Show merge tags with their sample values',
   mtInserted: '{name} inserted',
+  mtNoRoom: 'No room for {name}: this field holds at most {max} characters',
   // --- end merge tags (6-1) ---
   // --- template gallery (4-4) ---
   glTitle: 'Templates',

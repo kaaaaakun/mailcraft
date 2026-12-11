@@ -251,6 +251,45 @@ const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('t
   await ctx.close();
 }
 
+// 7. the attribute's maxLength on the input (#115): counter near the limit; a merge tag that does not fit is refused
+{
+  section = '7 maxlength';
+  const { p, ctx, errors } = await fresh();
+  await p.locator(`.mc-palette [data-block-type="${TYPE}"]`).click();
+  await p.waitForTimeout(300);
+  const name = p.locator('.mc-panel input[data-attr="name"]');
+  const count = p.locator('.mc-panel .mc-field:has(input[data-attr="name"]) .mc-count');
+  check('Name input has maxlength 120 (attribute spec)', (await name.getAttribute('maxlength')) === '120');
+  await name.fill('x'.repeat(130));
+  check('typing stops at the limit', (await name.inputValue()).length === 120, (await name.inputValue()).length);
+  await name.fill('x'.repeat(110));
+  await p.waitForTimeout(100);
+  check('counter shows near the limit (110 / 120)', (await count.isVisible()) && (await count.textContent()) === '110 / 120', await count.textContent());
+  const insert = async () => {
+    await name.click();
+    await name.press('End');
+    await p.locator('.mc-panel .mc-input-tag:has([data-attr="name"]) .mc-mt-ins').click();
+    await p.waitForTimeout(150);
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(300);
+  };
+  const first = await (async () => { await p.locator('.mc-panel .mc-input-tag:has([data-attr="name"]) .mc-mt-ins').click(); await p.waitForTimeout(150); const v = await p.locator('.mc-mt-opt').first().getAttribute('data-mt-value'); await p.keyboard.press('Escape'); return v; })();
+  await name.fill('x'.repeat(120 - first.length + 1));
+  await insert();
+  check('a tag that does not fit is not inserted (no half tag)', (await name.inputValue()) === 'x'.repeat(120 - first.length + 1), await name.inputValue());
+  check('… and that is announced', ((await p.locator('.mc-live').textContent()) ?? '').includes('No room for'), await p.locator('.mc-live').textContent());
+  check('… and shown under the field', (await count.isVisible()) && ((await count.textContent()) ?? '').includes('No room for'), await count.textContent());
+  await shot(p, '7-maxlength', 'custom-block-maxlength');
+  await name.fill('x'.repeat(120 - first.length));
+  await insert();
+  check('a tag that fits exactly is inserted', (await name.inputValue()) === `${'x'.repeat(120 - first.length)}${first}`, await name.inputValue());
+  check('counter at the limit (120 / 120)', (await count.textContent()) === '120 / 120');
+  const html = await exportHtml(p);
+  check('export has the whole tag', html.includes(first));
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
 await b.close();
 console.log(fails ? `${fails} FAILED` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

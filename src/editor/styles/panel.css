@@ -16,6 +16,9 @@
 .mc-field-inline{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .mc-field-inline .mc-field-label{margin:0}
 .mc-field-label{display:block;font-size:12px;color:var(--mc-muted);margin-bottom:5px}
+.mc-count{display:block;margin-top:4px;font-size:11px;color:var(--mc-muted);text-align:right;font-variant-numeric:tabular-nums}
+.mc-count[hidden]{display:none}
+.mc-count-full{color:var(--mc-danger-ink)}
 .mc-field input[type=text],.mc-field input[type=number],.mc-field select,.mc-field textarea{width:100%;border:1px solid var(--mc-border);border-radius:var(--mc-radius);padding:7px 9px;font:inherit;background:var(--mc-input);color:var(--mc-text)}
 .mc-field textarea{font-family:ui-monospace,Menlo,monospace;font-size:12px;resize:vertical}
 .mc-field input:focus,.mc-field select:focus,.mc-field textarea:focus{outline:none;border-color:var(--mc-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--mc-accent) 22%,transparent);background:var(--mc-panel)}

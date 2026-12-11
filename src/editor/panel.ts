@@ -6,6 +6,8 @@ import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { EditorStore } from '../core/store.js';
 import type { Align, BlockType, BuiltinBlock, CustomBlock, Design, Padding, Row } from '../core/types.js';
 import { pickText } from '../core/localize.js';
+import { newCtx } from '../core/blocks/fields.js';
+import type { TagDelims } from '../core/text-cut.js';
 import type { CustomPanelField } from '../core/blocks/custom.js';
 import { createEditorBlocks, type EditorBlocks } from './blocks.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
@@ -25,6 +27,8 @@ export interface PanelContext {
   collapsed: Set<string>;
   /** Block types of the editor (names / icons; custom blocks' panel declarations). Default: the built-ins only. */
   blocks?: EditorBlocks;
+  /** The editor's custom merge-tag delimiters (`mergeTagSyntax: { open, close }`), so a length cut keeps those tags whole. */
+  mergeDelims?: () => TagDelims | undefined;
   /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
   mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
   /** Opens the Media Library for an image block (only when the host passed `media`). */
@@ -75,6 +79,33 @@ function textField(label: string, value: string, onInput: (v: string) => void, m
     : h('input', { type: 'text', value, ...attrs, 'on:input': (e: Event) => onInput((e.target as HTMLInputElement).value) });
   const btn = tagButton?.(el);
   return field(label, btn ? h('span', { class: 'mc-input-tag' }, el, btn) : el);
+}
+
+/**
+ * "118 / 120" under a field with a length limit, shown only near it (the last 10 %, at least 10 characters), so the limit
+ * is visible before typing stops or a merge tag does not fit (#115), and why a tag was not inserted. Plain text (the
+ * live region announces); the input's `maxlength` enforces the limit.
+ */
+function lengthCounter(fieldLabel: HTMLElement, max: number, t: I18n['t']) {
+  const input = fieldLabel.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+  if (!input) return;
+  const near = Math.max(10, Math.ceil(max / 10));
+  const out = h('span', { class: 'mc-count', 'aria-hidden': 'true' });
+  const update = () => {
+    const n = input.value.length;
+    out.hidden = n < max - near;
+    out.textContent = t('fCount', { n, max });
+    out.classList.toggle('mc-count-full', n >= max);
+  };
+  input.addEventListener('input', update);
+  // a merge tag that did not fit (merge-tags.ts): say why under the field until the next edit
+  input.addEventListener('mc-noroom', (e) => {
+    out.hidden = false;
+    out.textContent = (e as CustomEvent<string>).detail;
+    out.classList.add('mc-count-full');
+  });
+  update();
+  fieldLabel.append(out);
 }
 
 const decimalsOf = (step: number) => (String(step).split('.')[1] ?? '').length;
@@ -292,7 +323,9 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const t = ctx.i18n.t.bind(ctx.i18n);
   const def = ctx.blocks.custom(b.type);
   if (!def) return [h('p', { class: 'mc-hint mc-cb-missing', role: 'note' }, icon('warn', 14), h('span', {}, t('cbMissingPanel', { type: b.type })))];
-  const values = def.attrs(b);
+  // normalized with the editor's delimiters: an over-long value is cut before a merge tag, whatever its syntax (#115)
+  const norm = (blk: CustomBlock) => { const md = ctx.mergeDelims?.(); return def.attrs(blk, md ? { ...newCtx(), mergeDelims: md } : undefined); };
+  const values = norm(b);
   const txt = (v: Parameters<typeof pickText>[0]) => pickText(v, locale);
   const set = (key: string) => (v: unknown) => ctx.store.change((d) => {
     const loc = findBlock(d, b.id);
@@ -300,7 +333,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     const blk = loc.block;
     // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
     // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
-    blk.attrs = { ...def.attrs(blk), [key]: v as string };
+    blk.attrs = { ...norm(blk), [key]: v as string };
     if (def.version > 1) blk.v = def.version;
   }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
   const control = (f: CustomPanelField): Node | null => {
@@ -308,9 +341,15 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     if (!(f.key in values)) return null; // a field for an undeclared attribute: ignored
     const v = values[f.key];
     switch (f.kind) {
-      case 'text': case 'url': case 'textarea':
+      case 'text': case 'url': case 'textarea': {
+        // the attribute's limit on the input itself (#115): typing stops there instead of the export cutting the text later
+        const spec = def.attributes[f.key];
+        const max = spec.type === 'string' ? spec.maxLength ?? 5000 : undefined;
         // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field
-        return textField(txt(f.label), String(v), set(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
+        const el = textField(txt(f.label), String(v), set(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}), ...(max ? { maxlength: String(max) } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
+        if (max) lengthCounter(el, max, t);
+        return el;
+      }
       case 'number': {
         const spec = def.attributes[f.key];
         const lim: { min?: number; max?: number } = spec.type === 'number' ? spec : {};
