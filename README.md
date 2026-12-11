@@ -513,11 +513,11 @@ import { menuBlock } from 'mailcraft/blocks';
 const blocks = defineBlocks([menuBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
 ```
 
-- **`mailcraft/menu`**: a row of up to six navigation links.
+- **`mailcraft/menu`**: a row of navigation links (up to 12).
   - Options: separator, alignment, size, spacing, bold, uppercase, underline, and optional link / separator colors (empty means the email's defaults, kept readable in dark mode).
   - It wraps between whole items on narrow screens, with no media queries.
   - The audit warns about items without a link.
-  - Six fixed slots for now; leave a label empty to hide that item.
+  - The links are a repeatable list in the panel: add, remove, and reorder by buttons, keyboard or drag (one undo step each). A link with empty text is hidden. Menus saved with the earlier six fixed slots (v1) are migrated to the list when loaded.
 
 See [docs/PLUGINS.md](docs/PLUGINS.md).
 
