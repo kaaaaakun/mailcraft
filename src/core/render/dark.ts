@@ -43,6 +43,7 @@ export const rowBackdrop = (row: Row, base: RGBA, dark: boolean): RGBA => {
  * Dark-mode default text / link colors on a painted background: light ones (`body.dark.color` or #ffffff) on a dark
  * background, the light-mode ones otherwise (a light card stays black-on-light in dark mode).
  */
+// eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty color means unset
 export const darkDefaults = (b: BodySettings, bg: RGB) => (isDarkBg(bg) ? { text: b.dark?.color || DARK_TEXT, link: DARK_LINK } : { text: LIGHT_TEXT, link: LIGHT_LINK });
 
 /**

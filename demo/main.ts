@@ -1,5 +1,6 @@
 import { createEditor, defineBlocks, type LayoutMode, type MergeTag, type SendTestOptions, type SpecialLink, createSampleDesign, normalizeColor } from '../src';
 import { productCard } from '../examples/plugins/acme-product-card';
+import { menuBlock } from '../src/blocks';
 import { TEMPLATE_MERGE_TAGS } from '../src/templates/merge-tags';
 import { createIndexedDbMediaAdapter } from './media-idb';
 import { createLocalStorageSectionsAdapter } from './sections-local';
@@ -49,7 +50,7 @@ let boxWidth = pw >= 320 ? Math.round(pw) : 0;
 
 // Custom block example (docs/PLUGINS.md): "Product card" in the palette, "+" and "/". `?plugins=0` turns it off (its
 // blocks then show the "missing plugin" placeholder and are left out of the export).
-const blocks = params.get('plugins') === '0' ? undefined : defineBlocks([productCard]);
+const blocks = params.get('plugins') === '0' ? undefined : defineBlocks([productCard, menuBlock]);
 /** The starter templates' merge tags, grouped, as the editor's merge tag list (sample = the documented example). */
 function demoMergeTags(l: 'en' | 'ja'): MergeTag[] {
   const GROUPS: [string, string, RegExp][] = [

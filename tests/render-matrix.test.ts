@@ -23,10 +23,7 @@ export const KNOWN: Known = {
   'fixture/all-blocks/minify': ALL_BLOCKS,
   'fixture/all-blocks/light-only': ALL_BLOCKS,
   'fixture/rtl': ALL_BLOCKS,
-  'fixture/merge-tags': {
-    findings: { 'link-href/warn': 4 },
-    why: 'bug: Mailchimp *|TAG|* and %%tag%% URLs are dropped (2 text links lose href; the *|CTA_URL|* button becomes "#" in the Outlook and the HTML button). Merge-tag button labels get a table button in Outlook instead of a fixed-width VML shape.',
-  },
+
   'fixture/hostile': {
     findings: { 'link-href/warn': 10 },
     why: 'accepted: unsafe links keep their text without href (5 text + 1 html block); the 2 buttons with unsafe URLs become "#" (VML + HTML each = 4). Nothing unsafe reaches the output (separate test).',

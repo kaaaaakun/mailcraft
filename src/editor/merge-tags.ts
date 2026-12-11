@@ -266,6 +266,12 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
     if (!cur || e.isComposing || e.keyCode === 229) return false;
     const n = results.length;
     const search = cur.mode === 'search';
+    if (e.altKey || e.ctrlKey || e.metaKey) {
+      // Alt+F10 (to the text toolbar) leaves the editable: close the list first, keeping what was typed. Other modified keys
+      // (Alt/Ctrl/⌘+arrows: word / line moves, editor shortcuts) never move the option and are left to the editable.
+      if (!search && e.key === 'F10') close();
+      return false;
+    }
     switch (e.key) {
       case 'ArrowDown': if (!n) return false; active = (active + 1) % n; markActive(); return true;
       case 'ArrowUp': if (!n) return false; active = (active - 1 + n) % n; markActive(); return true;
