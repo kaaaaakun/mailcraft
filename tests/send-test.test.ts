@@ -3,7 +3,7 @@ import { createEditor, createSampleDesign, defineBlocks, renderPlainText, SendTe
 import {
   checkSendTestRequest, cleanDomains, cleanSubject, disallowedRecipients, maxRecipientsOf, normalizeAddress, parseRecipients, SEND_TEST_COOLDOWN_MS,
 } from '../src/editor/send-test';
-import { createSendTestHost, createSendTestProxy, sendTestCaps, SEND_TEST_HOST_METHODS } from '../src/embed/send-test-proxy';
+import { createSendTestHost, createSendTestProxy, sendTestCaps, SEND_TEST_HOST_DEADLINE_MS, SEND_TEST_HOST_METHODS } from '../src/embed/send-test-proxy';
 import { HOST_METHODS } from '../src/embed/frame';
 import { destroyLiveEditors } from './setup/editor-registry';
 import { productCard } from '../examples/plugins/acme-product-card';
@@ -258,6 +258,33 @@ describe('send test over postMessage', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(await host.handle('sendTest:send', { ...req, idempotencyKey: 'abcdefgh2' })).toEqual({ error: 'rate_limited' });
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('host: a send that never settles is given up after the deadline; later sends work again (#112 review)', async () => {
+    vi.useFakeTimers();
+    try {
+      const send = vi.fn((r: SendTestRequest) => (r.idempotencyKey === 'stuck0001' ? new Promise<void>(() => { /* never */ }) : Promise.resolve()));
+      const host = createSendTestHost({ send });
+      const req = { to: ['a@example.com'], subject: 'S', html: '<p>x</p>', text: 'x', sampleData: false, idempotencyKey: 'stuck0001' };
+      const stuck = host.handle('sendTest:send', structuredClone(req));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await host.handle('sendTest:send', { ...req, idempotencyKey: 'other0001' })).toEqual({ error: 'rate_limited' }); // still in flight
+      await vi.advanceTimersByTimeAsync(SEND_TEST_HOST_DEADLINE_MS);
+      expect(await stuck).toEqual({ error: 'network' });
+      expect(await host.handle('sendTest:send', { ...req, idempotencyKey: 'other0002' })).toEqual({ error: 'rate_limited' }); // cooldown after a timeout
+      await vi.advanceTimersByTimeAsync(SEND_TEST_COOLDOWN_MS);
+      expect(await host.handle('sendTest:send', { ...req, idempotencyKey: 'other0003' })).toEqual({ ok: true });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('host: a failed send pauses other emails briefly, its retry is not held', async () => {
+    let fail = true;
+    const host = createSendTestHost({ send: () => { if (fail) throw new SendTestError('failed'); } });
+    const req = { to: ['a@example.com'], subject: 'S', html: '<p>x</p>', text: 'x', sampleData: false, idempotencyKey: 'retry0001' };
+    expect(await host.handle('sendTest:send', structuredClone(req))).toEqual({ error: 'failed' });
+    expect(await host.handle('sendTest:send', { ...req, idempotencyKey: 'other0001' })).toEqual({ error: 'rate_limited' });
+    fail = false;
+    expect(await host.handle('sendTest:send', structuredClone(req))).toEqual({ ok: true });
   });
 
   it('inline SDK fires test:sent once per sent email', async () => {
