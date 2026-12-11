@@ -65,8 +65,8 @@ export function createSendTestHost(o: SendTestOptions) {
           // a host `send` that never settles must not block every later send: the slot is given up after the frame's own
           // request timeout (+ a margin), answered "network", and a late settle is ignored
           let timer: ReturnType<typeof setTimeout> | undefined;
-          let timedOut = false;
-          const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => { timedOut = true; reject(new SendTestError('network')); }, SEND_TEST_HOST_DEADLINE_MS); });
+          const expired = new SendTestError('network');
+          const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => { reject(expired); }, SEND_TEST_HOST_DEADLINE_MS); });
           run = Promise.race([(async () => { await o.send(req); })(), deadline]);
           inFlight.set(key, run);
           try {
@@ -79,7 +79,7 @@ export function createSendTestHost(o: SendTestOptions) {
           } catch (e) {
             // a pause after a failure too (the full cooldown after a timeout: that send may still go out); a retry of the
             // same key is not held (the host's server can drop a duplicate by the key)
-            cooldownUntil = Date.now() + (timedOut ? SEND_TEST_COOLDOWN_MS : SEND_TEST_RETRY_PAUSE_MS);
+            cooldownUntil = Date.now() + (e === expired ? SEND_TEST_COOLDOWN_MS : SEND_TEST_RETRY_PAUSE_MS);
             retryKey = key;
             throw e;
           } finally { clearTimeout(timer); inFlight.delete(key); }
