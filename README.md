@@ -296,7 +296,8 @@ currently only lists `title` / `trustedHtml`; from TypeScript use `renderHtml(ed
 | `preheader` | `design.body.preheader` | hidden inbox preview text (escaped) |
 | `colorScheme` | `'auto'` | `color-scheme` meta: `'auto'` = `'light dark'` if `body.dark` has a background color, else `'light'`; or `'light'`, `'light dark'`, `'light only'`. With `'light'` / `'light only'` no dark overrides are emitted |
 | `minify` | `false` | drop the renderer's own newlines / indentation (user content untouched) |
-| `headHtml` | none | extra markup appended to `<head>` verbatim (web-font `<link>`, ESP tags). **Trusted input only, not sanitized** |
+| `headHtml` | none | extra markup appended to `<head>` verbatim (ESP tags). **Trusted input only, not sanitized** (for web fonts prefer `body.styles.fonts`, which is validated) |
+| `fontHosts` | `['fonts.googleapis.com']` | hosts the web fonts of `body.styles.fonts` may be loaded from (https, exact host names); `[]` drops every web-font `<link>` |
 | `trustedHtml` | `false` | emit Custom HTML blocks verbatim (see Security notes) |
 | `mergeTagSyntax` | — | the editor's merge-tag syntax; with custom delimiters (`{ open, close }`) long-run wrapping keeps those tags whole. The editor's export / preview and the embed SDK pass it; pass it yourself when you call `renderHtml` with custom delimiters |
 
@@ -975,6 +976,39 @@ Select a text or heading block, then select some of its text: a **floating toolb
 - **New text blocks start empty** and show a placeholder ("Type your text…" / 「テキストを入力…」). The placeholder is drawn by CSS from a `data-placeholder` attribute, so it never ends up in the design JSON or the exported HTML. Hosts that want an initial text can set `defaultText` **per locale** — every built-in dictionary (including `ja`) has it empty, and a locale's own value wins over `en`, so set it for each locale you use: `messages: { en: { defaultText: 'Write here…' }, ja: { defaultText: 'ここに入力…' } }`.
 - IME (Japanese etc.) composition is respected: the toolbar does not move or flicker while composing, and `Enter` confirms the candidate rather than submitting the link popover.
 - Everything the toolbar produces goes through `sanitizeRichText` before it is stored, like typing and pasting.
+
+## Global styles
+
+The email's brand colors and defaults, stored in the design as the optional `body.styles` (like WordPress's
+`theme.json`). A design without it renders exactly as before.
+
+```jsonc
+"body": {
+  "fontFamily": "'Inter', -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+  "styles": {
+    "palette": [{ "name": "Navy", "color": "#1e3a5f" }, { "name": "Coral", "color": "#ff6b5a" }], // up to 16
+    "text": { "color": "#333333", "fontSize": 16, "lineHeight": 1.6 },
+    "heading": { "color": "#1e3a5f" },
+    "button": { "backgroundColor": "#ff6b5a", "color": "#ffffff", "borderRadius": 20 },
+    "fonts": [{ "family": "Inter", "url": "https://fonts.googleapis.com/css2?family=Inter&display=swap" }] // up to 4
+  }
+}
+```
+
+- **Editor**: Email settings → **Styles**.
+  - Edit the palette, the defaults and one web font there.
+  - The palette shows up as swatches under every color picker (36px on touch screens).
+  - New text, heading and button blocks take the defaults. This covers the palette, `+`, `/`, drag and drop, and ⌘K.
+  - **Apply to existing blocks** restyles the whole email as one undo step. A block whose colors would read worse is kept as it was: a new contrast finding in light **or dark** mode (checked like the pre-send checks, after dropping the block's dark-mode override of a color that changes). The announcement says how many blocks kept theirs. For example, a white heading on a dark hero stays white.
+  - The web font appears in the Font menu as "Inter (web font)", in front of the sans-serif stack.
+- **Export**:
+  - The palette and defaults only matter in the editor: they are written into the blocks when they are inserted (or by **Apply to existing blocks**), so the export depends only on the blocks and the web fonts. `renderHtml` reads only `styles.fonts` (validated like `validateDesign` does), which keeps server-side renderers small.
+  - **Web fonts** are emitted only as `<link href rel="stylesheet">` inside `<!--[if !mso]><!-->`. The URL must be `https:` on an allowed host (`RenderOptions.fontHosts`, default `fonts.googleapis.com`), printable ASCII only (no credentials, port, quotes, whitespace or non-ASCII characters). It is never emitted as `@import` or `url()`. In the editor, `createEditor({ fontHosts })` (also the iframe SDK and React `fontHosts`) sets the same allowlist for the panel's check, the preview and export, e.g. `['fonts.googleapis.com', 'use.typekit.net']`.
+  - **Outlook's font stacks** (the `mso` style and VML button labels) leave the web font out, because Word falls back to Times New Roman on a font it cannot resolve.
+- **Validation**:
+  - Colors use the same allow-list as everywhere else, and numbers are clamped to the block limits.
+  - A font `family` must be a single name that passes the font-stack allow-list (no `,` `'` `"` `;` `{}` `()` `url` ...).
+  - Invalid entries are dropped and reported by `validateDesign`.
 
 ## Merge tags
 
