@@ -47,7 +47,9 @@ export function createMediaHost(adapter: MediaAdapter, opts: { maxImageBytes: ()
       const { opId, ac } = begin(p.opId);
       try {
         const limit = typeof p.limit === 'number' && Number.isFinite(p.limit) ? Math.max(1, Math.min(100, Math.round(p.limit))) : 30;
-        const r = await adapter.list({ cursor: s(p.cursor, MEDIA_LIMITS.cursor) || undefined, query: s(p.query, MEDIA_LIMITS.query) ?? '', type: 'image', limit, signal: ac.signal });
+        const r = await adapter.list({ // an empty cursor means "first page" (not a cursor)
+          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- '' must become undefined too
+          cursor: s(p.cursor, MEDIA_LIMITS.cursor) || undefined, query: s(p.query, MEDIA_LIMITS.query) ?? '', type: 'image', limit, signal: ac.signal });
         return sanitizeList(r);
       } catch (e) { return fail(ac.signal.aborted ? new MediaError('aborted') : e); } finally { ops.delete(opId); }
     }
@@ -96,6 +98,7 @@ export function createMediaProxy(peer: Pick<Peer, 'request'>, caps: MediaCaps) {
     try {
       const r = await peer.request<Record<string, unknown>>(method, { ...params, opId });
       if (signal?.aborted) throw new MediaError('aborted');
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the other side's answer is untrusted: checked at runtime
       if (!r || typeof r !== 'object') throw new MediaError('failed');
       if ('error' in r) throw new MediaError(codeOf(r.error));
       return r;

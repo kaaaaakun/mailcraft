@@ -75,6 +75,7 @@ export function createSectionsProxy(peer: Pick<Peer, 'request'>, caps: SectionsC
     try {
       const r = await peer.request<Record<string, unknown>>(method, { ...params, opId });
       if (signal?.aborted) throw new SectionError('aborted');
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the other side's answer is untrusted: checked at runtime
       if (!r || typeof r !== 'object') throw new SectionError('failed');
       if ('error' in r) throw new SectionError(codeOf(r.error));
       return r;

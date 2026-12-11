@@ -125,6 +125,24 @@ describe('mailcraft.init (inline)', () => {
     inst = null;
   });
 
+  it('inline calls run the handler synchronously, like the old async transport (no extra microtask)', async () => {
+    inst = createMailcraft({ container: el, design: createSampleDesign() });
+    await inst.ready;
+    await tick();
+    const sample = createSampleDesign();
+    const p = inst.loadDesign({ ...sample, rows: sample.rows.slice(0, 1) });
+    const late = vi.fn();
+    inst.on('design:loaded', late); // registered after the call: the load already happened
+    await p;
+    await tick();
+    expect(late).not.toHaveBeenCalled();
+    // a call made just before destroy() still runs (and answers)
+    const q = inst.loadDesign({ ...sample, rows: sample.rows.slice(0, 2) });
+    inst.destroy();
+    await expect(q).resolves.toMatchObject({ warnings: [] });
+    inst = null;
+  });
+
   it('debounces design:updated', async () => {
     vi.useFakeTimers();
     inst = createMailcraft({ container: el, updateDebounceMs: 200 });

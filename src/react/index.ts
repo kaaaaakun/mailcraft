@@ -157,6 +157,7 @@ export interface MailcraftEditorApi {
   saveDesign(callback?: (design: Design) => void): Promise<Design>;
   /** Alias of `saveDesign()` (`EditorInstance.getDesign`, but async because of iframe mode). */
   getDesign(): Promise<Design>;
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- `Design` documents the expected shape (the value is validated)
   loadDesign(design: Design | unknown): Promise<LoadDesignResult>;
   /** `renderHtml(design, opts)` of the current design: all render options (minify, colorScheme, preheader, ...). */
   renderHtml(opts?: RenderOptions): Promise<string>;
@@ -228,6 +229,7 @@ const LIVE_KEYS = ['locale', 'theme', 'appearance', 'layout', 'statusBar', 'mess
 const CAPTURE_TIMEOUT_MS = 2000;
 const LOOP_WINDOW_MS = 1000;
 const LOOP_LIMIT = 5;
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- JSON.stringify returns undefined for undefined / functions
 const json = (v: unknown) => { try { return JSON.stringify(v) ?? ''; } catch { return ''; } };
 const isDev = () => {
   const p = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
@@ -365,7 +367,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         instRef.current?.registerCallback(name, fn);
       },
       unregisterCallback: (name) => {
-        delete callbacks.current[name];
+        Reflect.deleteProperty(callbacks.current, name);
         instRef.current?.unregisterCallback(name);
       },
     };
@@ -405,7 +407,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         ? { ...base, container: el, isolation: 'iframe', frameUrl: o.frameUrl, scriptUrl: o.scriptUrl, styleUrl: o.styleUrl, frameOrigin: o.frameOrigin, timeoutMs: o.timeoutMs, readyTimeoutMs: o.readyTimeoutMs, iframeAttributes: o.iframeAttributes }
         : { ...base, container: el, isolation: 'none', blocks: o.blocks }) as MailcraftInitOptions;
       usedBlocks.current = o.mode === 'iframe' ? undefined : o.blocks;
-      for (const k of Object.keys(init) as (keyof typeof init)[]) if (init[k] === undefined) delete init[k];
+      for (const k of Object.keys(init) as (keyof typeof init)[]) if (init[k] === undefined) Reflect.deleteProperty(init, k);
 
       let i: MailcraftInstance;
       try {
@@ -432,7 +434,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
           if (!alive || k === lastAudit.current) return;
           lastAudit.current = k;
           opts.current.onAudit?.(r);
-        }, () => {});
+        }, () => { /* a failed audit just reports nothing (the editor works on) */ });
       };
       offs = [
         i.on('design:updated', ({ design: d, type }) => {
@@ -454,13 +456,13 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
         opts.current.onReady?.(api);
         opts.current.onLoad?.(api);
         runAudit();
-      }, () => {});
+      }, () => { /* a failed start is reported by the 'error' event (onError) */ });
     };
 
     // Wait for the previous editor's design when it is being replaced (re-creation); otherwise start now.
     const prev = handoff.current;
     handoff.current = null;
-    if (prev) prev.then(start); else start(undefined);
+    if (prev) void prev.then(start); else start(undefined);
 
     return () => {
       alive = false;
@@ -531,10 +533,10 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
     }
     const changed = (k: (typeof LIVE_KEYS)[number]) => o[k] !== undefined && json(prev[LIVE_KEYS.indexOf(k)]) !== json(o[k]);
     const fail = (e: unknown) => o.onError?.(e instanceof Error ? e : new Error(String(e)));
-    if (changed('locale')) inst.setLocale(o.locale!).catch(fail);
-    if (changed('theme')) inst.setTheme(o.theme!).catch(fail);
-    if (changed('appearance')) inst.setAppearance(o.appearance!).catch(fail);
-    if (changed('layout')) inst.setLayout(o.layout!).catch(fail);
+    if (o.locale !== undefined && changed('locale')) inst.setLocale(o.locale).catch(fail);
+    if (o.theme !== undefined && changed('theme')) inst.setTheme(o.theme).catch(fail);
+    if (o.appearance !== undefined && changed('appearance')) inst.setAppearance(o.appearance).catch(fail);
+    if (o.layout !== undefined && changed('layout')) inst.setLayout(o.layout).catch(fail);
     if (changed('mergeTags') || changed('mergeTagSyntax')) inst.setMergeTags(o.mergeTags ?? [], o.mergeTagSyntax).catch(fail);
     const set: MailcraftLiveOptions = {};
     for (const k of ['statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs'] as const) if (changed(k)) (set as Record<string, unknown>)[k] = o[k];
@@ -556,6 +558,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       const now = Date.now();
       reloads.current = [...reloads.current.filter((t) => now - t < LOOP_WINDOW_MS), now];
       if (reloads.current.length > LOOP_LIMIT) {
+        // eslint-disable-next-line no-console -- a developer warning (a render loop), not user-facing
         console.warn('mailcraft/react: the `design` prop changed and was reloaded more than 5 times in 1 s. If you pass a new design on every render (or transform the design from onChange before passing it back), the editor reloads and loses the undo history each time. Prefer an uncontrolled editor: pass the initial design once and save from onChange.');
         reloads.current = [];
       }
