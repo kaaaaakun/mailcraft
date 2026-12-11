@@ -113,6 +113,7 @@ export function startFrame(opts: StartFrameOptions): FrameHandle {
           sendTest,
           uploadImage: async (file) => {
             const res = await peer.request<{ url?: unknown }>('callback:image', { file });
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the other side's answer is untrusted: checked at runtime
             if (!res || typeof res.url !== 'string') throw new Error('image callback returned no url');
             return res.url;
           },
