@@ -6,7 +6,7 @@ import type { Ctx } from './fields.js';
 import type { ExportCtx } from '../render/shared.js';
 import type { CustomBlock } from '../types.js';
 import type { PlainTextEnv } from './types.js';
-import type { AttributeSpec, CustomPanelSection, LocalizedText } from './custom.js';
+import type { AttributeSpec, Attrs, CustomPanelSection, LocalizedText } from './custom.js';
 
 /** One allow-listed SVG shape of a custom icon. */
 export interface IconShape { tag: string; attrs: Record<string, string> }
@@ -28,11 +28,12 @@ export interface CompiledBlock {
   readonly attributes: Readonly<Record<string, AttributeSpec>>;
   create(id: string): CustomBlock;
   /** Migrated + normalized attrs (problems are recorded in `c`). */
-  attrs(b: CustomBlock, c?: Ctx, path?: string): Record<string, string | number | boolean>;
+  attrs(b: CustomBlock, c?: Ctx, path?: string): Attrs;
   /** Block HTML (sanitized unless trusted). `x` only on export. */
   html(b: CustomBlock, x: ExportCtx | undefined, canvasWidth?: number): string;
   plainText(b: CustomBlock, env: PlainTextEnv): string[];
-  audit(b: CustomBlock, locale: string): CustomAuditFinding[];
+  /** `env.darkContrast`: the block's dark-mode backdrop check (audit.ts), see `CustomAuditCtx.darkContrast`. */
+  audit(b: CustomBlock, locale: string, env?: { darkContrast?(color: string): number | null }): CustomAuditFinding[];
   /** Inherited colors the output relies on (dark-mode defaults); `{ text: true, link: true }` unless the plugin says otherwise. */
   inheritsColor(b: CustomBlock): { text: boolean; link: boolean };
 }

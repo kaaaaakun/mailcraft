@@ -30,6 +30,7 @@ import { createHistory, inferLabel, type EditorHistory } from './history.js';
 import { createPreview } from './preview.js';
 import { createChecks, type EditorAuditOptions } from './checks.js';
 import { renderPlainText, type PlainTextOptions } from '../core/render/plaintext.js';
+import { customDelims } from '../core/render/wrap.js';
 import type { AuditIssue, AuditOptions } from '../core/audit.js';
 import { createChrome } from './chrome.js';
 import { createDnd } from './dnd.js';
@@ -275,7 +276,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const imageEditor = createImageEditor(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   const media = createMediaLibrary(ctx, { upload, announce: notice.announce, showNotice: notice.showNotice, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, editImage: (id, src, name) => imageEditor.open(id, src, name), canEditImage: (src) => imageEditor.enabled() && imageEditor.canEdit(src) });
   const picker = createImagePicker(ctx, { library: media, announce: notice.announce, showNotice: notice.showNotice }, () => options.onSelectImage);
-  const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center });
+  const checks = createChecks(ctx, { openPreview: (tab) => preview.open(tab), center, mergeTags: () => ({ values: mergeTags.tags.map((x) => x.value), syntax: mergeSyntax }), announce: (m) => notice.announce(m) });
   const preview = createPreview(ctx, { plainText: (d, o) => renderPlainText(d, plainTextOptions(o)), checks: checks.enabled ? checks : undefined, samples: () => mergeTags.samples(), mergeTagSyntax: () => mergeSyntax });
   // Undo steps are labeled from the change itself (history.ts); callers pass `{ label }` only where the difference alone misleads (paste, cut, drag swap, upload).
   store.labeler = (before, after) => inferLabel(before, after, store.selection);
@@ -310,7 +311,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
   const rvUi = createRevisionsUi(ctx, { autosave, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   revisionsUi = rvUi;
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, decorateStatic: (el) => mergeTags.decorate(el), renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
   textToolbar.addItem(mergeTags.toolbarItem);
 
@@ -324,7 +325,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -424,6 +425,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
       if (syntax !== undefined) mergeSyntax = syntax;
       mergeTags.configure(list, mergeSyntax);
       renderAll(); // re-decorate the canvas, show / hide the panel buttons
+      checks.relocalize(); // the merge-tag checks depend on the list
     },
     setOptions: (o) => {
       if ('maxImageBytes' in o) options.maxImageBytes = o.maxImageBytes; // read at each upload (image-upload.ts / dnd.ts)

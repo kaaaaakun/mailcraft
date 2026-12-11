@@ -266,6 +266,12 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
     if (!cur || e.isComposing || e.keyCode === 229) return false;
     const n = results.length;
     const search = cur.mode === 'search';
+    if (e.altKey || e.ctrlKey || e.metaKey) {
+      // Alt+F10 (to the text toolbar) leaves the editable: close the list first, keeping what was typed. Other modified keys
+      // (Alt/Ctrl/⌘+arrows: word / line moves, editor shortcuts) never move the option and are left to the editable.
+      if (!search && e.key === 'F10') close();
+      return false;
+    }
     switch (e.key) {
       case 'ArrowDown': if (!n) return false; active = (active + 1) % n; markActive(); return true;
       case 'ArrowUp': if (!n) return false; active = (active - 1 + n) % n; markActive(); return true;
@@ -441,6 +447,15 @@ export function createMergeTags(ctx: EditorCtx, deps: { getEditable(id: string):
         mode: 'search', owner: b, anchor: () => b.getBoundingClientRect(),
         onPick: (tag) => {
           field.focus();
+          // a field with a length limit (panel.ts `limitText`): a tag that does not fit is not inserted (never half of it, #115)
+          const max = Number(field.dataset.maxlength) || 0;
+          if (max > 0 && field.value.length - (end - s) + tag.value.length > max) {
+            field.setSelectionRange(s, end);
+            const msg = t('mtNoRoom', { name: tag.name, max });
+            deps.announce(msg);
+            field.dispatchEvent(new CustomEvent('mc-noroom', { detail: msg })); // shown under the field (panel.ts)
+            return;
+          }
           field.setRangeText(tag.value, s, end, 'end');
           field.dispatchEvent(new Event('input', { bubbles: true }));
           deps.announce(t('mtInserted', { name: tag.name }));

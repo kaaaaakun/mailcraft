@@ -105,7 +105,7 @@ export const en = {
   'ckFix-image-too-large': 'Compress or resize the image, or host it and use its URL.',
   'ckFix-image-insecure': 'Use an https:// image URL.',
   'ckFix-link-empty': 'Edit the link and enter a full URL.',
-  'ckFix-link-unsupported': 'Use the {{...}} merge-tag syntax or a full URL.',
+  'ckFix-link-unsupported': 'Use a full URL, or start with a {{x}}, {{{x}}}, *|X|* or %%x%% merge tag and keep ":", "//", backslashes and spaces out of what follows it.',
   'ckFix-link-placeholder': 'Replace the example address with your real URL.',
   'ckFix-link-insecure': 'Change the link to https:// if the site supports it.',
   'ckFix-link-text-generic': 'Rewrite the link text to name the destination ("See the autumn collection").',
@@ -117,6 +117,11 @@ export const en = {
   'ckFix-dark-contrast-low': 'Set a dark-mode text or background color for this element.',
   'ckFix-dark-html-uncolored': 'Give the Custom HTML an explicit text color, or set the dark-mode text color (body.dark.color).',
   'ckFix-dark-ignored': 'Set a dark-mode background on the body, or remove the unused dark colors.',
+  'ckFix-merge-tag-unknown': 'Pick the tag from the { } list (or correct its spelling); ask your developer to add a tag your platform supports.',
+  'ckFix-merge-tag-unbalanced': 'Complete the tag with both delimiters, or insert it from the { } list.',
+  ckApply: 'Change to {to}',
+  ckApplied: 'Changed to {to}.',
+  ckStale: 'The content changed since the check ran: the list is updated, check it again.',
   'ckFix-block-custom': 'Follow the plugin’s hint in the block’s properties.',
   'ckFix-block-unknown': 'Load the plugin that provides this block, or delete the block.',
   // --- end checks ---
@@ -332,6 +337,10 @@ export const en = {
   secText: 'Text',
   // fields
   fText: 'Text',
+  fCount: '{n} / {max}',
+  fMaxChars: 'Up to {max} characters',
+  fAtMax: 'Limit reached: {max} characters',
+  fCutToMax: 'Cut to the limit of {max} characters (no merge tag was split)',
   fHeadingLevel: 'Heading level',
   fFontSize: 'Font size',
   fLineHeight: 'Line height',
@@ -434,6 +443,20 @@ export const en = {
   // --- custom blocks (Phase 3) ---
   cbMissing: 'Missing plugin: {type}',
   cbMissingHint: 'This block comes from a plugin that is not loaded in this editor. It is kept as it is, but it is not exported.',
+  // --- repeatable list field of a plugin block's panel ---
+  listItem: 'Item',
+  listAdd: 'Add {item}',
+  listCount: '{count} / {max}',
+  listEmpty: 'No items yet.',
+  listFull: 'Maximum reached ({max}).',
+  listMin: 'Minimum reached ({min}).',
+  listGrip: 'Reorder {item}: drag, or press the up and down arrow keys',
+  listMoveUp: 'Move {item} up',
+  listMoveDown: 'Move {item} down',
+  listRemove: 'Remove {item}',
+  listMoved: '{item} moved to position {pos} of {count}.',
+  listAdded: '{item} added ({count} in the list).',
+  listRemoved: '{item} removed ({count} left).',
   cbMissingPanel: 'This block ({type}) comes from a plugin that is not loaded here. Its content is kept unchanged and is left out of the export until the plugin is added.',
   cbCustom: 'Custom block',
   // --- end custom blocks (Phase 3) ---
@@ -468,6 +491,7 @@ export const en = {
   mtSamples: 'Sample values',
   mtSamplesTitle: 'Show merge tags with their sample values',
   mtInserted: '{name} inserted',
+  mtNoRoom: 'No room for {name}: this field holds at most {max} characters',
   // --- end merge tags (6-1) ---
   // --- template gallery (4-4) ---
   glTitle: 'Templates',

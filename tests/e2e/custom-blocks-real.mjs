@@ -61,7 +61,7 @@ const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('t
   section = '1 palette';
   const { p, ctx, errors } = await fresh();
   const tile = p.locator(`.mc-palette [data-block-type="${TYPE}"]`);
-  check('palette has the plugin tile after the built-ins', (await tile.count()) === 1 && (await p.locator('.mc-palette .mc-item').count()) === 8);
+  check('palette has the plugin tile after the built-ins (7 built-ins + product card + menu)', (await tile.count()) === 1 && (await p.locator('.mc-palette .mc-item').count()) === 9);
   check('tile label + svg icon', (await tile.textContent()).includes('Product card') && (await tile.locator('svg').count()) === 1);
   await shot(p, '1-palette');
   const before = customIn(await savedDesign(p)).length;
@@ -247,6 +247,71 @@ const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('t
   const card = customIn(await savedDesign(p)).at(-1);
   check('stored in the block attrs', card?.attrs?.name === `Hi ${first}`, card?.attrs);
   check('export has the tag (not split)', (await exportHtml(p)).includes(`Hi ${first}`));
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
+// 7. the attribute's maxLength on the input (#115): counter near the limit; a merge tag that does not fit is refused
+{
+  section = '7 maxlength';
+  const { p, ctx, errors } = await fresh();
+  await p.locator(`.mc-palette [data-block-type="${TYPE}"]`).click();
+  await p.waitForTimeout(300);
+  const name = p.locator('.mc-panel input[data-attr="name"]');
+  const count = p.locator('.mc-panel .mc-field:has(input[data-attr="name"]) .mc-count');
+  check('no native maxlength (it would cut pastes mid-tag); the limit is described', (await name.getAttribute('maxlength')) === null && (await name.getAttribute('data-maxlength')) === '120'
+    && (await p.locator(`#${await name.getAttribute('aria-describedby')}`).textContent()) === 'Up to 120 characters');
+  await name.fill('x'.repeat(115));
+  await name.press('End');
+  await p.keyboard.type('abcdefghij');
+  check('typing stops at the limit', (await name.inputValue()) === `${'x'.repeat(115)}abcde`, (await name.inputValue()).length);
+  // PR #118 review B1: a paste / IME commit / autofill across the limit (insertText = one committed insertion)
+  await name.fill('x'.repeat(110));
+  await name.press('End');
+  await p.keyboard.insertText('{{first_name}} rest');
+  await p.waitForTimeout(150);
+  check('insertText across the limit: the tag goes whole, nothing half', (await name.inputValue()) === 'x'.repeat(110), await name.inputValue());
+  check('… stored without a half tag', customIn(await savedDesign(p)).at(-1)?.attrs?.name === 'x'.repeat(110));
+  check('… and the cut is said under the field', ((await count.textContent()) ?? '').includes('Cut to the limit of 120'), await count.textContent());
+  await name.fill('x'.repeat(115));
+  await name.press('End');
+  await p.keyboard.insertText('{{last_name}}');
+  check('… also when only part of the tag would fit (115 + {{last_name}})', (await name.inputValue()) === 'x'.repeat(115), await name.inputValue());
+  await name.evaluate((i) => { i.focus(); i.setSelectionRange(10, 10); });
+  await p.keyboard.insertText('ab {{first_name}}');
+  check('a paste in the middle keeps the text after it', (await name.inputValue()) === `${'x'.repeat(10)}ab ${'x'.repeat(105)}`, await name.inputValue());
+  // PR #118 re-review: the inserted text repeats what follows the caret (`{{a}}` right before `{{b}}`)
+  for (const [n, ins, want] of [[112, '{{a}}', ''], [100, '{{a}}{{a}}{{a}}{{a}}', '{{a}}{{a}}']]) {
+    await name.fill(`${'z'.repeat(n)}X{{b}}`);
+    await name.evaluate((i, c) => { i.focus(); i.setSelectionRange(c, c); }, n + 1);
+    await p.keyboard.insertText(ins);
+    const v = await name.inputValue();
+    check(`insert ${ins} before {{b}} (${120 - n - 6} chars of room): cut before a tag, {{b}} intact`, v === `${'z'.repeat(n)}X${want}{{b}}`, v.slice(n - 2));
+  }
+  await name.fill('x'.repeat(110));
+  await p.waitForTimeout(100);
+  check('counter shows near the limit (110 / 120)', (await count.isVisible()) && (await count.textContent()) === '110 / 120', await count.textContent());
+  const insert = async () => {
+    await name.click();
+    await name.press('End');
+    await p.locator('.mc-panel .mc-input-tag:has([data-attr="name"]) .mc-mt-ins').click();
+    await p.waitForTimeout(150);
+    await p.keyboard.press('Enter');
+    await p.waitForTimeout(300);
+  };
+  const first = await (async () => { await p.locator('.mc-panel .mc-input-tag:has([data-attr="name"]) .mc-mt-ins').click(); await p.waitForTimeout(150); const v = await p.locator('.mc-mt-opt').first().getAttribute('data-mt-value'); await p.keyboard.press('Escape'); return v; })();
+  await name.fill('x'.repeat(120 - first.length + 1));
+  await insert();
+  check('a tag that does not fit is not inserted (no half tag)', (await name.inputValue()) === 'x'.repeat(120 - first.length + 1), await name.inputValue());
+  check('… and that is announced', ((await p.locator('.mc-live').textContent()) ?? '').includes('No room for'), await p.locator('.mc-live').textContent());
+  check('… and shown under the field', (await count.isVisible()) && ((await count.textContent()) ?? '').includes('No room for'), await count.textContent());
+  await shot(p, '7-maxlength', 'custom-block-maxlength');
+  await name.fill('x'.repeat(120 - first.length));
+  await insert();
+  check('a tag that fits exactly is inserted', (await name.inputValue()) === `${'x'.repeat(120 - first.length)}${first}`, await name.inputValue());
+  check('counter at the limit (120 / 120)', (await count.textContent()) === '120 / 120');
+  const html = await exportHtml(p);
+  check('export has the whole tag', html.includes(first));
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }

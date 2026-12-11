@@ -27,6 +27,18 @@ auditDesign(design, { blocks });
 
 ![カスタムブロックのフィールドで差し込みタグを選ぶ](images/plugins/custom-block-merge-tags.png)
 
+`string` 属性の `maxLength`(既定 5000)はパネルの入力欄でも守られます。上限に近づくと欄の下に「110 / 120」と出て、スクリーン
+リーダーには「120 文字まで」が `aria-describedby` で伝わります。ブラウザ標準の `maxlength` は使いません(貼り付け・IME の確定・自動入力を
+ちょうど上限で切るため、`…{{first_na` のような半端なタグが残る)。代わりに、上限を超えた入力は **入れた部分だけ** を差し込みタグの手前・
+文字(絵文字・結合文字)の切れ目で切り、残りの文字はそのまま残して、理由を欄の下と読み上げで知らせます。入りきらない差し込みタグは
+`{ }` ボタンからも挿入しません。API や `loadDesign` で上限を超えた値が来たときも、書き出し・正規化で同じように切ります(#115)。
+
+何を差し込みタグとみなすかは、長い文字列の折り返し(#95)と同じ判定(`src/core/merge-tag-scan.ts`)です: `{{ }}` `{{{ }}}`
+`{{{{ }}}}` `{% %}` `*| |*` `%%x%%`(中に空白なし。「50%% off and 20%% more」は文字列)、中身は 500 文字まで、それにエディタ /
+`renderHtml` の `mergeTagSyntax: { open, close }`。
+
+![上限に入りきらない差し込みタグ](images/plugins/custom-block-maxlength.png)
+
 ## 全体像
 
 ```mermaid
@@ -57,14 +69,55 @@ flowchart LR
 | `title` | ✅ | 文字列 または `{ en, ja, … }`。ロケールは「完全一致 → 言語部分 → `en` → 最初のもの」の順で選ぶ |
 | `description` / `keywords` | | 「+」「/」の説明行と検索語(どの言語でもヒット) |
 | `icon` | | 組み込みアイコン名、または 24×24 の SVG の中身(`path` / `circle` / `rect` / `line` / `polyline` / `polygon` / `ellipse` だけ、32 図形まで、`fill` / `stroke` は `none` / `currentColor` のみ) |
-| `attributes` | ✅ | 属性の宣言: `string`(`maxLength`)/ `number`(`min` / `max` / `integer`)/ `boolean` / `color`(`allowEmpty`)/ `url` / `enum`(`options`)。**render の前に必ずこの宣言で正規化**(型変換・範囲・許可リスト)される |
-| `panel` | | プロパティパネルの宣言: セクション → フィールド(`text` / `url` / `textarea` / `number` / `color` / `toggle` / `select` / `align` / `hint`)。`text` / `url` / `textarea` には、エディタに差し込みタグ(`mergeTags`)があるとき組み込みのフィールドと同じ `{ }` ボタンが付きます(#91。フィールドごとに `mergeTags: false` で外せます) |
+| `attributes` | ✅ | 属性の宣言: `string`(`maxLength`)/ `number`(`min` / `max` / `integer`)/ `boolean` / `color`(`allowEmpty`)/ `url` / `enum`(`options`)/ `list`(繰り返し。下記)。**render の前に必ずこの宣言で正規化**(型変換・範囲・許可リスト)される |
+| `panel` | | プロパティパネルの宣言: セクション → フィールド(`text` / `url` / `textarea` / `number` / `color` / `toggle` / `select` / `align` / `hint` / `list`)。`text` / `url` / `textarea` には、エディタに差し込みタグ(`mergeTags`)があるとき組み込みのフィールドと同じ `{ }` ボタンが付きます(#91。フィールドごとに `mergeTags: false` で外せます) |
 | `render(attrs, ctx)` | ✅ | `ctx.html\`…\`` と ctx の部品だけで組んだ `SafeHtml` を返す(ただの文字列は受け付けない) |
 | `plainText(attrs, ctx)` | | プレーンテキスト版の行(`ctx.line` / `heading` / `link` / `paragraphs`) |
-| `audit(attrs, ctx)` | | 送信前チェックに `ctx.report('warning', { en, ja })` で指摘を足す(`block-custom` として出る) |
+| `audit(attrs, ctx)` | | 送信前チェックに `ctx.report('warning', { en, ja })` で指摘を足す(`block-custom` として出る。先頭にブロック名が付くので、メッセージにブロック名は不要)。`ctx.darkContrast(color)` は、その色をダークモードの背景に置いたときのコントラスト比(ダークモードが無い / 背景が変わらないときは null)。**独自の色はダークモードでもそのまま書き出される**ので、4.5:1(大きな文字は 3:1)未満なら警告するのがおすすめ |
 | `version` / `migrate` | | 属性の形を変えたら `version` を上げ、`migrate(attrs, fromVersion)` で古いデータを変換。保存データの `v` が古いと読み込み時に通す |
 | `padding` | | 新規ブロックの余白(既定 10px 20px) |
 | `inheritsColor(attrs)` | | ダークモードの既定色(issue #59)で、色を継承する文字 / リンクがあるか。省略時は `{ text: true, link: true }`(安全側) |
+
+### 繰り返しの一覧(`list`)🔁
+
+メニューのリンク、SNS アイコン、特徴の箇条書きのように **数が決まっていない項目** は、`list` 属性とパネルの `list` フィールドで宣言します。
+
+```ts
+attributes: {
+  links: {
+    type: 'list', min: 1, max: 8,                                   // 既定 min 0 / max 50(上限 200)
+    item: { label: { type: 'string', maxLength: 40 }, url: { type: 'url', default: '#' } }, // 項目の値(入れ子の list は不可)
+    default: [{ label: 'Shop', url: 'https://example.com/shop' }],
+  },
+},
+panel: [{ id: 'links', title: 'Links', fields: [
+  { kind: 'list', key: 'links', label: { en: 'Links', ja: 'リンク' },
+    itemLabel: { en: 'Link', ja: 'リンク' },  // カードの見出し「Link 1」・追加ボタン「Link を追加」
+    titleKey: 'label',                        // 見出しと読み上げに使う項目の値(「Link 2 · Blog」)
+    fields: [{ kind: 'text', key: 'label', label: 'Text' }, { kind: 'url', key: 'url', label: 'URL' }] },
+] }],
+render: (a, ctx) => ctx.html`${a.links.map((l) => ctx.html`<a href="${ctx.url(l.url)}">${l.label}</a> `)}`,
+```
+
+```
+fieldset「Links  3 / 8」
+├─ ┌ ⠿ Link 1 · Shop        ↑ ↓ 🗑 ┐   ⠿ = つまみ(ドラッグ / 矢印キー)
+│  └ Text [Shop]  URL [https://…]  ┘
+├─ ┌ ⠿ Link 2 · Blog        ↑ ↓ 🗑 ┐
+│  └ …                             ┘
+└─ [+ Link を追加]
+```
+
+- **正規化**: 項目ごとに `item` の宣言で正規化(単一の値と同じ型変換・許可リスト)。配列でない値は `default`、`max` を超えた分は切り捨て、
+  `min` に足りない分は既定値の項目で埋めます。JSON Schema には `type: 'array'`(`minItems` / `maxItems`)で出ます。
+- **操作**: 追加(`max` で無効)・削除(`min` で無効)・並べ替え。並べ替えは ↑ ↓ ボタン、つまみにフォーカスして ↑ ↓ / Home / End、
+  カードの中で Alt+↑ / Alt+↓(文字入力中は除く)、つまみのドラッグ(マウス・タッチ・ペン。挿入位置に線、Esc で取り消し)。
+- **取り消し**: 追加・削除・移動は **1 操作 = 1 ステップ**。項目の入力欄への入力は、欄ごとに 1 ステップにまとまります。
+- **フォーカスと読み上げ**: 操作の後も同じ項目の同じボタンにフォーカスが残ります(端に着いて ↑ / ↓ が無効になったらつまみ、
+  削除後は隣の項目、追加後は新しい項目の最初の欄)。結果は aria-live で読み上げます(英語 / 日本語。例「Blog を 3 件中 1 番目に移動しました。」)。
+
+![list フィールド(カード・件数・追加ボタン)](images/plugins/list-field.png)
+![ドラッグ中(持ち上がったカードと挿入位置の線)](images/plugins/list-field-drag.png)
 
 ### render の ctx(安全な部品)
 
@@ -76,7 +129,7 @@ flowchart LR
 | `image(o)` | 組み込みと同じ画像(Outlook 用のピクセル幅、リンク) |
 | `box(o, content)` | 背景色・文字色・余白・角丸のセル(ダーク色つき) |
 | `mso(c)` / `notMso(c)` | Outlook(Word エンジン)だけに見せる / 隠す。**中身は通常どおりサニタイズ**され(信頼された type を除く)、中に `<!--` / `-->` / `<![endif]` があると例外(条件コメントを抜け出せないように)。`mso(button(…))` のような入れ子も可。**`mso()` の中で開いたタグは `mso()` の中で閉じる**(ゴースト表のように 2 回の `mso()` に分けて開き / 閉じるのは可、`notMso()` も同様)。釣り合わないと例外(サニタイザが補う閉じタグが条件コメントの外に出て、周りの表を閉じてしまうため) |
-| `export` / `width` / `fontFamily` | 書き出し中か(キャンバスでは false)、使える幅(px)、メールのフォント |
+| `export` / `width` / `fontFamily` | 書き出し中か(キャンバスでは false)、使える幅(px)、**Outlook 用**のフォント(Web フォントを除いたスタック)。文字には通常 `font-family` 不要: ブロックのセルがメールのフォント(Web フォント込み)を持っていて継承されます。`fontFamily` を要素に付けると、Web フォントが表示できるクライアントでも Web フォントが消えます。VML など Outlook 専用のマークアップ用です |
 
 ## 安全モデル 🔒
 
@@ -156,17 +209,49 @@ flowchart TB
 `renderHtml` だけを使うバンドルには、プラグインの仕組み(`defineBlocks`・ctx の部品・アイコンの解析)は入りません。
 増えるのは「`vendor/name` のブロックを保持してレジストリに回す」約 0.5 KB だけです(`tests/bundle.test.ts` で確認)。
 
+## 同梱ブロック(`mailcraft/blocks`)🧩
+
+公開 API だけで作ったブロックを、別エントリ `mailcraft/blocks` で同梱しています(ROADMAP 3-5)。使うエディタ・書き出しで
+`defineBlocks` に渡したときだけ有効になります。グローバル登録はしません。各ブロックはコアのコードを import しない
+ただのオブジェクトなので、`mailcraft` 本体や `renderHtml` だけのバンドルは増えません。
+
+```ts
+import { createEditor, defineBlocks, renderHtml } from 'mailcraft';
+import { menuBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock]);
+createEditor(el, { blocks });
+renderHtml(design, { blocks });
+```
+
+| ブロック | type | 内容 |
+| --- | --- | --- |
+| メニュー | `mailcraft/menu` | 横に並んだナビゲーションのリンク(最大 6 個)。区切り(縦線 / 中黒 / スラッシュ / なし)・揃え・文字サイズ・間隔・太字・大文字・下線・リンクと区切りの色 |
+
+- **メニュー**:
+  - 文言を空にした項目は表示されません。いまの custom パネルには「繰り返しの一覧」が無いため、6 個の固定の枠です(並べ替え・追加ボタンは今後)。
+  - 狭い画面では、項目の途中ではなく **項目と項目の間** で折り返します(区切りと文言を 1 つの単位にしています)。メディアクエリを使わないので、どのクライアントでも同じです。
+  - 色を空にすると、リンクと区切りはメールの既定の色を使い、ダークモードでも読める色が書き出されます。色を指定するとダークモードでもその色のままなので、ダークの背景で読みにくい色(リンク 4.5:1 未満、区切り 3:1 未満)は監査が警告します。
+  - フォントはメール全体のもの(Web フォント込み)を継承します。
+  - 項目の間隔: Outlook(Word エンジン)はインライン要素の余白を無視するため、Outlook にだけ見える改行しないスペースで間隔を付けます(ほぼ同じ幅)。
+  - 監査では、リンクが無い(空 / `#`)項目と、項目が 1 つも無いメニューを警告します。テキスト版では、リンクの無い項目は文言だけになります。
+  - 既知の制限: Mailchimp の `*|ARCHIVE|*` や SFMC の `%%view_email_url%%` のような URL は、いまはコア(`ctx.url`)が `#` に置き換えます(#123)。`{{…}}` 形式は使えます。
+  - 文言と URL には差し込みタグ(`{ }` ボタン)が使えます。
+
+![メニューのブロックとプロパティパネル](images/blocks/menu-panel.png)
+
 ## まだ無いもの(第 2 段階以降)
 
 - 独自のプロパティ部品(`registerControl`)、フック(`addFilter` / `addAction`)、プラグインのまとめ登録(`plugins: [...]`、i18n 辞書の統合)
   → ROADMAP 3-2〜3-4。
 - キャンバス上での直接編集(テキストのインライン編集)。いまはプロパティパネルから編集します。
-- 組み込みブロックを公開 API で作り直すこと(ドッグフーディング)。
+- 組み込みブロックを公開 API で作り直すこと(ドッグフーディング)。同梱ブロック(`mailcraft/blocks`)は公開 API だけで作っています。
+- 同梱ブロックの続き: SNS アイコン(アイコン画像の配信元をホストが指定する `iconBaseUrl`。data URI は Gmail / Outlook で表示されないため)など。
 
 ## 確認方法 🧪
 
 - 単体: `tests/custom-blocks.test.ts`(描画・島・VML・往復保持・migrate・プレーンテキスト・監査・サニタイズ / trusted・トークン偽造・
   定義エラー・アイコン・レジストリの独立性・inheritsColor)、`tests/custom-blocks-editor.test.ts`(パレット・キャンバス・書き出し・差し込みタグの `{ }` ボタン・
   プラグイン無し・「+」検索・埋め込みの警告・スキーマ)、`tests/shortcuts.test.ts`(⌘K に出る・組み込みの後・Enter で挿入)。
+- 実ブラウザ(list フィールド): `tests/e2e/list-field-real.mjs`(ボタン・キーボード・マウス / タッチのドラッグ・Esc、min / max、フォーカス、取り消し、読み上げ 英 / 日。ライブラリのビルドとその場のテストページで動く)。
 - 実ブラウザ: `tests/e2e/custom-blocks-real.mjs`(パレット → 追加 → パネル編集 → キャンバス / 書き出し、履歴ラベル、「+」「/」、⌘K(英語 / 日本語の title で検索 → Enter)、フィールドの `{ }` で差し込みタグを挿入、
   リスト表示・パンくず、日本語、プラグイン無しのプレースホルダと保持、migrate)。結果は JSON Lines でも残します。
