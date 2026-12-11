@@ -211,7 +211,8 @@ export function createMailcraft(opts: MailcraftInitOptions): MailcraftInstance {
         const h = backend.handlers[method as BackendMethod];
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- `method` is any string (the cast only names the lookup)
         if (!h) return Promise.reject(new Error(`unknown method ${method}`));
-        return Promise.resolve().then(() => h(params));
+        // run the handler now (like the old async function): a load / emit happens before the caller's next line
+        try { return Promise.resolve(h(params)); } catch (e) { return Promise.reject(e); } // eslint-disable-line @typescript-eslint/prefer-promise-reject-errors -- rethrow what the handler threw, as is
       },
       destroy: () => backend.destroy(),
     };
