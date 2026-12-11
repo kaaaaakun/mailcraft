@@ -768,7 +768,7 @@ Saves follow a few rules:
 - It runs again after a later `loadDesign`, so hosts that load their copy once the editor is ready still get the offer.
 - Until the user decides, idle saves wait so the draft is not overwritten. Page hide, `saveNow()` and `destroy()` still save, with `meta.draftPending: true`: store that design without touching the draft.
 - `destroy()` saves a pending change once more (fire-and-forget), so an unmount or route change loses nothing.
-- `meta.id` is the same for a retry of the same content, so your server can drop duplicates.
+- `meta.id` is the same for a retry of the same content, so your server can drop duplicates. `getSaveState().id` is that id for the current unsaved design. In iframe mode the SDK's host-side unload save reuses it, so a copy that also arrives from the frame has the same id.
 
 **`revisions`**: named, restorable versions. The History popover gets a **Versions…** entry, and `openRevisions()` opens the same dialog. The dialog:
 - lists versions, newest first;
@@ -999,6 +999,21 @@ editor.setMergeTags(otherList); // e.g. after switching audiences or languages
 - Helpers: `resolveMergeTags(list, syntax)` (flattened list), `mergeTagPattern(tags, syntax)`, `applyMergeTagSamples(html, tags)`.
 
 ## Email client compatibility
+
+**Render matrix.** Every starter template and pattern, plus fixtures that use every block, column layout, merge-tag
+syntax and some hostile input, is exported and checked by `scripts/email-lint.mjs`. The linter has no dependencies.
+
+- **Outlook view and normal view:** each is read separately. Tags and conditional comments must balance, and every VML
+  button must match its HTML button.
+- **CSS:** caniemail-style rules.
+- **Images and links:** image attributes and link schemes are checked.
+- **Size limits:** Gmail's 102 KB clip and the 16 KB `<style>` block limit.
+- **Dark mode:** the meta tag and the dark-mode classes.
+
+The findings are compared with an exact known-issues list in `tests/render-matrix.test.ts`, so a new finding fails the
+tests. `examples/render-matrix.html` shows every case at 600 / 320 px in light and dark next to its findings. The CLI is
+`node scripts/email-lint.mjs email.html`, which prints JSON Lines and exits 1 on errors. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 The exported HTML follows the usual "bulletproof" email patterns:
 
