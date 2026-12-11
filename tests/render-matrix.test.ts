@@ -14,8 +14,8 @@ import { lintEmail, GMAIL_CLIP } from '../scripts/email-lint.mjs';
 type Known = Record<string, { findings: Record<string, number>; why: string }>;
 
 const ALL_BLOCKS = {
-  findings: { 'link-href/warn': 1, 'img-src/warn': 1, 'vml-merge-label/warn': 1 },
-  why: 'bug: sms: links are dropped by the sanitizer (<a> without href). accepted: the 1×1 data: PNG (img-src) and the {{cta_label}} button (vml-merge-label).',
+  findings: { 'link-href/warn': 1, 'img-src/warn': 1 },
+  why: 'bug: sms: links are dropped by the sanitizer (<a> without href). accepted: the 1×1 data: PNG (img-src).',
 };
 
 export const KNOWN: Known = {
@@ -24,8 +24,8 @@ export const KNOWN: Known = {
   'fixture/all-blocks/light-only': ALL_BLOCKS,
   'fixture/rtl': ALL_BLOCKS,
   'fixture/merge-tags': {
-    findings: { 'link-href/warn': 4, 'vml-merge-label/warn': 2 },
-    why: 'bug: Mailchimp *|TAG|* and %%tag%% URLs are dropped (2 text links lose href; the *|CTA_URL|* button becomes "#" in VML and HTML). accepted: merge-tag button labels.',
+    findings: { 'link-href/warn': 4 },
+    why: 'bug: Mailchimp *|TAG|* and %%tag%% URLs are dropped (2 text links lose href; the *|CTA_URL|* button becomes "#" in the Outlook and the HTML button). Merge-tag button labels get a table button in Outlook instead of a fixed-width VML shape.',
   },
   'fixture/hostile': {
     findings: { 'link-href/warn': 10 },

@@ -630,6 +630,11 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
 - VML に入る値はすべて `esc()` 済み(ラベル・URL・色・フォント)か数値。URL は `safeUrl` を通す(不正なら `#`)。`<head>` の MSO 用 `<style>` に入るフォント名は検証済み + 文字種フィルタ(`msoFontStack`)。
 - MSO 用 `<style>` のフォント指定(`!important`)は、レンダラが付けた `.mc-font` クラス(ブロックの `<td>`、text ブロックの `<div>`、見出し `<h1-3>`、VML の `<center>`)だけが対象。Outlook は見出しなどへフォントを確実には継承しないため、レンダラが出す要素には直接付ける。作成者が text / html ブロックの中で指定したフォント(`<span style="font-family:…">`、`<font face>`)は Outlook でもそのまま効く。
 - 透明なボタン背景(`transparent`、alpha 0)は VML で `filled="f"`(塗らない)にする。VML の幅は列幅を超えない。
+- 文言に差し込みタグ(`{{x}}` / `{{{x}}}` / `{% %}` / `*|X|*` / `%%x%%`。`render/wrap.ts` の `hasMergeTagText`)があるボタンは、Outlook 向けに VML ではなく **テーブルのボタン** を出す。
+  - 理由: VML の図形は幅が固定で、タグの文字列から見積もった幅では、ESP が入れる実際の値が長いと切れる。
+  - 中身: 塗った `<td bgcolor>` に padding を付ける(Word は `<a>` の padding を無視する)。文字に合わせて伸びるが、角は四角で、クリックできるのは文字の部分だけ。
+  - 他のクライアントには従来どおりの HTML ボタン。
+  - 独自の区切り(`mergeTagSyntax: { open, close }`)だけは判定できないため、VML のまま。
 
 ### ダークモード
 
@@ -706,7 +711,7 @@ tests/fixtures/render-matrix.ts                       scripts/email-lint.mjs(依
 - 今の既知の指摘(直すのは別 PR):
   - `sms:` リンクがサニタイザで落ち、href のない `<a>` になる。
   - Mailchimp `*|TAG|*` / `%%tag%%` の URL が落ちる(本文リンクは href なし、ボタンは `#`)。
-  - ボタンの文言が差し込みタグだと、VML の幅はタグの文字列から見積もるので Outlook で切れることがある(仕様上の限界)。
+  - ~~ボタンの文言が差し込みタグだと、VML の幅はタグの文字列から見積もるので Outlook で切れることがある。~~ → そのボタンは Outlook でテーブルのボタンにして解消(「ブロックごとの対策」のボタン)。
   - ~~ブロックに明るいモード用の文字色だけを指定し、ダーク用の色がないと、ダークで背景だけ暗くなり文字が読めない(fixture/all-blocks で 20 か所)。~~ → `autoDarkText` で解消(「ダークモード」節)。
   - Custom HTML が自分で明るい背景(`bgcolor` など)を塗り、その中の文字に色がないと、ダーク時に本文エリアの既定色(`#ffffff`)を継承して読めない(fixture/all-blocks で 1 か所)。レンダラーは作者 HTML の中の背景を見ないので限界。その文字に色を付けること。
 

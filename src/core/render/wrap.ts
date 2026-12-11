@@ -19,6 +19,8 @@
  * - Not applied to trusted Custom HTML (`trustedHtml: true` emits it verbatim, see row.ts).
  */
 export const LONG_RUN = 30;
+/** Whether `s` contains a merge tag in one of the preset syntaxes (`{{x}}`, `{{{x}}}`, `{% x %}`, `*|X|*`, `%%x%%`). */
+export const hasMergeTagText = (s: string) => new RegExp(TAG_RE.source).test(s);
 
 // `+`, not `{30,}`: V8 keeps a backtrack entry per character for a `{n,}` loop and overflows the stack on a run of a few
 // million characters (#96); the length is checked in the callback instead
