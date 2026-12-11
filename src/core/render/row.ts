@@ -46,6 +46,8 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
   // dark background is on the other side (a light row in dark content, a dark row in light content) gets its own.
   const content = backdrops(d.body).contentDark;
   const rowBg = rowBackdrop(row, content, true);
+  // blocks with a light-mode text color and no dark one get a readable dark color where dark mode darkens their background
+  dark.backdrop = { body: d.body, light: rowBackdrop(row, backdrops(d.body).contentLight, false), dark: rowBg };
   const own = isDarkBg(rowBg) !== isDarkBg(content) ? darkDefaults(d.body, rowBg) : null;
   const need = own ? inherits([row], reg) : null;
   const bgAttr = classAttr(dark.add({ backgroundColor: row.dark?.backgroundColor, color: need?.text ? own!.text : '', link: need?.link ? own!.link : '' })) + (row.backgroundColor ? ` bgcolor="${esc(row.backgroundColor)}"` : '');

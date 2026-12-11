@@ -441,7 +441,8 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     const v = values[f.key];
     switch (f.kind) {
       case 'text': case 'url': case 'textarea':
-        return textField(txt(f.label), String(v), set(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) });
+        // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field
+        return textField(txt(f.label), String(v), set(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
       case 'number': {
         const spec = def.attributes[f.key];
         const lim: { min?: number; max?: number } = spec.type === 'number' ? spec : {};

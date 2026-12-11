@@ -22,6 +22,11 @@ auditDesign(design, { blocks });
 
 ![コマンドパレットに出たカスタムブロック](images/plugins/custom-block-command-palette.png)
 
+`text` / `url` / `textarea` のフィールドには、組み込みのフィールドと同じ差し込みタグの `{ }` ボタンが付きます(エディタに `mergeTags`
+があるとき。フィールドごとに `mergeTags: false` で外せます。サンプルの商品カードは画像 URL で外しています)。
+
+![カスタムブロックのフィールドで差し込みタグを選ぶ](images/plugins/custom-block-merge-tags.png)
+
 ## 全体像
 
 ```mermaid
@@ -53,7 +58,7 @@ flowchart LR
 | `description` / `keywords` | | 「+」「/」の説明行と検索語(どの言語でもヒット) |
 | `icon` | | 組み込みアイコン名、または 24×24 の SVG の中身(`path` / `circle` / `rect` / `line` / `polyline` / `polygon` / `ellipse` だけ、32 図形まで、`fill` / `stroke` は `none` / `currentColor` のみ) |
 | `attributes` | ✅ | 属性の宣言: `string`(`maxLength`)/ `number`(`min` / `max` / `integer`)/ `boolean` / `color`(`allowEmpty`)/ `url` / `enum`(`options`)。**render の前に必ずこの宣言で正規化**(型変換・範囲・許可リスト)される |
-| `panel` | | プロパティパネルの宣言: セクション → フィールド(`text` / `url` / `textarea` / `number` / `color` / `toggle` / `select` / `align` / `hint`) |
+| `panel` | | プロパティパネルの宣言: セクション → フィールド(`text` / `url` / `textarea` / `number` / `color` / `toggle` / `select` / `align` / `hint`)。`text` / `url` / `textarea` には、エディタに差し込みタグ(`mergeTags`)があるとき組み込みのフィールドと同じ `{ }` ボタンが付きます(#91。フィールドごとに `mergeTags: false` で外せます) |
 | `render(attrs, ctx)` | ✅ | `ctx.html\`…\`` と ctx の部品だけで組んだ `SafeHtml` を返す(ただの文字列は受け付けない) |
 | `plainText(attrs, ctx)` | | プレーンテキスト版の行(`ctx.line` / `heading` / `link` / `paragraphs`) |
 | `audit(attrs, ctx)` | | 送信前チェックに `ctx.report('warning', { en, ja })` で指摘を足す(`block-custom` として出る) |
@@ -161,7 +166,7 @@ flowchart TB
 ## 確認方法 🧪
 
 - 単体: `tests/custom-blocks.test.ts`(描画・島・VML・往復保持・migrate・プレーンテキスト・監査・サニタイズ / trusted・トークン偽造・
-  定義エラー・アイコン・レジストリの独立性・inheritsColor)、`tests/custom-blocks-editor.test.ts`(パレット・キャンバス・書き出し・
+  定義エラー・アイコン・レジストリの独立性・inheritsColor)、`tests/custom-blocks-editor.test.ts`(パレット・キャンバス・書き出し・差し込みタグの `{ }` ボタン・
   プラグイン無し・「+」検索・埋め込みの警告・スキーマ)、`tests/shortcuts.test.ts`(⌘K に出る・組み込みの後・Enter で挿入)。
-- 実ブラウザ: `tests/e2e/custom-blocks-real.mjs`(パレット → 追加 → パネル編集 → キャンバス / 書き出し、履歴ラベル、「+」「/」、⌘K(英語 / 日本語の title で検索 → Enter)、
+- 実ブラウザ: `tests/e2e/custom-blocks-real.mjs`(パレット → 追加 → パネル編集 → キャンバス / 書き出し、履歴ラベル、「+」「/」、⌘K(英語 / 日本語の title で検索 → Enter)、フィールドの `{ }` で差し込みタグを挿入、
   リスト表示・パンくず、日本語、プラグイン無しのプレースホルダと保持、migrate)。結果は JSON Lines でも残します。

@@ -25,6 +25,41 @@ describe('custom blocks in the editor', () => {
     expect(ed!.exportHtml()).toContain('Wool hat');
   });
 
+  // #91: the merge-tag { } button on plugin text / url / textarea fields, like the built-in fields; opt out per field
+  it('panel: merge-tag { } button on plugin text / url fields (not with mergeTags: false, not without merge tags)', () => {
+    const tags = [{ name: 'First name', value: '{{first_name}}' }, { name: 'Order URL', value: '{{order_url}}' }];
+    const el = mount({ design: design(), blocks, locale: 'en', mergeTags: tags });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    const wrapped = (key: string) => !!el.querySelector(`.mc-panel .mc-input-tag [data-attr="${key}"]`)?.parentElement?.querySelector('.mc-mt-ins');
+    for (const key of ['name', 'price', 'buttonText', 'href', 'badge']) expect(wrapped(key), key).toBe(true);
+    expect(wrapped('image')).toBe(false); // mergeTags: false in the definition
+    expect(el.querySelector('.mc-panel [data-attr="image"]')).not.toBeNull();
+    // inserting: the tag lands at the caret and is stored in the block attrs
+    const input = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="name"]')!;
+    input.value = 'Hi !';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.setSelectionRange(3, 3);
+    input.parentElement!.querySelector<HTMLButtonElement>('.mc-mt-ins')!.click();
+    const search = document.querySelector<HTMLInputElement>('.mc-mt-search')!;
+    search.value = 'first';
+    search.dispatchEvent(new Event('input'));
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    const attrs = (ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: Record<string, unknown> }).attrs;
+    expect(attrs.name).toBe('Hi {{first_name}}!');
+    expect(ed!.exportHtml()).toContain('Hi {{first_name}}!');
+    // a url field keeps a merge-tag URL (safeUrl accepts `{{`)
+    const href = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!;
+    href.value = '{{order_url}}';
+    href.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(ed!.exportHtml()).toContain('href="{{order_url}}"');
+  });
+  it('panel: no merge-tag button on plugin fields when the editor has no merge tags', () => {
+    const el = mount({ design: design(), blocks, locale: 'en' });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    expect(el.querySelector('.mc-panel [data-attr="name"]')).not.toBeNull();
+    expect(el.querySelectorAll('.mc-panel .mc-mt-ins')).toHaveLength(0);
+  });
+
   it('accepts a plain definitions array as well as a registry', () => {
     mount({ design: design(), blocks: [productCard] });
     expect(ed!.exportHtml()).toContain('Wool hat');
