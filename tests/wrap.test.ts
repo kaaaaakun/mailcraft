@@ -152,13 +152,22 @@ describe('huge input: no stack overflow, linear time (#96)', () => {
     ['a tag that never closes', (n) => `<p>${'a'.repeat(40)}<a ${'b'.repeat(n)}`],
   ];
   for (const [name, make] of cases) {
+    // Scaling, not wall-clock time (#124: an absolute budget failed under a loaded test run): the best of 3 runs at
+    // N/2 and at N; doubling the input must stay under 3x the time (linear ~2x, quadratic ~4x), plus a little slack
+    // for timer noise on fast runs.
     it(`${name}: 8M characters`, () => {
-      const time = (n: number) => { const s = make(n); const t0 = performance.now(); const out = breakLongRuns(s); return { ms: performance.now() - t0, out }; };
-      const small = time(N / 16);
-      const big = time(N);
-      expect(big.out.length).toBeGreaterThanOrEqual(N);
-      expect(big.ms, `${big.ms.toFixed(0)} ms (1/16: ${small.ms.toFixed(0)} ms)`).toBeLessThan(Math.max(1500, small.ms * 16 * 4));
-    }, 30_000);
+      const best = (n: number) => {
+        const s = make(n);
+        let ms = Infinity;
+        let out = '';
+        for (let i = 0; i < 3; i++) { const t0 = performance.now(); out = breakLongRuns(s); ms = Math.min(ms, performance.now() - t0); }
+        return { ms, out };
+      };
+      const half = best(N / 2);
+      const full = best(N);
+      expect(full.out.length).toBeGreaterThanOrEqual(N);
+      expect(full.ms, `${full.ms.toFixed(0)} ms (N/2: ${half.ms.toFixed(0)} ms)`).toBeLessThan(half.ms * 3 + 50);
+    }, 60_000);
   }
   it('renderHtml does not throw on an 8M-character word', () => {
     const d = { rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: `<p>${'w'.repeat(N)}</p>` }] }] }] } as never;
