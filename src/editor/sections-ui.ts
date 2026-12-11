@@ -46,6 +46,9 @@ function hash(s: string): string {
 }
 const KEYWORDS = ['section', 'sections', 'my sections', 'saved', 'pattern', 'reusable', 'セクション', 'マイセクション', '保存', 'パターン', '部品', 'ぶひん'];
 
+/** @internal tests: the number of local edits kept for a load in flight, per editor root. */
+export const sectionsPendingEdits = new WeakMap<HTMLElement, () => number>();
+
 export function createSections(ctx: EditorCtx, deps: {
   adapter: () => SectionsAdapter | undefined;
   actions: Pick<Actions, 'insertRowsAt' | 'clickAt'>;
@@ -76,6 +79,7 @@ export function createSections(ctx: EditorCtx, deps: {
   let renameId: string | null = null;
   let lastGroup: HTMLElement | null = null;
   const docs = new Map<string, string | null>();
+  sectionsPendingEdits.set(root, () => edits.length);
   const pool = createThumbPool({ max: MAX_SECTION_THUMBS, frameClass: 'mc-sec-thumb-frame', doc: (th) => docFor(th.dataset.sec ?? '') });
 
   const enabled = () => !!deps.adapter();
@@ -104,7 +108,9 @@ export function createSections(ctx: EditorCtx, deps: {
       if (!listAbort || listAbort === ac) edits.length = 0; // no load in flight needs them any more
       status = 'ready';
     } catch {
-      if (ac.signal.aborted || my !== gen || quiet) return;
+      if (ac.signal.aborted || my !== gen) return;
+      edits.length = 0; // the last load in flight failed: no answer will replay them (the next load starts after them)
+      if (quiet) return;
       status = 'error';
     } finally { if (listAbort === ac) listAbort = null; }
     deps.onChange();

@@ -296,7 +296,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const patterns = createPatterns(ctx);
   const inserter = createInserter(ctx, {
     actions, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet,
-    ...(sections.enabled() || patterns.enabled() ? { extraItems: () => [...patterns.inserterItems(), ...sections.inserterItems()] } : {}),
+    ...(sections.enabled() || patterns.enabled() ? { extraItems: () => [...sections.inserterItems(), ...patterns.inserterItems()] } : {}),
     ...(sections.enabled() ? { extraLabel: () => t('secMy'), extraEmpty: () => t('secEmpty'), onOpen: () => void sections.refresh() } : {}),
   });
   const slash = createSlash(ctx, { inserter, actions, announce: notice.announce });
@@ -364,7 +364,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     openChecks: checks.enabled ? () => { checks.run(); preview.open('checks'); } : undefined,
     openHistory: () => { if (store.getHistory().entries.length) history.open(); },
     openGallery: gallery.available ? () => gallery.open() : undefined,
-    rowItems: sections.enabled() || patterns.enabled() ? () => [...patterns.inserterItems(), ...sections.inserterItems()].flatMap(({ rows, ...i }) => (rows ? [{
+    rowItems: sections.enabled() || patterns.enabled() ? () => [...sections.inserterItems(), ...patterns.inserterItems()].flatMap(({ rows, ...i }) => (rows ? [{
       id: i.id, label: i.label, keywords: i.keywords, hint: i.hint,
       insert: () => { actions.insertRowsAt(rows(), actions.clickAt(), { focus: true, name: i.label, label: i.insertLabel ?? t('histInsertSection', { name: i.label }) }); },
     }] : [])) : undefined,
@@ -434,7 +434,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     openSendTest: () => { void sendTest.open(); },
     openRevisions: () => rvUi.open(),
     saveNow: () => autosave.saveNow(),
-    getSaveState: () => autosave.state(),
+    getSaveState: () => { const id = autosave.pendingId(); return id ? { ...autosave.state(), id } : autosave.state(); },
     destroy: () => { autosave.destroy(); rvUi.destroy(); sendTest.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); picker.destroy(); imageEditor.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
