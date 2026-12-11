@@ -19,6 +19,7 @@ import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
 import type { SelectImageHook } from '../editor/select-image.js';
 import type { AutosaveOptions, RevisionsAdapter, SaveState } from '../editor/revisions.js';
+import type { SendTestOptions } from '../editor/send-test.js';
 import { debounce } from './emitter.js';
 import { assertDesignInput } from './errors.js';
 import type { AuditResult, DesignUpdateType, ExportHtmlOptions, ExportHtmlResult, ExportWarning, LoadDesignResult, MailcraftAppearance, MailcraftEventMap, MailcraftSerializableOptions } from './types.js';
@@ -30,7 +31,7 @@ export const MAX_UPDATE_DEBOUNCE_MS = 10_000;
 export const statusBarOff = (v: unknown): boolean => v === false || v === 'false' || v === 0;
 
 /** Request methods understood by the editor side. Anything else is rejected (also used to validate postMessage input). */
-export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit', 'setOptions', 'setMergeTags', 'openTemplateGallery', 'openRevisions', 'saveNow'] as const;
+export const BACKEND_METHODS = ['loadDesign', 'saveDesign', 'exportHtml', 'undo', 'redo', 'setLocale', 'setTheme', 'setAppearance', 'setLayout', 'getLayout', 'getHistory', 'goToHistory', 'audit', 'setOptions', 'setMergeTags', 'openTemplateGallery', 'openRevisions', 'saveNow', 'openSendTest'] as const;
 export type BackendMethod = (typeof BACKEND_METHODS)[number];
 
 export interface BackendHooks {
@@ -48,6 +49,8 @@ export interface BackendHooks {
   autosave?: AutosaveOptions;
   /** Saved-versions adapter (the host's own in inline mode, a postMessage proxy in the frame). */
   revisions?: RevisionsAdapter;
+  /** "Send test" hooks (the host's own in inline mode, a postMessage proxy in the frame). */
+  sendTest?: SendTestOptions;
 }
 
 export interface Backend {
@@ -174,10 +177,15 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
   const delay = (v: unknown) => (typeof v === 'number' && v >= 0 ? Math.min(v, MAX_UPDATE_DEBOUNCE_MS) : DEFAULT_UPDATE_DEBOUNCE_MS);
   /** The design as of the last `design:loaded` / `design:updated`, used to classify the next update. */
   let base: Design;
+  /** (set once the editor exists; a function so `editor` is not referenced before its declaration) */
+  let pendingSaveId: () => string | undefined = () => undefined;
   const emitUpdate = (design: Design) => {
     const type = classifyChange(base, design);
     base = design;
-    hooks.emit('design:updated', { type, design });
+    // with autosave: the save id of this design (see SaveState.id), so the host SDK's unload save can reuse it; the SDK
+    // takes it off before the event reaches the host's listeners
+    const saveId = pendingSaveId();
+    hooks.emit('design:updated', { type, design, ...(saveId ? { saveId } : {}) });
   };
   let updated = debounce(emitUpdate, delay(options.updateDebounceMs));
 
@@ -202,10 +210,12 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     ...(hooks.onSelectImage ? { onSelectImage: hooks.onSelectImage } : {}),
     ...(hooks.autosave ? { autosave: { ...hooks.autosave, onStatus: (s: SaveState) => hooks.emit('save:status', s) } } : {}),
     ...(hooks.revisions ? { revisions: hooks.revisions } : {}),
+    ...(hooks.sendTest ? { sendTest: hooks.sendTest } : {}),
     onChange: (design) => { if (!loading) updated.call(design); },
     onLayoutChange: (layout) => hooks.emit('layout:changed', { layout }),
     onHistoryChange: (history) => hooks.emit('history:changed', { history }),
   });
+  if (hooks.autosave) pendingSaveId = () => editor.getSaveState().id;
   base = editor.getDesign();
 
   const loadDesign = (design: unknown): LoadDesignResult => {
@@ -289,6 +299,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     openTemplateGallery: () => { editor.openTemplateGallery(); },
     openRevisions: () => { editor.openRevisions(); },
     saveNow: async () => { await editor.saveNow(); if (editor.getSaveState().status === 'error') throw new Error('mailcraft: save failed'); },
+    openSendTest: () => { editor.openSendTest(); },
     goToHistory: (p) => { if (typeof p.index !== 'number' || !Number.isFinite(p.index)) throw new TypeError('index must be a number'); editor.goToHistory(p.index); },
   };
 

@@ -6,6 +6,7 @@ import {
 } from '../src/editor/sections';
 import { createSectionsHost, createSectionsProxy, sectionsCaps, SECTIONS_HOST_METHODS } from '../src/embed/sections-proxy';
 import { HOST_METHODS } from '../src/embed/frame';
+import { sectionsPendingEdits } from '../src/editor/sections-ui';
 
 const sample = () => createSampleDesign();
 const twoRows = (): Row[] => structuredClone(sample().rows.slice(0, 2));
@@ -431,6 +432,34 @@ describe('saved sections UI', () => {
       expect(d.pending.length).toBeGreaterThan(0);
       return d;
     }
+
+    // PR #100 review m1: a failed refresh drops the edits it would have replayed (they are not kept until the next success)
+    it('a refresh that fails clears the pending local edits (the shown list stays)', async () => {
+      const calls: { res: (v: { items: SavedSection[] }) => void; rej: (e: Error) => void }[] = [];
+      const adapter: SectionsAdapter = {
+        list: () => new Promise((res, rej) => calls.push({ res, rej })),
+        save: async (x) => ({ id: 'n', ...x }),
+        delete: async () => {},
+      };
+      await mount(adapter);
+      calls.shift()!.res({ items: [A(), B()] });
+      await tick(); await tick();
+      rowsTab();
+      await tick();
+      reopen(); // a refresh in flight
+      await tick();
+      expect(calls.length).toBeGreaterThan(0);
+      const pending = () => sectionsPendingEdits.get(q('.mc-root'))!();
+      q('[data-sec-action="delete"][data-sec="a"]').click();
+      q('[data-sec-action="delete-yes"]').click();
+      await tick();
+      expect(pending()).toBeGreaterThan(0);
+      // every list call in flight fails (the newest one is the one that counts)
+      for (const c of calls.splice(0)) c.rej(new Error('offline'));
+      await tick(); await tick();
+      expect(pending()).toBe(0);
+      expect(names()).toEqual(['Beta']);
+    });
 
     it('delete during a pending refresh: the deleted section does not come back', async () => {
       const d = await start();

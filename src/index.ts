@@ -47,6 +47,8 @@ export type { EditorAuditOptions } from './editor/checks.js';
 export { createMemoryMediaAdapter, MediaError, MEDIA_ERROR_CODES, sanitizeAsset } from './editor/media.js';
 export type { MediaAdapter, MediaAsset, MediaListParams, MediaListResult, MediaUploadOptions, MediaErrorCode, MemoryMediaOptions } from './editor/media.js';
 export { createMemorySectionsAdapter, SectionError, SECTION_ERROR_CODES, SECTION_LIMITS, sanitizeSection, cloneSectionRows } from './editor/sections.js';
+export { SendTestError, SEND_TEST_ERROR_CODES, SEND_TEST_LIMITS } from './editor/send-test.js';
+export type { SendTestOptions, SendTestRequest, SendTestErrorCode } from './editor/send-test.js';
 export type { SectionsAdapter, SavedSection, SectionDraft, SectionsListParams, SectionsListResult, SectionErrorCode, MemorySectionsOptions } from './editor/sections.js';
 export { createHttpMediaAdapter, MEDIA_PROTOCOL } from './editor/media-http.js';
 export type { HttpMediaOptions } from './editor/media-http.js';

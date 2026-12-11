@@ -94,6 +94,8 @@ export function scoreCommand(c: PaletteCommand, q: string): number {
   if (!q) return 1;
   const label = foldSearch(c.label);
   if (label.startsWith(q)) return 4;
+  // a word starting with the query ("Insert Hero" for "hero") before a match inside a word ("Insert Superhero sale")
+  if (c.label.split(/\s+/).some((_w, i, ws) => foldSearch(ws.slice(i).join(' ')).startsWith(q))) return 3.5;
   if (label.includes(q)) return 3;
   return c.keywords.some((k) => foldSearch(k).includes(q)) ? 2 : 0;
 }

@@ -13,7 +13,6 @@ mkdirSync(OUT, { recursive: true });
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const exe = process.env.CHROME ?? process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell';
 const b = await chromium.launch({ executablePath: exe });
-const KEY = 'mailcraft-demo-design';
 let fails = 0;
 const log = [];
 const check = (name, ok, info = '') => {
@@ -32,7 +31,9 @@ async function fresh(q = '', vp = { width: 1400, height: 1000 }, locale = 'en-US
   return { p, ctx };
 }
 const tick = (p, ms = 150) => p.waitForTimeout(ms);
-const stored = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), KEY);
+// The editor's current design (window.mailcraftEditor, set by the demo). Not the demo's localStorage copy: since autosave
+// (#92) the demo writes it only after a quiet time / on page hide, so it lags behind an edit.
+const stored = (p) => p.evaluate(() => window.mailcraftEditor.getDesign());
 const blockById = async (p, id) => (await stored(p)).rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((x) => x.id === id);
 const shot = async (p, n, docName) => {
   await p.screenshot({ path: `${OUT}/${n}.png` });

@@ -50,7 +50,9 @@ const exportHtml = (p) => p.evaluate(async () => {
   document.querySelector('dialog[open]')?.close?.();
   return v;
 });
-const savedDesign = (p) => p.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), SAVED);
+// The editor's current design. (Not the demo's localStorage copy: since autosave (#92) the demo writes it only after a
+// quiet time / on page hide, so reading it right after an edit sees the design before that edit.)
+const savedDesign = (p) => p.evaluate(() => window.mailcraftEditor.getDesign());
 const customIn = (d) => (d?.rows ?? []).flatMap((r) => r.columns.flatMap((c) => c.blocks)).filter((x) => x.type === TYPE);
 const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('title');
 
@@ -218,6 +220,33 @@ const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('t
     await p.waitForTimeout(300);
     check(`"${query}": Enter inserts a product card`, (await cards()) === n0 + i + 1, await cards());
   }
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
+// 6. merge-tag { } button on the plugin's panel fields (#91): same picker as the built-in fields; opt-out per field
+{
+  section = '6 merge tags';
+  const { p, ctx, errors } = await fresh();
+  await p.locator(`.mc-palette [data-block-type="${TYPE}"]`).click();
+  await p.waitForTimeout(300);
+  const btn = (key) => p.locator(`.mc-panel .mc-input-tag:has([data-attr="${key}"]) .mc-mt-ins`);
+  check('{ } on Name / Price / Button text / Link URL', (await btn('name').count()) === 1 && (await btn('price').count()) === 1 && (await btn('buttonText').count()) === 1 && (await btn('href').count()) === 1);
+  check('no { } on Image URL (mergeTags: false)', (await btn('image').count()) === 0 && (await p.locator('.mc-panel [data-attr="image"]').count()) === 1);
+  const name = p.locator('.mc-panel input[data-attr="name"]');
+  await name.fill('Hi ');
+  await btn('name').click();
+  await p.waitForTimeout(150);
+  check('the search picker opens (dialog)', await p.locator('.mc-mt-pop[role=dialog]').isVisible());
+  await shot(p, '6-merge-tag-picker', 'custom-block-merge-tags');
+  const first = await p.locator('.mc-mt-opt').first().getAttribute('data-mt-value');
+  await p.keyboard.press('Enter');
+  await p.waitForTimeout(300);
+  const v = await name.inputValue();
+  check('Enter inserts the tag at the caret', v === `Hi ${first}`, { v, first });
+  const card = customIn(await savedDesign(p)).at(-1);
+  check('stored in the block attrs', card?.attrs?.name === `Hi ${first}`, card?.attrs);
+  check('export has the tag (not split)', (await exportHtml(p)).includes(`Hi ${first}`));
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }
