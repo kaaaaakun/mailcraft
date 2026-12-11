@@ -18,6 +18,8 @@ import type { CustomBlockDefinition, CustomRenderCtx, SafeHtml } from '../index.
 export const MENU_ITEMS = 6;
 const SLOTS = [1, 2, 3, 4, 5, 6] as const;
 
+// a type, not an interface: `CustomBlockDefinition<A extends Attrs>` needs the implicit index signature of a type alias
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
 export type MenuAttrs = {
   label1: string; url1: string; label2: string; url2: string; label3: string; url3: string;
   label4: string; url4: string; label5: string; url5: string; label6: string; url6: string;
@@ -29,7 +31,7 @@ const SEPARATORS: Record<string, string> = { bar: '|', dot: '·', slash: '/', no
 
 /** The visible items: a label (trimmed) and its URL as stored. */
 export function menuItems(a: MenuAttrs): { n: number; label: string; url: string }[] {
-  return SLOTS.map((n) => ({ n, label: String(a[`label${n}`]).trim(), url: String(a[`url${n}`]).trim() })).filter((i) => i.label);
+  return SLOTS.map((n) => ({ n, label: a[`label${n}`].trim(), url: a[`url${n}`].trim() })).filter((i) => i.label);
 }
 
 const label = (n: number) => ({ en: `Item ${n}`, ja: `項目 ${n}` });
@@ -80,7 +82,7 @@ export const menuBlock: CustomBlockDefinition<MenuAttrs> = {
     ] },
   ],
   render(a, ctx) {
-    const { html } = ctx;
+    const html: CustomRenderCtx['html'] = (strings, ...values) => ctx.html(strings, ...values);
     const items = menuItems(a);
     const align = ['left', 'center', 'right'].includes(a.align) ? a.align : 'center';
     if (!items.length) {

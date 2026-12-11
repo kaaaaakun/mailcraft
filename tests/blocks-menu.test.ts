@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { auditDesign, createDesign, createEditor, createRow, defineBlocks, renderHtml, renderPlainText, type CustomBlock, type Design, type EditorInstance } from '../src';
+import { auditDesign, createDesign, createEditor, createRow, defineBlocks, renderHtml, renderPlainText, type Design, type EditorInstance } from '../src';
 import { menuBlock, menuItems, MENU_ITEMS, type MenuAttrs } from '../src/blocks';
 import { renderBlockContent } from '../src/core/render';
 
@@ -9,7 +9,7 @@ function withMenu(attrs: Partial<MenuAttrs> = {}, extra: Partial<Design['body']>
   const d = createDesign();
   Object.assign(d.body, extra);
   const r = createRow([1]);
-  r.columns[0].blocks.push({ id: 'm1', type: 'mailcraft/menu', padding: { top: 10, right: 20, bottom: 10, left: 20 }, attrs } as CustomBlock);
+  r.columns[0].blocks.push({ id: 'm1', type: 'mailcraft/menu', padding: { top: 10, right: 20, bottom: 10, left: 20 }, attrs });
   d.rows.push(r);
   return d;
 }
