@@ -28,6 +28,8 @@ function ttIcon(name: IconName | ExtraIcon, size = 16): HTMLElement {
 
 /** Marker used to reset text to the block's own color (see `stripColor`). */
 const COLOR_MARKER = { hex: '#010203', rgb: 'rgb(1,2,3)' };
+/** Quiet time after the last scroll event that counts as "scrolling stopped" where `scrollend` is not supported. */
+const SETTLE_MS = 120;
 
 /**
  * An extra toolbar button contributed later (e.g. merge tags, 2-x). It lands in the `data-slot="insert"` group.
@@ -163,10 +165,10 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
    * centred on the target and clamped to the visible area. Coordinates are in the scroll content of `.mc-canvas-wrap`, so the
    * toolbar moves with the text when the canvas scrolls; we re-run on scroll / resize for the flip and the clamp.
    *
-   * `scrolling`: a re-place for a scroll only. Then the toolbar does not newly step around the block toolbar: that one
-   * follows scrolling too (chrome.ts, re-placed first since #85), and stepping around it mid-scroll made this toolbar jump
-   * away from the text and back (text-toolbar-real T6). A step already in effect on the same side is kept while it
-   * still fits (a flip to the other side does not take one).
+   * `scrolling`: a re-place while scrolling. The toolbar follows the text and does not newly step around the block
+   * toolbar (that one moves as well, so stepping around it frame by frame made this toolbar jump; text-toolbar-real T6);
+   * a step already in effect on the same side is kept while it fits. When scrolling stops, `settle` runs the full
+   * placement again, so the toolbar never stays on top of the block toolbar (PR #111 review).
    */
   function position(scrolling = false) {
     if (!mode) return;
@@ -187,24 +189,47 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     const chrome = canvas.querySelector<HTMLElement>('.mc-block.selected > .mc-chrome')?.getBoundingClientRect();
     const cx = target.left + target.width / 2 - w / 2;
     const clash = (top: number) => !!chrome && chrome.width > 0 && cx < chrome.right && cx + w > chrome.left && top < chrome.bottom && top + ht > chrome.top;
-    let above = target.top - gap - ht;
-    let dodgedAbove = false;
-    if ((!scrolling || dodged === 'above') && clash(above) && chrome!.top - gap - ht >= vis.top + 2) { above = chrome!.top - gap - ht; dodgedAbove = true; }
-    let below = target.bottom + gap;
-    let dodgedBelow = false;
-    if ((!scrolling || dodged === 'below') && clash(below) && chrome!.bottom + gap + ht <= vis.bottom - 2) { below = chrome!.bottom + gap; dodgedBelow = true; }
+    const fits = (t: number) => t >= vis.top + 2 && t + ht <= vis.bottom - 2;
+    const aboveNat = target.top - gap - ht;
+    const belowNat = target.bottom + gap;
+    const aboveDodge = chrome ? chrome.top - gap - ht : aboveNat;
+    const belowDodge = chrome ? chrome.bottom + gap : belowNat;
     let top: number;
     let placement: 'above' | 'below';
-    if (above >= vis.top + 2) { top = above; placement = 'above'; }
-    else if (below + ht <= vis.bottom - 2) { top = below; placement = 'below'; }
-    else if (target.top - vis.top >= vis.bottom - target.bottom) { top = Math.max(vis.top + 2, above); placement = 'above'; }
-    else { top = Math.min(vis.bottom - ht - 2, below); placement = 'below'; }
+    let side: typeof dodged = null;
+    if (scrolling) {
+      // follow the text: no new step around the block toolbar (one already in effect on the same side is kept while it
+      // fits); the full placement runs again when scrolling stops (settle)
+      let above = aboveNat;
+      let dodgedAbove = false;
+      if (dodged === 'above' && clash(above) && aboveDodge >= vis.top + 2) { above = aboveDodge; dodgedAbove = true; }
+      let below = belowNat;
+      let dodgedBelow = false;
+      if (dodged === 'below' && clash(below) && belowDodge + ht <= vis.bottom - 2) { below = belowDodge; dodgedBelow = true; }
+      if (above >= vis.top + 2) { top = above; placement = 'above'; side = dodgedAbove ? 'above' : null; }
+      else if (below + ht <= vis.bottom - 2) { top = below; placement = 'below'; side = dodgedBelow ? 'below' : null; }
+      else if (target.top - vis.top >= vis.bottom - target.bottom) { top = Math.max(vis.top + 2, above); placement = 'above'; }
+      else { top = Math.min(vis.bottom - ht - 2, below); placement = 'below'; }
+    } else {
+      // Full placement, first spot that fits and stays clear of the block toolbar: above the text, above the block
+      // toolbar, below the text, below the block toolbar. Only when none is free, a spot over the block toolbar (above,
+      // then below), else the side with more room, clamped.
+      const free: [number, 'above' | 'below', typeof dodged][] = [
+        [aboveNat, 'above', null], [aboveDodge, 'above', 'above'], [belowNat, 'below', null], [belowDodge, 'below', 'below'],
+      ];
+      const pick = free.find(([t]) => fits(t) && !clash(t));
+      if (pick) [top, placement, side] = pick;
+      else if (aboveNat >= vis.top + 2) { top = aboveNat; placement = 'above'; }
+      else if (belowNat + ht <= vis.bottom - 2) { top = belowNat; placement = 'below'; }
+      else if (target.top - vis.top >= vis.bottom - target.bottom) { top = Math.max(vis.top + 2, aboveNat); placement = 'above'; }
+      else { top = Math.min(vis.bottom - ht - 2, belowNat); placement = 'below'; }
+    }
     let left = target.left + target.width / 2 - w / 2;
     left = Math.max(vis.left + 4, Math.min(left, vis.right - w - 4));
     pop.style.top = `${Math.round(top - wrap.top + canvasWrap.scrollTop)}px`;
     pop.style.left = `${Math.round(left - wrap.left + canvasWrap.scrollLeft)}px`;
     pop.dataset.placement = placement;
-    dodged = placement === 'above' && top === above && dodgedAbove ? 'above' : placement === 'below' && top === below && dodgedBelow ? 'below' : null;
+    dodged = side;
     // The text scrolled out of view: hide (but keep the state, it comes back when scrolled in again).
     pop.classList.toggle('mc-tt-off', target.bottom < vis.top || target.top > vis.bottom);
   }
@@ -580,7 +605,16 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
   };
   const onPointerUp = () => { if (pointerSelecting) { pointerSelecting = false; schedule(); } };
   /** Scroll: follow the text (see `position(true)`); resize: place again from scratch. A pending full update wins. */
-  const onScroll = () => { if (mode) { if (!raf) raf = requestAnimationFrame(() => { raf = 0; position(true); }); } };
+  /** Scrolling stopped (`scrollend`, or no scroll event for SETTLE_MS where scrollend is missing): place from scratch. */
+  let settleTimer = 0;
+  const settle = () => { clearTimeout(settleTimer); settleTimer = 0; if (mode && !composing) position(); };
+  const onScroll = () => {
+    if (!mode) return;
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; position(true); });
+    clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(settle, SETTLE_MS);
+  };
+  const onScrollEnd = () => { if (settleTimer) requestAnimationFrame(settle); };
   const onResize = () => { if (mode) { if (!raf) raf = requestAnimationFrame(() => { raf = 0; position(); }); } };
 
   canvas.addEventListener('keydown', onEditableKeydown);
@@ -590,6 +624,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
   document.addEventListener('mousedown', onPointerDown, true);
   document.addEventListener('mouseup', onPointerUp, true);
   document.addEventListener('scroll', onScroll, true);
+  document.addEventListener('scrollend', onScrollEnd, true);
   window.addEventListener('resize', onResize);
 
   function destroy() {
@@ -598,6 +633,8 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     document.removeEventListener('mousedown', onPointerDown, true);
     document.removeEventListener('mouseup', onPointerUp, true);
     document.removeEventListener('scroll', onScroll, true);
+    document.removeEventListener('scrollend', onScrollEnd, true);
+    clearTimeout(settleTimer);
     window.removeEventListener('resize', onResize);
     floating.forEach((f) => f.remove());
   }
