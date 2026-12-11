@@ -343,7 +343,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const special = normalizeSpecialLinks(opts.specialLinks);
   // a plugin may write a special link in its own markup (a footer block with a fixed {{unsubscribe_url}}): when one is
   // still missing and the design has loaded plugin blocks, look at the links of their rendered output too
-  const unmatched = () => special.some((l) => (l.required || (l.unsubscribe && !unsubscribe)) && !hrefs.has(specialLinkKey(l.url)));
+  const unmatched = () => special.some((l) => (l.required === true || (l.unsubscribe === true && !unsubscribe)) && !hrefs.has(specialLinkKey(l.url)));
   if (opts.blocks && unmatched() && blocks.some((b) => b.type.includes('/') && opts.blocks?.get(b.type))) {
     const html = renderHtmlWithReport({ ...d, rows: d.rows.filter((r) => r.columns.some((c) => c.blocks.some((b) => b.type.includes('/')))) }, { ...ro, blocks: opts.blocks }).html;
     for (const m of html.matchAll(/\shref="([^"]*)"/gi)) href(decodeAttrEntities(m[1]));
