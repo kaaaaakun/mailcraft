@@ -280,6 +280,14 @@ const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('t
   await name.evaluate((i) => { i.focus(); i.setSelectionRange(10, 10); });
   await p.keyboard.insertText('ab {{first_name}}');
   check('a paste in the middle keeps the text after it', (await name.inputValue()) === `${'x'.repeat(10)}ab ${'x'.repeat(105)}`, await name.inputValue());
+  // PR #118 re-review: the inserted text repeats what follows the caret (`{{a}}` right before `{{b}}`)
+  for (const [n, ins, want] of [[112, '{{a}}', ''], [100, '{{a}}{{a}}{{a}}{{a}}', '{{a}}{{a}}']]) {
+    await name.fill(`${'z'.repeat(n)}X{{b}}`);
+    await name.evaluate((i, c) => { i.focus(); i.setSelectionRange(c, c); }, n + 1);
+    await p.keyboard.insertText(ins);
+    const v = await name.inputValue();
+    check(`insert ${ins} before {{b}} (${120 - n - 6} chars of room): cut before a tag, {{b}} intact`, v === `${'z'.repeat(n)}X${want}{{b}}`, v.slice(n - 2));
+  }
   await name.fill('x'.repeat(110));
   await p.waitForTimeout(100);
   check('counter shows near the limit (110 / 120)', (await count.isVisible()) && (await count.textContent()) === '110 / 120', await count.textContent());

@@ -120,33 +120,67 @@ function limitText(fieldLabel: HTMLElement, max: number, deps: { t: I18n['t']; d
     out.classList.toggle('mc-count-full', !!note || n >= max);
   };
   /** Cut what was just inserted so the value fits; true when something was cut. */
-  const enforce = (): boolean => {
-    const v = input.value;
-    if (v.length <= max || v.length <= prev.length) { prev = v; return false; }
+  /**
+   * Where the edit goes: the selection just before it (`beforeinput`, or `compositionstart` for an IME commit). A diff of
+   * the old and new value alone is ambiguous when the inserted text repeats what follows the caret (`{{a}}` pasted right
+   * before `{{b}}`) and would put the cut inside a tag (PR #118 review); it is only the fallback.
+   */
+  let sel: [number, number] | null = null;
+  const mark = () => { sel = [input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length]; };
+  fieldLabel.addEventListener('beforeinput', (e) => { if (e.target === input && !e.isComposing) mark(); }, true);
+  input.addEventListener('compositionstart', mark);
+  /** The inserted part of `v` as [start, chars kept after it], from the selection when it explains `v`, else by diff. */
+  const insertedRange = (v: string): [number, number] => {
+    if (sel) {
+      const [a, b] = sel;
+      const len = v.length - prev.length + (b - a);
+      if (a <= b && b <= prev.length && len >= 0 && v.startsWith(prev.slice(0, a)) && v.endsWith(prev.slice(b)) && a + len + (prev.length - b) === v.length) return [a, prev.length - b];
+    }
     let p = 0;
     while (p < prev.length && p < v.length && prev[p] === v[p]) p++;
     let q = 0;
     while (q < prev.length - p && q < v.length - p && prev[prev.length - 1 - q] === v[v.length - 1 - q]) q++;
+    return [p, q];
+  };
+  /** Cut what was just inserted so the value fits; true when something was cut. */
+  const enforce = (): boolean => {
+    const v = input.value;
+    const range = v.length > max && v.length > prev.length ? insertedRange(v) : null;
+    sel = null;
+    if (!range) { prev = v; return false; }
+    const [p, q] = range;
     const ins = cutText(v.slice(p, v.length - q), Math.max(0, max - p - q), deps.delims());
     input.value = v.slice(0, p) + ins + v.slice(v.length - q);
     input.setSelectionRange(p + ins.length, p + ins.length);
     prev = input.value;
     return true;
   };
+  /** Shown under the field each time; said once per streak of cut edits (typing on at the limit is not re-announced). */
+  let cutting = false;
+  let redispatch = false;
   const cutNote = () => {
     note = t('fCutToMax', { max });
-    deps.announce?.(note);
+    if (!cutting) deps.announce?.(note);
+    cutting = true;
   };
   fieldLabel.addEventListener('input', (e) => {
     if (e.target !== input || e.isComposing) return;
+    if (redispatch) return; // (ours, after a cut IME commit: the store gets the value; the note stays)
     const wasFull = prev.length >= max;
     note = '';
     if (enforce()) cutNote();
-    else if (!wasFull && input.value.length >= max) deps.announce?.(t('fAtMax', { max }));
+    else {
+      cutting = false;
+      if (!wasFull && input.value.length >= max) deps.announce?.(t('fAtMax', { max }));
+    }
     update();
   }, true);
   input.addEventListener('compositionend', () => {
-    if (enforce()) { cutNote(); input.dispatchEvent(new Event('input', { bubbles: true })); note = t('fCutToMax', { max }); update(); }
+    if (!enforce()) return;
+    cutNote();
+    update();
+    redispatch = true;
+    try { input.dispatchEvent(new Event('input', { bubbles: true })); } finally { redispatch = false; }
   });
   // a merge tag that did not fit (merge-tags.ts): say why under the field until the next edit
   input.addEventListener('mc-noroom', (e) => {

@@ -124,6 +124,31 @@ describe('custom blocks in the editor', () => {
     input.dispatchEvent(new CompositionEvent('compositionend', { data: 'にほんご' }));
     expect(input.value).toBe(`${'y'.repeat(110)}0123456789`);
     expect(name()).toBe(`${'y'.repeat(110)}0123456789`);
+    // the inserted part is where the caret was (beforeinput), not a guess from the diff: `{{a}}` pasted right before
+    // `{{b}}` repeats its start (PR #118 re-review)
+    const paste = (before: string, caret: number, text: string) => {
+      typeIn(input, before);
+      input.setSelectionRange(caret, caret);
+      input.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertFromPaste' }));
+      input.value = before.slice(0, caret) + text + before.slice(caret);
+      input.setSelectionRange(caret + text.length, caret + text.length);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    paste(`${'z'.repeat(112)}X{{b}}`, 113, '{{a}}');
+    expect(input.value).toBe(`${'z'.repeat(112)}X{{b}}`); // 2 characters of room: {{a}} does not go in, {{b}} intact
+    paste(`${'z'.repeat(100)}X{{b}}`, 101, '{{a}}{{a}}{{a}}{{a}}');
+    expect(input.value).toBe(`${'z'.repeat(100)}X{{a}}{{a}}{{b}}`);
+    expect(name()).toBe(`${'z'.repeat(100)}X{{a}}{{a}}{{b}}`);
+    // typing on at the limit: shown each time, said once
+    const live = () => el.querySelector('.mc-live')!.textContent;
+    typeIn(input, 'w'.repeat(120));
+    const said: string[] = [];
+    const mo = new MutationObserver(() => said.push(live()));
+    mo.observe(el.querySelector('.mc-live')!, { childList: true, characterData: true, subtree: true });
+    for (let i = 0; i < 5; i++) typeIn(input, `${'w'.repeat(120)}k`);
+    mo.disconnect();
+    expect(said.filter((m) => m.includes('Cut to the limit')).length).toBeLessThanOrEqual(1);
+    expect(input.closest('label')!.querySelector('.mc-count')!.textContent).toContain('Cut to the limit');
     // deleting from an over-long stored value is not blocked
     typeIn(input, 'y'.repeat(5));
     expect(name()).toBe('y'.repeat(5));
