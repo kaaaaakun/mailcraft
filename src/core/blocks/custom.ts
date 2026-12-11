@@ -109,7 +109,11 @@ export interface CustomRenderCtx {
   readonly export: boolean;
   /** Width in px available to the block (export: column width minus padding; canvas: content width). */
   readonly width: number;
-  /** The email's validated font stack. */
+  /**
+   * The email's font stack without web fonts (`body.styles.fonts`): what Outlook falls back to, for markup that must
+   * name a font itself (e.g. VML). Text normally needs no `font-family`: the block's cell carries the email's full
+   * stack (web font first), and setting this one on an element would replace the web font in every client.
+   */
   readonly fontFamily: string;
 }
 
@@ -130,6 +134,12 @@ export interface CustomAuditCtx {
   report(severity: 'error' | 'warning' | 'info', message: LocalizedText): void;
   /** Audit language ("en", "ja"). */
   readonly locale: string;
+  /**
+   * Contrast ratio of a color (e.g. a custom text / link color, which the export keeps as it is in dark mode) on the
+   * block's dark-mode background; null when the export has no dark mode or dark mode does not change that background.
+   * Report below 4.5 (3 for large text) like the built-in `dark-contrast-low` check.
+   */
+  darkContrast(color: string): number | null;
 }
 
 export interface CustomBlockDefinition<A extends Attrs = Attrs> {
@@ -491,12 +501,13 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
         return isObj(r) ? { text: r.text === true, link: r.link === true } : { text: false, link: false };
       } catch { return { text: true, link: true }; }
     },
-    audit(b, locale) {
+    audit(b, locale, env) {
       if (typeof def.audit !== 'function') return [];
       const out: CustomAuditFinding[] = [];
       try {
         def.audit(attrsOf(b), {
           locale,
+          darkContrast: (color) => (typeof color === 'string' && env?.darkContrast ? env.darkContrast(color) : null),
           report: (severity, message) => { if (['error', 'warning', 'info'].includes(severity)) out.push({ severity, message: pickText(message, locale).slice(0, 500) }); },
         });
       } catch { /* a failing audit hook never breaks the checks */ }

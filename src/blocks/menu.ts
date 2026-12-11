@@ -96,27 +96,42 @@ export const menuBlock: CustomBlockDefinition<MenuAttrs> = {
     // take it off its left padding so the separator sits in the middle
     const space = Math.round(a.fontSize * 0.27);
     const pad = `padding:0 ${half}px 0 ${Math.max(0, half - space)}px;`;
+    // Outlook (Word) ignores padding on inline elements: no-break spaces there instead (about 0.27em each)
+    const nb = Math.round(half / Math.max(1, space));
+    // (a fresh island per use: one ctx.mso() result is inserted once)
+    const msoGap = () => (nb ? ctx.mso(html`${'\u00a0'.repeat(nb)}`) : null);
     const sepStyle = `${a.separatorColor ? `color:${ctx.color(a.separatorColor, '#9ca3af')};` : ''}${pad}`;
     const parts: SafeHtml[] = items.map((it, i) => {
       const link = html`<a href="${ctx.url(it.url)}" style="${linkStyle}">${it.label}</a>`;
-      const lead = i === 0 ? null : sep ? html`<span style="${sepStyle}">${sep}</span>` : html`<span style="${pad}"></span>`;
+      const lead = i === 0 ? null : sep ? html`${msoGap()}<span style="${sepStyle}">${sep}</span>${msoGap()}` : html`<span style="${pad}"></span>${msoGap()}${msoGap()}`;
       // one unbreakable unit per item (separator + label): wrapping happens between items only; a space between the
       // units is the break opportunity
       return html`<span style="white-space:nowrap;">${lead}${link}</span> `;
     });
-    return html`<p style="margin:0;text-align:${align};font-family:${ctx.fontFamily};font-size:${a.fontSize}px;line-height:1.8;">${parts}</p>`;
+    // no font-family: the text inherits the email's full stack (web font first) from the block's cell (PR #121 review)
+    return html`<p style="margin:0;text-align:${align};font-size:${a.fontSize}px;line-height:1.8;">${parts}</p>`;
   },
-  plainText: (a, ctx) => menuItems(a).flatMap((it) => ctx.line(`${it.label} ${ctx.link(it.url)}`)),
+  // an item without a real link: its label only (no "Label ()" / "Label (#)")
+  plainText: (a, ctx) => menuItems(a).flatMap((it) => ctx.line(hasLink(it.url) ? `${it.label} ${ctx.link(it.url)}` : it.label)),
   audit(a, ctx) {
     const items = menuItems(a);
     if (!items.length) ctx.report('warning', { en: 'The menu has no items (every label is empty).', ja: 'メニューに項目がありません(文言がすべて空です)。' });
     for (const it of items) {
-      if (!it.url || it.url === '#') ctx.report('warning', { en: `Menu item "${it.label}" has no link yet.`, ja: `メニューの「${it.label}」にリンクがまだありません。` });
+      // (the core puts the block title in front: "Menu: ...")
+      if (!hasLink(it.url)) ctx.report('warning', { en: `"${it.label}" has no link yet.`, ja: `「${it.label}」にリンクがまだありません。` });
     }
+    // custom colors stay as they are in dark mode: check them on the dark background (the defaults adapt by themselves)
+    const low = (c: string, min: number) => { const r = c ? ctx.darkContrast(c) : null; return r !== null && r < min ? r : null; };
+    const lr = low(a.linkColor, 4.5);
+    if (lr !== null) ctx.report('warning', { en: `The link color ${a.linkColor} is hard to read in dark mode (contrast ${lr}:1, needs 4.5:1). Pick a lighter color or leave it empty (default).`, ja: `リンクの色 ${a.linkColor} はダークモードで読みにくくなります(コントラスト ${lr}:1、4.5:1 必要)。明るい色にするか空(既定)にしてください。` });
+    const sr = low(a.separatorColor, 3);
+    if (sr !== null) ctx.report('warning', { en: `The separator color ${a.separatorColor} is hard to see in dark mode (contrast ${sr}:1, needs 3:1).`, ja: `区切りの色 ${a.separatorColor} はダークモードで見えにくくなります(コントラスト ${sr}:1、3:1 必要)。` });
   },
   // separators without their own color inherit the text color; links without their own color the link color
   inheritsColor: (a) => ({ text: !!a.separator && a.separator !== 'none' && !a.separatorColor, link: !a.linkColor }),
 };
+
+const hasLink = (url: string) => !!url && url !== '#';
 
 function linkCss(a: MenuAttrs, ctx: CustomRenderCtx): string {
   return [

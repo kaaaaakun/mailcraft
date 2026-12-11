@@ -21,6 +21,26 @@ const menuHtml = (attrs: Partial<MenuAttrs> = {}) => {
 };
 
 describe('mailcraft/menu: render', () => {
+  // PR #121 review M1: since #93 ctx.fontFamily is the Outlook stack; the menu must not replace the web font
+  it('inherits the email font (web font first) from its cell: no font-family of its own', () => {
+    const d = withMenu();
+    d.body.fontFamily = 'Inter, Arial, sans-serif';
+    (d.body as { styles?: unknown }).styles = { fonts: [{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter&display=swap' }] };
+    const html = renderHtml(d, { blocks });
+    const m = /<td[^>]*font-family:([^;"]*)[^>]*>\s*<p style="margin:0;text-align:center;([^"]*)">/.exec(html);
+    expect(m?.[1]).toBe('Inter, Arial, sans-serif');
+    expect(m?.[2]).not.toContain('font-family');
+  });
+
+  // PR #121 review m2: Outlook (Word) ignores padding on inline elements
+  it('Outlook: no-break spaces around separators in mso-only comments (other clients use the padding)', () => {
+    const m = menuHtml({ spacing: 24 });
+    expect(m.match(/<!--\[if mso\]>\u00a0+<!\[endif\]-->/g)?.length).toBe(6); // 3 separators x both sides
+    const nb = /<!--\[if mso\]>(\u00a0+)<!\[endif\]-->/.exec(m)![1].length;
+    expect(nb).toBe(3); // 12px half gap / ~4px per no-break space at 14px
+    expect(menuHtml({ spacing: 0 })).not.toContain('[if mso]');
+  });
+
   it('defaults: four links separated by bars, centered, bold, in one wrapping line of whole items', async () => {
     const m = menuHtml();
     expect(m).toContain('text-align:center');
@@ -114,6 +134,35 @@ describe('mailcraft/menu: plain text and audit', () => {
     expect(msgs(withMenu({}), 'ja')[0]).toContain('「Shop」にリンク');
     expect(msgs(withMenu({ url1: 'https://a.test', url2: 'https://a.test', url3: 'https://a.test', url4: 'https://a.test' }))).toEqual([]);
     expect(msgs(withMenu({ label1: '', label2: '', label3: '', label4: '' }))[0]).toContain('no items');
+  });
+
+  it('plain text: an item without a real link is its label only (no "B ()" / "Sale (#)")', () => {
+    const t = renderPlainText(withMenu({ url1: 'https://shop.test/', url2: '', url3: '#' }), { blocks });
+    expect(t).toMatch(/Shop.*https:\/\/shop\.test\//);
+    expect(t).toMatch(/^New in$/m);
+    expect(t).toMatch(/^Sale$/m);
+    expect(t).not.toMatch(/\(\)|\(#\)/);
+  });
+
+  it('audit: no doubled block title ("Menu: Menu item ...")', () => {
+    const issues = auditDesign(withMenu(), { blocks, locale: 'en' }).filter((i) => i.code === 'block-custom');
+    expect(issues[0].message).toMatch(/^Menu: "Shop" has no link yet\.$/);
+  });
+
+  // PR #121 review m1: own colors are kept in dark mode; the audit judges them on the dark background
+  it('audit: own link / separator colors that are hard to read in dark mode (only when dark mode changes the background)', () => {
+    const linked = { url1: 'https://a.test', url2: 'https://a.test', url3: 'https://a.test', url4: 'https://a.test' };
+    const dark = { dark: { backgroundColor: '#0f1115', contentBackgroundColor: '#161b26' } };
+    const msgs = (attrs: Partial<MenuAttrs>, body: Partial<Design['body']> = dark, locale: 'en' | 'ja' = 'en') =>
+      auditDesign(withMenu({ ...linked, ...attrs }, body), { blocks, locale }).filter((i) => i.code === 'block-custom').map((i) => i.message);
+    const both = msgs({ linkColor: '#1f2937', separatorColor: '#374151' });
+    expect(both).toHaveLength(2);
+    expect(both[0]).toMatch(/link color #1f2937 is hard to read in dark mode \(contrast 1\.\d+:1, needs 4\.5:1\)/);
+    expect(both[1]).toMatch(/separator color #374151/);
+    expect(msgs({ linkColor: '#1f2937' }, dark, 'ja')[0]).toContain('ダークモードで読みにくく');
+    expect(msgs({ linkColor: '#93c5fd', separatorColor: '#9ca3af' })).toEqual([]); // readable on dark
+    expect(msgs({})).toEqual([]); // defaults adapt by themselves
+    expect(msgs({ linkColor: '#1f2937' }, {})).toEqual([]); // no dark mode
   });
 
   it('menuItems: visible items in slot order', () => {
