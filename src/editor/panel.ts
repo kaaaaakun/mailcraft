@@ -305,7 +305,8 @@ function conditionSection(ctx: PanelContext, row: Row): Node | null {
     const off = !!id && !byId.has(id);
     hint.classList.toggle('mc-cond-warn', off);
     if (off) hint.setAttribute('role', 'note'); else hint.removeAttribute('role');
-    hint.replaceChildren(...(off ? [icon('warn', 14), h('span', {}, t('condUnavailableHint'))] : [byId.get(id)?.description ?? t('condHint')]));
+    const desc = byId.get(id)?.description?.trim() ?? '';
+    hint.replaceChildren(...(off ? [icon('warn', 14), h('span', {}, t('condUnavailableHint'))] : [desc.length > 0 ? desc : t('condHint')]));
   };
   const pick = (id: string) => {
     ctx.store.change((d) => {

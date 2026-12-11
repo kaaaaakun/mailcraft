@@ -64,7 +64,7 @@ export function conditionsById(list: unknown): Map<string, DisplayCondition> {
   if (Array.isArray(list)) for (const c of list as unknown[]) {
     const { id, label, before, after, description } = (c ?? {}) as Partial<Record<keyof DisplayCondition, unknown>>;
     if (typeof id === 'string' && CONDITION_ID_RE.test(id) && !byId.has(id) && typeof label === 'string' && label.trim() && codeOk(before) && codeOk(after)) {
-      byId.set(id, { id, label: label.trim().slice(0, LABEL_MAX), before, after, ...(typeof description === 'string' && description.trim() ? { description: description.trim() } : {}) });
+      byId.set(id, { id, label: label.trim().slice(0, LABEL_MAX), before, after, ...(typeof description === 'string' ? { description } : {}) });
     }
   }
   return byId;
@@ -94,7 +94,6 @@ export function normalizeRowCondition(raw: unknown, onError: (message: string) =
   if (raw === undefined || raw === null) return undefined;
   const { id, label } = (typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
   if (typeof id !== 'string' || !CONDITION_ID_RE.test(id)) { onError('invalid; removed'); return undefined; }
-  if (label !== undefined && typeof label !== 'string') onError('label: not a string; removed');
   const l = typeof label === 'string' ? label.trim().slice(0, LABEL_MAX) : '';
   return { id, ...(l ? { label: l } : {}) };
 }
