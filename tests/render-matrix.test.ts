@@ -24,8 +24,8 @@ export const KNOWN: Known = {
   'fixture/all-blocks/light-only': ALL_BLOCKS,
   'fixture/rtl': ALL_BLOCKS,
   'fixture/merge-tags': {
-    findings: { 'link-href/warn': 4, 'vml-merge-label/warn': 2 },
-    why: 'bug: Mailchimp *|TAG|* and %%tag%% URLs are dropped (2 text links lose href; the *|CTA_URL|* button becomes "#" in VML and HTML). accepted: merge-tag button labels.',
+    findings: { 'vml-merge-label/warn': 2 },
+    why: 'accepted: merge-tag button labels. (Mailchimp *|TAG|* and %%tag%% URLs are kept since #89.)',
   },
   'fixture/hostile': {
     findings: { 'link-href/warn': 10 },
