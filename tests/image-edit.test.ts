@@ -487,7 +487,7 @@ describe('image editor dialog', () => {
   it('JPEG walk across windows: fill runs at every boundary, no size confusion, a second frame header, junk (review #108)', async () => {
     const SOF = (w: number, h: number) => [0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1];
     const SOS = [0xff, 0xda, 0, 2];
-    const file = (...parts: (number[] | Uint8Array)[]) => new Blob([new Uint8Array([0xff, 0xd8]), ...parts.map((p) => (p instanceof Uint8Array ? p : new Uint8Array(p)))]);
+    const file = (...parts: (number[] | Uint8Array)[]) => new Blob([new Uint8Array([0xff, 0xd8]), ...parts.map((p) => new Uint8Array(p))]);
     const fill = (n: number) => new Uint8Array(n).fill(0xff);
     for (const n of [65_535, 65_536, 65_537, 65_538, 65_539, 65_540, 131_071, 131_072, 131_073, 131_074, 131_075]) {
       expect(await blobHeaderSize(file(fill(n), SOF(16000, 16000), SOS)), String(n)).toEqual({ w: 16000, h: 16000 });
