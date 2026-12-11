@@ -22,6 +22,9 @@
       ],
       "react": [
         "./dist/react/index.d.ts"
+      ],
+      "blocks": [
+        "./dist/blocks/index.d.ts"
       ]
     }
   },
@@ -56,6 +59,16 @@
         "default": "./dist/react.cjs"
       }
     },
+    "./blocks": {
+      "import": {
+        "types": "./dist/blocks/index.d.ts",
+        "default": "./dist/blocks.js"
+      },
+      "require": {
+        "types": "./dist/blocks/index.d.cts",
+        "default": "./dist/blocks.cjs"
+      }
+    },
     "./style.css": "./dist/mailcraft.css",
     "./dist/mailcraft.css": "./dist/mailcraft.css",
     "./package.json": "./package.json"
@@ -71,10 +84,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:lib": "vite build --mode lib && vite build --mode lib-umd && vite build --mode lib-templates && vite build --mode lib-react && tsc -p tsconfig.build.json && node scripts/dts-dual.mjs",
+    "build:lib": "vite build --mode lib && vite build --mode lib-umd && vite build --mode lib-templates && vite build --mode lib-blocks && vite build --mode lib-react && tsc -p tsconfig.build.json && node scripts/dts-dual.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "check:types": "attw --pack . --entrypoints . ./templates ./react",
+    "check:types": "attw --pack . --entrypoints . ./templates ./react ./blocks",
     "check:react-ssr": "node scripts/react-ssr-smoke.mjs",
     "build:examples": "vite build --config examples/react/vite.config.ts",
     "prepare": "npm run build:lib",

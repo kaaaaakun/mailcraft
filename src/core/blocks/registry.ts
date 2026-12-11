@@ -20,7 +20,7 @@ import type { AnyBlockDefinition, BlockDefinition } from './types.js';
 export const BUILTIN_BLOCKS = [textBlock, headingBlock, imageBlock, buttonBlock, dividerBlock, spacerBlock, htmlBlock] as const satisfies readonly AnyBlockDefinition[];
 
 const registry = new Map<string, BlockDefinition>(BUILTIN_BLOCKS.map((d) => [d.type, d as unknown as BlockDefinition]));
-const types = Object.freeze(BUILTIN_BLOCKS.map((d) => d.type)) as readonly BlockType[];
+const types: readonly BlockType[] = Object.freeze<BlockType[]>(BUILTIN_BLOCKS.map((d) => d.type));
 
 /** All registered block types, in registration order. */
 export const blockTypes = (): readonly BlockType[] => types;

@@ -36,6 +36,7 @@ export function renderHtml(input: Design, opts: RenderOptions = {}): string {
 
   // "auto": declare dark support only when the page / content background has a dark color. Declaring `light dark`
   // makes clients switch the UA default text / link colors to light ones, which is only readable on a dark background.
+  // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty color means unset
   const bodyDark = !!(d.body.dark?.backgroundColor || d.body.dark?.contentBackgroundColor);
   const scheme = (SCHEMES as readonly unknown[]).includes(opts.colorScheme) ? (opts.colorScheme as string) : bodyDark ? 'light dark' : 'light';
   const darkOn = scheme === 'light dark';

@@ -27,7 +27,8 @@ export function findColumn(d: Design, id: string): { row: Row; column: Column } 
 
 /** Deep-clone with fresh ids so duplicates never collide. */
 export function cloneWithNewIds<T extends Block | Row>(item: T): T {
-  const copy = structuredClone(item) as any;
+  // the fields touched here, for blocks and rows alike (a block has `type`, a row `columns`)
+  const copy = structuredClone(item) as T & { id: string; type?: string; columns?: { id: string; blocks: { id: string }[] }[] };
   copy.id = uid(copy.type ? 'blk' : 'row');
   if (copy.columns) for (const c of copy.columns) { c.id = uid('col'); for (const b of c.blocks) b.id = uid('blk'); }
   return copy;

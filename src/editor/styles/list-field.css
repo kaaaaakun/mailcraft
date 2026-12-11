@@ -1,0 +1,25 @@
+/* Repeatable list field of a plugin block's panel (editor/list-field.ts). */
+.mc-list{border:0;margin:0 0 12px;padding:0;min-width:0}
+.mc-list-legend{display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;padding:0}
+.mc-list-count{font-variant-numeric:tabular-nums}
+.mc-list-items{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:8px}
+.mc-list-item{position:relative;border:1px solid var(--mc-border);border-radius:var(--mc-radius);background:var(--mc-panel);transition:box-shadow .12s}
+.mc-list-head{display:flex;align-items:center;gap:2px;padding:4px 4px 4px 2px;border-bottom:1px solid var(--mc-border)}
+.mc-list-title{flex:1;min-width:0;font-size:12px;font-weight:600;color:var(--mc-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:2px}
+.mc-list-grip,.mc-list-btn{flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:0;border-radius:6px;background:transparent;color:var(--mc-muted);cursor:pointer;padding:0}
+.mc-list-grip{cursor:grab;touch-action:none}
+.mc-list-grip:hover,.mc-list-btn:hover:not(:disabled){background:var(--mc-hover);color:var(--mc-text)}
+.mc-list-btn:disabled{opacity:.35;cursor:default}
+.mc-list-grip:focus-visible,.mc-list-btn:focus-visible,.mc-list-add:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
+.mc-list-body{padding:8px 10px 0}
+.mc-list-dragging{z-index:2;box-shadow:0 6px 18px rgba(0,0,0,.18);border-color:var(--mc-accent)}
+.mc-list-dragging .mc-list-grip{cursor:grabbing}
+.mc-list-drop-before::before,.mc-list-drop-after::after{content:'';position:absolute;left:0;right:0;height:3px;border-radius:2px;background:var(--mc-accent)}
+.mc-list-drop-before::before{top:-6px}
+.mc-list-drop-after::after{bottom:-6px}
+.mc-list-add{display:inline-flex;align-items:center;gap:6px;font:inherit;font-weight:600;padding:6px 10px;border-radius:8px;border:1px dashed var(--mc-border);background:var(--mc-panel);color:var(--mc-accent-ink);cursor:pointer}
+.mc-list-add:hover:not(:disabled){background:var(--mc-hover)}
+.mc-list-add:disabled{color:var(--mc-disabled-text);background:var(--mc-disabled-bg);cursor:not-allowed}
+.mc-list-empty,.mc-list-limit{margin:4px 0 8px}
+@media (prefers-reduced-motion:reduce){.mc-list-item{transition:none}}
+@media (pointer:coarse){.mc-list-grip,.mc-list-btn{width:36px;height:36px}}

@@ -82,10 +82,16 @@ describe('bundle size: starter templates tree-shake', () => {
   // Outlook's font stacks (`withoutWebFonts`). Measured on main 56c520b + this PR: 41,209 B minified / 15,608 B gzip
   // (main alone 15,079 B, so +529 B): validating the font entries, the host check, the `<link>` and the Outlook stack.
   //
+  // PR #89 (merge tags 2): URL safety for merge-tag-led URLs moved from "starts with {{" to a real rule in safe.ts (the
+  // tags, `{{{x}}}`, what may follow them, "any tag may render empty"), and block helpers (Handlebars / Mustache /
+  // Mailchimp if / else / each) are checked branch by branch (#89 review N1, a security fix that also covers main's hole).
+  // The reason codes for `link-unsupported` (safe.ts `urlRejection`) share that code path (+69 B).
+  // Measured on main 976e575 + this PR: 43,954 B minified / 16,549 B gzip (main alone: 42,022 B / 15,755 B, so +794 B gzip).
+  //
   // Re-baselined in the display-conditions PR (ROADMAP 6-3): renderHtml reads `row.condition` (validate.ts) and wraps a
-  // conditioned row in the host's code (core/conditions.ts: id lookup + the comment-safety check). Measured on main 976e575
-  // + this PR: 42,944 B minified / 16,072 B gzip (main alone 15,755 B, so +317 B).
-  const RENDER_ONLY_GZIP_BASELINE = 16_072;
+  // conditioned row in the host's code (core/conditions.ts: id lookup + the comment-safety rules). Measured on main a47f5d7
+  // + this PR: 45,022 B minified / 16,947 B gzip (main alone: 43,968 B / 16,559 B, so +388 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 16_947;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

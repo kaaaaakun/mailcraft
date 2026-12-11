@@ -68,7 +68,10 @@ export function conditionCodeProblem(code: unknown): string {
   for (const [re, why] of CODE_RULES) if (re.test(code)) return why;
   return '';
 }
-const codeOk = (code: unknown): code is string => !conditionCodeProblem(code);
+/** The same rules without the messages (what the renderer needs; the messages stay out of render-only bundles). */
+// eslint-disable-next-line no-control-regex -- control characters are refused on purpose
+const BAD_CODE = /--|<!|^-?>|-$|^\s*\[if\b|\[endif\]|[\0-\x08\x0b\x0c\x0e-\x1f]/i;
+const codeOk = (code: unknown): code is string => typeof code === 'string' && !!code.trim() && code.length <= CONDITION_LIMITS.code && !BAD_CODE.test(code);
 
 /**
  * The host's usable conditions by id: a valid id, a label, and code that can be placed in a comment (see

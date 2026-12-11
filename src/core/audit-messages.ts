@@ -1,3 +1,4 @@
+import type { UrlRejection } from './safe.js';
 /**
  * Messages for `auditDesign` (English / Japanese). `{name}` placeholders are filled from the issue's `params`.
  * Hosts can override or add languages with `auditDesign(design, { messages })`.
@@ -31,12 +32,34 @@ export const AUDIT_CODES = [
   'dark-contrast-low',
   'dark-html-uncolored',
   'dark-ignored',
+  'merge-tag-unknown',
+  'merge-tag-unbalanced',
   'block-custom',
   'block-unknown',
   'condition-unknown',
 ] as const;
 
 export type AuditCode = (typeof AUDIT_CODES)[number];
+
+/** Why a link is dropped (`link-unsupported` `{why}`), per `urlRejection` reason. */
+export const LINK_REJECTIONS: Record<'en' | 'ja', Record<UrlRejection, string>> = {
+  en: {
+    scheme: 'one of the ways it can render (a block-helper branch, or a tag followed by ":") makes a scheme other than http(s), mailto or tel. Keep ":" after the first / ? # and give every branch a full URL.',
+    host: 'it can render as a protocol-relative "//host" address ("//" or "/\\" right after the tags, or a path that starts with "/" and becomes "//" when a tag is empty). Start with a full URL or a tag, and keep "//" out of what follows.',
+    chars: 'it has a backslash, a space or a control character after the merge tags. Remove them or encode them (%20).',
+    'helpers-unbalanced': 'its block helpers are not balanced (an {{#if}} without {{/if}}, an {{else}} outside a block, *|IF:|* without *|END:IF|*). Close every block.',
+    'helpers-too-many': 'it has more than 4 block helpers (each branch is checked on its own). Simplify the conditions or move them around the whole link.',
+    unsupported: 'links keep http(s), mailto, tel, # and /path URLs, and URLs led by a {{x}}, {{{x}}}, *|X|* or %%x%% merge tag. Use one of those forms or a full URL.',
+  },
+  ja: {
+    scheme: '描画のされ方(ブロックヘルパーの分岐や、タグの後ろの「:」)によっては、http(s)・mailto・tel 以外のスキームになります。「:」は最初の / ? # より後ろに置き、各分岐には完全な URL を書いてください。',
+    host: '「//host」形式(別ホスト)の URL になり得ます(タグの直後の「//」「/\\」、またはタグが空のとき「//」になる「/」始まりのパス)。完全な URL かタグで始め、後ろに「//」を入れないでください。',
+    chars: 'マージタグの後ろにバックスラッシュ・空白・制御文字があります。削除するかエンコード(%20)してください。',
+    'helpers-unbalanced': 'ブロックヘルパーが閉じていません({{/if}} のない {{#if}}、ブロック外の {{else}}、*|END:IF|* のない *|IF:|* など)。すべてのブロックを閉じてください。',
+    'helpers-too-many': 'ブロックヘルパーが 4 つを超えています(分岐ごとに検査するため)。条件を減らすか、リンク全体を条件で囲んでください。',
+    unsupported: 'リンクに残るのは http(s)・mailto・tel・#・/path の URL と、{{x}}・{{{x}}}・*|X|*・%%x%% 形式のマージタグで始まる URL です。これらの形式か完全な URL を使ってください。',
+  },
+};
 
 export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
   en: {
@@ -56,7 +79,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'image-too-large': 'The embedded image is {kb}KB; large images load slowly and push the email towards Gmail’s 102KB limit.',
     'image-insecure': 'The image is loaded over http://. Many clients block or warn about non-https images.',
     'link-empty': 'The link "{text}" has no destination (href: {href}).',
-    'link-unsupported': 'The link "{text}" uses the merge tag "{href}", which is removed on export (links keep only http(s), mailto, tel and {{merge_tags}}). Use the {{...}} syntax or a full URL.',
+    'link-unsupported': 'The link "{text}" ("{href}") is removed on export: {why}',
     'link-placeholder': 'The link still points to the placeholder address {href}.',
     'link-insecure': 'A link uses http:// ({href}); prefer https://.',
     'link-text-generic': 'Link text "{text}" does not say where it goes; describe the destination.',
@@ -68,6 +91,8 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'dark-contrast-low': 'In dark mode, text {fg} on background {bg} has low contrast ({ratio}:1). Set a dark-mode color.',
     'dark-html-uncolored': 'In dark mode, Custom HTML without its own text color is shown in {fg} on background {bg} ({ratio}:1).',
     'dark-ignored': 'Dark-mode colors are set here but are not used: the body has no dark background (color scheme "{scheme}").',
+    'merge-tag-unknown': 'The merge tag "{tag}" is not one of the merge tags set up for this editor: your sending platform may not replace it and send it as is.',
+    'merge-tag-unbalanced': 'The merge tag "{text}" is missing its {open} or {close}: it will not be replaced and is sent as is.',
     'block-custom': '{name}: {message}',
     'block-unknown': 'The block "{type}" comes from a plugin that is not loaded here; it is kept in the design but left out of the export.',
     'condition-unknown': 'This row has the display condition "{label}", which is not available here: it is sent to every recipient.',
@@ -89,7 +114,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'image-too-large': '埋め込み画像が {kb}KB あります。表示が遅く、Gmail の 102KB 上限にも近づきます。',
     'image-insecure': '画像が http:// で読み込まれます。https 以外の画像はブロックや警告の対象になりがちです。',
     'link-empty': 'リンク「{text}」にリンク先がありません(href: {href})。',
-    'link-unsupported': 'リンク「{text}」のマージタグ「{href}」は書き出し時に削除されます(リンクに残るのは http(s)・mailto・tel・{{マージタグ}} のみ)。{{...}} 形式か完全な URL を使ってください。',
+    'link-unsupported': 'リンク「{text}」(「{href}」)は書き出し時に削除されます:{why}',
     'link-placeholder': 'リンク先が仮のアドレス {href} のままです。',
     'link-insecure': 'リンクが http:// です({href})。https:// を使ってください。',
     'link-text-generic': 'リンクの文言「{text}」ではリンク先が分かりません。行き先が分かる文言にしてください。',
@@ -101,6 +126,8 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'dark-contrast-low': 'ダークモードで文字色 {fg} と背景 {bg} のコントラストが低くなります({ratio}:1)。ダーク用の色を設定してください。',
     'dark-html-uncolored': '文字色を指定していない Custom HTML は、ダークモードで文字色 {fg}・背景 {bg} になり読みにくくなります({ratio}:1)。',
     'dark-ignored': 'ダーク用の色が設定されていますが使われません。本文にダーク用の背景色がありません(color scheme「{scheme}」)。',
+    'merge-tag-unknown': '差し込みタグ「{tag}」は、このエディタに設定された差し込みタグにありません。配信サービスが置き換えられず、そのまま届くおそれがあります。',
+    'merge-tag-unbalanced': '差し込みタグ「{text}」の区切り({open}…{close})が閉じていません(または開いていません)。置き換えられずにそのまま届きます。',
     'block-custom': '{name}: {message}',
     'block-unknown': 'ブロック「{type}」のプラグインが読み込まれていません。デザインには残りますが、書き出しには含まれません。',
     'condition-unknown': 'この行の表示条件「{label}」はここでは使えません。全員に送られます。',

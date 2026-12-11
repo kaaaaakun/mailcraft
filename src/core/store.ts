@@ -86,8 +86,8 @@ export class EditorStore {
     this.lastTime = now;
     const hadFuture = this.future.length > 0;
     this.future = [];
-    if (entry && entry.label === null && this.labeler) {
-      try { entry.label = this.labeler(JSON.parse(entry.snap), this.design); } catch { entry.label = null; }
+    if (entry?.label === null && this.labeler) {
+      try { entry.label = this.labeler(JSON.parse(entry.snap) as Design, this.design); } catch { entry.label = null; }
     }
     this.emit(opts.render ?? 'all');
     if (entry || hadFuture) this.emitHistory();
@@ -128,16 +128,18 @@ export class EditorStore {
     if (to === this.past.length) return false;
     let snap = JSON.stringify(this.design);
     while (this.past.length > to) { // undo: each popped entry's snapshot is the state before it; the state after it goes to redo
-      const e = this.past.pop()!;
+      const e = this.past.pop();
+      if (!e) break; // not reached: the loop runs while past is longer than `to`
       this.future.push({ snap, label: e.label, time: e.time });
       snap = e.snap;
     }
     while (this.past.length < to) { // redo: the reverse
-      const e = this.future.pop()!;
+      const e = this.future.pop();
+      if (!e) break; // not reached: `to` <= past + future (callers clamp)
       this.past.push({ snap, label: e.label, time: e.time });
       snap = e.snap;
     }
-    this.design = JSON.parse(snap);
+    this.design = JSON.parse(snap) as Design;
     return true;
   }
   private settle() {

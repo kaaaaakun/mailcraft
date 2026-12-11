@@ -76,21 +76,21 @@ const C1_REMAP: Record<number, number> = {
  *  - anything else stays literal (and is re-escaped on output).
  */
 export function decodeAttrEntities(s: string): string {
-  return s.replace(/&(?:#[xX]([0-9a-fA-F]+);?|#(\d+);?|([a-zA-Z][a-zA-Z0-9]*)(;?))/g, (m, hex, dec, name, semi, off: number) => {
+  return s.replace(/&(?:#[xX]([0-9a-fA-F]+);?|#(\d+);?|([a-zA-Z][a-zA-Z0-9]*)(;?))/g, (m: string, hex: string | undefined, dec: string | undefined, name: string | undefined, semi: string | undefined, off: number) => {
     if (name) {
       if (semi) return NAMED_ENTITIES[name] ?? m;
       // Longest legacy prefix, per spec (e.g. `&ampx` -> prefix `amp` followed by `x`).
       for (let k = name.length; k >= 2; k--) {
         const pre = name.slice(0, k);
         if (!LEGACY_NO_SEMI.has(pre)) continue;
-        const next = k < name.length ? name[k] : s[off + m.length] ?? '';
+        const next = k < name.length ? name[k] : s.charAt(off + m.length); // '' at the end
         if (next === '=' || /[a-zA-Z0-9]/.test(next)) return m; // attribute legacy rule: not a reference
         return NAMED_ENTITIES[pre] + name.slice(k);
       }
       return m;
     }
-    const digits = (hex ?? dec).replace(/^0+/, '');
-    let cp = digits.length > 8 ? Infinity : parseInt(digits || '0', hex ? 16 : 10);
+    const digits = (hex ?? dec ?? '').replace(/^0+/, ''); // one of the two matched
+    let cp = digits.length > 8 ? Infinity : parseInt(digits === '' ? '0' : digits, hex ? 16 : 10);
     if (C1_REMAP[cp]) cp = C1_REMAP[cp];
     return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\ufffd';
   });
@@ -286,8 +286,8 @@ export function sanitizeHtml(input: unknown, profile: SanitizeProfile = 'rich'):
       if (val === null) { if (name === 'img' && an === 'src') srcOk = false; continue; }
       attrs += ` ${an}="${esc(val)}"`;
     }
-    if (name === 'img' && (!srcOk || !/ src="/.test(attrs))) continue;
-    if (name === 'a' && / target="/.test(attrs)) attrs += ' rel="noopener noreferrer"';
+    if (name === 'img' && (!srcOk || !attrs.includes(' src="'))) continue;
+    if (name === 'a' && attrs.includes(' target="')) attrs += ' rel="noopener noreferrer"';
     if (VOID.has(name)) { out.push(`<${name}${attrs}>`); continue; }
     if (stack.length >= MAX_DEPTH) continue;
     stack.push(name);
