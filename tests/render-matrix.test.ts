@@ -14,8 +14,8 @@ import { lintEmail, GMAIL_CLIP } from '../scripts/email-lint.mjs';
 type Known = Record<string, { findings: Record<string, number>; why: string }>;
 
 const ALL_BLOCKS = {
-  findings: { 'link-href/warn': 1, 'img-src/warn': 1, 'vml-merge-label/warn': 1 },
-  why: 'bug: sms: links are dropped by the sanitizer (<a> without href). accepted: the 1×1 data: PNG (img-src) and the {{cta_label}} button (vml-merge-label).',
+  findings: { 'link-href/warn': 1, 'img-src/warn': 1 },
+  why: 'bug: sms: links are dropped by the sanitizer (<a> without href). accepted: the 1×1 data: PNG (img-src).',
 };
 
 export const KNOWN: Known = {
@@ -23,10 +23,7 @@ export const KNOWN: Known = {
   'fixture/all-blocks/minify': ALL_BLOCKS,
   'fixture/all-blocks/light-only': ALL_BLOCKS,
   'fixture/rtl': ALL_BLOCKS,
-  'fixture/merge-tags': {
-    findings: { 'vml-merge-label/warn': 2 },
-    why: 'accepted: merge-tag button labels. (Mailchimp *|TAG|* and %%tag%% URLs are kept since #89.)',
-  },
+
   'fixture/hostile': {
     findings: { 'link-href/warn': 10 },
     why: 'accepted: unsafe links keep their text without href (5 text + 1 html block); the 2 buttons with unsafe URLs become "#" (VML + HTML each = 4). Nothing unsafe reaches the output (separate test).',

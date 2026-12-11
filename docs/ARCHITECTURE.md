@@ -631,6 +631,13 @@ design ─▶ normalizeDesign ─┬─ メール全体: 空 / 件名 / プリ�
 - VML に入る値はすべて `esc()` 済み(ラベル・URL・色・フォント)か数値。URL は `safeUrl` を通す(不正なら `#`)。`<head>` の MSO 用 `<style>` に入るフォント名は検証済み + 文字種フィルタ(`msoFontStack`)。
 - MSO 用 `<style>` のフォント指定(`!important`)は、レンダラが付けた `.mc-font` クラス(ブロックの `<td>`、text ブロックの `<div>`、見出し `<h1-3>`、VML の `<center>`)だけが対象。Outlook は見出しなどへフォントを確実には継承しないため、レンダラが出す要素には直接付ける。作成者が text / html ブロックの中で指定したフォント(`<span style="font-family:…">`、`<font face>`)は Outlook でもそのまま効く。
 - 透明なボタン背景(`transparent`、alpha 0)は VML で `filled="f"`(塗らない)にする。VML の幅は列幅を超えない。
+- 文言に差し込みタグがあるボタンは、Outlook 向けに VML ではなく **テーブルのボタン** を出す。
+  - 判定は `render/wrap.ts` の `hasMergeTagText`。プリセットの書式(`{{x}}` / `{{{x}}}` / `{% %}` / `*|X|*` / `%%x%%`)に加え、独自の区切り(`RenderOptions.mergeTagSyntax: { open, close }`)も対象。独自の区切りは `ExportCtx.delims` でブロックに渡し、indexOf で探す(ホストの入力から正規表現は作らない。閉じの位置を使い回すので線形)。
+  - 理由: VML の図形は幅が固定で、タグの文字列から見積もった幅では、ESP が入れる実際の値が長いと切れる。
+  - 中身: 塗った `<td bgcolor>` に padding を付ける(Word は `<a>` の padding を無視する)。文字に合わせて伸びる。
+  - 色: `bgcolor` は VML と同じ変換(`msoBgcolor`: `rgb()` / `hsl()` / 8 桁 hex → `#rrggbb`、alpha 0 なら `bgcolor` を付けない)。
+  - 角は四角で、クリックできるのは文字の部分だけ。これは技術的な限界ではなく、今後の改善点: `mso-padding-alt` + `mso-font-width` / `mso-text-raise` のスペーサーでボタン全体をクリック可能にできる見込み(実機の Outlook で未検証のため #122 で扱う)。
+  - 他のクライアントには従来どおりの HTML ボタン。
 
 ### ダークモード
 
@@ -689,25 +696,30 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
 tests/fixtures/render-matrix.ts                       scripts/email-lint.mjs(依存ゼロ・CLI 可)
   全スターターテンプレート × en/ja/light only/minify ─┐   ┌ 通常ビューと Outlook(MSO)ビューを別々に読む
   全パターン × en/ja                                 ├─▶ │  タグの開閉 / 条件コメント / VML ボタン ↔ HTML ボタン
-  全ブロック・全列構成 / RTL / 長いニュースレター     │   │  caniemail 的 CSS(flex / grid / position は error)
+  全ブロック・全列構成 / RTL / 長いニュースレター     │   │  caniemail 的 CSS(flex / grid / position は error。style 属性と <style> の両方)
   差し込みタグ(Liquid / Mailchimp / %%)/ 悪意の入力 │   │  画像 alt / width / display:block、リンクの scheme
-  カスタムブロック(acme/product-card)               ┘   └  Gmail 102KB・<style> 16KB、ダークの meta / class 対応
+  カスタムブロック(acme/product-card)               ┘   │  Gmail 102KB・<style> 16KB、ダークの meta / class 対応
+                                                          └  危険なマークアップ(script / iframe / form / on* / meta refresh / CSS expression)
                     │
                     ├─ tests/render-matrix.test.ts: 指摘を case ごとに「rule/severity → 件数」で KNOWN と完全一致で比較
                     │    (新しい指摘 = 退行で失敗。直したら KNOWN から消さないと失敗 = リストは減る一方)
                     ├─ tests/email-lint.test.ts: 各規則が壊れた例で必ず発火し、直した例では黙ることを確認
+                    ├─ tests/email-lint-perf.test.ts: 病的な入力 21 種で、入力 2 倍(512 KB → 1 MB)の時間が 3 倍未満(#113)
+                    ├─ tests/email-lint-cli.test.ts: CLI の JSON Lines / 終了コード / "#" を含むパス
                     ├─ examples/render-matrix.html: 一覧 + 指摘表 + 600 / 320 px × ライト / ダークのプレビュー
                     └─ tests/e2e/render-matrix-real.mjs: 実ブラウザで横スクロールなし・320 px で列が縦積み・
                          ダーク CSS が効く・文字のコントラスト 3:1 以上(既知の例外は件数で固定)
 ```
 
-- リンクの規則: `https:` / `mailto:` / `tel:` / `sms:` / `#アンカー` / 差し込みタグは OK、`http:`・相対・空・`#` だけは warn、`javascript:` などの危険な scheme と `data:` は error。
+- リンクの規則: `https:` / `mailto:` / `tel:` / `sms:` / `#アンカー` / 差し込みタグは OK、`http:`・相対・空・`#` だけは warn、`javascript:` などの危険な scheme と `data:` は error。属性値の文字参照(`&#106;avascript:`、`&colon;`、先頭 0 がいくつ付いた `&#x000000006a;` も)はブラウザと同じく先に展開してから判定する。`<a href>` / `<img src>` 以外の URL 属性(SVG の `xlink:href`・`<animate>` / `<set>`、VML の `href`、`background`、`srcset` の各候補)に `javascript:` などがあれば `unsafe-markup`(error)。画像の `cid:`(MIME 埋め込み)は OK。
+- 省略できる終了タグ(`</p>`、`</li>`、`</td>` など。HTML として正しい)が暗黙に閉じられたら warn、本当に閉じていない要素と、終わらないタグ(`>` や引用符が閉じない = 以降が消える)は error。同じ問題が通常ビューと Outlook ビューで重なるときは 1 件にまとめる。コメントはブラウザと同じ位置で終わる(`<!-->`・`<!--->` は空のコメント、`--!>` でも閉じる)。
+- 計算量: すべて線形(トークン化は 1 回、小文字化は 1 回、表・VML ボタンは 1 パス、差し込みタグの検出・`url(…)` の除去・CSS のコメント除去も正規表現を使わず線形)。#113 以前は「`<a` が 50 万個」「`<table>` が 15 万個」などの病的な入力で 60 秒以上かかっていた。同じ規則・重大度の指摘は 500 件までで、残りは「… and N more」の 1 件にまとめる。
 - ダークのプレビューは、メールの `@media (prefers-color-scheme: dark)` を常に効かせた HTML(Apple Mail / iOS Mail のダーク相当)。e2e で本物の `prefers-color-scheme: dark` と色が一致することを確かめている。Outlook(Word)の描画はブラウザでは再現できないので、規則(条件コメント・VML)で見る。
 - CLI: `node scripts/email-lint.mjs a.html b.html` → 1 指摘 1 行の JSON Lines、error があれば終了コード 1。
 - 今の既知の指摘(直すのは別 PR):
   - `sms:` リンクがサニタイザで落ち、href のない `<a>` になる。
   - Mailchimp `*|TAG|*` / `%%tag%%` の URL が落ちる(本文リンクは href なし、ボタンは `#`)。
-  - ボタンの文言が差し込みタグだと、VML の幅はタグの文字列から見積もるので Outlook で切れることがある(仕様上の限界)。
+  - ~~ボタンの文言が差し込みタグだと、VML の幅はタグの文字列から見積もるので Outlook で切れることがある。~~ → そのボタンは Outlook でテーブルのボタンにして解消(「ブロックごとの対策」のボタン)。
   - ~~ブロックに明るいモード用の文字色だけを指定し、ダーク用の色がないと、ダークで背景だけ暗くなり文字が読めない(fixture/all-blocks で 20 か所)。~~ → `autoDarkText` で解消(「ダークモード」節)。
   - Custom HTML が自分で明るい背景(`bgcolor` など)を塗り、その中の文字に色がないと、ダーク時に本文エリアの既定色(`#ffffff`)を継承して読めない(fixture/all-blocks で 1 か所)。レンダラーは作者 HTML の中の背景を見ないので限界。その文字に色を付けること。
 

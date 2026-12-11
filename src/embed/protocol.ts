@@ -29,7 +29,7 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const NAME_RE = /^[A-Za-z0-9:_-]{1,64}$/;
 const isPlainObject = (v: unknown): v is Record<string, unknown> => {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
-  const proto = Object.getPrototypeOf(v);
+  const proto: unknown = Object.getPrototypeOf(v);
   // Structured clone always creates objects with the receiving realm's Object.prototype.
   return proto === null || proto === Object.prototype;
 };
@@ -163,7 +163,7 @@ export class Peer {
       .then(run)
       .then(
         (result) => {
-          try { this.post({ type: 'res', id, ok: true, result }); } catch (e) { this.post({ type: 'res', id, ok: false, error: `result not transferable: ${(e as Error)?.message ?? e}` }); }
+          try { this.post({ type: 'res', id, ok: true, result }); } catch (e) { this.post({ type: 'res', id, ok: false, error: `result not transferable: ${e instanceof Error ? e.message : String(e)}` }); }
         },
         (e: unknown) => {
           const code = e instanceof MailcraftError ? e.code : undefined;
@@ -186,7 +186,7 @@ export class Peer {
       if (looksLikeOurs(ev.data)) this.opts.onInvalid?.('malformed message', ev);
       return;
     }
-    if (this.locked === null) this.locked = ev.origin;
+    this.locked ??= ev.origin;
     if (msg.type === 'hello') { this.opts.onHello?.(ev.origin); return; }
     if (msg.type === 'evt') {
       if (this.opts.events?.includes(msg.event)) this.opts.onEvent?.(msg.event, msg.data);

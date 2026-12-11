@@ -111,6 +111,12 @@ export function vmlFill(c: string): string {
   return alphaOf(v) === 0 ? 'filled="f"' : `fillcolor="${esc(vmlColor(v))}"`;
 }
 
+/** Word `bgcolor` attribute (same rules as `vmlFill`): empty for a fully transparent color, else ` bgcolor="#rrggbb"`. */
+export function msoBgcolor(c: string): string {
+  const v = c.trim().toLowerCase();
+  return alphaOf(v) === 0 ? '' : ` bgcolor="${esc(vmlColor(v))}"`;
+}
+
 /**
  * Rough rendered width of a single line of bold text, used to size the VML button (VML needs a fixed width; too
  * narrow wraps the label, so this errs on the wide side). Per character, in em: CJK / full-width 1, `M W @` 0.95,
