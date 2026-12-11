@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import { createEditor, defineBlocks, getDesignJsonSchema, renderHtml, type CustomBlockDefinition, type CustomRenderCtx, type Design, type EditorInstance, type ListItem } from '../src';
+import { normalizeCustomBlock } from '../src/core/blocks/custom';
+
+// a list attribute + its panel field (the root fix for the menu block's fixed 6 label/url slots)
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- attrs need the index signature of a type alias
+type LinksAttrs = { links: ListItem[]; color: string };
+const links: CustomBlockDefinition<LinksAttrs> = {
+  type: 'test/links',
+  title: { en: 'Links', ja: 'リンク' },
+  attributes: {
+    links: { type: 'list', min: 1, max: 3, item: { label: { type: 'string', maxLength: 20 }, url: { type: 'url', default: '#' }, bold: { type: 'boolean' } }, default: [{ label: 'Home', url: 'https://example.com/' }] },
+    color: { type: 'color', default: '#333333' },
+  },
+  panel: [{ id: 'links', title: 'Links', fields: [
+    { kind: 'list', key: 'links', label: { en: 'Links', ja: 'リンク' }, itemLabel: { en: 'Link', ja: 'リンク' }, titleKey: 'label', fields: [
+      { kind: 'text', key: 'label', label: 'Text' },
+      { kind: 'url', key: 'url', label: 'URL' },
+      { kind: 'toggle', key: 'bold', label: 'Bold' },
+    ] },
+  ] }],
+  render: (a, ctx) => ctx.html`<p>${a.links.map((l) => ctx.html`<a href="${ctx.url(String(l.url))}">${String(l.label)}</a>`)}</p>`,
+};
+const blocks = defineBlocks([links]);
+const reg = blocks;
+
+const blockWith = (attrs: Record<string, unknown>) => ({ id: 'b1', type: 'test/links', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs });
+const design = (attrs: Record<string, unknown>): Design => ({
+  body: {} as never,
+  rows: [{ id: 'r1', ratios: [1], columns: [{ id: 'c1', blocks: [blockWith(attrs) as never] }] }],
+} as unknown as Design);
+const three = [{ label: 'A', url: 'https://a.example/' }, { label: 'B', url: 'https://b.example/' }, { label: 'C', url: 'https://c.example/' }];
+
+describe('list attribute (core)', () => {
+  const norm = (attrs: unknown) => reg.get('test/links')!.attrs(blockWith(attrs as Record<string, unknown>) as never) as { links: ListItem[] };
+  it('normalizes items like single values, uses the default, cuts to max and fills to min', () => {
+    expect(norm({}).links).toEqual([{ label: 'Home', url: 'https://example.com/', bold: false }]);
+    expect(norm({ links: [{ label: 'x'.repeat(30), url: 'javascript:alert(1)', bold: 'yes' }] }).links).toEqual([{ label: 'x'.repeat(20), url: '#', bold: false }]);
+    expect(norm({ links: [...three, { label: 'D' }] }).links.map((l) => l.label)).toEqual(['A', 'B', 'C']);
+    expect(norm({ links: [] }).links).toEqual([{ label: '', url: '#', bold: false }]); // min 1
+    expect(norm({ links: 'nope' }).links).toHaveLength(1); // not an array: default
+    expect(norm({ links: [42, null] }).links).toEqual([{ label: '', url: '#', bold: false }, { label: '', url: '#', bold: false }]);
+  });
+  it('reports what it changed (normalizeCustomBlock)', () => {
+    const errs: string[] = [];
+    const c = { errors: [] as { path: string; message: string }[] };
+    normalizeCustomBlock(blockWith({ links: [...three, { label: 'D' }, 5] }) as never, reg, c as never);
+    for (const e of c.errors) errs.push(`${e.path}: ${e.message}`);
+    expect(errs.join('\n')).toMatch(/links: more than 3 items; cut/);
+  });
+  it('rejects nested lists, a list without item values and a non-array default', () => {
+    const def = (attributes: unknown) => () => defineBlocks([{ type: 'test/x', title: 'X', attributes, render: (_a: unknown, ctx: CustomRenderCtx) => ctx.html`` } as never]);
+    expect(def({ l: { type: 'list', item: { inner: { type: 'list', item: { a: { type: 'string' } } } } } })).toThrow(/cannot be nested/);
+    expect(def({ l: { type: 'list', item: {} } })).toThrow(/needs `item`/);
+    expect(def({ l: { type: 'list', item: { a: { type: 'string' } }, default: 'x' } })).toThrow(/default must be an array/);
+    expect(def({ l: { type: 'list', item: { a: { type: 'string' } }, min: 2, max: 1 } })).not.toThrow(); // min clamped to max
+  });
+  it('JSON schema: an array of item objects with the bounds', () => {
+    const s = JSON.stringify(getDesignJsonSchema(blocks));
+    expect(s).toContain('"links":{"type":"array","maxItems":3,"minItems":1,"items":{"type":"object","properties":{"label":{"type":"string","maxLength":20}');
+  });
+  it('render gets the normalized list', () => {
+    const html = renderHtml(design({ links: three }), { blocks });
+    expect(html.indexOf('https://a.example/')).toBeLessThan(html.indexOf('https://c.example/'));
+  });
+});
+
+let ed: EditorInstance | null = null;
+afterEach(() => { ed?.destroy(); ed = null; document.body.replaceChildren(); });
+const mount = (attrs: Record<string, unknown>, locale: 'en' | 'ja' = 'en') => {
+  const el = document.createElement('div');
+  document.body.append(el);
+  ed = createEditor(el, { design: design(attrs), blocks, locale });
+  el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+  return el;
+};
+const listOf = () => (ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: { links: ListItem[] } }).attrs.links;
+const labels = () => listOf().map((l) => l.label);
+const items = (el: HTMLElement) => Array.from(el.querySelectorAll<HTMLElement>('.mc-panel .mc-list-item'));
+const btn = (el: HTMLElement, i: number, act: string) => el.querySelector<HTMLButtonElement>(`.mc-panel .mc-list-item[data-index="${i}"] [data-list-act="${act}"]`)!;
+const live = (el: HTMLElement) => (el.querySelector('.mc-live')?.textContent ?? '').replace(/\u200b/g, '');
+
+describe('list field (panel)', () => {
+  it('one card per item: numbered title with the title value, the item fields, count / max', () => {
+    const el = mount({ links: three.slice(0, 2) });
+    expect(items(el)).toHaveLength(2);
+    expect(items(el)[1].querySelector('.mc-list-title')!.textContent).toBe('Link 2 · B');
+    expect(items(el)[0].querySelectorAll('.mc-list-body [data-attr]')).toHaveLength(3);
+    expect(el.querySelector('.mc-panel .mc-list-count')!.textContent).toBe('2 / 3');
+    expect(btn(el, 0, 'up').disabled).toBe(true);
+    expect(btn(el, 1, 'down').disabled).toBe(true);
+    expect(btn(el, 0, 'grip').getAttribute('aria-label')).toBe('Reorder A: drag, or press the up and down arrow keys');
+  });
+
+  it('editing an item field writes that item; typing is one undo step per field', () => {
+    const el = mount({ links: three.slice(0, 2) });
+    const input = items(el)[1].querySelector<HTMLInputElement>('[data-attr="label"]')!;
+    for (const v of ['Bl', 'Blo', 'Blog']) { input.value = v; input.dispatchEvent(new Event('input', { bubbles: true })); }
+    expect(labels()).toEqual(['A', 'Blog']);
+    expect(ed!.exportHtml()).toContain('Blog');
+    const box = items(el)[0].querySelector<HTMLInputElement>('[data-attr="bold"]')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(listOf()[0].bold).toBe(true);
+    ed!.undo();
+    expect(listOf()[0].bold).toBe(false);
+    ed!.undo();
+    expect(labels()).toEqual(['A', 'B']);
+  });
+
+  it('add: a default item, focus in its first field, announced; disabled at max', () => {
+    const el = mount({ links: three.slice(0, 2) });
+    el.querySelector<HTMLButtonElement>('.mc-panel .mc-list-add')!.click();
+    expect(listOf()).toHaveLength(3);
+    expect(listOf()[2]).toEqual({ label: '', url: '#', bold: false });
+    expect(document.activeElement).toBe(items(el)[2].querySelector('[data-attr="label"]'));
+    expect(live(el)).toBe('Link 3 added. 3 items.');
+    const add = el.querySelector<HTMLButtonElement>('.mc-panel .mc-list-add')!;
+    expect(add.disabled).toBe(true);
+    expect(el.querySelector('.mc-panel .mc-list-limit')!.textContent).toBe('At most 3 items.');
+    ed!.undo(); // one step
+    expect(listOf()).toHaveLength(2);
+  });
+
+  it('remove: focus to the neighbour, announced, one undo step; disabled at min', () => {
+    const el = mount({ links: three });
+    btn(el, 2, 'remove').click();
+    expect(labels()).toEqual(['A', 'B']);
+    expect(document.activeElement).toBe(btn(el, 1, 'remove'));
+    expect(live(el)).toBe('C removed. 2 items left.');
+    btn(el, 0, 'remove').click();
+    expect(labels()).toEqual(['B']);
+    expect(btn(el, 0, 'remove').disabled).toBe(true); // min 1
+    ed!.undo();
+    expect(labels()).toEqual(['A', 'B']);
+    ed!.undo();
+    expect(labels()).toEqual(['A', 'B', 'C']);
+  });
+
+  it('move by the arrow buttons: focus follows the item (the grip at the ends), announced, one undo step each', () => {
+    const el = mount({ links: three });
+    btn(el, 0, 'down').click();
+    expect(labels()).toEqual(['B', 'A', 'C']);
+    expect(document.activeElement).toBe(btn(el, 1, 'down'));
+    expect(live(el)).toBe('A moved to position 2 of 3.');
+    btn(el, 1, 'down').click(); // to the bottom: its down arrow is disabled -> the grip
+    expect(labels()).toEqual(['B', 'C', 'A']);
+    expect(document.activeElement).toBe(btn(el, 2, 'grip'));
+    ed!.undo();
+    expect(labels()).toEqual(['B', 'A', 'C']);
+    ed!.undo();
+    expect(labels()).toEqual(['A', 'B', 'C']);
+  });
+
+  it('keyboard: arrow keys / Home / End on the grip, Alt+Arrow in the card (not while typing)', () => {
+    const el = mount({ links: three });
+    const key = (t: HTMLElement, k: string, alt = false) => t.dispatchEvent(new KeyboardEvent('keydown', { key: k, altKey: alt, bubbles: true, cancelable: true }));
+    key(btn(el, 0, 'grip'), 'ArrowDown');
+    expect(labels()).toEqual(['B', 'A', 'C']);
+    expect(document.activeElement).toBe(btn(el, 1, 'grip'));
+    key(btn(el, 1, 'grip'), 'End');
+    expect(labels()).toEqual(['B', 'C', 'A']);
+    key(btn(el, 2, 'grip'), 'Home');
+    expect(labels()).toEqual(['A', 'B', 'C']);
+    key(btn(el, 0, 'grip'), 'ArrowUp'); // already first: nothing, no undo step
+    expect(labels()).toEqual(['A', 'B', 'C']);
+    key(btn(el, 2, 'remove'), 'ArrowUp', true);
+    expect(labels()).toEqual(['A', 'C', 'B']);
+    const input = items(el)[0].querySelector<HTMLInputElement>('[data-attr="label"]')!;
+    key(input, 'ArrowDown', true); // a text field keeps Alt+Arrow
+    expect(labels()).toEqual(['A', 'C', 'B']);
+  });
+
+  it('Japanese labels and announcements', () => {
+    const el = mount({ links: three.slice(0, 2) }, 'ja');
+    expect(el.querySelector('.mc-panel .mc-list-add')!.textContent).toBe('リンクを追加');
+    expect(btn(el, 1, 'up').getAttribute('aria-label')).toBe('Bを上へ移動');
+    btn(el, 1, 'up').click();
+    expect(live(el)).toBe('Bを 2 件中 1 番目に移動しました。');
+    btn(el, 0, 'remove').click();
+    expect(live(el)).toBe('Bを削除しました。残り 1 件です。');
+    expect(el.querySelector('.mc-panel .mc-list-limit')!.textContent).toBe('最低 1 件は残ります。');
+  });
+});

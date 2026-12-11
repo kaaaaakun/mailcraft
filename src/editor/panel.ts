@@ -6,10 +6,12 @@ import { restyleDesign } from '../core/restyle.js';
 import { isSafeFontName, STYLE_LIMITS, stylesOf, webFontUrl } from '../core/styles.js';
 import type { DesignStyles } from '../core/types.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
-import type { EditorStore } from '../core/store.js';
+import type { ChangeOptions, EditorStore } from '../core/store.js';
 import type { Align, BlockType, BuiltinBlock, CustomBlock, Design, Padding, Row } from '../core/types.js';
 import { pickText } from '../core/localize.js';
-import type { CustomPanelField } from '../core/blocks/custom.js';
+import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField } from '../core/blocks/custom.js';
+import { listBounds } from '../core/blocks/list-bounds.js';
+import { listField } from './list-field.js';
 import { createEditorBlocks, type EditorBlocks } from './blocks.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
 import { BLOCK_PANELS, type PanelField } from './block-panels.js';
@@ -426,38 +428,76 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   if (!def) return [h('p', { class: 'mc-hint mc-cb-missing', role: 'note' }, icon('warn', 14), h('span', {}, t('cbMissingPanel', { type: b.type })))];
   const values = def.attrs(b);
   const txt = (v: Parameters<typeof pickText>[0]) => pickText(v, locale);
-  const set = (key: string) => (v: unknown) => ctx.store.change((d) => {
+  /** Writes the block's attrs: based on the migrated + normalized attrs and normalized again (list bounds, item defaults). */
+  const write = (fn: (a: Attrs) => void, opts: ChangeOptions) => ctx.store.change((d) => {
     const loc = findBlock(d, b.id);
     if (!loc || !('attrs' in loc.block)) return;
     const blk = loc.block;
     // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
     // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
-    blk.attrs = { ...def.attrs(blk), [key]: v as string };
+    const a = structuredClone(def.attrs(blk));
+    fn(a);
+    blk.attrs = def.attrs({ ...blk, ...(def.version > 1 ? { v: def.version } : {}), attrs: a });
     if (def.version > 1) blk.v = def.version;
-  }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
-  const control = (f: CustomPanelField): Node | null => {
+  }, opts);
+  const set = (key: string) => (v: unknown) => write((a) => { a[key] = v as string; }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
+  /** A control for one value: of the block (`specs` = the attributes) or of a list item (`specs` = the item's values). */
+  const control = (f: CustomScalarField, vals: Record<string, unknown>, specs: Readonly<Record<string, AttributeSpec>>, setter: (key: string) => (v: unknown) => void): Node | null => {
     if (f.kind === 'hint') return h('p', { class: 'mc-hint' }, txt(f.text));
-    if (!(f.key in values)) return null; // a field for an undeclared attribute: ignored
-    const v = values[f.key];
+    if (!(f.key in vals)) return null; // a field for an undeclared attribute: ignored
+    const v = vals[f.key];
+    if (Array.isArray(v)) return null; // a single-value control for a list attribute: ignored (that needs kind 'list')
     switch (f.kind) {
       case 'text': case 'url': case 'textarea':
         // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field
-        return textField(txt(f.label), String(v), set(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
+        return textField(txt(f.label), String(v), setter(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
       case 'number': {
-        const spec = def.attributes[f.key];
+        const spec = specs[f.key];
         const lim: { min?: number; max?: number } = spec.type === 'number' ? spec : {};
-        return numberField(txt(f.label), Number(v), f.min ?? lim.min ?? 0, f.max ?? lim.max ?? 1000, set(f.key), f.step ?? 1);
+        return numberField(txt(f.label), Number(v), f.min ?? lim.min ?? 0, f.max ?? lim.max ?? 1000, setter(f.key), f.step ?? 1);
       }
-      case 'color': return colorField(ctx, txt(f.label), String(v), set(f.key), isEmptyOk(def.attributes[f.key]));
+      case 'color': return colorField(ctx, txt(f.label), String(v), setter(f.key), isEmptyOk(specs[f.key]));
       case 'toggle': {
-        const box = h('input', { type: 'checkbox', checked: v === true, 'data-attr': f.key, 'on:change': (e: Event) => set(f.key)((e.target as HTMLInputElement).checked) });
+        const box = h('input', { type: 'checkbox', checked: v === true, 'data-attr': f.key, 'on:change': (e: Event) => setter(f.key)((e.target as HTMLInputElement).checked) });
         return field(txt(f.label), h('span', { class: 'mc-check' }, box), true);
       }
-      case 'select': return selectField(txt(f.label), f.options.map(([val, l]) => [val, txt(l)] as [string, string]), String(v), set(f.key));
-      case 'align': return alignField(ctx, (['left', 'center', 'right'].includes(String(v)) ? v : 'left') as Align, set(f.key));
+      case 'select': return selectField(txt(f.label), f.options.map(([val, l]) => [val, txt(l)] as [string, string]), String(v), setter(f.key));
+      case 'align': return alignField(ctx, (['left', 'center', 'right'].includes(String(v)) ? v : 'left') as Align, setter(f.key));
     }
   };
-  return def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(control)));
+  const list = (f: CustomListField): Node | null => {
+    const spec = def.attributes[f.key] as AttributeSpec | undefined;
+    const items = values[f.key];
+    if (spec?.type !== 'list' || !Array.isArray(items)) return null; // not a declared list attribute: ignored
+    const kind = f.itemLabel ? txt(f.itemLabel) : t('listItem');
+    const title = (i: number) => {
+      const num = `${kind} ${i + 1}`;
+      const v = f.titleKey ? items[i]?.[f.titleKey] : undefined;
+      const name = typeof v === 'string' ? v.trim().slice(0, 40) : '';
+      return { label: name ? `${num} · ${name}` : num, name: name || num };
+    };
+    const { min, max } = listBounds(spec);
+    // a value of item i: its own coalescing key (typing in one field is one step; the next field / item starts another)
+    const setItem = (i: number) => (key: string) => (v: unknown) => write((a) => {
+      const l = a[f.key];
+      if (Array.isArray(l) && l[i]) l[i] = { ...l[i], [key]: v as string };
+    }, { render: 'canvas', coalesceKey: `ba:${b.id}:${f.key}:${i}:${key}` });
+    return listField({
+      i18n: ctx.i18n, name: `${b.id}:${f.key}`, label: txt(f.label), itemKind: kind, count: items.length, min, max, title,
+      announce: ctx.announce,
+      body: (i) => f.fields.map((sf) => control(sf, items[i], spec.item, setItem(i))).filter((n): n is Node => !!n),
+      // structural changes: one undo step each (no coalescing) and the panel re-rendered (the cards change)
+      apply: (op) => write((a) => {
+        const l = a[f.key];
+        if (!Array.isArray(l)) return;
+        if (op.op === 'add') l.push({});
+        else if (op.op === 'remove') l.splice(op.index, 1);
+        else l.splice(op.to, 0, ...l.splice(op.from, 1));
+      }, { render: 'all' }),
+    });
+  };
+  const fieldOf = (f: CustomPanelField): Node | null => (f.kind === 'list' ? list(f) : control(f, values, def.attributes, set));
+  return def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(fieldOf)));
 }
 
 /** File picker with validation feedback: a pending state while uploading and an inline error on failure. */

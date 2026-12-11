@@ -59,11 +59,10 @@ export type AttributeSpec = ScalarAttributeSpec | ListAttributeSpec;
 export type ListItem = Record<string, string | number | boolean>;
 export type Attrs = Record<string, string | number | boolean | ListItem[]>;
 
-export { LIST_MAX, listBounds } from './list-bounds.js';
 import { listBounds } from './list-bounds.js';
 
-/** A control in the properties panel (labels are text, per language). `key` is the attribute it edits. */
-export type CustomPanelField =
+/** A control for a single value (also used inside a list item, where `key` is the item's value). */
+export type CustomScalarField =
   | {
     kind: 'text' | 'url' | 'textarea'; key: string; label: LocalizedText; placeholder?: LocalizedText;
     /** The merge-tag `{ }` button next to the input when the editor has merge tags (default true; `false` hides it). */
@@ -75,6 +74,26 @@ export type CustomPanelField =
   | { kind: 'select'; key: string; label: LocalizedText; options: readonly (readonly [string, LocalizedText])[] }
   | { kind: 'align'; key: string; label?: LocalizedText }
   | { kind: 'hint'; text: LocalizedText };
+
+/**
+ * An editor for a `list` attribute: one card per item with the item's `fields`, add / remove (within the attribute's
+ * `min` / `max`) and reorder by the arrow buttons, the keyboard (arrow keys on the drag handle, Alt+Up / Alt+Down in an
+ * item) or dragging the handle. Each add / remove / move is one undo step.
+ */
+export interface CustomListField {
+  kind: 'list';
+  key: string;
+  label: LocalizedText;
+  /** Controls per item; their `key`s are the item's values (declared in the attribute's `item`). */
+  fields: readonly CustomScalarField[];
+  /** What one item is called, numbered in its card ("Link" -> "Link 1"). Default "Item". */
+  itemLabel?: LocalizedText;
+  /** An item value shown next to the number and used in announcements (e.g. the link text). */
+  titleKey?: string;
+}
+
+/** A control in the properties panel (labels are text, per language). `key` is the attribute it edits. */
+export type CustomPanelField = CustomScalarField | CustomListField;
 
 export interface CustomPanelSection {
   /** Stable id (keeps the user's collapsed state). */

@@ -20,7 +20,7 @@ export { designJsonSchema, getDesignJsonSchema } from './core/schema.js';
 export { createDesign, createBlock, createRow } from './core/defaults.js';
 /** Custom blocks (Phase 3): `defineBlocks([...])` -> pass as `blocks` to createEditor / renderHtml / renderPlainText / auditDesign. */
 export { defineBlocks, normalizeCustomBlock, parseIcon } from './core/blocks/custom.js';
-export type { CustomBlockDefinition, AttributeSpec, Attrs, CustomPanelField, CustomPanelSection, SafeHtml, CustomRenderCtx, CustomPlainTextCtx, CustomAuditCtx, BoxOptions, ButtonOptions, ImageOptions, DefineBlocksOptions } from './core/blocks/custom.js';
+export type { CustomBlockDefinition, AttributeSpec, ScalarAttributeSpec, ListAttributeSpec, ListItem, Attrs, CustomPanelField, CustomScalarField, CustomListField, CustomPanelSection, SafeHtml, CustomRenderCtx, CustomPlainTextCtx, CustomAuditCtx, BoxOptions, ButtonOptions, ImageOptions, DefineBlocksOptions } from './core/blocks/custom.js';
 export type { BlockRegistry, CompiledBlock, IconShape } from './core/blocks/custom-types.js';
 export { pickText } from './core/localize.js';
 export type { LocalizedText } from './core/localize.js';
