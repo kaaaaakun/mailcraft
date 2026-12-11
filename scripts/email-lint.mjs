@@ -59,7 +59,7 @@ export const RULES = {
   'gmail-clip': `The HTML is under ${GMAIL_CLIP} bytes (Gmail clips longer messages; warn from 90 %).`,
   'style-block-size': `Each <style> block is under ${STYLE_BLOCK_MAX} bytes (Gmail drops larger blocks).`,
   'css-unsupported': 'No CSS that major clients ignore or break on, in style="" and in <style> blocks: flex / grid / position (error); float, calc(), var(), background images, @import (warn).',
-  'unsafe-markup': 'No active content: <script>, <iframe>, <object> / <embed>, <form>, <base>, on* event handlers, srcdoc / formaction, <meta http-equiv="refresh">, CSS expression() / behavior / javascript: (clients strip it; a sanitized export never has it).',
+  'unsafe-markup': 'No active content: <script>, <iframe>, <object> / <embed>, <form>, <base>, on* event handlers, srcdoc / formaction, script URLs in other URL attributes (SVG xlink:href / <animate> / <set>, VML href, background, srcset), <meta http-equiv="refresh">, CSS expression() / behavior / javascript: (clients strip it; a sanitized export never has it).',
   'img-alt': '<img> has an alt attribute (alt="" for decorative images).',
   'img-width': '<img> has a width attribute (Outlook ignores CSS widths and shows the file at its natural size).',
   'img-src': 'Image sources are https or cid: (http: warn; data: / relative warn: blocked or broken in many clients; other schemes error).',
@@ -91,9 +91,12 @@ const NAMED = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', co
 /** Decode character references the way a browser does in an attribute value (numeric with or without ";", the named ones above). */
 export function decodeEntities(v) {
   if (!v.includes('&')) return v;
-  return v.replace(/&(?:#[xX]([0-9a-fA-F]{1,8});?|#([0-9]{1,10});?|([a-zA-Z][a-zA-Z0-9]{1,31});)/g, (m, hex, dec, name) => {
+  // any number of digits, as a browser reads them (`&#x000000006a;` is "j"): leading zeros dropped, then too many significant
+  // digits is out of range (U+FFFD) without parsing a huge number. One match per reference: linear.
+  return v.replace(/&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|([a-zA-Z][a-zA-Z0-9]{1,31});)/g, (m, hex, dec, name) => {
     if (name !== undefined) { const c = NAMED[name.toLowerCase()]; return c ?? m; }
-    const cp = hex !== undefined ? parseInt(hex, 16) : Number(dec);
+    const digits = (hex ?? dec).replace(/^0+/, '');
+    const cp = digits.length > (hex !== undefined ? 6 : 7) ? -1 : hex !== undefined ? parseInt(digits || '0', 16) : Number(digits || '0');
     return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '�';
   });
 }
@@ -115,7 +118,7 @@ function readTag(html, lt) {
   while (i < n && !isSpace(html[i]) && html[i] !== '/' && html[i] !== '>') i++;
   const name = html.slice(ns, i).toLowerCase();
   /** @type {Record<string, string>} */
-  const attrs = {};
+  const attrs = Object.create(null); // no inherited names: `constructor` / `__proto__` attributes are read like any other
   let selfClose = false;
   for (;;) {
     while (i < n && (isSpace(html[i]) || html[i] === '/')) { selfClose = html[i] === '/'; i++; }
@@ -161,6 +164,8 @@ function tokenize(html, findings = []) {
   let view = 'both';
   let i = 0;
   let lower = '';
+  let endA = -2; // next "-->" / "--!>" (-1: none left)
+  let endB = -2;
   const n = html.length;
   while (i < n) {
     const lt = html.indexOf('<', i);
@@ -194,8 +199,15 @@ function tokenize(html, findings = []) {
         i = lt + 16;
         continue;
       }
-      const end = html.indexOf('-->', lt + 4);
-      i = end < 0 ? n : end + 3;
+      // as the HTML tokenizer ends a comment: `<!-->` / `<!--->` are whole (empty) comments, and `--!>` closes one too
+      // (otherwise `<!--><script>` would hide live markup from the rules). The next `-->` / `--!>` are kept, not searched
+      // again for every comment: linear.
+      if (html.startsWith('>', lt + 4)) { i = lt + 5; continue; }
+      if (html.startsWith('->', lt + 4)) { i = lt + 6; continue; }
+      if (endA !== -1 && endA < lt + 4) endA = html.indexOf('-->', lt + 4);
+      if (endB !== -1 && endB < lt + 4) endB = html.indexOf('--!>', lt + 4);
+      const end = endA < 0 ? endB : endB < 0 ? endA : Math.min(endA, endB);
+      i = end < 0 ? n : end + (end === endA ? 3 : 4);
       continue;
     }
     if (html.startsWith('<![endif]-->', lt)) {
@@ -305,6 +317,19 @@ function cssFindings(css, where, at, f) {
   for (const re of CSS_ERROR) { const d = decls.find((x) => re.test(x)); if (d) f.push({ rule: 'css-unsupported', severity: 'error', message: `${where} uses ${d.trim()}`, ...(at ? { at } : {}) }); }
   for (const [re, what] of CSS_WARN) if (decls.some((x) => re.test(x))) f.push({ rule: 'css-unsupported', severity: 'warn', message: `${where} uses ${what}`, ...(at ? { at } : {}) });
 }
+/** `v` with its `url(…)` parts replaced by a space; an unclosed one runs to the end. One pass (a `/url\([^)]*\)/g` regex is
+ * quadratic on `url(url(url(…` without a ")"). */
+const withoutUrls = (v) => {
+  let out = '';
+  for (let i = 0; ;) {
+    const u = v.indexOf('url(', i);
+    if (u < 0) return out + v.slice(i);
+    out += v.slice(i, u) + ' ';
+    const c = v.indexOf(')', u + 4);
+    if (c < 0) return out;
+    i = c + 1;
+  }
+};
 /** A CSS background color value (not none / transparent / an image only). */
 const bgColorOf = (style) => {
   for (const d of declarations(style)) {
@@ -312,11 +337,44 @@ const bgColorOf = (style) => {
     if (!m) continue;
     const v = m[2].replace(/!important/i, '').trim().toLowerCase();
     if (/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(/.test(v)) return v;
-    const word = v.replace(/url\([^)]*\)/g, ' ').split(/\s+/).find((w) => /^[a-z]+$/.test(w) && !/^(none|transparent|inherit|initial|unset|revert|currentcolor|repeat|no-repeat|repeat-x|repeat-y|top|bottom|left|right|center|scroll|fixed|local|cover|contain|auto)$/.test(w));
+    const word = withoutUrls(v).split(/\s+/).find((w) => /^[a-z]+$/.test(w) && !/^(none|transparent|inherit|initial|unset|revert|currentcolor|repeat|no-repeat|repeat-x|repeat-y|top|bottom|left|right|center|scroll|fixed|local|cover|contain|auto)$/.test(w));
     if (word) return word;
   }
   return '';
 };
+
+/** CSS as a parser reads it, for the code checks: comments dropped (`expr` + comment + `ession(` is `expression(`) and escapes decoded (`\\65 xpression(`). Linear. */
+const cssPlain = (css) => {
+  if (!css.includes('\\') && !css.includes('/*')) return css;
+  let out = '';
+  for (let i = 0; ;) {
+    const o = css.indexOf('/*', i);
+    if (o < 0) { out += css.slice(i); break; }
+    out += css.slice(i, o);
+    const c = css.indexOf('*/', o + 2);
+    if (c < 0) break;
+    i = c + 2;
+  }
+  return out.replace(/\\(?:([0-9a-fA-F]{1,6})\s?|(.))/g, (_, hex, ch) => (hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff) || 0xfffd) : ch));
+};
+/** Attributes that hold a URL (beyond <a href> / <img src>, which have their own rules). */
+const URL_ATTRS = ['href', 'xlink:href', 'src', 'background', 'poster', 'action', 'lowsrc', 'dynsrc', 'longdesc', 'cite'];
+/** Attributes of `t` whose URL would run code (`javascript:`, `vbscript:`, a data: document): SVG `xlink:href`, VML `href`,
+ * `background`, every `srcset` candidate, and SVG `<animate>` / `<set>` that set an href to one. */
+function unsafeUrlAttrs(t) {
+  const a = t.attrs;
+  const bad = [];
+  const scripty = (u, link) => { const k = classifyUrl(u); return k === 'unsafe' || (link && k === 'data'); };
+  for (const name of URL_ATTRS) {
+    if (!(name in a) || (name === 'href' && t.name === 'a') || (name === 'src' && t.name === 'img')) continue;
+    if (scripty(a[name], name.endsWith('href') || name === 'action')) bad.push(name);
+  }
+  if ('srcset' in a && a.srcset.split(',').some((c) => scripty(c.trim().split(/\s/)[0] ?? '', false))) bad.push('srcset');
+  if ((t.name === 'animate' || t.name === 'set') && /^(?:xlink:)?href$/i.test((a.attributename ?? '').trim())) {
+    for (const k of ['to', 'from', 'values', 'by']) if (k in a && a[k].split(';').some((u) => scripty(u, true))) bad.push(k);
+  }
+  return bad;
+}
 
 /**
  * Lint one exported email. Linear in the input's length (every pass is one walk over the tokens).
@@ -361,7 +419,7 @@ export function lintEmail(html) {
   tokens.forEach((t, k) => {
     if (t.type !== 'tag' || t.name !== 'style' || t.close) return;
     const css = tokens[k + 1]?.type === 'text' ? tokens[k + 1].text : '';
-    if (UNSAFE_CSS.test(css)) f.push({ rule: 'unsafe-markup', severity: 'error', message: '<style> block runs code (expression() / behavior / javascript:)' });
+    if (UNSAFE_CSS.test(cssPlain(css))) f.push({ rule: 'unsafe-markup', severity: 'error', message: '<style> block runs code (expression() / behavior / javascript:)' });
     if (t.view !== 'mso') {
       // a UTF-8 character is at most 3 bytes per UTF-16 unit: short blocks need no encoding
       const size = css.length * 3 <= STYLE_BLOCK_MAX ? 0 : utf8.encode(css).length;
@@ -404,7 +462,9 @@ export function lintEmail(html) {
     const bad = [];
     for (const a in t.attrs) if ((a.charCodeAt(0) === 111 && a.charCodeAt(1) === 110 && /^on[a-z]/.test(a)) || a === 'srcdoc' || a === 'formaction') bad.push(a);
     if (bad.length) f.push({ rule: 'unsafe-markup', severity: 'error', message: `<${t.name}> has ${bad.join(', ')}`, at: snip(t.raw) });
-    if (t.attrs.style && UNSAFE_CSS.test(t.attrs.style)) f.push({ rule: 'unsafe-markup', severity: 'error', message: `<${t.name}> style runs code (expression() / behavior / javascript:)`, at: snip(t.raw) });
+    if (t.attrs.style && UNSAFE_CSS.test(cssPlain(t.attrs.style))) f.push({ rule: 'unsafe-markup', severity: 'error', message: `<${t.name}> style runs code (expression() / behavior / javascript:)`, at: snip(t.raw) });
+    const urlBad = unsafeUrlAttrs(t);
+    if (urlBad.length) f.push({ rule: 'unsafe-markup', severity: 'error', message: `<${t.name}> has a script URL in ${urlBad.join(', ')}`, at: snip(t.raw) });
     if ((t.name === 'td' || t.name === 'table') && !t.attrs.bgcolor && bgColorOf(t.attrs.style ?? '')) f.push({ rule: 'bgcolor', severity: 'warn', message: `<${t.name}> has a CSS background color but no bgcolor`, at: snip(t.raw) });
     if (t.name === 'img' && !/display\s*:\s*(?:block|inline)/i.test(t.attrs.style ?? '') && !textNear(k, -1) && !textNear(k, 1)) f.push({ rule: 'img-display', severity: 'warn', message: '<img> is not display:block', at: snip(t.raw) });
     const style = t.attrs.style ?? '';

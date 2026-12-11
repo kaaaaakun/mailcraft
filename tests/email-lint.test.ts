@@ -175,6 +175,44 @@ describe('email-lint', () => {
     expect(r.findings.find((x) => x.rule === 'tag-balance')?.message).toMatch(/not terminated/);
   });
 
+  it('comments end where the HTML tokenizer ends them (PR #117 review M2)', () => {
+    // `<!-->` / `<!--->` are whole comments and `--!>` closes one: the markup after them is live in a browser
+    expect(rules(doc('<!--><script>alert(1)</script><!-- -->'))).toEqual(['unsafe-markup/error']);
+    expect(rules(doc('<!---><script>alert(1)</script>'))).toEqual(['unsafe-markup/error']);
+    expect(rules(doc('<!-- a --!><img src="https://a.test/x.png" alt="" width="1" style="display:block" onerror="alert(1)"><!-- b -->'))).toEqual(['unsafe-markup/error']);
+    expect(rules(doc('<!-- <script>x</script> --><!-- a -- b -->'))).toEqual([]);
+  });
+
+  it('numeric references with any number of leading zeros decode as in a browser (PR #117 review M3)', () => {
+    expect(decodeEntities('&#x000000006a;&#0000000000106;')).toBe('jj');
+    expect(decodeEntities(`&#x${'0'.repeat(1000)}41;`)).toBe('A');
+    expect(decodeEntities('&#x0000110000;&#99999999;')).toBe('��'); // out of range
+    for (const href of ['&#x000000006a;avascript:x', '&#0000000000106;avascript:x']) expect(rules(doc(`<a href="${href}">x</a>`)), href).toEqual(['link-href/error']);
+  });
+
+  it('script URLs in other URL attributes are unsafe-markup (PR #117 review m1)', () => {
+    for (const html of [
+      '<svg><a xlink:href="javascript:alert(1)"><text>x</text></a></svg>',
+      '<svg><a href="#x"><animate attributeName="href" values="https://a.test;javascript:alert(1)"/></a></svg>',
+      '<svg><a href="#x"><set attributeName="xlink:href" to="javascript:alert(1)"/></a></svg>',
+      '<!--[if mso]><v:rect href="javascript:alert(1)"></v:rect><![endif]-->',
+      T('x', 'role="presentation" cellpadding="0" cellspacing="0" border="0" background="javascript:alert(1)"'),
+      '<img src="https://a.test/a.png" srcset="https://a.test/a.png 1x, javascript:alert(1) 2x" alt="" width="1" style="display:block">',
+    ]) expect(rules(doc(html)), html).toContain('unsafe-markup/error');
+    expect(rules(doc('<img src="https://a.test/a.png" srcset="https://a.test/a.png 1x, https://a.test/b.png 2x" alt="" width="1" style="display:block">'))).toEqual([]);
+    expect(rules(doc(T('x', 'role="presentation" cellpadding="0" cellspacing="0" border="0" background="https://a.test/bg.png"')))).toEqual([]);
+  });
+
+  it('CSS escapes and comments do not hide expression() (PR #117 review n2)', () => {
+    expect(rules(doc('<p style="width:\\65 xpression(alert(1))">x</p>'))).toContain('unsafe-markup/error');
+    expect(rules(doc('<p style="width:expr/**/ession(alert(1))">x</p>'))).toContain('unsafe-markup/error');
+    expect(rules(doc('<p style="color:red/* a comment */">x</p>'))).toEqual([]);
+  });
+
+  it('attribute names like constructor / __proto__ are read like any other (PR #117 review n1)', () => {
+    expect(rules(doc('<p constructor="x" __proto__="y" onclick="alert(1)">x</p>'))).toEqual(['unsafe-markup/error']);
+  });
+
   it('every rule id the linter emits is documented in RULES', () => {
     const used = new Set([...lintSource.matchAll(/rule: '([\w-]+)'/g)].map((m) => m[1]));
     expect([...used].sort()).toEqual(Object.keys(RULES).sort());

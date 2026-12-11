@@ -1,52 +1,60 @@
 /**
- * scripts/email-lint.mjs stays linear on pathological input (issue #113). Each input is about 1 MB; before the fix
- * several took over a minute (a regex window per "<", a lower-cased copy per <style>, a forward scan per <table> /
- * VML button, a quadratic merge-tag pattern). A linear pass takes well under a second here, a quadratic one tens of
- * seconds. The budget is 2 s, or 6× the time this machine takes for a realistic 1 MB email when that is longer (a
- * loaded CI runner): either way a quadratic regression is far over it.
+ * scripts/email-lint.mjs stays linear on pathological input (issue #113, PR #117 review). Before the fix several of these
+ * took over a minute at 1 MB (a regex window per "<", a lower-cased copy per <style>, a forward scan per <table> / VML
+ * button, quadratic merge-tag and `url(` patterns).
+ *
+ * The check is the scaling, not a fixed budget (a loaded runner slows everything; PR #117 review m2): each input is linted
+ * at 512 KB and at 1 MB (best of 2) and doubling the input must not take more than 3× the time (+250 ms for noise on tiny
+ * timings). A linear pass doubles; a quadratic one quadruples, and at 1 MB it takes seconds to minutes.
  */
 import { describe, expect, it } from 'vitest';
 import { lintEmail, MAX_FINDINGS_PER_RULE } from '../scripts/email-lint.mjs';
 
 const MB = 1 << 20;
-const fill = (unit: string) => unit.repeat(Math.floor(MB / unit.length));
-const BUDGET_MS = 2000;
+const fill = (unit: string, size = MB) => unit.repeat(Math.floor(size / unit.length));
 const ROW = '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:8px;background-color:#fff" bgcolor="#fff"><a href="https://x.test/a">link</a><img src="https://x.test/a.png" alt="" width="10" style="display:block"></td></tr></table>';
 const REALISTIC = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>t</title></head><body>${fill(ROW)}</body></html>`;
 
-const INPUTS: Record<string, string> = {
-  'plain text': `<!DOCTYPE html><html><body>${'a'.repeat(MB)}</body></html>`,
-  '"<a" without ">"': fill('<a'),
-  'unclosed attribute quotes': fill('<a href="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'),
-  'many <style> blocks': fill('<style></style>'),
-  'unclosed <table>s': fill('<table>'),
-  'deeply nested tables': '<table>'.repeat(MB / 15) + '</table>'.repeat(MB / 15),
-  'unclosed VML buttons': fill('<v:roundrect href="x">'),
-  'one style attribute with many backgrounds': `<td style="${fill('background: ')}">`,
-  'merge-tag openings without a close': `<a href="${fill('{{')}">x</a>`,
-  'nested conditional comments': fill('<!--[if mso]>'),
-  'unclosed comments': fill('<!--'),
-  'bogus declarations': fill('<!x'),
-  'end tags without open tags': '<div>'.repeat(MB / 10) + '</span>'.repeat(MB / 14),
-  'character references': `<a href="${fill('&#106;')}">x</a>`,
+/** Each input at a given size (bytes, about). */
+const INPUTS: Record<string, (n: number) => string> = {
+  'plain text': (n) => `<!DOCTYPE html><html><body>${'a'.repeat(n)}</body></html>`,
+  '"<a" without ">"': (n) => fill('<a', n),
+  'unclosed attribute quotes': (n) => fill('<a href="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx', n),
+  'many <style> blocks': (n) => fill('<style></style>', n),
+  'unclosed <table>s': (n) => fill('<table>', n),
+  'deeply nested tables': (n) => '<table>'.repeat(n / 15) + '</table>'.repeat(n / 15),
+  'unclosed VML buttons': (n) => fill('<v:roundrect href="x">', n),
+  'one style attribute with many backgrounds': (n) => `<td style="${fill('background: ', n)}">`,
+  'unclosed url( in a background': (n) => `<td style="background:${fill('url(', n)}">`,
+  'merge-tag openings without a close': (n) => `<a href="${fill('{{', n)}">x</a>`,
+  'nested conditional comments': (n) => fill('<!--[if mso]>', n),
+  'unclosed comments': (n) => fill('<!--', n),
+  'many comments, none ended by "--!>"': (n) => fill('<!--x-->', n),
+  'many comments ended by "--!>"': (n) => fill('<!--x--!>', n) + '-->',
+  'bogus declarations': (n) => fill('<!x', n),
+  'end tags without open tags': (n) => '<div>'.repeat(n / 10) + '</span>'.repeat(n / 14),
+  'character references': (n) => `<a href="${fill('&#106;', n)}">x</a>`,
+  'one numeric reference with a million zeros': (n) => `<a href="&#x${'0'.repeat(n)}6a;avascript:x">x</a>`,
+  'CSS escapes and comment openers': (n) => `<p style="${fill('\\65 /*', n)}">x</p>`,
+  'srcset with many candidates': (n) => `<img alt="" width="1" src="a.png" srcset="${fill('a.png 1x,', n)}">`,
+  'SVG animate with many values': (n) => `<animate attributeName="href" values="${fill('https://x;', n)}">`,
 };
 
 const timed = (html: string) => { const t = performance.now(); const r = lintEmail(html); return { r, ms: performance.now() - t }; };
+const best = (html: string) => { const a = timed(html); const b = timed(html); return a.ms < b.ms ? a : b; };
 
-describe('email-lint on pathological ~1 MB input', () => {
-  let budget = BUDGET_MS;
-  it('a realistic 1 MB email (sets the budget on a slow machine)', () => {
-    timed(REALISTIC); // warm-up (JIT)
-    const { r, ms } = timed(REALISTIC);
+describe('email-lint on pathological input', () => {
+  it('a realistic 1 MB email has only the clip finding', () => {
+    const { r } = timed(REALISTIC);
     expect(r.findings.map((x) => x.rule)).toEqual(['gmail-clip']); // 1 MB is over Gmail's clip size, nothing else
-    budget = Math.max(BUDGET_MS, ms * 6);
   });
 
-  it.each(Object.entries(INPUTS))('%s: linear time', (_name, html) => {
-    const { r, ms } = timed(html);
-    expect(r.bytes).toBeGreaterThan(MB * 0.9);
-    expect(ms, `${Math.round(ms)} ms (budget ${Math.round(budget)} ms)`).toBeLessThan(budget);
-  });
+  it.each(Object.entries(INPUTS))('%s: linear time (2× input, < 3× time)', (_name, make) => {
+    const half = best(make(MB / 2));
+    const full = best(make(MB));
+    expect(full.r.bytes).toBeGreaterThan(MB * 0.9);
+    expect(full.ms, `512 KB ${Math.round(half.ms)} ms, 1 MB ${Math.round(full.ms)} ms`).toBeLessThan(half.ms * 3 + 250);
+  }, 60_000); // four runs of up to 1 MB on a loaded runner: more than vitest's 5 s default
 
   it('a flood of one problem is listed once per rule up to the cap, then summed up', () => {
     const { r } = timed(fill('<table>'));

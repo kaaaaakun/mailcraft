@@ -1003,8 +1003,10 @@ syntax and some hostile input, is exported and checked by `scripts/email-lint.mj
 - **CSS:** caniemail-style rules, in `style=""` and in `<style>` blocks.
 - **Images and links:** image attributes and link schemes are checked. Character references (`&#106;avascript:`) are
   decoded first, as a browser does.
-- **Active content:** `<script>`, `<iframe>`, `<form>`, `on*` handlers, `<meta http-equiv="refresh">` and CSS that runs
-  code are errors (`unsafe-markup`).
+- **Active content:** `<script>`, `<iframe>`, `<form>`, `on*` handlers, `<meta http-equiv="refresh">`, script URLs in
+  other URL attributes (SVG `xlink:href` / `<animate>` / `<set>`, VML `href`, `background`, `srcset`) and CSS that runs
+  code (also behind CSS escapes or comments) are errors (`unsafe-markup`). Comments end where a browser ends them
+  (`<!-->`, `--!>`).
 - **Size limits:** Gmail's 102 KB clip and the 16 KB `<style>` block limit.
 - **Dark mode:** the meta tag and the dark-mode classes.
 
