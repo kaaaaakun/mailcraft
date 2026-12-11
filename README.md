@@ -1098,7 +1098,10 @@ The exported HTML follows the usual "bulletproof" email patterns:
   pixel cells (`<!--[if mso]>`). Rows with `stackOnMobile: false` are plain percentage tables.
 - **Outlook (Windows, Word engine)**: `xmlns:v` / `xmlns:o` on `<html>`, `OfficeDocumentSettings` with `PixelsPerInch` 96,
   `mso-line-height-rule:exactly`, a font stack without `-apple-system`, **VML `v:roundrect` buttons** (with the HTML button
-  as fallback for every other client), spacers as table cells.
+  as fallback for every other client), spacers as table cells. A button whose label contains a merge tag (`{{name}}`,
+  `*|FNAME|*`, `%%x%%`, …, or your custom `mergeTagSyntax`) gets a table button in Outlook instead (a filled cell with
+  padding that grows with the text, square corners, only the text clickable for now: #122), because a VML shape has a
+  fixed width and its estimate from the tag text would clip a longer value.
 - **Long URLs / words** wrap inside their column instead of widening narrow columns or the email: in the export every run
   of 30+ characters without a space (outside tags; CJK text and merge tags such as `{{order_total}}` excluded) is wrapped
   in `<span style="word-break:break-all;">` (not in trusted Custom HTML, which stays verbatim), and block cells get `overflow-wrap:break-word`. Short tokens (amounts,
