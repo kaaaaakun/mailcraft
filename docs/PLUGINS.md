@@ -57,14 +57,55 @@ flowchart LR
 | `title` | ✅ | 文字列 または `{ en, ja, … }`。ロケールは「完全一致 → 言語部分 → `en` → 最初のもの」の順で選ぶ |
 | `description` / `keywords` | | 「+」「/」の説明行と検索語(どの言語でもヒット) |
 | `icon` | | 組み込みアイコン名、または 24×24 の SVG の中身(`path` / `circle` / `rect` / `line` / `polyline` / `polygon` / `ellipse` だけ、32 図形まで、`fill` / `stroke` は `none` / `currentColor` のみ) |
-| `attributes` | ✅ | 属性の宣言: `string`(`maxLength`)/ `number`(`min` / `max` / `integer`)/ `boolean` / `color`(`allowEmpty`)/ `url` / `enum`(`options`)。**render の前に必ずこの宣言で正規化**(型変換・範囲・許可リスト)される |
-| `panel` | | プロパティパネルの宣言: セクション → フィールド(`text` / `url` / `textarea` / `number` / `color` / `toggle` / `select` / `align` / `hint`)。`text` / `url` / `textarea` には、エディタに差し込みタグ(`mergeTags`)があるとき組み込みのフィールドと同じ `{ }` ボタンが付きます(#91。フィールドごとに `mergeTags: false` で外せます) |
+| `attributes` | ✅ | 属性の宣言: `string`(`maxLength`)/ `number`(`min` / `max` / `integer`)/ `boolean` / `color`(`allowEmpty`)/ `url` / `enum`(`options`)/ `list`(繰り返し。下記)。**render の前に必ずこの宣言で正規化**(型変換・範囲・許可リスト)される |
+| `panel` | | プロパティパネルの宣言: セクション → フィールド(`text` / `url` / `textarea` / `number` / `color` / `toggle` / `select` / `align` / `hint` / `list`)。`text` / `url` / `textarea` には、エディタに差し込みタグ(`mergeTags`)があるとき組み込みのフィールドと同じ `{ }` ボタンが付きます(#91。フィールドごとに `mergeTags: false` で外せます) |
 | `render(attrs, ctx)` | ✅ | `ctx.html\`…\`` と ctx の部品だけで組んだ `SafeHtml` を返す(ただの文字列は受け付けない) |
 | `plainText(attrs, ctx)` | | プレーンテキスト版の行(`ctx.line` / `heading` / `link` / `paragraphs`) |
 | `audit(attrs, ctx)` | | 送信前チェックに `ctx.report('warning', { en, ja })` で指摘を足す(`block-custom` として出る) |
 | `version` / `migrate` | | 属性の形を変えたら `version` を上げ、`migrate(attrs, fromVersion)` で古いデータを変換。保存データの `v` が古いと読み込み時に通す |
 | `padding` | | 新規ブロックの余白(既定 10px 20px) |
 | `inheritsColor(attrs)` | | ダークモードの既定色(issue #59)で、色を継承する文字 / リンクがあるか。省略時は `{ text: true, link: true }`(安全側) |
+
+### 繰り返しの一覧(`list`)🔁
+
+メニューのリンク、SNS アイコン、特徴の箇条書きのように **数が決まっていない項目** は、`list` 属性とパネルの `list` フィールドで宣言します。
+
+```ts
+attributes: {
+  links: {
+    type: 'list', min: 1, max: 8,                                   // 既定 min 0 / max 50(上限 200)
+    item: { label: { type: 'string', maxLength: 40 }, url: { type: 'url', default: '#' } }, // 項目の値(入れ子の list は不可)
+    default: [{ label: 'Shop', url: 'https://example.com/shop' }],
+  },
+},
+panel: [{ id: 'links', title: 'Links', fields: [
+  { kind: 'list', key: 'links', label: { en: 'Links', ja: 'リンク' },
+    itemLabel: { en: 'Link', ja: 'リンク' },  // カードの見出し「Link 1」・追加ボタン「Link を追加」
+    titleKey: 'label',                        // 見出しと読み上げに使う項目の値(「Link 2 · Blog」)
+    fields: [{ kind: 'text', key: 'label', label: 'Text' }, { kind: 'url', key: 'url', label: 'URL' }] },
+] }],
+render: (a, ctx) => ctx.html`${a.links.map((l) => ctx.html`<a href="${ctx.url(l.url)}">${l.label}</a> `)}`,
+```
+
+```
+fieldset「Links  3 / 8」
+├─ ┌ ⠿ Link 1 · Shop        ↑ ↓ 🗑 ┐   ⠿ = つまみ(ドラッグ / 矢印キー)
+│  └ Text [Shop]  URL [https://…]  ┘
+├─ ┌ ⠿ Link 2 · Blog        ↑ ↓ 🗑 ┐
+│  └ …                             ┘
+└─ [+ Link を追加]
+```
+
+- **正規化**: 項目ごとに `item` の宣言で正規化(単一の値と同じ型変換・許可リスト)。配列でない値は `default`、`max` を超えた分は切り捨て、
+  `min` に足りない分は既定値の項目で埋めます。JSON Schema には `type: 'array'`(`minItems` / `maxItems`)で出ます。
+- **操作**: 追加(`max` で無効)・削除(`min` で無効)・並べ替え。並べ替えは ↑ ↓ ボタン、つまみにフォーカスして ↑ ↓ / Home / End、
+  カードの中で Alt+↑ / Alt+↓(文字入力中は除く)、つまみのドラッグ(マウス・タッチ・ペン。挿入位置に線、Esc で取り消し)。
+- **取り消し**: 追加・削除・移動は **1 操作 = 1 ステップ**。項目の入力欄への入力は、欄ごとに 1 ステップにまとまります。
+- **フォーカスと読み上げ**: 操作の後も同じ項目の同じボタンにフォーカスが残ります(端に着いて ↑ / ↓ が無効になったらつまみ、
+  削除後は隣の項目、追加後は新しい項目の最初の欄)。結果は aria-live で読み上げます(英語 / 日本語。例「Blog を 3 件中 1 番目に移動しました。」)。
+
+![list フィールド(カード・件数・追加ボタン)](images/plugins/list-field.png)
+![ドラッグ中(持ち上がったカードと挿入位置の線)](images/plugins/list-field-drag.png)
 
 ### render の ctx(安全な部品)
 
@@ -168,5 +209,6 @@ flowchart TB
 - 単体: `tests/custom-blocks.test.ts`(描画・島・VML・往復保持・migrate・プレーンテキスト・監査・サニタイズ / trusted・トークン偽造・
   定義エラー・アイコン・レジストリの独立性・inheritsColor)、`tests/custom-blocks-editor.test.ts`(パレット・キャンバス・書き出し・差し込みタグの `{ }` ボタン・
   プラグイン無し・「+」検索・埋め込みの警告・スキーマ)、`tests/shortcuts.test.ts`(⌘K に出る・組み込みの後・Enter で挿入)。
+- 実ブラウザ(list フィールド): `tests/e2e/list-field-real.mjs`(ボタン・キーボード・マウス / タッチのドラッグ・Esc、min / max、フォーカス、取り消し、読み上げ 英 / 日。ライブラリのビルドとその場のテストページで動く)。
 - 実ブラウザ: `tests/e2e/custom-blocks-real.mjs`(パレット → 追加 → パネル編集 → キャンバス / 書き出し、履歴ラベル、「+」「/」、⌘K(英語 / 日本語の title で検索 → Enter)、フィールドの `{ }` で差し込みタグを挿入、
   リスト表示・パンくず、日本語、プラグイン無しのプレースホルダと保持、migrate)。結果は JSON Lines でも残します。

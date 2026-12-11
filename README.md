@@ -490,6 +490,9 @@ renderHtml(design, { blocks });          // same output on the server; also rend
 ```
 
 - **Safe by default**: attrs are normalized from `attributes` before `render`; `render` builds markup only with `ctx.html` (values escaped) and helpers (`button`, `image`, `box`, `mso` / `notMso`, `url`, `color`, ...), and the result is sanitized like the Custom HTML block. Outlook / VML / dark-mode markup comes from the helpers, never from raw strings. Only the host can skip sanitizing a type: `defineBlocks(defs, { trustedBlocks: ['acme/notice'] })`.
+- **Repeatable lists**: a `list` attribute (`item` values, `min` / `max`) with a `list` panel field: one card per item, add / remove within the bounds, reorder by buttons, keyboard (arrow keys / Home / End on the grip, Alt+Up / Alt+Down in a card) or dragging the grip (mouse, touch, pen; Escape cancels). Each add / remove / move is one undo step, focus stays on the moved item, and the result is announced (en / ja). See [docs/PLUGINS.md](docs/PLUGINS.md#繰り返しの一覧list).
+
+  ![A list field in the properties panel](docs/images/plugins/list-field.png)
 - **Versioned**: `version` + `migrate(attrs, from)` upgrade older saved attrs.
 - **Merge tags**: `text` / `url` / `textarea` panel fields get the same merge-tag `{ }` button as the built-in fields when the editor has `mergeTags` (opt out per field with `mergeTags: false`).
 - **Never lost**: a `vendor/name` block whose plugin is not loaded is kept: its `attrs` and other top-level keys as JSON, a valid `v`, with `id` / `padding` validated like any block (placeholder in the editor, left out of the export with a `block-unknown` audit warning).
