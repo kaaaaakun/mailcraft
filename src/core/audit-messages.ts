@@ -33,6 +33,7 @@ export const AUDIT_CODES = [
   'dark-ignored',
   'block-custom',
   'block-unknown',
+  'condition-unknown',
 ] as const;
 
 export type AuditCode = (typeof AUDIT_CODES)[number];
@@ -69,6 +70,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'dark-ignored': 'Dark-mode colors are set here but are not used: the body has no dark background (color scheme "{scheme}").',
     'block-custom': '{name}: {message}',
     'block-unknown': 'The block "{type}" comes from a plugin that is not loaded here; it is kept in the design but left out of the export.',
+    'condition-unknown': 'This row has the display condition "{label}", which is not available here: it is sent to every recipient.',
   },
   ja: {
     'empty-design': 'メールにまだ内容がありません。',
@@ -101,6 +103,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'dark-ignored': 'ダーク用の色が設定されていますが使われません。本文にダーク用の背景色がありません(color scheme「{scheme}」)。',
     'block-custom': '{name}: {message}',
     'block-unknown': 'ブロック「{type}」のプラグインが読み込まれていません。デザインには残りますが、書き出しには含まれません。',
+    'condition-unknown': 'この行の表示条件「{label}」はここでは使えません。全員に送られます。',
   },
 };
 

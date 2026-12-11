@@ -1039,6 +1039,34 @@ editor.setMergeTags(otherList); // e.g. after switching audiences or languages
 - **Safety**: names, values and samples are only ever set as text / attributes through the DOM (never parsed as HTML); samples in the preview are escaped, and in a link / image URL a sample is URL-encoded and must still pass `safeUrl` / `safeImgSrc` (a `javascript:` sample leaves the tag in place). Chips are read by screen readers as "Merge tag: First name" (`role=img` + `aria-label`), and only one inline list is open at a time (`{{` typed while the `/` list is open stays text). URLs accept `{{…}}` tags (`safeUrl`); `*|X|*` / `%%x%%` in a link URL are still dropped by the exporter (reported by the `link-unsupported` check).
 - Helpers: `resolveMergeTags(list, syntax)` (flattened list), `mergeTagPattern(tags, syntax)`, `applyMergeTagSamples(html, tags)`.
 
+## Display conditions
+
+Send a row only to some recipients (VIP customers, a country, subscribers without an order). The host defines the
+conditions with its ESP's template code; the editor's row panel picks one ("Send this row to: Everyone / VIP customers / …").
+
+```ts
+const displayConditions = [
+  { id: 'vip', label: 'VIP customers', before: '{% if customer.vip %}', after: '{% endif %}', description: 'Tagged "vip"' },
+  { id: 'mc-vip', label: 'VIP (Mailchimp)', before: '*|IF:VIP|*', after: '*|END:IF|*' },
+];
+createEditor(el, { displayConditions });            // also mailcraft.init({ displayConditions }) and <MailcraftEditor displayConditions>
+editor.setOptions({ displayConditions: other });     // in place (SDK: setOptions too)
+renderHtml(design, { displayConditions });           // server-side export: pass the same list
+renderPlainText(design, { displayConditions });
+```
+
+- **What is stored:** only `row.condition = { id, label }`. The code comes from the host's list when the email is
+  rendered, so a loaded or imported design can never inject template code or HTML. A condition the host does not offer is
+  left out of the export (the row goes to everyone), shown as "not available" on the canvas and in the panel, and
+  reported by `auditDesign` (`condition-unknown`, pass the list in `renderOptions.displayConditions`).
+- **Where the code goes:** in HTML comments around the row, `<!--{% if customer.vip %}--><tr>…</tr><!--{% endif %}-->`.
+  Template engines run before the HTML is parsed, so a false condition removes the row, and the HTML is valid either
+  way (the canvas and the preview show every row). Do not run the export through a tool that removes comments. Code that
+  would end the comment (`-->`, `--!>`, `<!-`, a leading `>` / `->`, a trailing `-`) is refused. In the plain-text version
+  the code is on lines of its own around the row's text.
+- **Editor:** a badge on the row ("Only: VIP customers", also in the row's accessible name), and the picker in the row
+  panel (one undo step per pick).
+
 ## Email client compatibility
 
 **Render matrix.** Every starter template and pattern, plus fixtures that use every block, column layout, merge-tag

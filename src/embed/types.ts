@@ -4,6 +4,7 @@
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
+import type { DisplayCondition } from '../core/conditions.js';
 import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
 import type { SelectImageHook } from '../editor/select-image.js';
@@ -51,6 +52,11 @@ export interface MailcraftSerializableOptions {
   /** `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%` or `{ open, close }`. */
   mergeTagSyntax?: MergeTagSyntax;
   /**
+   * Display conditions for rows (same as `createEditor({ displayConditions })`, ROADMAP 6-3): `{ id, label, before, after,
+   * description? }`. `exportHtml` puts a conditioned row between `before` / `after`; `setOptions` changes the list in place.
+   */
+  displayConditions?: DisplayCondition[];
+  /**
    * Templates for the template gallery ("Start from a template" on an empty canvas, `openTemplateGallery()`), e.g.
    * `starterTemplates` from `mailcraft/templates` or your own. Before crossing to the editor each one is reduced to plain
    * data (`create()` is called once with `locale`), and the editor side keeps only id / name / description / category /
@@ -69,7 +75,7 @@ export interface MailcraftSerializableOptions {
  * Creation options that `setOptions` changes in place (the design, selection and undo history stay). Absent keys are
  * left alone; a key set to `undefined` restores the default.
  */
-export type MailcraftLiveOptions = Partial<Pick<MailcraftSerializableOptions, 'statusBar' | 'messages' | 'maxImageBytes' | 'updateDebounceMs'>>;
+export type MailcraftLiveOptions = Partial<Pick<MailcraftSerializableOptions, 'statusBar' | 'messages' | 'maxImageBytes' | 'updateDebounceMs' | 'displayConditions'>>;
 
 export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
   /** Unlayer's `displayMode`. Only `'email'` is supported; anything else throws. */

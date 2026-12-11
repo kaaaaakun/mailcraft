@@ -716,6 +716,25 @@ tests/fixtures/render-matrix.ts                       scripts/email-lint.mjs(依
   - ~~ブロックに明るいモード用の文字色だけを指定し、ダーク用の色がないと、ダークで背景だけ暗くなり文字が読めない(fixture/all-blocks で 20 か所)。~~ → `autoDarkText` で解消(「ダークモード」節)。
   - Custom HTML が自分で明るい背景(`bgcolor` など)を塗り、その中の文字に色がないと、ダーク時に本文エリアの既定色(`#ffffff`)を継承して読めない(fixture/all-blocks で 1 か所)。レンダラーは作者 HTML の中の背景を見ないので限界。その文字に色を付けること。
 
+## 表示条件 (`src/core/conditions.ts`, ROADMAP 6-3) 🎯
+
+行を一部の受信者にだけ送る機能。ホストが条件の一覧(`{ id, label, before, after, description? }`)を渡し、行パネルで選ぶ。
+
+```
+デザイン JSON:   row.condition = { id: 'vip', label: 'VIP 会員' }      ← id とラベルだけ(コードは持たない)
+ホストの設定:    displayConditions: [{ id: 'vip', before: '{% if customer.vip %}', after: '{% endif %}', … }]
+                         │  書き出し時に id で引く(renderHtml / renderPlainText / 送信前チェック)
+                         ▼
+書き出し HTML:   <!--{% if customer.vip %}--><tr>…行…</tr><!--{% endif %}-->
+ESP が送信時に評価 → 偽なら <tr> ごと消える(HTML としては常に正しい表のまま)
+```
+
+- **安全性**: 読み込んだデザインに `before` / `after` があっても捨てる(`normalizeRowCondition` は `{ id, label }` だけ残す)。コードは常にホストの一覧から。ホストのコードもコメントを抜けられるもの(`-->`・`--!>`・`<!-`・先頭の `>` / `->`・末尾の `-`)は使わない(`conditionsById` が理由付きで除外)。
+- **置き場所**: `<tr>` の間の生テキストは HTML パーサーが表の外へ追い出す(foster parenting)ので、コメントの中に置く。テンプレートエンジンは HTML を解釈する前に動くのでコメント内でも評価される。キャンバス・プレビュー・email-lint にはただのコメントに見える(全行表示・指摘は増えない)。コメントを消すツールを通すと条件が消える点は README に明記。
+- **一覧に無い id**: 書き出しでは条件なし(全員に送られる)。キャンバスのバッジ・パネルで「使用不可」と表示し、`auditDesign` が `condition-unknown`(warning)を出す。
+- **プレーンテキスト**: 行のテキストの前後に、コードだけの行を置く。
+- **エディタ**: `EditorOptions.displayConditions`(`setOptions` で差し替え可)、行パネルの「表示条件」、キャンバスの行バッジ(行の aria-label にも入る)。埋め込み SDK(`conditionsData` で文字列だけに絞って iframe へ)・React の props も同じ。
+
 ## プレーンテキスト版 (`renderPlainText`) 📝
 
 ```

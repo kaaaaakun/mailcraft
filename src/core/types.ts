@@ -138,7 +138,15 @@ export interface Row {
   stackOnMobile: boolean;
   /** Optional background used in dark mode. */
   dark?: { backgroundColor?: string };
+  /**
+   * Display condition (ROADMAP 6-3): the row is sent only when the host's condition with this id is true. Only the id
+   * (and the label shown in the editor) is stored; the template code comes from `displayConditions` at render time.
+   */
+  condition?: RowCondition;
 }
+
+export type { RowCondition } from './conditions.js';
+import type { RowCondition } from './conditions.js';
 
 /* ---------- global styles (ROADMAP 4-1; validated in core/styles.ts) ---------- */
 

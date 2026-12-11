@@ -92,6 +92,13 @@ export const designJsonSchema = {
         padding,
         stackOnMobile: { type: 'boolean' },
         dark: dark('backgroundColor'),
+        condition: {
+          type: 'object',
+          description: "Display condition: the row is sent only when the host's condition with this id is true (the template code comes from the host's displayConditions at render time, never from the design).",
+          required: ['id'],
+          additionalProperties: false,
+          properties: { id: { type: 'string', pattern: '^[A-Za-z0-9_:.-]{1,64}$' }, label: { type: 'string', maxLength: 120 } },
+        },
       },
     },
     column: {

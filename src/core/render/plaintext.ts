@@ -19,6 +19,7 @@
  * Every step is linear in the input size (no per-link rescans, tracked line widths, Map lookups for footnotes), so a
  * huge or hostile design costs about as much as rendering its HTML; there is no separate size cap.
  */
+import { conditionOf, conditionsById, type DisplayCondition } from '../conditions.js';
 import { getBlockDef } from '../blocks/registry.js';
 import type { PlainTextEnv } from '../blocks/types.js';
 import { safeUrl } from '../safe.js';
@@ -40,6 +41,8 @@ export interface PlainTextOptions {
   newline?: '\n' | '\r\n';
   /** Custom blocks (`defineBlocks`); their `plainText` is used. Custom blocks without a definition are left out. */
   blocks?: BlockRegistry;
+  /** The host's display conditions (`RenderOptions.displayConditions`): a conditioned row's text is put between its code. */
+  displayConditions?: readonly DisplayCondition[];
 }
 
 /** One logical paragraph: hard lines (from `<br>`), a prefix for the first line and one for the following lines. */
@@ -425,7 +428,7 @@ function headingLines(text: string, level: number, style: PlainTextOptions['head
   return [...lines, (level === 1 ? '=' : '-').repeat(width > 0 ? Math.min(w, width) : w)];
 }
 
-function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'blocks'>>, links: LinkSink, reg?: BlockRegistry): string[] {
+function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'blocks' | 'displayConditions'>>, links: LinkSink, reg?: BlockRegistry): string[] {
   const paras = (ps: Para[]) => {
     const out: string[] = [];
     ps.forEach((p, i) => {
@@ -473,9 +476,18 @@ export function renderPlainText(input: Design, opts: PlainTextOptions = {}): str
 
   const chunks: string[][] = [];
   if (o.includePreheader && d.body.preheader.trim()) chunks.push(formatPara({ text: d.body.preheader.trim(), first: '', rest: '' }, o.width));
-  for (const row of d.rows) for (const col of row.columns) for (const b of col.blocks) {
-    const lines = blockLines(b, o, links, opts.blocks);
-    if (lines.some((l) => l.trim())) chunks.push(lines);
+  const conds = conditionsById(opts.displayConditions);
+  for (const row of d.rows) {
+    const rowChunks: string[][] = [];
+    for (const col of row.columns) for (const b of col.blocks) {
+      const lines = blockLines(b, o, links, opts.blocks);
+      if (lines.some((l) => l.trim())) rowChunks.push(lines);
+    }
+    const c = conditionOf(row, conds);
+    // a conditioned row: its code on a line of its own before / after the row's text (one chunk, so no blank line
+    // inside the condition: a false condition leaves only the separators of the rows around it)
+    if (c && rowChunks.length) chunks.push([c.before, ...rowChunks.flatMap((x, i) => (i ? ['', ...x] : x)), c.after]);
+    else chunks.push(...rowChunks);
   }
   if (notes.length) {
     chunks.push(['-'.repeat(o.width > 0 ? Math.min(o.width, 40) : 40)]);

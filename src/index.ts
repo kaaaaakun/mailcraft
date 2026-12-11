@@ -12,6 +12,8 @@ export { renderHtml, renderHtmlWithReport, GMAIL_CLIP_BYTES } from './core/rende
 export type { RenderOptions, RenderReport, RenderWarning } from './core/render.js';
 export { renderPlainText } from './core/render/plaintext.js';
 export type { PlainTextOptions } from './core/render/plaintext.js';
+export { conditionsById, conditionProblems } from './core/conditions.js';
+export type { DisplayCondition, RowCondition } from './core/conditions.js';
 export { validateDesign, normalizeDesign } from './core/validate.js';
 export type { ValidationError, ValidationResult } from './core/validate.js';
 export { sanitizeHtml } from './core/sanitize-html.js';

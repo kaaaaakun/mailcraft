@@ -10,6 +10,7 @@ import { clampNum, isSafeFontFamily, toNumber } from './safe.js';
 import { exportStyles, normalizeStyles } from './styles.js';
 import type { Block, BlockType, Column, CustomBlock, Design, Padding, Row } from './types.js';
 import { pad } from './ids.js';
+import { normalizeRowCondition } from './conditions.js';
 
 /** `vendor/name` (lowercase letters, digits, dashes). Same rule as `defineBlocks`. */
 export const CUSTOM_TYPE_RE = /^[a-z][a-z0-9-]{0,31}\/[a-z][a-z0-9-]{0,47}$/;
@@ -93,6 +94,7 @@ function normalizeRow(raw: unknown, c: Ctx, path: string): Row | null {
   while (columns.length < n) columns.push({ id: fId(c, {}, path, 'col'), blocks: [] });
   while (ratios.length < n) ratios.push(1);
   const pad0: Padding = { top: 0, right: 0, bottom: 0, left: 0 };
+  const condition = normalizeRowCondition(raw.condition, (m) => err(c, `${path}.condition`, m));
   return {
     id,
     ratios,
@@ -101,6 +103,7 @@ function normalizeRow(raw: unknown, c: Ctx, path: string): Row | null {
     padding: fPadding(c, raw.padding, `${path}.padding`, pad0),
     stackOnMobile: stackOnMobile(c, raw, path),
     ...fDark(c, raw, path, ['backgroundColor']),
+    ...(condition ? { condition } : {}),
   };
 }
 

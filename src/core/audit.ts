@@ -19,6 +19,7 @@ import type { Block, CustomBlock, Design, Row } from './types.js';
 import type { BlockRegistry } from './blocks/custom-types.js';
 import { pickText } from './localize.js';
 import { normalizeDesign } from './validate.js';
+import { conditionsById } from './conditions.js';
 
 export type { AuditCode } from './audit-messages.js';
 export { AUDIT_CODES } from './audit-messages.js';
@@ -105,6 +106,7 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'dark-ignored': 'info',
   'block-custom': 'warning', // the plugin's severity is used
   'block-unknown': 'warning',
+  'condition-unknown': 'warning',
 };
 
 /**
@@ -296,7 +298,10 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
     const n = normText(text);
     return ph[kind].has(n) || (kind === 'text' && LOREM.test(n)) || (linkUnset && (WEAK_PLACEHOLDERS[kind] ?? []).some((w) => normText(w) === n));
   };
+  const conds = conditionsById(ro.displayConditions);
   d.rows.forEach((row, ri) => {
+    // a condition the host does not offer (renderOptions.displayConditions): the export leaves it out, so everyone gets the row
+    if (row.condition && !conds.has(row.condition.id)) add('condition-unknown', `rows[${ri}]`, { id: row.condition.id, label: row.condition.label ?? row.condition.id }, { rowId: row.id });
     row.columns.forEach((c, ci) => {
       c.blocks.forEach((b, bi) => {
         const path = `rows[${ri}].columns[${ci}].blocks[${bi}]`;

@@ -1,4 +1,4 @@
-import { createEditor, defineBlocks, type LayoutMode, type MergeTag, type SendTestOptions, createSampleDesign, normalizeColor } from '../src';
+import { createEditor, defineBlocks, type LayoutMode, type MergeTag, type SendTestOptions, type DisplayCondition, createSampleDesign, normalizeColor } from '../src';
 import { productCard } from '../examples/plugins/acme-product-card';
 import { TEMPLATE_MERGE_TAGS } from '../src/templates/merge-tags';
 import { createIndexedDbMediaAdapter } from './media-idb';
@@ -77,8 +77,16 @@ const demoSendTest: SendTestOptions = {
   subject: () => (lang === 'ja' ? '【テスト】今週のおすすめ' : '[Test] This week’s picks'),
 };
 
+/** Demo display conditions (ROADMAP 6-3): Liquid code, as Shopify Email / Klaviyo-style ESPs use. `?conditions=0` hides them. */
+const demoConditions: DisplayCondition[] = [
+  { id: 'vip', label: lang === 'ja' ? 'VIP 会員' : 'VIP customers', before: '{% if customer.tags contains "vip" %}', after: '{% endif %}', description: lang === 'ja' ? 'タグ「vip」の付いた顧客にだけ送ります。' : 'Sent only to customers tagged "vip".' },
+  { id: 'new', label: lang === 'ja' ? '未購入の購読者' : 'New subscribers', before: '{% if customer.orders_count == 0 %}', after: '{% endif %}', description: lang === 'ja' ? 'まだ注文のない購読者にだけ送ります。' : 'Sent only to subscribers with no order yet.' },
+  { id: 'jp', label: lang === 'ja' ? '日本在住' : 'Customers in Japan', before: '{% if customer.country == "JP" %}', after: '{% endif %}' },
+];
+
 const editor = createEditor($('editor'), {
   mergeTags: demoMergeTags(lang),
+  ...(params.get('conditions') !== '0' ? { displayConditions: demoConditions } : {}),
   design: saved ?? createSampleDesign(lang),
   blocks,
   locale: lang,
