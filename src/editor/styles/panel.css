@@ -68,3 +68,4 @@
 .mc-font-msg:empty{display:none}
 .mc-font-msg{color:var(--mc-warning-ink)}
 .mc-styles-apply{margin-top:4px}
+.mc-color .mc-mini[hidden]{display:none}

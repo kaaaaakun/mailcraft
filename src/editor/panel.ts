@@ -2,7 +2,8 @@ import { cleanAssetId, type MediaAsset } from './media.js';
 import { canEditSrc } from './image-edit.js';
 import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
-import { isSafeFontName, restyleDesign, STYLE_LIMITS, stylesOf, webFontUrl } from '../core/styles.js';
+import { restyleDesign } from '../core/restyle.js';
+import { isSafeFontName, STYLE_LIMITS, stylesOf, webFontUrl } from '../core/styles.js';
 import type { DesignStyles } from '../core/types.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { EditorStore } from '../core/store.js';
@@ -29,6 +30,8 @@ export interface PanelContext {
   blocks?: EditorBlocks;
   /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
   mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
+  /** Hosts web fonts may come from (`EditorOptions.fontHosts`); default fonts.googleapis.com. */
+  fontHosts?: readonly string[];
   /** Opens the Media Library for an image block (only when the host passed `media`). */
   openMedia?: (blockId: string) => void;
   /** Opens the image editor for an image block (unless `imageEditor: false`). */
@@ -134,14 +137,17 @@ function numberField(label: string, value: number, min: number, max: number, onI
   return field(label, h('div', { class: 'mc-num' }, range, num));
 }
 
-function colorField(ctx: PanelContext, label: string, value: string, onInput: (v: string) => void, allowClear = false, swatches = true) {
+/** `emptyKey`: what an empty value is called ("None", or "Default" for a style default); shown once (the clear button hides). */
+function colorField(ctx: PanelContext, label: string, value: string, onInput: (v: string) => void, allowClear = false, swatches = true, emptyKey: MessageKey = 'none') {
   const color = h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(value) ? value : '#ffffff' });
-  const hex = h('span', { class: 'mc-hex' }, value || ctx.i18n.t('none'));
+  const hex = h('span', { class: 'mc-hex' }, value || ctx.i18n.t(emptyKey));
   // the design's palette (global styles) as one-click swatches under the picker
   const palette = swatches ? stylesOf(ctx.store.design)?.palette ?? [] : [];
   const sw = palette.length ? h('div', { class: 'mc-swatches', role: 'group', 'aria-label': ctx.i18n.t('fPalette') }) : null;
   const mark = (v: string) => sw?.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.color?.toLowerCase() === v.toLowerCase())));
-  const pick = (v: string) => { hex.textContent = v || ctx.i18n.t('none'); if (/^#[0-9a-f]{6}$/i.test(v)) color.value = v; mark(v); onInput(v); };
+  const clear = allowClear ? h('button', { type: 'button', class: 'mc-mini', 'on:click': (e: Event) => { e.preventDefault(); pick(''); } }, ctx.i18n.t(emptyKey)) : null;
+  const pick = (v: string) => { hex.textContent = v || ctx.i18n.t(emptyKey); clear?.toggleAttribute('hidden', !v); if (/^#[0-9a-f]{6}$/i.test(v)) color.value = v; mark(v); onInput(v); };
+  clear?.toggleAttribute('hidden', !value);
   for (const p of palette) {
     const name = p.name || p.color;
     sw?.append(h('button', {
@@ -150,11 +156,27 @@ function colorField(ctx: PanelContext, label: string, value: string, onInput: (v
       'on:click': (e: Event) => { e.preventDefault(); pick(p.color); },
     }));
   }
-  color.addEventListener('input', () => { hex.textContent = color.value; mark(color.value); onInput(color.value); });
+  color.addEventListener('input', () => { hex.textContent = color.value; clear?.removeAttribute('hidden'); mark(color.value); onInput(color.value); });
   const kids: Node[] = [color, hex];
-  if (allowClear) kids.push(h('button', { type: 'button', class: 'mc-mini', 'on:click': (e: Event) => { e.preventDefault(); pick(''); } }, ctx.i18n.t('none')));
+  if (clear) kids.push(clear);
   const row = h('div', { class: 'mc-color' }, ...kids);
   return field(label, sw ? h('div', { class: 'mc-color-wrap' }, row, sw) : row); // (no palette: the markup as before)
+}
+
+/** A number that may be unset (a style default): empty shows "Default"; clearing the box unsets it. */
+function optionalNumberField(ctx: PanelContext, label: string, value: number | undefined, min: number, max: number, onInput: (v: number | '') => void) {
+  const num = h('input', { type: 'number', min, max, step: 1, inputmode: 'numeric', value: value === undefined ? '' : String(value), placeholder: ctx.i18n.t('styleDefault') });
+  let last = value === undefined ? '' : String(value);
+  const commit = () => {
+    const raw = num.value.trim();
+    const n = Number(raw);
+    const v = raw === '' ? '' : Number.isFinite(n) ? String(Math.min(max, Math.max(min, Math.round(n)))) : last;
+    num.value = v;
+    if (v !== last) { last = v; onInput(v === '' ? '' : Number(v)); }
+  };
+  num.addEventListener('change', commit);
+  num.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commit(); } });
+  return field(label, h('div', { class: 'mc-num' }, num));
 }
 
 function selectField<T extends string>(label: string, options: [T, string][], value: T, onChange: (v: T) => void) {
@@ -311,10 +333,11 @@ function stylesSection(ctx: PanelContext): HTMLElement {
   const fontMsg = h('p', { class: 'mc-hint mc-font-msg', role: 'status' });
   const checkFont = () => {
     const fam = famIn.value.trim(), url = urlIn.value.trim();
-    const bad = (fam || url) && (!isSafeFontName(fam) || !webFontUrl(url));
+    const hosts = ctx.fontHosts;
+    const bad = (fam || url) && (!isSafeFontName(fam) || !webFontUrl(url, hosts));
     fontMsg.textContent = bad ? t('fWebFontInvalid') : '';
     famIn.toggleAttribute('aria-invalid', !!bad && !isSafeFontName(fam));
-    urlIn.toggleAttribute('aria-invalid', !!bad && !webFontUrl(url));
+    urlIn.toggleAttribute('aria-invalid', !!bad && !webFontUrl(url, hosts));
     return !bad;
   };
   const saveFont = () => {
@@ -339,12 +362,12 @@ function stylesSection(ctx: PanelContext): HTMLElement {
   return section(ctx, 'styles', t('secStyles'),
     h('p', { class: 'mc-hint' }, t('stylesHint')),
     field(t('fPalette'), h('div', { class: 'mc-pal' }, h('ul', { class: 'mc-pal-list' }, ...rows), add)),
-    colorField(ctx, t('fStyleText'), st.text?.color ?? '', (v) => setIn('text', 'color', v), true),
-    numberField(t('fStyleTextSize'), st.text?.fontSize ?? 15, 10, 40, (v) => setIn('text', 'fontSize', v)),
-    colorField(ctx, t('fStyleHeading'), st.heading?.color ?? '', (v) => setIn('heading', 'color', v), true),
-    colorField(ctx, t('fStyleButtonBg'), st.button?.backgroundColor ?? '', (v) => setIn('button', 'backgroundColor', v), true),
-    colorField(ctx, t('fStyleButtonText'), st.button?.color ?? '', (v) => setIn('button', 'color', v), true),
-    numberField(t('fStyleButtonRadius'), st.button?.borderRadius ?? 6, 0, 40, (v) => setIn('button', 'borderRadius', v)),
+    colorField(ctx, t('fStyleText'), st.text?.color ?? '', (v) => setIn('text', 'color', v), true, true, 'styleDefault'),
+    optionalNumberField(ctx, t('fStyleTextSize'), st.text?.fontSize, 10, 40, (v) => setIn('text', 'fontSize', v)),
+    colorField(ctx, t('fStyleHeading'), st.heading?.color ?? '', (v) => setIn('heading', 'color', v), true, true, 'styleDefault'),
+    colorField(ctx, t('fStyleButtonBg'), st.button?.backgroundColor ?? '', (v) => setIn('button', 'backgroundColor', v), true, true, 'styleDefault'),
+    colorField(ctx, t('fStyleButtonText'), st.button?.color ?? '', (v) => setIn('button', 'color', v), true, true, 'styleDefault'),
+    optionalNumberField(ctx, t('fStyleButtonRadius'), st.button?.borderRadius, 0, 40, (v) => setIn('button', 'borderRadius', v)),
     field(t('fWebFont'), h('div', { class: 'mc-webfont' }, famIn, urlIn)),
     fontMsg,
     applyAll,

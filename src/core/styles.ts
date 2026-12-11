@@ -8,11 +8,14 @@
  * allow-listed host. DOM-free.
  */
 import { err, fColor, fNum, isObj, LIMITS, type Ctx, type Obj } from './blocks/fields.js';
-import { contrastRatio } from './color.js';
 import { isSafeColor, isSafeFontFamily } from './safe.js';
 import type { Block, Design, DesignStyles, WebFont } from './types.js';
 
 export const STYLE_LIMITS = { palette: 16, fonts: 4, name: 40, url: 500 } as const;
+
+/** `{ fontHosts }` when the option is a list of strings (also from untyped / postMessage config), else nothing. */
+export const fontHostsOf = (o: { fontHosts?: unknown }): { fontHosts?: string[] } =>
+  Array.isArray(o.fontHosts) ? { fontHosts: o.fontHosts.filter((h): h is string => typeof h === 'string').slice(0, 20) } : {};
 
 /** Hosts a web-font stylesheet may come from unless `RenderOptions.fontHosts` says otherwise. */
 export const DEFAULT_FONT_HOSTS: readonly string[] = ['fonts.googleapis.com'];
@@ -24,10 +27,10 @@ export const isSafeFontName = (v: unknown): v is string => isSafeFontFamily(v) &
 
 /**
  * `https://` + a plain host (no credentials / port) + an optional path / query, with nothing that would need escaping in
- * an attribute (no quotes, angle brackets, backslash, backtick, control characters or spaces). Group 1 is the host.
+ * an attribute (printable ASCII only: no quotes, angle brackets, backslash, backtick, spaces, control or non-ASCII
+ * characters such as a bidi override that could disguise the URL in the panel). Group 1 is the host.
  */
-// eslint-disable-next-line no-control-regex
-const FONT_URL = /^https:\/\/([a-z0-9.-]+)(?:[/?#][^"'<>\\`\u0000- \u007f]*)?$/i;
+const FONT_URL = /^https:\/\/([a-z0-9.-]+)(?:[/?#][\x21\x23-\x26\x28-\x3b\x3d\x3f-\x5b\x5d-\x5f\x61-\x7e]*)?$/i;
 
 /** The stylesheet URL of a web font, or '' when it may not be used: FONT_URL shape, host on the allow-list (exact). */
 export function webFontUrl(url: unknown, hosts: readonly string[] = DEFAULT_FONT_HOSTS): string {
@@ -113,38 +116,4 @@ export function withoutWebFonts(stack: string, styles: DesignStyles | undefined)
   if (!names.size) return stack;
   const rest = stack.split(',').map((f) => f.trim()).filter((f) => f && !names.has(f.replace(/["']/g, '').trim().toLowerCase()));
   return rest.join(', ') || 'Arial, sans-serif';
-}
-
-/**
- * "Apply to existing blocks": restyle every text / heading / button with the defaults, in place. A color that would read
- * worse than WCAG AA on where the block sits (text 4.5:1, headings 3:1 on the row / content background; a button label
- * 4.5:1 on its fill) is left as it was, so a white heading on a dark hero stays white. Returns how many blocks changed and
- * how many kept a color for contrast. Pure apart from mutating `d`.
- */
-export function restyleDesign(d: Design): { changed: number; kept: number } {
-  const s = stylesOf(d);
-  let changed = 0;
-  let kept = 0;
-  if (!s) return { changed, kept };
-  for (const row of d.rows) {
-    const bg = row.backgroundColor || d.body.contentBackgroundColor;
-    for (const col of row.columns) col.blocks = col.blocks.map((b) => {
-      const prev = JSON.stringify(b);
-      const next = applyStyles(structuredClone(b), s);
-      let keep = false;
-      if ((next.type === 'text' || next.type === 'heading') && 'color' in b && next.color !== b.color) {
-        const min = next.type === 'heading' ? 3 : 4.5;
-        if (!(contrastRatio(next.color, bg) >= min)) { next.color = b.color; keep = true; }
-      }
-      if (next.type === 'button' && b.type === 'button' && !(contrastRatio(next.color, next.backgroundColor) >= 4.5)) {
-        next.color = b.color;
-        next.backgroundColor = b.backgroundColor;
-        keep = true;
-      }
-      if (keep) kept++;
-      if (JSON.stringify(next) !== prev) changed++;
-      return next;
-    });
-  }
-  return { changed, kept };
 }

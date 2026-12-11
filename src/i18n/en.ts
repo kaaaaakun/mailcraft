@@ -384,6 +384,7 @@ export const en = {
   fPadding: 'Padding (px)',
   fColumnLayout: 'Column layout',
   none: 'None',
+  styleDefault: 'Default',
   uploadedImage: '(uploaded image)',
   alignLeft: 'Left',
   alignCenter: 'Center',

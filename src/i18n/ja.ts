@@ -376,6 +376,7 @@ export const ja: Messages = {
   fPadding: '余白(px)',
   fColumnLayout: '列レイアウト',
   none: 'なし',
+  styleDefault: '既定',
   uploadedImage: '(アップロード済み画像)',
   alignLeft: '左揃え',
   alignCenter: '中央揃え',

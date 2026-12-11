@@ -989,11 +989,11 @@ The email's brand colors and defaults, stored in the design as the optional `bod
   - Edit the palette, the defaults and one web font there.
   - The palette shows up as swatches under every color picker (36px on touch screens).
   - New text, heading and button blocks take the defaults. This covers the palette, `+`, `/`, drag and drop, and ⌘K.
-  - **Apply to existing blocks** restyles the whole email as one undo step. A color that would fail WCAG AA where the block sits is kept, and the announcement says how many blocks kept theirs. For example, a white heading on a dark hero stays white.
+  - **Apply to existing blocks** restyles the whole email as one undo step. A block whose colors would read worse is kept as it was: a new contrast finding in light **or dark** mode (checked like the pre-send checks, after dropping the block's dark-mode override of a color that changes). The announcement says how many blocks kept theirs. For example, a white heading on a dark hero stays white.
   - The web font appears in the Font menu as "Inter (web font)", in front of the sans-serif stack.
 - **Export**:
   - The palette and defaults only matter in the editor: they are written into the blocks when they are inserted (or by **Apply to existing blocks**), so the export depends only on the blocks and the web fonts. `renderHtml` reads only `styles.fonts` (validated like `validateDesign` does), which keeps server-side renderers small.
-  - **Web fonts** are emitted only as `<link href rel="stylesheet">` inside `<!--[if !mso]><!-->`. The URL must be `https:` on an allowed host (`RenderOptions.fontHosts`, default `fonts.googleapis.com`), with no credentials, port, quotes or whitespace. It is never emitted as `@import` or `url()`.
+  - **Web fonts** are emitted only as `<link href rel="stylesheet">` inside `<!--[if !mso]><!-->`. The URL must be `https:` on an allowed host (`RenderOptions.fontHosts`, default `fonts.googleapis.com`), printable ASCII only (no credentials, port, quotes, whitespace or non-ASCII characters). It is never emitted as `@import` or `url()`. In the editor, `createEditor({ fontHosts })` (also the iframe SDK and React `fontHosts`) sets the same allowlist for the panel's check, the preview and export, e.g. `['fonts.googleapis.com', 'use.typekit.net']`.
   - **Outlook's font stacks** (the `mso` style and VML button labels) leave the web font out, because Word falls back to Times New Roman on a font it cannot resolve.
 - **Validation**:
   - Colors use the same allow-list as everywhere else, and numbers are clamped to the block limits.

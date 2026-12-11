@@ -172,11 +172,60 @@ describe('global styles: editor', () => {
     url.dispatchEvent(new Event('change'));
     expect(store.design.body.styles?.fonts).toEqual([{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter' }]);
   });
+
+  it('panel: EditorOptions.fontHosts lets a self-hosted / Adobe font through (#93 review m1)', () => {
+    const store = new EditorStore(withStyles(undefined));
+    const el = renderPanel({ store, i18n: createI18n('en'), upload: async () => ({ ok: false }) as never, collapsed: new Set(), fontHosts: ['use.typekit.net'] }, 'body');
+    const fam = el.querySelector<HTMLInputElement>('[data-field="styles.font.family"]')!;
+    const url = el.querySelector<HTMLInputElement>('[data-field="styles.font.url"]')!;
+    fam.value = 'Proxima Nova';
+    url.value = 'https://use.typekit.net/abc1234.css';
+    url.dispatchEvent(new Event('change'));
+    expect(store.design.body.styles?.fonts).toEqual([{ family: 'Proxima Nova', url: 'https://use.typekit.net/abc1234.css' }]);
+    expect(el.querySelector('.mc-font-msg')!.textContent).toBe('');
+  });
+
+  it('editor: fontHosts reaches export and preview (#93 review m1)', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const d = withStyles({ fonts: [{ family: 'Proxima Nova', url: 'https://use.typekit.net/abc1234.css' }] });
+    const off = createEditor(host, { design: d });
+    expect(off.exportHtml()).not.toContain('use.typekit.net');
+    off.destroy();
+    const on = createEditor(host, { design: d, fontHosts: ['use.typekit.net'] });
+    expect(on.exportHtml()).toContain('href="https://use.typekit.net/abc1234.css"');
+    on.destroy();
+    host.remove();
+  });
+
+  it('panel: unset defaults read "Default" (no 15 / 6 shown as if set), one empty label per color (#93 review n2 / n3)', () => {
+    const store = new EditorStore(withStyles(undefined));
+    const el = renderPanel({ store, i18n: createI18n('en'), upload: async () => ({ ok: false }) as never, collapsed: new Set() }, 'body');
+    const sec = el.querySelector('[data-section="styles"]') ?? el;
+    const nums = [...sec.querySelectorAll<HTMLInputElement>('.mc-num input[type=number]')].slice(-2);
+    expect(nums.map((n) => [n.value, n.placeholder])).toEqual([['', 'Default'], ['', 'Default']]);
+    const colors = [...sec.querySelectorAll('.mc-color')].slice(-4);
+    for (const c of colors) expect([...c.querySelectorAll('.mc-hex, button:not([hidden])')].map((x) => x.textContent)).toEqual(['Default']);
+    nums[0].value = '17';
+    nums[0].dispatchEvent(new Event('change'));
+    expect(store.design.body.styles?.text).toEqual({ fontSize: 17 });
+    nums[0].value = '';
+    nums[0].dispatchEvent(new Event('change'));
+    expect(store.design.body).not.toHaveProperty('styles');
+  });
+
+  it('font names: url( / expression( / @import tokens are refused, names merely containing them are fine (#93 review n1); URLs are ASCII only (m2)', async () => {
+    const { isSafeFontName } = await import('../src/core/styles');
+    for (const ok of ['Curlz MT', 'Important', 'Urlaub Sans', 'Expressway', 'Imprima']) expect(isSafeFontName(ok), ok).toBe(true);
+    for (const bad of ['url (x', 'expression (1', 'javascript :x']) expect(isSafeFontName(bad), bad).toBe(false);
+    expect(webFontUrl('https://fonts.googleapis.com/css2?family=Noto+Sans+JP')).not.toBe('');
+    for (const u of ['https://fonts.googleapis.com/css2?family=Inter\u202e', 'https://fonts.googleapis.com/css2?family=Ｉnter', 'https://fonts.googleapis.com/css2?family=Inter&x=é']) expect(webFontUrl(u), u).toBe('');
+  });
 });
 
 describe('global styles: restyleDesign', () => {
   it('applies defaults but keeps colors that would fail contrast (white heading on a dark row, unreadable button)', async () => {
-    const { restyleDesign } = await import('../src/core/styles');
+    const { restyleDesign } = await import('../src/core/restyle');
     const d = createDesign();
     d.body.styles = { heading: { color: '#1e3a5f' }, button: { backgroundColor: '#ffff00', color: '#ffffff' }, text: { fontSize: 17 } };
     const dark = createRow([1]);
@@ -188,5 +237,38 @@ describe('global styles: restyleDesign', () => {
     expect(restyleDesign(d)).toEqual({ changed: 2, kept: 2 });
     expect(d.rows[0].columns[0].blocks).toMatchObject([{ color: '#ffffff' }, { backgroundColor: '#2f6fed', color: '#ffffff' }]);
     expect(d.rows[1].columns[0].blocks).toMatchObject([{ color: '#1e3a5f' }, { fontSize: 17 }]);
+  });
+});
+
+describe('global styles: "Apply to existing blocks" never makes a starter template harder to read (#93 review M1)', () => {
+  const PRESETS = [
+    { button: { backgroundColor: '#facc15', color: '#111111' } },
+    { button: { backgroundColor: '#ffffff', color: '#000000' } },
+    { text: { color: '#333333', fontSize: 17 }, heading: { color: '#1e3a5f' }, button: { backgroundColor: '#1e3a5f', color: '#ffffff', borderRadius: 20 } },
+    { text: { color: '#9ca3af' }, heading: { color: '#e5e7eb' }, button: { backgroundColor: '#111827', color: '#f9fafb' } },
+  ];
+  const contrast = (d: Design) => auditDesign(d).filter((i) => i.code === 'contrast-low' || i.code === 'dark-contrast-low').map((i) => `${i.code} ${i.blockId}`).sort();
+  it('no new contrast-low / dark-contrast-low on any template, light or dark', async () => {
+    const { starterTemplates } = await import('../src/templates');
+    const { restyleDesign } = await import('../src/core/restyle');
+    for (const tpl of starterTemplates) for (const locale of ['en', 'ja']) for (const styles of PRESETS) {
+      const d = tpl.create({ locale });
+      const before = contrast(d);
+      d.body.styles = structuredClone(styles);
+      const res = restyleDesign(d);
+      expect(contrast(d).filter((x) => !before.includes(x)), `${tpl.id} ${locale} ${JSON.stringify(styles)}`).toEqual([]);
+      expect(res.changed + res.kept).toBeGreaterThan(0);
+    }
+  });
+  it('drops a stale dark override of a color it changes (the dark pair then follows the new colors)', async () => {
+    const { restyleDesign } = await import('../src/core/restyle');
+    const d = createDesign();
+    d.body.styles = { button: { backgroundColor: '#1e3a5f', color: '#ffffff' } };
+    const row = createRow([1]);
+    row.columns[0].blocks.push({ ...createBlock('button'), color: '#000000', dark: { backgroundColor: '#fbbf24', color: '#111111' } } as Block);
+    d.rows.push(row);
+    restyleDesign(d);
+    expect(d.rows[0].columns[0].blocks[0]).toMatchObject({ backgroundColor: '#1e3a5f', color: '#ffffff' });
+    expect('dark' in d.rows[0].columns[0].blocks[0] && d.rows[0].columns[0].blocks[0].dark).toBeFalsy();
   });
 });
