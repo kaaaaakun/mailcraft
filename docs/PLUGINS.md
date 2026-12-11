@@ -151,12 +151,40 @@ flowchart TB
 `renderHtml` だけを使うバンドルには、プラグインの仕組み(`defineBlocks`・ctx の部品・アイコンの解析)は入りません。
 増えるのは「`vendor/name` のブロックを保持してレジストリに回す」約 0.5 KB だけです(`tests/bundle.test.ts` で確認)。
 
+## 同梱ブロック(`mailcraft/blocks`)🧩
+
+公開 API だけで作ったブロックを、別エントリ `mailcraft/blocks` で同梱しています(ROADMAP 3-5)。使うエディタ・書き出しで
+`defineBlocks` に渡したときだけ有効になります。グローバル登録はしません。各ブロックはコアのコードを import しない
+ただのオブジェクトなので、`mailcraft` 本体や `renderHtml` だけのバンドルは増えません。
+
+```ts
+import { createEditor, defineBlocks, renderHtml } from 'mailcraft';
+import { menuBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock]);
+createEditor(el, { blocks });
+renderHtml(design, { blocks });
+```
+
+| ブロック | type | 内容 |
+| --- | --- | --- |
+| メニュー | `mailcraft/menu` | 横に並んだナビゲーションのリンク(最大 6 個)。区切り(縦線 / 中黒 / スラッシュ / なし)・揃え・文字サイズ・間隔・太字・大文字・下線・リンクと区切りの色 |
+
+- **メニュー**:
+  - 文言を空にした項目は表示されません。いまの custom パネルには「繰り返しの一覧」が無いため、6 個の固定の枠です(並べ替え・追加ボタンは今後)。
+  - 狭い画面では、項目の途中ではなく **項目と項目の間** で折り返します(区切りと文言を 1 つの単位にしています)。メディアクエリを使わないので、どのクライアントでも同じです。
+  - 色を空にすると、リンクと区切りはメールの既定の色を使い、ダークモードでも読める色が書き出されます。
+  - 監査では、リンクが無い(空 / `#`)項目と、項目が 1 つも無いメニューを警告します。
+  - 文言と URL には差し込みタグ(`{ }` ボタン)が使えます。
+
+![メニューのブロックとプロパティパネル](images/blocks/menu-panel.png)
+
 ## まだ無いもの(第 2 段階以降)
 
 - 独自のプロパティ部品(`registerControl`)、フック(`addFilter` / `addAction`)、プラグインのまとめ登録(`plugins: [...]`、i18n 辞書の統合)
   → ROADMAP 3-2〜3-4。
 - キャンバス上での直接編集(テキストのインライン編集)。いまはプロパティパネルから編集します。
-- 組み込みブロックを公開 API で作り直すこと(ドッグフーディング)。
+- 組み込みブロックを公開 API で作り直すこと(ドッグフーディング)。同梱ブロック(`mailcraft/blocks`)は公開 API だけで作っています。
+- 同梱ブロックの続き: SNS アイコン(アイコン画像の配信元をホストが指定する `iconBaseUrl`。data URI は Gmail / Outlook で表示されないため)など。
 
 ## 確認方法 🧪
 

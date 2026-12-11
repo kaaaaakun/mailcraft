@@ -485,6 +485,24 @@ renderHtml(design, { blocks });          // same output on the server; also rend
 - **Embed**: `mailcraft.init({ blocks })` (inline), or `startFrame({ blocks })` in the frame page for `isolation: 'iframe'`.
 - `getDesignJsonSchema(blocks)` / `getBlockTypes(blocks)` include the registered types (`designJsonSchema` stays built-in only).
 
+### First-party blocks (`mailcraft/blocks`)
+
+Blocks built only with the public custom-block API, in a separate, side-effect-free entry. Nothing is registered
+globally, and the main / render-only bundles do not grow.
+
+```ts
+import { menuBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
+```
+
+- **`mailcraft/menu`**: a row of up to six navigation links.
+  - Options: separator, alignment, size, spacing, bold, uppercase, underline, and optional link / separator colors (empty means the email's defaults, kept readable in dark mode).
+  - It wraps between whole items on narrow screens, with no media queries.
+  - The audit warns about items without a link.
+  - Six fixed slots for now; leave a label empty to hide that item.
+
+See [docs/PLUGINS.md](docs/PLUGINS.md).
+
 ## Starter templates
 
 Eight ready-made, accessible designs (English and Japanese copy) to start from. They need no DOM and can be used on a

@@ -61,7 +61,7 @@ const undoTitle = (p) => p.locator('.mc-toolbar button').first().getAttribute('t
   section = '1 palette';
   const { p, ctx, errors } = await fresh();
   const tile = p.locator(`.mc-palette [data-block-type="${TYPE}"]`);
-  check('palette has the plugin tile after the built-ins', (await tile.count()) === 1 && (await p.locator('.mc-palette .mc-item').count()) === 8);
+  check('palette has the plugin tile after the built-ins (7 built-ins + product card + menu)', (await tile.count()) === 1 && (await p.locator('.mc-palette .mc-item').count()) === 9);
   check('tile label + svg icon', (await tile.textContent()).includes('Product card') && (await tile.locator('svg').count()) === 1);
   await shot(p, '1-palette');
   const before = customIn(await savedDesign(p)).length;
