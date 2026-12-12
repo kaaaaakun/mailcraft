@@ -35,7 +35,6 @@ async function fresh(vp = { width: 1400, height: 1000 }, extra = {}, q = '') {
   return { p, ctx, errors };
 }
 const design = (p) => p.evaluate(() => window.mailcraftEditor.getDesign());
-const blocks = async (p) => (await design(p)).rows.flatMap((r) => r.columns.flatMap((c) => c.blocks));
 const toBody = (p) => p.evaluate(() => { document.querySelector('.mc-crumb, [data-crumb="body"]')?.click(); });
 
 const contrast = (p) => p.evaluate(() => window.mailcraftEditor.audit().filter((i) => i.code === 'contrast-low' || i.code === 'dark-contrast-low').map((i) => i.code + ' ' + i.blockId).sort());

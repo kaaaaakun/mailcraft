@@ -33,9 +33,8 @@ export function styleVariationsPicker(deps: { store: EditorStore; i18n: I18n; li
         // the panel is re-rendered (new swatches above shift the focus index): keep focus on this variation's new button
         const panel = (e.currentTarget as HTMLElement).closest('.mc-panel') ?? undefined;
         let res = { changed: 0, kept: 0 };
-        // one undo step; `false` = refused (e.g. a lock, on hosts whose store reports it): nothing to announce
-        const ok = (store.change((d) => { res = applyStyleVariation(d, v); }, { label: { key: 'histStyleVariation', name }, render: 'all' }) as unknown) !== false;
-        if (!ok) return;
+        store.change((d) => { res = applyStyleVariation(d, v); }, { label: { key: 'histStyleVariation', name }, render: 'all' }); // (one undo step)
+        if (!isStyleVariationActive(store.design, v)) return; // the change was refused (e.g. a content lock): nothing to announce
         panel?.querySelector<HTMLElement>(`.mc-sv[data-style-variation="${v.id}"]`)?.focus({ preventScroll: true });
         deps.announce?.(res.kept ? t('svAppliedKept', { name, n: res.changed, kept: res.kept }) : t('svApplied', { name, n: res.changed }));
       },

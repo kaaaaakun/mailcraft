@@ -79,6 +79,11 @@ describe('style variations: applying', () => {
     store.undo();
     expect(JSON.stringify(store.design)).toBe(before);
     expect(renderPanel({ ...ctx, styleVariations: [] }, 'body').querySelector('.mc-sv-list')).toBeNull();
+    // a refused change (e.g. a content lock puts the design back): no announcement
+    const n = said.length;
+    const refuse = Object.assign(Object.create(Object.getPrototypeOf(store) as object) as EditorStore, store, { change: () => {} });
+    renderPanel({ ...ctx, store: refuse }, 'body').querySelector<HTMLButtonElement>('.mc-sv[data-style-variation="navy"]')!.click();
+    expect(said.length).toBe(n);
   });
   it('editor option: the Styles section shows the valid entries; none given = no picker', () => {
     const host = document.createElement('div');
