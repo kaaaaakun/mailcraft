@@ -37,6 +37,7 @@ export const AUDIT_CODES = [
   'merge-tag-unbalanced',
   'block-custom',
   'block-unknown',
+  'condition-unknown',
 ] as const;
 
 export type AuditCode = (typeof AUDIT_CODES)[number];
@@ -96,6 +97,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'merge-tag-unbalanced': 'The merge tag "{text}" is missing its {open} or {close}: it will not be replaced and is sent as is.',
     'block-custom': '{name}: {message}',
     'block-unknown': 'The block "{type}" comes from a plugin that is not loaded here; it is kept in the design but left out of the export.',
+    'condition-unknown': 'This row has the display condition "{label}", which is not available here: it is sent to every recipient.',
   },
   ja: {
     'empty-design': 'メールにまだ内容がありません。',
@@ -131,6 +133,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'merge-tag-unbalanced': '差し込みタグ「{text}」の区切り({open}…{close})が閉じていません(または開いていません)。置き換えられずにそのまま届きます。',
     'block-custom': '{name}: {message}',
     'block-unknown': 'ブロック「{type}」のプラグインが読み込まれていません。デザインには残りますが、書き出しには含まれません。',
+    'condition-unknown': 'この行の表示条件「{label}」はここでは使えません。全員に送られます。',
   },
 };
 

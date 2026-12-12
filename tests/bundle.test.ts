@@ -87,7 +87,11 @@ describe('bundle size: starter templates tree-shake', () => {
   // Mailchimp if / else / each) are checked branch by branch (#89 review N1, a security fix that also covers main's hole).
   // The reason codes for `link-unsupported` (safe.ts `urlRejection`) share that code path (+69 B).
   // Measured on main 976e575 + this PR: 43,954 B minified / 16,549 B gzip (main alone: 42,022 B / 15,755 B, so +794 B gzip).
-  const RENDER_ONLY_GZIP_BASELINE = 16_549;
+  //
+  // Re-baselined in the display-conditions PR (ROADMAP 6-3): renderHtml reads `row.condition` (validate.ts) and wraps a
+  // conditioned row in the host's code (core/conditions.ts: id lookup + the comment-safety rules). Measured on main f4d3989
+  // + this PR: 45,076 B minified / 17,004 B gzip (main alone: 16,606 B gzip, so +398 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 17_004;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');

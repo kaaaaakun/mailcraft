@@ -355,5 +355,27 @@ describe('content locking in the editor', () => {
       expect(q('.mc-live').textContent).not.toMatch(/locked/);
     });
   });
+
+  it("display conditions (#130): a locked row's condition picker is in the disabled group; other rows / author keep it", () => {
+    const conds = [{ id: 'vip', label: 'VIP', before: '{% if vip %}', after: '{% endif %}' }];
+    const d = createSampleDesign();
+    d.rows[0].lock = { edit: 'content' };
+    d.rows[1].lock = { move: true }; // a lock without `edit`: settings stay editable
+    const picker = (n: number) => {
+      const r = host.querySelectorAll<HTMLElement>('.mc-row')[n];
+      const box = r; box.click();
+      return q<HTMLSelectElement>('.mc-panel select[data-field="row.condition"]');
+    };
+    ed = createEditor(host, { locale: 'en', design: structuredClone(d), displayConditions: conds });
+    const locked = picker(0);
+    expect(locked.matches(':disabled')).toBe(true);
+    expect(locked.closest('fieldset.mc-lock-fixed')!.getAttribute('aria-describedby')).toBe(q('.mc-panel .mc-lock-note').id);
+    expect(picker(1).matches(':disabled')).toBe(false);
+    expect(picker(2).matches(':disabled')).toBe(false);
+    ed.destroy();
+    host.replaceChildren();
+    ed = createEditor(host, { locale: 'en', design: structuredClone(d), displayConditions: conds, locking: 'author' });
+    expect(picker(0).matches(':disabled')).toBe(false);
+  });
 });
 

@@ -725,6 +725,26 @@ tests/fixtures/render-matrix.ts                       scripts/email-lint.mjs(依
   - ~~ブロックに明るいモード用の文字色だけを指定し、ダーク用の色がないと、ダークで背景だけ暗くなり文字が読めない(fixture/all-blocks で 20 か所)。~~ → `autoDarkText` で解消(「ダークモード」節)。
   - Custom HTML が自分で明るい背景(`bgcolor` など)を塗り、その中の文字に色がないと、ダーク時に本文エリアの既定色(`#ffffff`)を継承して読めない(fixture/all-blocks で 1 か所)。レンダラーは作者 HTML の中の背景を見ないので限界。その文字に色を付けること。
 
+## 表示条件 (`src/core/conditions.ts`, ROADMAP 6-3) 🎯
+
+行を一部の受信者にだけ送る機能。ホストが条件の一覧(`{ id, label, before, after, description? }`)を渡し、行パネルで選ぶ。
+
+```
+デザイン JSON:   row.condition = { id: 'vip', label: 'VIP 会員' }      ← id とラベルだけ(コードは持たない)
+ホストの設定:    displayConditions: [{ id: 'vip', before: '{% if customer.vip %}', after: '{% endif %}', … }]
+                         │  書き出し時に id で引く(renderHtml / renderPlainText / 送信前チェック)
+                         ▼
+書き出し HTML:   <!--{% if customer.vip %}--><tr>…行…</tr><!--{% endif %}-->
+ESP が送信時に評価 → 偽なら <tr> ごと消える(HTML としては常に正しい表のまま)
+```
+
+- **安全性**: 読み込んだデザインに `before` / `after` があっても捨てる(`normalizeRowCondition` は `{ id, label }` だけ残す)。コードは常にホストの一覧から。ホストのコードもコメントを抜けられるもの(`-->`・`--!>`・`<!-`・先頭の `>` / `->`・末尾の `-`)は使わない(`conditionsById` が理由付きで除外)。
+- **置き場所**: `<tr>` の間の生テキストは HTML パーサーが表の外へ追い出す(foster parenting)ので、コメントの中に置く。テンプレートエンジンは HTML を解釈する前に動くのでコメント内でも評価される。キャンバス・プレビュー・email-lint にはただのコメントに見える(全行表示・指摘は増えない)。**コメントが消されると条件も消えて全員に送られる(fail-open)**: 圧縮・インライン化ツールや ESP 自体(Marketo はテンプレート承認時に全コメントを削除)。README に ESP ごとの既知の挙動と「条件に合わない宛先へテスト送信して確かめる」を明記。コメント外に生のコードを置く `conditionPlacement: 'raw'` は今回入れていない(HTML として不正になりプレビューとずれるため。必要になれば opt-in で追加)。
+- **コードの拒否**: `--`(古いパーサーではコメント終了)、`<!`、先頭の `>` / `->`、末尾の `-`、Outlook の条件コメントに見えるもの(`[if mso]>`、`[endif]`)、タブ・改行以外の制御文字。
+- **一覧に無い id**: 書き出しでは条件なし(全員に送られる)。キャンバスのバッジ・パネルで「使用不可」と表示し、`auditDesign` が `condition-unknown`(warning)を出す。
+- **プレーンテキスト**: 行のテキストの前後に、コードだけの行を置く。条件付きの行のリンクは `links: 'footnotes'` でも本文中に `text (url)` で書く(脚注リストは条件の外にあり、VIP 限定の URL が全員に届いてしまうため)。
+- **エディタ**: `EditorOptions.displayConditions`(`setOptions` で差し替え可)、行パネルの「表示条件」、キャンバスの行バッジ(行の aria-label にも入る)。埋め込み SDK(`conditionsData` で文字列だけに絞って iframe へ)・React の props も同じ。
+
 ## コンテンツのロック (`core/lock.ts`) 🔒
 
 テンプレートの作成者が行・ブロックをロックし、利用者には変えてよい所だけを変えてもらう(ROADMAP 4-6)。
@@ -751,7 +771,7 @@ row.lock / block.lock = { move?: true, remove?: true, edit?: 'content' | 'none' 
 - **UI の表示(第 2 段)**: `itemLock(design, kind, id)` が「その項目で何ができないか」(移動・削除・複製・編集の範囲。ブロックは行の `edit` も反映)を返し、各所はそれだけを見る。
   - キャンバス(canvas.ts): ロックバッジ(行はページ余白、ブロックは右上、どちらも `pointer-events:none`)、名前に「(locked)」、固定位置の項目はハンドルが鍵アイコン(ドラッグ不可)、内容のみ・凍結の行には中に `+` を出さない、凍結ブロックはその場編集しない。
   - ツールバー(chrome.ts): 禁止される操作のボタンを disabled にし、title に理由。タッチの長押しドラッグ(dnd.ts)とリスト表示のドラッグも固定位置なら始めない。
-  - パネル(panel.ts): 冒頭に「ロック中: …」(role=note)。固定される欄は `<fieldset disabled aria-describedby=注記>` で囲む(内容のみなら `CONTENT_KEYS` 以外の欄だけ)。author モードでは行・ブロックに「ロック」節(位置を固定・削除を禁止・編集: すべて可 / 内容だけ / 不可)。
+  - パネル(panel.ts): 冒頭に「ロック中: …」(role=note)。固定される欄は `<fieldset disabled aria-describedby=注記>` で囲む(内容のみなら `CONTENT_KEYS` 以外の欄だけ)。`edit` のロックが付いた行は、レイアウト・スタイル・表示条件(6-3)・余白の欄を固定する(表示条件も行の設定なので、コアのガードでも変更は拒否される)。author モードでは行・ブロックに「ロック」節(位置を固定・削除を禁止・編集: すべて可 / 内容だけ / 不可)。
   - スタイルの一括適用(「既存のブロックに適用」・スタイルバリエーション): 'enforce' では `restyleDesign(d, { keepLocked: true })` がコンテンツロックのブロックを飛ばし(スタイルは content ではない)、残りだけを 1 回の undo で変える。飛ばした数は読み上げに足す。飛ばさないとガードが切り替え全体を拒否してしまう。
 - **判定の中身**: 変更前後の 2 つのデザインを比べる(`violations`)。キーの順は無視する(`stable` で並べ替えて比較)。`move` は「元からあった兄弟の中での順位」と親(ブロックは列)で見る。新しい項目を周りに入れるのは可、ロックされた項目をまたいで動かすのは不可。
 - **計算量は O(n)**: 順位は行の並びと列ごとのブロックの並びを 1 回ずつ走査して `Map<id, 順位>` にする(列ごとに 1 度だけ作る)。打鍵のたびに走るので、項目ごとに並びを走査する形(O(n²))にしない。`tests/lock.test.ts` で増え方の指数を測る(`tests/helpers/perf.ts`、#126 と同じ方式)。

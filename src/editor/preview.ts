@@ -206,7 +206,7 @@ export function createPreview(ctx: EditorCtx, deps: PreviewDeps = {}) {
 
   function build(): HTMLElement {
     const id = `mc-pv-${++seq}`;
-    const html = renderHtml(store.design, { blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, mergeTagSyntax: deps.mergeTagSyntax?.(), ...fontHostsOf(ctx.options) });
+    const html = renderHtml(store.design, { blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, mergeTagSyntax: deps.mergeTagSyntax?.(), ...fontHostsOf(ctx.options), ...(ctx.options.displayConditions ? { displayConditions: ctx.options.displayConditions } : {}) });
     const bytes = htmlBytes(html);
     const level = sizeLevel(bytes);
     const info = inboxInfo(store.design, html);

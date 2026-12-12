@@ -1,4 +1,5 @@
 import type { Padding } from '../types.js';
+import type { DisplayCondition } from '../conditions.js';
 import type { DarkSink } from './dark.js';
 import type { Delims } from './wrap.js';
 import type { BlockRegistry } from '../blocks/custom-types.js';
@@ -44,6 +45,13 @@ export interface RenderOptions {
    * are always recognized). The editor's `exportHtml` / preview and the embed SDK pass it.
    */
   mergeTagSyntax?: 'curly' | 'mailchimp' | 'percent' | { open: string; close: string };
+  /**
+   * The host's display conditions (ROADMAP 6-3). A row whose `condition.id` is in this list is put between the
+   * condition's `before` / `after` code (inside HTML comments, see core/conditions.ts); a row naming an id that is not
+   * here is rendered without a condition. **Trusted input** (host configuration, like `headHtml`), but code that would
+   * break out of the comment is refused. The editor's `exportHtml` / preview and the embed SDK pass it.
+   */
+  displayConditions?: readonly DisplayCondition[];
 }
 
 /**

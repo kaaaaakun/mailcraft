@@ -23,7 +23,7 @@ import { createElement, forwardRef, useCallback, useEffect, useImperativeHandle,
 import type { CSSProperties, ForwardedRef, ReactElement, RefAttributes } from 'react';
 import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
-  SpecialLink, StyleVariation, AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
+  SpecialLink, StyleVariation, AuditCallOptions, AuditResult, Design, DesignUpdateType, DisplayCondition, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   BlockRegistry, MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
   MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, SelectImageHook, AutosaveOptions, RevisionsAdapter, SendTestOptions, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
@@ -69,6 +69,8 @@ export interface MailcraftReactOptions {
   mergeTags?: MergeTagsInput;
   /** Merge-tag syntax: `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%` or `{ open, close }`. */
   mergeTagSyntax?: MergeTagSyntax;
+  /** Display conditions for rows (`EditorOptions.displayConditions`, ROADMAP 6-3); a change is applied in place (`setOptions`). */
+  displayConditions?: DisplayCondition[];
   /** Promise-style image upload (default: base64 data URL). For Unlayer's `done()` form use `registerCallback('image', ...)`. */
   imageUploader?: (file: File) => Promise<string>;
   /**
@@ -226,7 +228,7 @@ function registryKey(r: BlockRegistry | undefined): string | null {
 
 const RECREATE_KEYS = ['frameUrl', 'scriptUrl', 'styleUrl', 'frameOrigin'] as const; // + `mode`, `iframeAttributes`
 /** Applied in place (SDK setters / `setOptions`). A live prop going back to `undefined` recreates instead (= its default). */
-const LIVE_KEYS = ['locale', 'theme', 'appearance', 'layout', 'statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs', 'mergeTags', 'mergeTagSyntax'] as const;
+const LIVE_KEYS = ['locale', 'theme', 'appearance', 'layout', 'statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs', 'mergeTags', 'mergeTagSyntax', 'displayConditions'] as const;
 /**
  * How long the design capture before a re-creation / unmount may take (an iframe round-trip; `timeoutMs` if smaller).
  * On timeout or failure the last design reported through `onChange` is used, so every edit since that `onChange` is
@@ -349,7 +351,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       getDesign: () => via((i) => i.saveDesign()),
       loadDesign: (d) => via((i) => i.loadDesign(d)),
       // custom blocks render with the registry of the editor (inline mode; in iframe mode the host page has none)
-      renderHtml: (o) => via((i) => i.saveDesign()).then((d) => renderHtml(d, { ...(usedBlocks.current ? { blocks: usedBlocks.current } : {}), mergeTagSyntax: opts.current.mergeTagSyntax, ...(opts.current.fontHosts ? { fontHosts: opts.current.fontHosts } : {}), ...o })),
+      renderHtml: (o) => via((i) => i.saveDesign()).then((d) => renderHtml(d, { ...(usedBlocks.current ? { blocks: usedBlocks.current } : {}), mergeTagSyntax: opts.current.mergeTagSyntax, ...(opts.current.fontHosts ? { fontHosts: opts.current.fontHosts } : {}), ...(opts.current.displayConditions ? { displayConditions: opts.current.displayConditions } : {}), ...o })),
       audit: (o) => via((i) => i.audit(o)),
       undo: () => via((i) => i.undo()),
       redo: () => via((i) => i.redo()),
@@ -400,7 +402,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       const base = {
         design, locale: o.locale, messages: o.messages, theme: o.theme, appearance: o.appearance, layout: o.layout,
         statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns, imageEditor: o.imageEditor, fontHosts: o.fontHosts, specialLinks: o.specialLinks, styleVariations: o.styleVariations ? [...o.styleVariations] : undefined,
-        mergeTags: o.mergeTags, mergeTagSyntax: o.mergeTagSyntax,
+        mergeTags: o.mergeTags, mergeTagSyntax: o.mergeTagSyntax, displayConditions: o.displayConditions,
         ...(o.locking === 'author' ? { locking: 'author' as const } : {}),
         // Always the latest prop; the SDK default (data URL) when none is given.
         imageUploader: o.imageUploader ? ((up) => (f: File) => (opts.current.imageUploader ?? up)(f))(o.imageUploader) : undefined,
@@ -547,7 +549,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
     if (o.layout !== undefined && changed('layout')) inst.setLayout(o.layout).catch(fail);
     if (changed('mergeTags') || changed('mergeTagSyntax')) inst.setMergeTags(o.mergeTags ?? [], o.mergeTagSyntax).catch(fail);
     const set: MailcraftLiveOptions = {};
-    for (const k of ['statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs'] as const) if (changed(k)) (set as Record<string, unknown>)[k] = o[k];
+    for (const k of ['statusBar', 'messages', 'maxImageBytes', 'updateDebounceMs', 'displayConditions'] as const) if (changed(k)) (set as Record<string, unknown>)[k] = o[k];
     // A frame of an older version may not know `setOptions`: fall back to a re-creation (the design is carried over).
     if (Object.keys(set).length) inst.setOptions(set).catch(() => { if (instRef.current === inst) setRev((r) => r + 1); });
   }, [liveKey, ready]);

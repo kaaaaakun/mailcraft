@@ -125,6 +125,7 @@ export const en = {
   ckStale: 'The content changed since the check ran: the list is updated, check it again.',
   'ckFix-block-custom': 'Follow the plugin’s hint in the block’s properties.',
   'ckFix-block-unknown': 'Load the plugin that provides this block, or delete the block.',
+  'ckFix-condition-unknown': 'Pick an available condition (or Everyone) in the row panel, or add this condition to the editor.',
   // --- end checks ---
   // left sidebar tabs
   sidebarLabel: 'Add to email',
@@ -332,6 +333,14 @@ export const en = {
   secImage: 'Image',
   secFormat: 'Text format',
   secStyle: 'Style',
+  secCondition: 'Display condition',
+  fCondition: 'Send this row to',
+  condEveryone: 'Everyone',
+  condUnavailable: '{label} (not available)',
+  condHint: 'Only recipients who match receive this row. Your email service checks the condition when it sends.',
+  condUnavailableHint: 'This condition is not available here: the row is sent to everyone. Pick another condition or Everyone.',
+  condBadge: 'Only: {label}',
+  condBadgeUnavailable: 'Condition not available: {label}',
   secSpacing: 'Spacing',
   secLayout: 'Layout',
   secColors: 'Colors',

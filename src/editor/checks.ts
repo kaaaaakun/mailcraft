@@ -63,7 +63,9 @@ export function createChecks(ctx: EditorCtx, deps: {
     const given = Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined)) as Partial<AuditOptions>;
     const mt = deps.mergeTags?.();
     const fromEditor = !mt ? {} : mt.values.length ? { mergeTags: mt.values, mergeTagSyntax: mt.syntax } : { mergeTagSyntax: mt.syntax };
-    return auditDesign(store.design, { ...fromEditor, ...rest, locale: ctx.i18n.locale, subject: subjectOf(cfg), blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, specialLinks: options.specialLinks, ...given });
+    // the editor's display conditions (a row naming another one is reported: the export sends it to everyone)
+    const renderOptions = options.displayConditions ? { ...rest.renderOptions, displayConditions: options.displayConditions } : rest.renderOptions;
+    return auditDesign(store.design, { ...fromEditor, ...rest, ...(renderOptions ? { renderOptions } : {}), locale: ctx.i18n.locale, subject: subjectOf(cfg), blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, specialLinks: options.specialLinks, ...given });
   }
 
   const badge = h('button', { type: 'button', class: 'mc-ck-badge', 'data-checks-badge': '', 'on:click': () => deps.openPreview('checks') });

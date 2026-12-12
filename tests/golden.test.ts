@@ -39,6 +39,12 @@ const cases: Case[] = [
   { name: 'template-order-receipt-ja', design: createFromTemplate('order-receipt', { locale: 'ja' })!, opts: { title: 'ご注文の確認' } },
   { name: 'patterns-en', design: allPatterns('en'), opts: { title: 'Patterns' } },
   { name: 'patterns-ja', design: allPatterns('ja'), opts: { title: 'パターン' } },
+  // Display conditions (ROADMAP 6-3): the second row for VIPs only, in Liquid; a condition the host does not offer is left out.
+  {
+    name: 'display-conditions',
+    design: ((d) => { d.rows[1].condition = { id: 'vip', label: 'VIP' }; d.rows[3].condition = { id: 'gone' }; return d; })(createSampleDesign('en')),
+    opts: { title: 'Conditions', displayConditions: [{ id: 'vip', label: 'VIP', before: '{% if customer.vip %}', after: '{% endif %}' }] },
+  },
   { name: 'sample-en-minified', design: createSampleDesign('en'), opts: { title: 'Maple & Co.', minify: true } },
   {
     name: 'options',

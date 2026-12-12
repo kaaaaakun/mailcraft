@@ -13,6 +13,7 @@ import { sanitizeHtml } from '../core/sanitize-html.js';
 import { normalizeDesign, validateDesign, type ValidationError } from '../core/validate.js';
 import { AUDIT_CODES, countAuditIssues, type AuditCode, type AuditOptions } from '../core/audit.js';
 import type { Design } from '../core/types.js';
+import { CONDITION_LIMITS, type DisplayCondition } from '../core/conditions.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { EditorTemplate, LocalizedString } from '../editor/gallery.js';
 import { MAX_PATTERNS, type EditorPattern } from '../editor/patterns.js';
@@ -173,7 +174,20 @@ export function sanitizePatterns(list: unknown): EditorPattern[] {
   return out;
 }
 
+/**
+ * Display conditions as they arrive over postMessage: plain `{ id, label, before, after, description? }` strings only
+ * (at most 200); the renderer still checks each one (core/conditions.ts). `undefined` when not a list.
+ */
+export function conditionsData(v: unknown): DisplayCondition[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const str = (x: unknown, max: number) => (typeof x === 'string' ? x.slice(0, max) : '');
+  const L = CONDITION_LIMITS;
+  return v.slice(0, L.count).filter(isObj).map((c) => ({ id: str(c.id, L.id), label: str(c.label, L.label), before: str(c.before, L.code), after: str(c.after, L.code), ...(typeof c.description === 'string' ? { description: str(c.description, L.description) } : {}) }));
+}
+
 export function createBackend(container: HTMLElement, options: MailcraftSerializableOptions, hooks: BackendHooks): Backend {
+  /** The display conditions in use (`setOptions` replaces them). */
+  let conditions = conditionsData(options.displayConditions);
   let loading = false;
   if (options.design !== undefined) assertDesignInput(options.design);
   const initial = options.design !== undefined ? validateDesign(options.design) : undefined;
@@ -205,6 +219,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     ...(options.imageEditor === false ? { imageEditor: false } : typeof options.imageEditor === 'object' ? { imageEditor: { webp: options.imageEditor.webp === true } } : {}),
     ...(options.mergeTags !== undefined ? { mergeTags: options.mergeTags } : {}),
     ...(options.mergeTagSyntax !== undefined ? { mergeTagSyntax: options.mergeTagSyntax } : {}),
+    ...(conditions ? { displayConditions: conditions } : {}),
     ...(Array.isArray(options.specialLinks) ? { specialLinks: normalizeSpecialLinks(options.specialLinks) } : {}), // (over postMessage: re-validated)
     ...fontHostsOf(options),
     ...(Array.isArray(options.styleVariations) ? { styleVariations: normalizeStyleVariations(options.styleVariations) } : {}), // (re-validated in the frame)
@@ -243,7 +258,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     const o: ExportHtmlOptions = {};
     if (typeof opts.title === 'string') o.title = opts.title;
     if (opts.trustedHtml === true) o.trustedHtml = true;
-    return { html: renderHtml(design, { ...o, blocks: hooks.blocks, mergeTagSyntax: syntax, ...fontHostsOf(options) }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
+    return { html: renderHtml(design, { ...o, blocks: hooks.blocks, mergeTagSyntax: syntax, ...fontHostsOf(options), ...(conditions ? { displayConditions: conditions } : {}) }), design, warnings: collectExportWarnings(design, o, hooks.blocks) };
   };
 
   /** `audit` params arrive over postMessage: only plain, typed fields are passed on (no functions, no message templates). */
@@ -267,6 +282,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     const o: Parameters<EditorInstance['setOptions']>[0] = {};
     const has = (k: string) => Object.prototype.hasOwnProperty.call(p, k);
     if (has('statusBar')) o.statusBar = statusBarOff(p.statusBar) ? false : undefined;
+    if (has('displayConditions')) o.displayConditions = conditions = conditionsData(p.displayConditions);
     if (has('maxImageBytes')) o.maxImageBytes = typeof p.maxImageBytes === 'number' ? p.maxImageBytes : undefined;
     if (has('messages')) {
       if (p.messages != null && !isObj(p.messages)) throw new TypeError('messages must be an object');
