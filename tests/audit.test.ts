@@ -536,4 +536,42 @@ describe('auditDesign: accessibility checks (alt text, heading order, generic li
       expect(codes(d), bad).toEqual(['dark-html-own-bg']);
     }
   });
+
+  it('PR #147 review: px / unitless divider heights only, zero-width characters, macOS screenshot names', () => {
+    const d = clean();
+    d.body.dark = { contentBackgroundColor: '#111111' };
+    const html = (h: string) => ({ ...(createBlock('html') as Extract<Block, { type: 'html' }>), html: h });
+    push(d, html('<p>Intro</p>'));
+    for (const bad of [
+      '<table><tr><td bgcolor="#ffffff" height="1%">Card text</td></tr></table>', // m1: a percentage is not a divider height
+      '<div style="background:#ffffff;height:1em">Card text</div>',
+      '<div style="background:#ffffff;height:2vh">Card text</div>',
+      '<table><tr><td bgcolor="#ffffff" height="100%">Card text</td></tr></table>',
+    ]) {
+      block<'html'>(d, 3).html = bad;
+      expect(codes(d), bad).toEqual(['dark-html-own-bg']);
+    }
+    for (const ok of [
+      '<table><tr><td bgcolor="#f0f0f0" height="2">x</td></tr></table>', // unitless
+      '<table><tr><td bgcolor="#f0f0f0" style="height:3px">x</td></tr></table>', // (a height="3px" attribute is dropped by the sanitizer: digits / % only)
+      '<div style="background:#f0f0f0;height:4px !important">x</div>',
+      '<div style="background:#f0f0f0;height:0">x</div>',
+      '<p>Intro</p><table><tr><td bgcolor="#f0f0f0">\u200B</td></tr></table>', // n1: zero-width characters only
+      '<p>Intro</p><div style="background:#ffffff">&#8203;\uFEFF\u2060\u200D</div>',
+    ]) {
+      block<'html'>(d, 3).html = ok;
+      expect(codes(d), ok).toEqual([]);
+    }
+    // n2: macOS names, older "Screen Shot … PM" and newer 24-hour / narrow-space forms
+    for (const alt of ['Screen Shot 2024-01-02 at 3.04.05 PM', 'Screen Shot 2019-05-06 at 10.11.12 am', 'Screenshot 2024-01-02 at 3.04.05\u202FPM', 'Screenshot 2024-01-02 at 15.04.05', 'Screen Shot 2024-01-02 at 3.04.05 PM (2)']) {
+      const e = clean();
+      push(e, img({ alt, src: 'https://shop.test/a.png' }));
+      expect(codes(e), alt).toEqual(['image-alt-filename']);
+    }
+    for (const alt of ['Screen Shot of the team at the PM meeting', 'Screenshot at 3 PM of our dashboard', 'Screenshot 2024 sales report']) {
+      const e = clean();
+      push(e, img({ alt, src: 'https://shop.test/a.png' }));
+      expect(codes(e), alt).toEqual([]);
+    }
+  });
 });
