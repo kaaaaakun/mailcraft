@@ -654,10 +654,13 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
       const l = blk && 'attrs' in blk ? def.attrs(blk)[f.key] : undefined;
       return Array.isArray(l) ? l : items;
     };
+    const titleSelect = f.fields.find((x): x is Extract<CustomScalarField, { kind: 'select' }> => x.kind === 'select' && x.key === f.titleKey);
     const title = (i: number) => {
       const num = `${kind} ${i + 1}`;
       const v = f.titleKey ? current()[i]?.[f.titleKey] : undefined;
-      const name = typeof v === 'string' ? v.trim().slice(0, 40) : '';
+      // a select as the title (e.g. a social link's service): its option's label, not the stored value
+      const opt = titleSelect?.options.find(([k]) => k === v);
+      const name = (opt ? txt(opt[1]) : typeof v === 'string' ? v : '').trim().slice(0, 40);
       return { label: name ? `${num} · ${name}` : num, name: name || num };
     };
     const { min, max } = listBounds(spec);

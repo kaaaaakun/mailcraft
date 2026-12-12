@@ -73,7 +73,7 @@ flowchart LR
 | `panel` | | プロパティパネルの宣言: セクション → フィールド(`text` / `url` / `textarea` / `number` / `color` / `toggle` / `select` / `align` / `hint` / `list`)。`text` / `url` / `textarea` には、エディタに差し込みタグ(`mergeTags`)があるとき組み込みのフィールドと同じ `{ }` ボタンが付きます(#91。フィールドごとに `mergeTags: false` で外せます) |
 | `render(attrs, ctx)` | ✅ | `ctx.html\`…\`` と ctx の部品だけで組んだ `SafeHtml` を返す(ただの文字列は受け付けない) |
 | `plainText(attrs, ctx)` | | プレーンテキスト版の行(`ctx.line` / `heading` / `link` / `paragraphs`) |
-| `audit(attrs, ctx)` | | 送信前チェックに `ctx.report('warning', { en, ja })` で指摘を足す(`block-custom` として出る。先頭にブロック名が付くので、メッセージにブロック名は不要)。`ctx.darkContrast(color)` は、その色をブロックのある **行** のダークモードの背景(行のダーク背景色、無ければコンテンツの背景)に置いたときのコントラスト比(丸めない値。ダークモードが無い / 背景が変わらないときは null)。比較は丸めずに行い、丸めるのはメッセージの表示だけにしてください(4.495 を 4.5 と扱わないため)。必須のメンバーなので、プラグイン自身のテストで ctx をモックするときも `darkContrast: () => null` などを入れてください。**独自の色はダークモードでもそのまま書き出される**ので、4.5:1(大きな文字は 3:1)未満なら警告するのがおすすめ |
+| `audit(attrs, ctx)` | | 送信前チェックに `ctx.report('warning', { en, ja })` で指摘を足す(`block-custom` として出る。先頭にブロック名が付くので、メッセージにブロック名は不要)。`ctx.darkContrast(color)` は、その色をブロックのある **行** のダークモードの背景(行のダーク背景色、無ければコンテンツの背景)に置いたときのコントラスト比(丸めない値。ダークモードが無い / 背景が変わらないときは null)。比較は丸めずに行い、丸めるのはメッセージの表示だけにしてください(4.495 を 4.5 と扱わないため)。必須のメンバーなので、プラグイン自身のテストで ctx をモックするときも `darkContrast: () => null` などを入れてください。**独自の色はダークモードでもそのまま書き出される**ので、4.5:1(大きな文字は 3:1)未満なら警告するのがおすすめ。`ctx.lightContrast?.(color)`(任意のメンバー)は、同じ行の **通常(ライト)** の背景に置いたときのコントラスト比です。自前の背景を持たない印(白いアイコンなど)の確認に使います |
 | `version` / `migrate` | | 属性の形を変えたら `version` を上げ、`migrate(attrs, fromVersion)` で古いデータを変換。保存データの `v` が古いと読み込み時に通す |
 | `padding` | | 新規ブロックの余白(既定 10px 20px) |
 | `inheritsColor(attrs)` | | ダークモードの既定色(issue #59)で、色を継承する文字 / リンクがあるか。省略時は `{ text: true, link: true }`(安全側) |
@@ -217,8 +217,8 @@ flowchart TB
 
 ```ts
 import { createEditor, defineBlocks, renderHtml } from 'mailcraft';
-import { menuBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([menuBlock]);
+import { menuBlock, socialBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock, socialBlock]);
 createEditor(el, { blocks });
 renderHtml(design, { blocks });
 ```
@@ -226,6 +226,7 @@ renderHtml(design, { blocks });
 | ブロック | type | 内容 |
 | --- | --- | --- |
 | メニュー | `mailcraft/menu` | 横に並んだナビゲーションのリンク(最大 12 個)。区切り(縦線 / 中黒 / スラッシュ / なし)・揃え・文字サイズ・間隔・太字・大文字・下線・リンクと区切りの色 |
+| SNS リンク | `mailcraft/social` | SNS アカウントへのリンク(最大 12 個。X / Facebook / Instagram / LinkedIn / YouTube / TikTok / LINE / Pinterest / Threads / メール / ウェブサイト)。既定は文字のボタン。アイコンはホストが URL を渡したときだけ。揃え・形・色(ブランド / 黒 / 白)・高さ・間隔 |
 
 - **メニュー**:
   - リンクは「繰り返しの一覧」(`list`)で編集します。追加・削除・並べ替え(ボタン / キーボード / ドラッグ)ができ、それぞれ取り消し 1 回分です。文言が空のリンクは表示されません。
@@ -239,6 +240,28 @@ renderHtml(design, { blocks });
   - 文言と URL には差し込みタグ(`{ }` ボタン)が使えます。
 
 ![メニューのブロックとプロパティパネル](images/blocks/menu-panel.png)
+
+- **SNS リンク**:
+  - **既定は文字のボタン**です。サービス名(または項目の表示名、例「LINE 公式」)を色付きの角丸ボタンで書き出すので、どのメールアプリでも表示され、スクリーンリーダーにも名前が伝わります。
+    - Outlook には表のセルで書き出します(VML は使いません)。それ以外のアプリには、項目単位で折り返すインライン要素で書き出します。
+    - ブランド色はどれも白い文字と 4.5:1 以上のコントラストがあります。
+  - **mailcraft はロゴ画像を同梱しません。** アイコンを使う場合は、ホストが **自分で使用許諾を得たアイコン** を https で配信し、そのフォルダを渡します:
+    `createSocialBlock({ iconBaseUrl: 'https://cdn.example.com/social' })`(`renderHtml` にも同じ定義を渡します)。
+    - ファイル名は固定です: `<service>.png`(ブランド色)、`<service>-black.png`、`<service>-white.png`。
+    - `<service>` は `x facebook instagram linkedin youtube tiktok line pinterest threads email website` のどれかです。
+    - 画像は正方形で、表示サイズの 2 倍を推奨します(既定 32px なら 64×64)。
+  - `iconBaseUrl` は、クエリ・フラグメント・認証情報・差し込みタグを含まない `https:` の URL に限ります。それ以外の値は無視され、文字のボタンになります。
+  - デザインの JSON はどちらの表示でも同じです。
+  - **監査が警告するもの:**
+    - リンクの無い項目;
+    - `mailto:` で始まらないメールの項目(差し込みタグだけの URL は可);
+    - 項目が 1 つも無いブロック;
+    - ダークモードの背景での黒いアイコン;
+    - 明るい背景(行の背景、無ければコンテンツの背景)での白いアイコン。
+
+    項目の URL は、必須の特殊リンクとしても数えられます。
+
+![SNS リンクのブロックとプロパティパネル](images/blocks-social/panel-en.png)
 
 ## まだ無いもの(第 2 段階以降)
 

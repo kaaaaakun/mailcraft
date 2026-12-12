@@ -383,6 +383,13 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
     // unrounded: a hook compares it with 4.5 (rounding first would let 4.495 pass), and rounds only for display
     return contrastRatio(over(fg, bgD), bgD);
   };
+  /** A plugin color on the row's light backdrop. */
+  const customLightContrast = (row: Row, color: string): number | null => {
+    const fg = col(color);
+    if (!fg) return null;
+    const bg = rowBg(row, false);
+    return contrastRatio(over(fg, bg), bg);
+  };
 
   const checkContrast = (code: 'contrast-low' | 'dark-contrast-low', fg: RGBA | null, bg: RGBA, large: boolean, path: string, ids: Record<string, string>) => {
     if (!fg) return;
@@ -412,7 +419,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
         if (b.type.includes('/')) { // plugin block (Phase 3): its own hook, or "not loaded"
           const def = opts.blocks?.get(b.type);
           if (!def) add('block-unknown', path, { type: b.type }, ids);
-          else for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c) => customDarkContrast(row, c) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+          else for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c) => customDarkContrast(row, c), lightContrast: (c) => customLightContrast(row, c) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
           return;
         }
         const bgL = rowBg(row, false);
