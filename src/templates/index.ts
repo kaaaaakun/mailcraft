@@ -23,6 +23,7 @@ import { welcome } from './starters/welcome.js';
 
 export { createSampleDesign } from './sample.js';
 export { starterPatterns, getStarterPattern } from './patterns.js';
+export { starterStyleVariations } from './style-variations.js';
 export type { StarterPattern, StarterPatternId, StarterPatternCategory, StarterPatternOptions } from './patterns.js';
 export { TEMPLATE_MERGE_TAGS } from './merge-tags.js';
 export type { MergeTagInfo, TemplateMergeTag } from './merge-tags.js';

@@ -44,6 +44,8 @@ export { resolveMergeTags, mergeTagPattern, applyMergeTagSamples } from './core/
 export type { MergeTag, MergeTagsInput, MergeTagSyntax, ResolvedMergeTag } from './core/merge-tags.js';
 export { normalizeSpecialLinks, SPECIAL_LINK_LIMITS } from './core/special-links.js';
 export type { SpecialLink } from './core/special-links.js';
+export { normalizeStyleVariations, applyStyleVariation, STYLE_VARIATION_LIMITS } from './core/style-variations.js';
+export type { StyleVariation } from './core/style-variations.js';
 export { auditDesign, countAuditIssues, AUDIT_CODES, AUDIT_LIMITS } from './core/audit.js';
 export type { AuditIssue, AuditOptions, AuditSeverity, AuditCode } from './core/audit.js';
 export type { EditorAuditOptions } from './editor/checks.js';

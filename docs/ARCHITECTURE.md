@@ -58,6 +58,7 @@ Design
 | `src/core/validate.ts` | `validateDesign` / `normalizeDesign`。部分的・不正な JSON を既定値補完・clamp・allow-list で正規化する(throw しない)。`renderHtml` / `createEditor({design})` / `loadDesign` が通す |
 | `src/core/schema.ts` | `designJsonSchema`(JSON Schema draft 2020-12。範囲は `validate.ts` の `LIMITS` と共通) |
 | `src/core/styles.ts` | グローバルスタイル(4-1、`body.styles`。型は `types.ts` の `BodySettings.styles` / `DesignStyles`): パレット・新規ブロックの既定値・Web フォントの型と正規化(`normalizeStyles`。不正値は捨てて報告)、新規ブロックへの適用(`applyStyles`)、既存ブロックへの一括適用(`restyleDesign`。WCAG AA を下回る色は元のまま)、Web フォントの `<link>`(`webFontLinks`: https・許可ホストのみ、`<!--[if !mso]>` の中、`@import` / `url()` は使わない)と Outlook 用フォントスタックからの除外(`withoutWebFonts`)。書き出し(`renderHtml`)は `validate.ts` の `normalizeForExport` 経由で `exportStyles`(Web フォントだけを同じ規則で検証)を使い、パレットや既定値の検証コードはサーバー側レンダラーに入れない(既定値はブロック挿入時にブロックへ書き込む) |
+| `src/core/style-variations.ts` | スタイルバリエーション(4-5): `StyleVariation`(`{ id, title, styles }`)の検証(`normalizeStyleVariations`: id の形式と重複、タイトル、`normalizeStyles` を通した styles、12 件まで)と適用(`applyStyleVariation`: `body.styles` を置き換えて `restyleDesign`)。UI は `src/editor/style-variations.ts`(「スタイル」セクションの先頭のボタン列。1 回の undo)、組み込み 6 種は `src/templates/style-variations.ts`(`starterStyleVariations`)。`renderHtml` からは読まない |
 | `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
 | `src/editor/context.ts` | モジュール共有の型: `EditorCtx`(store / options / DOM / 共有状態 / `t`)、`Payload`、`DropTarget` |
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |

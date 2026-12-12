@@ -405,6 +405,11 @@ export const en = {
   stylesAppliedKept: 'Styles applied to {n} blocks; {kept} kept their color for contrast.',
   stylesAppliedNone: 'Every block already uses these styles.',
   histApplyStyles: 'Apply styles',
+  svTitle: 'Style variations',
+  svHint: 'Switches the palette, block defaults and web font, and restyles the email (one undo step).',
+  svApplied: '"{name}" applied: {n} blocks restyled.',
+  svAppliedKept: '"{name}" applied: {n} blocks restyled; {kept} kept their color for contrast.',
+  histStyleVariation: 'Style variation',
   // --- end global styles ---
   fPadding: 'Padding (px)',
   fColumnLayout: 'Column layout',
