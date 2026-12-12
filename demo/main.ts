@@ -1,4 +1,4 @@
-import { createEditor, defineBlocks, type LayoutMode, type MergeTag, type SendTestOptions, type SpecialLink, createSampleDesign, normalizeColor } from '../src';
+import { createEditor, defineBlocks, type LayoutMode, type MergeTag, type SendTestOptions, type SpecialLink, type DisplayCondition, createSampleDesign, normalizeColor } from '../src';
 import { starterStyleVariations } from '../src/templates/style-variations';
 import { productCard } from '../examples/plugins/acme-product-card';
 import { menuBlock } from '../src/blocks';
@@ -79,6 +79,13 @@ const demoSendTest: SendTestOptions = {
   subject: () => (lang === 'ja' ? '【テスト】今週のおすすめ' : '[Test] This week’s picks'),
 };
 
+/** Demo display conditions (ROADMAP 6-3): Liquid code, as Shopify Email / Klaviyo-style ESPs use. `?conditions=0` hides them. */
+const demoConditions: DisplayCondition[] = [
+  { id: 'vip', label: lang === 'ja' ? 'VIP 会員' : 'VIP customers', before: '{% if customer.tags contains "vip" %}', after: '{% endif %}', description: lang === 'ja' ? 'タグ「vip」の付いた顧客にだけ送ります。' : 'Sent only to customers tagged "vip".' },
+  { id: 'new', label: lang === 'ja' ? '未購入の購読者' : 'New subscribers', before: '{% if customer.orders_count == 0 %}', after: '{% endif %}', description: lang === 'ja' ? 'まだ注文のない購読者にだけ送ります。' : 'Sent only to subscribers with no order yet.' },
+  { id: 'jp', label: lang === 'ja' ? '日本在住' : 'Customers in Japan', before: '{% if customer.country == "JP" %}', after: '{% endif %}' },
+];
+
 /**
  * Content locking demo: `?locks=1` starts from the sample with its header row locked in place (only its text / image / link
  * can change) and its footer frozen; `?locking=author` is the template author's editor (nothing is refused).
@@ -105,6 +112,7 @@ const editor = createEditor($('editor'), {
   // Built-in style variations at the top of the Styles section (4-5); `?variations=0` hides them.
   ...(params.get('variations') !== '0' ? { styleVariations: starterStyleVariations } : {}),
   mergeTags: demoMergeTags(lang),
+  ...(params.get('conditions') !== '0' ? { displayConditions: demoConditions } : {}),
   specialLinks: demoSpecialLinks,
   design: demoLocks ? lockedSample(lang) : saved ?? createSampleDesign(lang),
   ...(params.get('locking') === 'author' ? { locking: 'author' as const } : {}),

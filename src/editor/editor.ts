@@ -31,6 +31,7 @@ import { createToolbar } from './toolbar.js';
 import { createHistory, inferLabel, type EditorHistory } from './history.js';
 import { createPreview } from './preview.js';
 import { createChecks, type EditorAuditOptions } from './checks.js';
+import type { DisplayCondition } from '../core/conditions.js';
 import { renderPlainText, type PlainTextOptions } from '../core/render/plaintext.js';
 import { customDelims } from '../core/render/wrap.js';
 import type { AuditIssue, AuditOptions } from '../core/audit.js';
@@ -189,6 +190,13 @@ export interface EditorOptions {
   /** Delimiters for tags without a `value` and for the typed trigger: `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%`, or `{ open, close }`. */
   mergeTagSyntax?: MergeTagSyntax;
   /**
+   * Display conditions offered in the row panel (ROADMAP 6-3), e.g. `[{ id: 'vip', label: 'VIP customers', before:
+   * '{% if customer.vip %}', after: '{% endif %}' }]`. A row stores only the id; `exportHtml` / the preview / the plain
+   * text put the row between the code. Host configuration (trusted), but code that would break out of the HTML comment
+   * it is placed in is refused. Without it the row panel shows no condition picker (rows that have one keep it).
+   */
+  displayConditions?: readonly DisplayCondition[];
+  /**
    * Templates for the template gallery ("Start from a template", `openTemplateGallery()`): a list, or a loader called the
    * first time the gallery opens, e.g. `() => import('mailcraft/templates').then((m) => m.starterTemplates)`. Without it the
    * gallery and its entry points are not shown. The editor itself bundles no templates.
@@ -247,7 +255,7 @@ export interface EditorInstance {
 }
 
 /** Options that `setOptions` can change after creation. */
-export type EditorLiveOptions = Partial<Pick<EditorOptions, 'statusBar' | 'messages' | 'maxImageBytes'>>;
+export type EditorLiveOptions = Partial<Pick<EditorOptions, 'statusBar' | 'messages' | 'maxImageBytes' | 'displayConditions'>>;
 
 /**
  * Assembles the editor from its modules (see docs/ARCHITECTURE.md "エディタのモジュール構成"). Each module is a factory
@@ -305,8 +313,9 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const mergeTags = createMergeTags(ctx, { getEditable: (id) => text.getEditable(id), announce: (m) => notice.announce(m) });
   let mergeSyntax = options.mergeTagSyntax;
   /** The options every export path uses (exportHtml, copyHtml, the test email), so they cannot drift apart. */
-  const exportOptions = (o: RenderOptions = {}): RenderOptions => ({ mergeTagSyntax: mergeSyntax, ...fontHostsOf(options), ...o, blocks: ctx.blocks.registry });
-  const plainTextOptions = (o: PlainTextOptions = {}): PlainTextOptions => ({ mergeTagSyntax: mergeSyntax, ...o, blocks: ctx.blocks.registry });
+  const conditionsOf = () => (options.displayConditions ? { displayConditions: options.displayConditions } : {});
+  const exportOptions = (o: RenderOptions = {}): RenderOptions => ({ mergeTagSyntax: mergeSyntax, ...fontHostsOf(options), ...conditionsOf(), ...o, blocks: ctx.blocks.registry });
+  const plainTextOptions = (o: PlainTextOptions = {}): PlainTextOptions => ({ mergeTagSyntax: mergeSyntax, ...conditionsOf(), ...o, blocks: ctx.blocks.registry });
   const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory(), mergeTags, onLiveEditable: (el, b) => slash.attach(el, b) });
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
@@ -363,7 +372,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), displayConditions: () => options.displayConditions, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
@@ -473,6 +482,11 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
         options.statusBar = o.statusBar;
         if (o.statusBar === false) status.el.remove();
         else { center.append(status.el); status.render(); }
+      }
+      if ('displayConditions' in o) {
+        options.displayConditions = o.displayConditions;
+        renderAll(); // the row panel's picker and the canvas badges
+        if (checks.enabled || options.onAudit) checks.relocalize(); // re-audit: condition-unknown depends on the list
       }
       if ('messages' in o) {
         options.messages = o.messages;
