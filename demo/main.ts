@@ -1,4 +1,5 @@
 import { createEditor, defineBlocks, type LayoutMode, type MergeTag, type SendTestOptions, type SpecialLink, createSampleDesign, normalizeColor } from '../src';
+import { starterStyleVariations } from '../src/templates/style-variations';
 import { productCard } from '../examples/plugins/acme-product-card';
 import { menuBlock } from '../src/blocks';
 import { TEMPLATE_MERGE_TAGS } from '../src/templates/merge-tags';
@@ -101,6 +102,8 @@ const demoSpecialLinks: SpecialLink[] = [
 ];
 
 const editor = createEditor($('editor'), {
+  // Built-in style variations at the top of the Styles section (4-5); `?variations=0` hides them.
+  ...(params.get('variations') !== '0' ? { styleVariations: starterStyleVariations } : {}),
   mergeTags: demoMergeTags(lang),
   specialLinks: demoSpecialLinks,
   design: demoLocks ? lockedSample(lang) : saved ?? createSampleDesign(lang),

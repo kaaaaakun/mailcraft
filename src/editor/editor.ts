@@ -1,5 +1,6 @@
 import { createDesign } from '../core/defaults.js';
 import { normalizeSpecialLinks, type SpecialLink } from '../core/special-links.js';
+import { normalizeStyleVariations, type StyleVariation } from '../core/style-variations.js';
 import { fontHostsOf } from '../core/styles.js';
 import { renderHtml } from '../core/render.js';
 import type { RenderOptions } from '../core/render/shared.js';
@@ -109,6 +110,13 @@ export interface EditorOptions {
    * Adobe Fonts (`use.typekit.net`) or self-hosted font host here.
    */
   fontHosts?: readonly string[];
+  /**
+   * Style variations (ROADMAP 4-5): named `body.styles` presets shown at the top of the Styles section. A click replaces
+   * the design's styles and restyles the blocks (never making text harder to read, like "Apply to existing blocks"), as
+   * one undo step. Invalid entries are dropped (`normalizeStyleVariations`); at most 12. Built-in set:
+   * `starterStyleVariations` from `mailcraft/templates`.
+   */
+  styleVariations?: readonly StyleVariation[];
   /**
    * Autosave: `save(design, meta)` is called after changes (debounced), when the page is hidden and on `saveNow()`; the
    * status bar shows Saving… / Saved / Not saved (Retry). With `recover()` the stored draft is offered for restoring when it differs from the canvas (also after a later `loadDesign`).
@@ -254,6 +262,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   let userTheme: Partial<MailcraftTheme> = mergeThemeInput({}, options.theme);
   const collapsed = new Set<string>(); // panel sections the user collapsed (kept across panel re-renders)
   const specialLinks = normalizeSpecialLinks(options.specialLinks); // (6-2: validated once; unusable entries dropped)
+  const styleVariations = normalizeStyleVariations(options.styleVariations); // (4-5: validated once)
 
   // ---------- skeleton ----------
   const indicator = h('div', { class: 'mc-indicator' });
@@ -354,7 +363,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));

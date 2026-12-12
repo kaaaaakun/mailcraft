@@ -72,3 +72,11 @@
 .mc-font-msg{color:var(--mc-warning-ink)}
 .mc-styles-apply{margin-top:4px}
 .mc-color .mc-mini[hidden]{display:none}
+.mc-sv-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}
+.mc-sv{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:44px;padding:8px;border:1px solid var(--mc-border);border-radius:var(--mc-radius);background:var(--mc-panel);color:var(--mc-text);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.mc-sv:hover{border-color:var(--mc-accent)}
+.mc-sv[aria-pressed=true]{border-color:var(--mc-accent);box-shadow:inset 0 0 0 1px var(--mc-accent)}
+.mc-sv:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
+.mc-sv-strip{display:flex;gap:3px}
+.mc-sv-dot{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.mc-sv-name{font-weight:600}

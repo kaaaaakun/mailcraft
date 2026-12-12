@@ -382,6 +382,11 @@ export const ja: Messages = {
   stylesAppliedKept: '{n} 個のブロックにスタイルを適用しました({kept} 個はコントラストのため色をそのままにしました)。',
   stylesAppliedNone: 'すべてのブロックがすでにこのスタイルです。',
   histApplyStyles: 'スタイルを適用',
+  svTitle: 'スタイルバリエーション',
+  svHint: 'パレット・ブロックの既定値・Web フォントを切り替え、メール全体に適用します(1 回の操作で元に戻せます)。',
+  svApplied: '「{name}」を適用しました。{n} 個のブロックを変更しました。',
+  svAppliedKept: '「{name}」を適用しました。{n} 個のブロックを変更し、{kept} 個はコントラストのため色を保ちました。',
+  histStyleVariation: 'スタイルバリエーション',
   // --- end global styles ---
   fPadding: '余白(px)',
   fColumnLayout: '列レイアウト',
