@@ -51,6 +51,7 @@ Design
 | `src/embed/*` | Unlayer 風の埋め込み SDK(`mailcraft.init` / `createMailcraft`)。`backend.ts` が `createEditor` をリクエスト表で包み、インラインでは直接、`isolation: 'iframe'` では `protocol.ts` の postMessage(`host.ts` ⇄ `frame.ts`)越しに呼ぶ。詳細は [EMBEDDING.md](EMBEDDING.md) |
 | `src/react/index.ts` | `mailcraft/react`(React バインディング、`MailcraftEditor` / `useMailcraft`)。埋め込み SDK の上に載せ、コアは **パッケージ `mailcraft` から import**(ビルドモード `lib-react` で `mailcraft` / `react` を external)するので、コアの複製もメインバンドルへの影響もない(`tests/bundle-react.test.ts`)。エディタはエフェクトで作るので SSR では空のコンテナだけ。`media` / `sections` アダプタは作成ごとに 1 つの安定したラッパー(`latestAdapter`。呼び出しは常に最新の props のアダプタへ)にして渡し、作り直しの判定には任意メソッドの有無だけを使う。ソースでは tsconfig の `paths` と vitest の `alias` で `mailcraft` → `src/index.ts` |
 | `src/core/safe.ts` | エスケープ (`esc`)、URL のスキーム allow-list (`safeUrl` / `safeImgSrc`。`//host` と `/\host` は拒否。差し込みタグ `{{x}}` / `*|X|*` / `%%x%%` は URL 全体か、直後が `/`・`?`・`#` のときだけ許可し、`{{x}}javascript:` や `{{x}}//host` は拒否)、色・フォント・数値の検証。DOM 非依存 |
+| `src/core/wikimedia-url.ts` | `toDirectImageUrl(url)`: Wikipedia / Wikimedia Commons の **ページ** URL(MediaViewer の `#/media/ファイル:X.jpg`、`/wiki/File:X.jpg`、`/w/index.php?title=File:…`。言語・ローカライズ名前空間・パーセントエンコードを問わない)を `https://<同じウィキ>/wiki/Special:FilePath/<file>?width=1200` に変換する純関数。該当しなければ同じ文字列を返す。ネットワークを使わない。FilePath は upload.wikimedia.org へのリダイレクトで、ブラウザの `<img>` では表示できる(実ブラウザで確認)が、**リダイレクトを辿らないメールクライアントがありうる**。API で upload.wikimedia.org の実 URL に解決する処理は範囲外。画像 URL 欄の確定時に `fixImageUrl`(`core/image-url.ts`)が使う(fix 種別 `wikimedia`) |
 | `src/core/sanitize-html.ts` | DOM 非依存の allow-list HTML サニタイザ `sanitizeHtml(html, 'rich' \| 'html')`。トークナイズして allow-list のタグ・属性・CSS だけを再シリアライズする。属性値の文字参照は HTML 仕様どおりに decode してから検証する(`&num=20` のような `;` なしの参照は decode しない)。`rich` は text ブロック用、`html` は Custom HTML ブロック用(table 等も保持)。html ブロックで除去されるもの(MSO 条件コメント、`<style>`、`class`/`id`、`cid:` や相対 URL、`*\|UNSUB\|*` 形式のマージタグ等)は README の Security notes を参照 |
 | `src/core/sanitize.ts` | `sanitizeRichText`(エディタ canvas 用の公開名)。中身は `sanitizeHtml` への委譲で DOM 非依存。canvas と export は同じ実装を通る |
 | `src/core/audit.ts` / `audit-messages.ts` | `auditDesign`: 送信前チェック(alt 不足・空リンク・プリヘッダー・102KB・配信停止リンク・WCAG コントラスト・ダークモードの色など)。メッセージは en / ja(プレーンテキスト。UI は `textContent` で表示する)。初期文言の一覧は core 内に固定で持ち、i18n には依存しない。差し込みタグの未登録 / 区切り不一致(`merge-tag-unknown` / `merge-tag-unbalanced`。判定は `core/merge-tags.ts` の `findMergeTagProblems`、修正案は `fix`) |
@@ -197,6 +198,10 @@ Design
 - **プラグイン無し**: キャンバスはプレースホルダ(`.mc-cb-missing`)、書き出しは出力しない + 監査 `block-unknown`、
   埋め込み SDK の警告 `custom-block-missing`。
 - **埋め込み**: inline は `init({ blocks })`、iframe はフレーム側の `startFrame({ blocks })`(関数は postMessage を越えられない)。
+- **公式ブロック** (`src/blocks/*.ts`、エントリ `mailcraft/blocks`、ROADMAP 3-5): 公開 API だけで作り、コアには手を入れない。
+  - `menu.ts`: 横並びリンク。
+  - `social.ts`: SNS リンク。既定は文字のボタンで、Outlook には表のセル、それ以外には折り返すインライン要素で書き出す。アイコンは `createSocialBlock({ iconBaseUrl })` のときだけ使い、ファイル名は固定、ロゴは同梱しない。
+  - 一覧欄の見出し(`titleKey`)が select の場合は、値ではなく選択肢のラベルを表示する(`panel.ts`)。
 
 ## ブロックインサーター (`inserter.ts`, ROADMAP 1-1)
 
@@ -659,6 +664,7 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
   - 既定色は **継承する要素があるところだけ** 出す(issue #59、`render/inherits.ts`)。何が色を継承するかは **ブロック定義の `inheritsColor(b)`**(必須メンバー。新しいブロック種で書き忘れるとコンパイルエラー)で宣言する: html → 文字・リンク、image → alt があれば文字(画像ブロック時に表示される)、リンク付きならリンクも、text → サニタイズ後の HTML に色のない `<a>` があればリンク(`var()` / `currentColor` はサニタイザが落とすので色なし扱い)、heading / button / divider / spacer → なし。結果はブロックオブジェクトごとに WeakMap でキャッシュ。したがって出力が変わるのは「ダーク時にどこか(本文または行、`colorScheme: 'light dark'` 強制を含む)が暗い」**かつ**「そこに継承する要素がある」デザインだけ。
   - このためレンダラーも CSS 色パーサ(`core/color.ts`)を使う(renderHtml だけのバンドルで gzip +1.4 KB。`tests/bundle.test.ts` は issue #59 から gzip(再 minify 後)で予算を見る)。
   - `dark-html-uncolored` は同じ計算で継承色を求め、行の背景とのコントラストが 4.5:1 未満なら警告する(暗すぎる `body.dark.color` など)。
+  - `dark-html-own-bg` は同じ継承色を、Custom HTML が自分で塗る背景(サニタイズ後の `bgcolor` / `background(-color)`)と比べる。ダークで白くなる文字が白いカードに乗るケース。行の背景が暗いので `dark-html-uncolored` では見つからない。タグを 1 回走査し、塗った要素の中に文字があるかを数える。文字のない要素と、高さ 4px 以下の区切り線・スペーサーは除く(PR #145 レビュー m1)。文字が塗りのどの階層に乗るかまでは解析しないので、文字を含む塗りが 1 つでも読めなければ報告する(ヒューリスティック)。
 - **限界**: `text.dark.color` は text ブロックの `<div>` にだけ効く。リッチテキスト内でインラインの色を持つ `<a>` / `<span>`(サンプルの Unsubscribe リンクなど)は、ダーク時もライトの色のまま。
 - 色は `normalizeDesign` で `isSafeColor` を通ったものだけ(`;{}<>` を含められない)、クラス名は連番の生成物なので `<style>` を抜けられない。
 - **ライト用の色だけ持つ text / heading**(`autoDarkText`、レンダーマトリクス #107 で発見): ダークで背景だけ暗くなり、ライト用の文字色が残ると読めない(例: `#1f2937` on `#161a22` は約 1.2:1)。そこで次の条件をすべて満たすときだけ、その背景のダーク既定色(`body.dark.color`、なければ `#ffffff`)を `mc-dkN` で出す。

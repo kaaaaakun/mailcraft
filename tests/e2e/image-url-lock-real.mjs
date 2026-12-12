@@ -52,6 +52,10 @@ async function page(lock) {
   p.setDefaultTimeout(5000);
   const errs = []; p.on('pageerror', (e) => errs.push(e.message));
   const reqs = []; p.on('request', (r) => reqs.push(r.url()));
+  // Wikipedia routed locally (no network): Special:FilePath -> 302 -> a PNG of this server; an article -> HTML
+  await p.route(/^https:\/\/[a-z.-]*wikipedia\.org\//, (r) => (/\/Special:FilePath\//.test(r.request().url())
+    ? r.fulfill({ status: 302, headers: { location: `${O}/img/wp.png` } })
+    : r.fulfill({ status: 200, contentType: 'text/html', body: '<p>article' })));
   await p.goto(`${O}/h.html${lock ? `?lock=${lock}` : ''}`);
   await p.waitForFunction(() => window.ready === true);
   await p.evaluate(() => { window.__live = []; const l = document.querySelector('.mc-live'); new MutationObserver((rs) => { for (const r of rs) for (const n of r.addedNodes) { const x = (n.textContent ?? '').replace(/​/g, '').trim(); if (x) window.__live.push(x); } }).observe(l, { childList: true, characterData: true, subtree: true }); });
@@ -71,21 +75,40 @@ async function type(p, text) {
 
 // 1. a frozen image (edit: 'none'): the URL field is disabled (content locking stage 2, PR #143); described by its
 //    own messages and the lock note; trying to type does nothing: no request, src unchanged, no image error
-for (const how of ['enter', 'tab']) for (const [kind, url] of [['javascript', 'javascript:alert(1)'], ['webpage', `${O}/wiki/Penguin`], ['fixable', fw('http://127.0.0.1') + O.slice(16) + '/img/ok.png?v=2']]) {
+for (const how of ['enter', 'tab', 'wait']) for (const [kind, url] of [['javascript', 'javascript:alert(1)'], ['webpage', `${O}/wiki/Penguin`], ['fixable', fw('http://127.0.0.1') + O.slice(16) + '/img/ok.png?v=2'], ['wikipedia', 'https://ja.wikipedia.org/wiki/%E3%83%9A%E3%83%B3%E3%82%AE%E3%83%B3#/media/%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB:African_Penguin_at_Boulders_Beach_1.jpg']]) {
   const { p, errs, reqs } = await page('none');
   const before = reqs.length;
   const f = p.locator('.mc-panel input[data-image-url]');
   const a11y = await f.evaluate((el) => ({ disabled: el.matches(':disabled'), describedby: (el.getAttribute('aria-describedby') ?? '').split(/\s+/), note: document.querySelector('.mc-panel .mc-lock-note')?.id ?? null }));
   await f.click({ force: true, timeout: 1000 }).catch(() => {});
   await p.keyboard.insertText(url);
-  await p.keyboard.press(how === 'enter' ? 'Enter' : 'Tab');
-  await p.waitForTimeout(1200);
+  if (how !== 'wait') await p.keyboard.press(how === 'enter' ? 'Enter' : 'Tab');
+  await p.waitForTimeout(how === 'wait' ? 1900 : 1200);
   const r = await state(p);
-  const probes = reqs.slice(before).filter((u) => u.includes('/wiki/') || u.includes('?v=2'));
+  const probes = reqs.slice(before).filter((u) => u.includes('/wiki/') || u.includes('?v=2') || u.includes('wikipedia.org'));
   check(`frozen/${kind}/${how}: field disabled (own messages + lock note), nothing written, no request`,
     a11y.disabled && a11y.describedby.includes('mc-imgurl-img1') && !!a11y.note && a11y.describedby.includes(a11y.note)
     && r.src === `${O}/img/ok.png` && r.field === `${O}/img/ok.png` && r.panelMsgs.length === 0 && r.canvasNote === null && probes.length === 0 && errs.length === 0,
     { a11y, ...r, probes, errs });
+  await p.close();
+}
+
+// 1b. (PR #143 review n1) a frozen field that receives input directly (script / assistive tech bypassing `disabled`):
+//     still nothing written, no conversion, no request
+for (const url of [`${O}/wiki/Penguin`, 'https://ja.wikipedia.org/wiki/%E3%83%9A%E3%83%B3%E3%82%AE%E3%83%B3#/media/%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB:African_Penguin_at_Boulders_Beach_1.jpg']) {
+  const { p, errs, reqs } = await page('none');
+  const before = reqs.length;
+  await p.evaluate((u) => {
+    const f = document.querySelector('.mc-panel input[data-image-url]');
+    f.value = u;
+    for (const t of ['input', 'change']) f.dispatchEvent(new Event(t, { bubbles: true }));
+    f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    f.dispatchEvent(new FocusEvent('blur'));
+  }, url);
+  await p.waitForTimeout(1900);
+  const r = await state(p);
+  const probes = reqs.slice(before).filter((u) => u.includes('/wiki/') || u.includes('wikipedia.org'));
+  check(`frozen/direct-input/${url.includes('wikipedia') ? 'wikipedia' : 'webpage'}: nothing written, 0 requests`, r.src === `${O}/img/ok.png` && probes.length === 0 && r.canvasNote === null && errs.length === 0, { ...r, probes, errs });
   await p.close();
 }
 
@@ -97,6 +120,18 @@ for (const how of ['enter', 'tab']) {
   await p.waitForTimeout(1900);
   const r = await state(p);
   check(`content/fixable/${how}: fixed, width kept`, r.src === `${O}/img/ok.png?v=2` && r.width === 50 && r.field === r.src && !r.notice && r.live.length === 1 && errs.length === 0, { ...r, errs });
+  await p.close();
+}
+
+// 2b. a content-only image and the owner's Wikipedia link, pasted and left alone: stored converted, width kept, the
+// article page never requested (#139)
+{
+  const { p, errs, reqs } = await page('content');
+  await type(p, 'https://ja.wikipedia.org/wiki/%E3%83%9A%E3%83%B3%E3%82%AE%E3%83%B3#/media/%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB:African_Penguin_at_Boulders_Beach_1.jpg');
+  await p.waitForTimeout(1500);
+  const r = await state(p);
+  const article = reqs.filter((u) => /\/wiki\/%E3%83%9A/.test(u));
+  check('content/wikipedia/wait: stored converted, width kept, no article request', r.src === 'https://ja.wikipedia.org/wiki/Special:FilePath/African_Penguin_at_Boulders_Beach_1.jpg?width=1200' && r.width === 50 && !r.notice && article.length === 0 && errs.length === 0, { ...r, article, errs });
   await p.close();
 }
 

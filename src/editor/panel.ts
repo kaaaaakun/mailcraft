@@ -704,12 +704,16 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         const spec = specs[f.key] as AttributeSpec | undefined;
         const max = spec?.type === 'string' ? spec.maxLength ?? 5000 : undefined;
         // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field; special links under url fields
-        const el = textField(txt(f.label), String(v), setter(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
+        // an image URL field stores the fixed URL as you type (a Wikipedia page -> its image, #139): the canvas never
+        // loads the page; the commit then shows it in the field and says what changed (imageUrlChecks)
+        const image = f.kind !== 'textarea' && f.image === true;
+        const save = image ? (x: unknown) => setter(f.key)(typeof x === 'string' ? fixImageUrl(x).value : x) : setter(f.key);
+        const el = textField(txt(f.label), String(v), save, f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
         if (max) limitText(el, max, { t, delims: () => ctx.mergeDelims?.(), announce: ctx.announce });
         // an image URL (`image: true`): the same inline reasons as the image block's field
-        const input = f.kind !== 'textarea' && f.image === true ? el.querySelector('input') : null;
+        const input = image ? el.querySelector('input') : null;
         if (input) {
-          (input.closest('.mc-input-tag') ?? input).after(imageUrlChecks(ctx, input, setter(f.key)));
+          (input.closest('.mc-input-tag') ?? input).after(imageUrlChecks(ctx, input, save));
           if (f.kind === 'url' && specs === def.attributes) trackDropped(ctx, input, b.id, f.key, storedOf(f.key));
         }
         // any other url field of the block: say it when the definition drops what was typed (never silent, PR #140 review)
@@ -744,10 +748,13 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
       const l = blk && 'attrs' in blk ? def.attrs(blk)[f.key] : undefined;
       return Array.isArray(l) ? l : items;
     };
+    const titleSelect = f.fields.find((x): x is Extract<CustomScalarField, { kind: 'select' }> => x.kind === 'select' && x.key === f.titleKey);
     const title = (i: number) => {
       const num = `${kind} ${i + 1}`;
       const v = f.titleKey ? current()[i]?.[f.titleKey] : undefined;
-      const name = typeof v === 'string' ? v.trim().slice(0, 40) : '';
+      // a select as the title (e.g. a social link's service): its option's label, not the stored value
+      const opt = titleSelect?.options.find(([k]) => k === v);
+      const name = (opt ? txt(opt[1]) : typeof v === 'string' ? v : '').trim().slice(0, 40);
       return { label: name ? `${num} · ${name}` : num, name: name || num };
     };
     const { min, max } = listBounds(spec);
@@ -791,11 +798,18 @@ function imageUrlField(ctx: PanelContext, id: string, label: string, value: stri
   let base: unknown;
   const alive = fieldAlive(ctx);
   const storedSrc = (): unknown => { const b = findBlock(ctx.store.design, id)?.block; return b && 'src' in b ? b.src : undefined; };
+  // What is stored is always the fixed URL (`fixImageUrl`), also after a pause in typing: the canvas never loads what
+  // was typed when it is going to change (a Wikipedia page -> its image, #139), and a commit adds no second undo step.
+  // The field keeps what was typed until the commit, which shows the fixed URL and says what changed, once.
+  // a field fixed by a lock (inside a disabled fieldset: `input.disabled` stays false, `:disabled` matches) takes no
+  // input: nothing is stored, converted (#139) or probed, even when a script / assistive tech sets its value (PR #143)
+  const fixedByLock = () => input.matches(':disabled');
   const flush = () => {
     if (timer === undefined) return;
+    if (fixedByLock()) { clearTimeout(timer); timer = undefined; return; }
     clearTimeout(timer);
     timer = undefined;
-    if (alive() && storedSrc() === base) set(input.value);
+    if (alive() && storedSrc() === base) set(fixImageUrl(input.value).value);
   };
   input.addEventListener('input', () => { if (timer === undefined) base = storedSrc(); clearTimeout(timer); timer = setTimeout(flush, 500); });
   input.addEventListener('change', flush);
@@ -864,7 +878,7 @@ function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unk
   const commit = () => {
     // a change refused by a lock (#137) was put back and its reason told by the store; the panel was rendered again,
     // so this (old) field says nothing more: the lock reason, not an image error
-    if (!alive()) return;
+    if (!alive() || input.matches(':disabled')) return; // fixed by a lock (PR #143): no write, no probe
     const typed = input.value;
     if (uploaded && !typed.trim()) return; // nothing typed over the uploaded image
     const { value: fixed, fixes } = fixImageUrl(typed);
@@ -942,7 +956,7 @@ function fieldAlive(ctx: PanelContext): () => boolean {
 }
 
 const ISSUE_TEXT: Record<ImageUrlIssue, MessageKey> = { scheme: 'imgUrlScheme', invalid: 'imgUrlInvalid', webPage: 'imgUrlWebPage', mergeTag: 'imgUrlMergeTag' };
-const FIX_TEXT: Record<ImageUrlFix, MessageKey> = { width: 'imgUrlFixWidth', space: 'imgUrlFixSpace', scheme: 'imgUrlFixScheme' };
+const FIX_TEXT: Record<ImageUrlFix, MessageKey> = { width: 'imgUrlFixWidth', space: 'imgUrlFixSpace', scheme: 'imgUrlFixScheme', wikimedia: 'imgUrlFixWikimedia' };
 
 /** File picker with validation feedback: a pending state while uploading and an inline error on failure. */
 function uploadField(ctx: PanelContext, id: string, key: string, set: (id: string, key: string, v: unknown) => void): HTMLElement {
