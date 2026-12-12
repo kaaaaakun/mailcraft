@@ -14,6 +14,7 @@
  * Everything here is DOM-free (runs in Node). The render path only needs the `BlockRegistry` interface (custom-types.ts),
  * so renderHtml-only bundles do not include this file.
  */
+import type { Delims } from '../render/wrap.js';
 import { pad } from '../ids.js';
 import { classAttr } from '../render/dark.js';
 import { paddingCss, type ExportCtx } from '../render/shared.js';
@@ -530,11 +531,13 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
     try { return norm(raw); } catch { err(c, `${path}.attrs`, 'invalid attrs; defaults used'); return norm({}); }
   };
 
-  const html = (b: CustomBlock, x: ExportCtx | undefined, canvasWidth = 600): string => {
+  /** Attributes with an over-long string cut keeping merge tags in the custom delimiters whole (the preset ones always are). */
+  const attrsWith = (b: CustomBlock, delims: Delims | undefined) => attrsOf(b, delims ? { ...newCtx(), mergeDelims: delims } : undefined);
+  const html = (b: CustomBlock, x: ExportCtx | undefined, canvasWidth = 600, delims?: Delims): string => {
     const bd = new Builder();
     let out: string | undefined;
     try {
-      const r: unknown = def.render(attrsOf(b, x?.delims ? { ...newCtx(), mergeDelims: x.delims } : undefined), renderCtx(bd, x, x?.width ?? canvasWidth));
+      const r: unknown = def.render(attrsWith(b, x?.delims ?? delims), renderCtx(bd, x, x?.width ?? canvasWidth));
       out = typeof r === 'object' && r ? bd.made.get(r) : undefined;
       if (out === undefined) throw new TypeError('render must return ctx.html`...` (or a ctx helper result)');
       bd.checkConditionals(out);
@@ -559,7 +562,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
     plainText(b, env) {
       if (typeof def.plainText !== 'function') return [];
       try {
-        const r = def.plainText(attrsOf(b), {
+        const r = def.plainText(attrsWith(b, env.delims), {
           width: env.width, line: (t) => env.line(t), link: (u) => env.link(u),
           heading: (t, level = 2) => env.heading(t, level),
           paragraphs: (h) => env.paras(h, 'rich'),
