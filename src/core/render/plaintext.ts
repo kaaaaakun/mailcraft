@@ -19,6 +19,8 @@
  * Every step is linear in the input size (no per-link rescans, tracked line widths, Map lookups for footnotes), so a
  * huge or hostile design costs about as much as rendering its HTML; there is no separate size cap.
  */
+import { customDelims, type Delims } from './wrap.js';
+import type { RenderOptions } from './shared.js';
 import { getBlockDef } from '../blocks/registry.js';
 import type { PlainTextEnv } from '../blocks/types.js';
 import { safeUrl } from '../safe.js';
@@ -40,6 +42,11 @@ export interface PlainTextOptions {
   newline?: '\n' | '\r\n';
   /** Custom blocks (`defineBlocks`); their `plainText` is used. Custom blocks without a definition are left out. */
   blocks?: BlockRegistry;
+  /**
+   * The design's merge-tag syntax, as in `RenderOptions.mergeTagSyntax`: with custom delimiters (`{ open, close }`), a plugin
+   * attribute cut to its `maxLength` keeps such tags whole (the preset syntaxes always are).
+   */
+  mergeTagSyntax?: RenderOptions['mergeTagSyntax'];
 }
 
 /** One logical paragraph: hard lines (from `<br>`), a prefix for the first line and one for the following lines. */
@@ -201,7 +208,7 @@ const attr = (attrs: string, name: string): string | undefined => {
 /** Display form of a link target: `mailto:a@b` → `a@b`, `tel:+1` → `+1`. */
 const showUrl = (href: string) => href.replace(/^(?:mailto|tel):/i, '');
 const sameText = (text: string, href: string) => {
-  const n = (s: string) => s.trim().replace(/^(?:mailto:|tel:|https?:\/\/)/i, '').replace(/\/$/, '').toLowerCase();
+  const n = (s: string) => s.trim().replace(/^(?:mailto:|tel:|sms:|https?:\/\/)/i, '').replace(/\/$/, '').toLowerCase();
   return n(text) === n(href);
 };
 
@@ -432,7 +439,7 @@ function headingLines(text: string, level: number, style: PlainTextOptions['head
   return [...lines, (level === 1 ? '=' : '-').repeat(width > 0 ? Math.min(w, width) : w)];
 }
 
-function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'blocks'>>, links: LinkSink, reg?: BlockRegistry): string[] {
+function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'blocks' | 'mergeTagSyntax'>>, links: LinkSink, reg?: BlockRegistry, delims?: Delims): string[] {
   const paras = (ps: Para[]) => {
     const out: string[] = [];
     ps.forEach((p, i) => {
@@ -449,6 +456,7 @@ function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'bl
     line: (text) => formatPara({ text, first: '', rest: '' }, o.width),
     link: (href) => links.ref(href),
     showUrl,
+    ...(delims ? { delims } : {}),
   };
   return getBlockDef(b.type as string)?.plainText(b, env) ?? reg?.get(b.type)?.plainText(b as CustomBlock, env) ?? [];
 }
@@ -480,8 +488,9 @@ export function renderPlainText(input: Design, opts: PlainTextOptions = {}): str
 
   const chunks: string[][] = [];
   if (o.includePreheader && d.body.preheader.trim()) chunks.push(formatPara({ text: d.body.preheader.trim(), first: '', rest: '' }, o.width));
+  const delims = customDelims(opts.mergeTagSyntax);
   for (const row of d.rows) for (const col of row.columns) for (const b of col.blocks) {
-    const lines = blockLines(b, o, links, opts.blocks);
+    const lines = blockLines(b, o, links, opts.blocks, delims);
     if (lines.some((l) => l.trim())) chunks.push(lines);
   }
   if (notes.length) {

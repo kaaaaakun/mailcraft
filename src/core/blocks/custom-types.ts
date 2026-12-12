@@ -4,6 +4,7 @@
  */
 import type { Ctx } from './fields.js';
 import type { ExportCtx } from '../render/shared.js';
+import type { Delims } from '../render/wrap.js';
 import type { CustomBlock } from '../types.js';
 import type { PlainTextEnv } from './types.js';
 import type { AttributeSpec, Attrs, CustomPanelSection, LocalizedText } from './custom.js';
@@ -30,7 +31,8 @@ export interface CompiledBlock {
   /** Migrated + normalized attrs (problems are recorded in `c`). */
   attrs(b: CustomBlock, c?: Ctx, path?: string): Attrs;
   /** Block HTML (sanitized unless trusted). `x` only on export. */
-  html(b: CustomBlock, x: ExportCtx | undefined, canvasWidth?: number): string;
+  /** `delims`: custom merge-tag delimiters when `x` (which carries its own) is not given (the editor canvas). */
+  html(b: CustomBlock, x: ExportCtx | undefined, canvasWidth?: number, delims?: Delims): string;
   plainText(b: CustomBlock, env: PlainTextEnv): string[];
   /** `env.darkContrast`: the block's dark-mode backdrop check (audit.ts), see `CustomAuditCtx.darkContrast`. */
   audit(b: CustomBlock, locale: string, env?: { darkContrast?(color: string): number | null }): CustomAuditFinding[];
