@@ -12,6 +12,7 @@ export const AUDIT_CODES = [
   'size-gmail-clip',
   'size-near-clip',
   'unsubscribe-missing',
+  'link-required-missing',
   'all-images',
   'image-src-missing',
   'image-alt-missing',
@@ -43,20 +44,20 @@ export type AuditCode = (typeof AUDIT_CODES)[number];
 /** Why a link is dropped (`link-unsupported` `{why}`), per `urlRejection` reason. */
 export const LINK_REJECTIONS: Record<'en' | 'ja', Record<UrlRejection, string>> = {
   en: {
-    scheme: 'one of the ways it can render (a block-helper branch, or a tag followed by ":") makes a scheme other than http(s), mailto or tel. Keep ":" after the first / ? # and give every branch a full URL.',
+    scheme: 'one of the ways it can render (a block-helper branch, or a tag followed by ":") makes a scheme other than http(s), mailto, tel or sms. Keep ":" after the first / ? # and give every branch a full URL.',
     host: 'it can render as a protocol-relative "//host" address ("//" or "/\\" right after the tags, or a path that starts with "/" and becomes "//" when a tag is empty). Start with a full URL or a tag, and keep "//" out of what follows.',
     chars: 'it has a backslash, a space or a control character after the merge tags. Remove them or encode them (%20).',
     'helpers-unbalanced': 'its block helpers are not balanced (an {{#if}} without {{/if}}, an {{else}} outside a block, *|IF:|* without *|END:IF|*). Close every block.',
     'helpers-too-many': 'it has more than 4 block helpers (each branch is checked on its own). Simplify the conditions or move them around the whole link.',
-    unsupported: 'links keep http(s), mailto, tel, # and /path URLs, and URLs led by a {{x}}, {{{x}}}, *|X|* or %%x%% merge tag. Use one of those forms or a full URL.',
+    unsupported: 'links keep http(s), mailto, tel, sms, # and /path URLs, and URLs led by a {{x}}, {{{x}}}, *|X|* or %%x%% merge tag. Use one of those forms or a full URL.',
   },
   ja: {
-    scheme: '描画のされ方(ブロックヘルパーの分岐や、タグの後ろの「:」)によっては、http(s)・mailto・tel 以外のスキームになります。「:」は最初の / ? # より後ろに置き、各分岐には完全な URL を書いてください。',
+    scheme: '描画のされ方(ブロックヘルパーの分岐や、タグの後ろの「:」)によっては、http(s)・mailto・tel・sms 以外のスキームになります。「:」は最初の / ? # より後ろに置き、各分岐には完全な URL を書いてください。',
     host: '「//host」形式(別ホスト)の URL になり得ます(タグの直後の「//」「/\\」、またはタグが空のとき「//」になる「/」始まりのパス)。完全な URL かタグで始め、後ろに「//」を入れないでください。',
     chars: 'マージタグの後ろにバックスラッシュ・空白・制御文字があります。削除するかエンコード(%20)してください。',
     'helpers-unbalanced': 'ブロックヘルパーが閉じていません({{/if}} のない {{#if}}、ブロック外の {{else}}、*|END:IF|* のない *|IF:|* など)。すべてのブロックを閉じてください。',
     'helpers-too-many': 'ブロックヘルパーが 4 つを超えています(分岐ごとに検査するため)。条件を減らすか、リンク全体を条件で囲んでください。',
-    unsupported: 'リンクに残るのは http(s)・mailto・tel・#・/path の URL と、{{x}}・{{{x}}}・*|X|*・%%x%% 形式のマージタグで始まる URL です。これらの形式か完全な URL を使ってください。',
+    unsupported: 'リンクに残るのは http(s)・mailto・tel・sms・#・/path の URL と、{{x}}・{{{x}}}・*|X|*・%%x%% 形式のマージタグで始まる URL です。これらの形式か完全な URL を使ってください。',
   },
 };
 
@@ -70,6 +71,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'size-gmail-clip': 'The HTML is {kb}KB. Gmail clips messages over 102KB and hides the rest (including the unsubscribe link).',
     'size-near-clip': 'The HTML is {kb}KB, close to Gmail’s 102KB clipping limit.',
     'unsubscribe-missing': 'No unsubscribe link found. Marketing emails need one (and Gmail / Yahoo bulk-sender rules require it).',
+    'link-required-missing': 'No "{label}" link ({url}). Your setup requires it in every email: add it from the link suggestions.',
     'all-images': 'The email is almost only images. It is unreadable with images off and more likely to be filtered as spam.',
     'image-src-missing': 'The image has no valid source; it will not appear in the email. Add an image or remove this block.',
     'image-alt-missing': 'The image has no alt text (shown when images are blocked, read by screen readers). Ignore this if the image is purely decorative.',
@@ -104,6 +106,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'size-gmail-clip': 'HTML が {kb}KB あります。Gmail は 102KB を超えると以降(配信停止リンクを含む)を省略します。',
     'size-near-clip': 'HTML が {kb}KB で、Gmail の省略の上限(102KB)に近づいています。',
     'unsubscribe-missing': '配信停止リンクが見つかりません。マーケティングメールには必要です(Gmail / Yahoo の一括送信者の要件)。',
+    'link-required-missing': '「{label}」のリンク({url})がありません。この環境ではすべてのメールに必要です。リンクの候補から追加してください。',
     'all-images': 'メールがほぼ画像だけです。画像オフでは読めず、迷惑メールと判定されやすくなります。',
     'image-src-missing': '画像の URL が無いか不正なため、メールに表示されません。画像を設定するか、このブロックを削除してください。',
     'image-alt-missing': '画像に代替テキスト(alt)がありません(画像ブロック時の表示・スクリーンリーダーで使われます)。装飾だけの画像なら問題ありません。',

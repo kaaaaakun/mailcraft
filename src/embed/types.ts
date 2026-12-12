@@ -3,6 +3,7 @@
  * The instance API is the same for `isolation: 'none'` (editor mounted in the host page) and `isolation: 'iframe'`
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
+import type { SpecialLink } from '../core/special-links.js';
 import type { StyleVariation } from '../core/style-variations.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { MediaAdapter } from '../editor/media.js';
@@ -43,6 +44,8 @@ export interface MailcraftSerializableOptions {
   maxImageBytes?: number;
   /** Image editing lite (crop / rotate / focal point / width). Default on; `false` hides it; `{ webp: true }` adds WebP output. */
   imageEditor?: boolean | { webp?: boolean };
+  /** Special links offered in the link popover and link fields (same as `createEditor({ specialLinks })`). */
+  specialLinks?: SpecialLink[];
   /** Hosts web fonts (Styles section) may be loaded from, https only (same as `createEditor({ fontHosts })`). Default `['fonts.googleapis.com']`. */
   fontHosts?: string[];
   /** Style variations at the top of the Styles section (same as `createEditor({ styleVariations })`; plain data). */

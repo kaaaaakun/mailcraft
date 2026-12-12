@@ -84,7 +84,7 @@ const BARE_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5}
 /**
  * Turn what a person typed into the link popover into a URL, or say why it cannot be used. `name@example.com` becomes a
  * `mailto:` link and `example.com/path` gets `https://`; everything is then checked with the same `safeUrl` rules as the
- * exporter (http(s) / mailto / tel / `#` / `/path` / `{{merge_tag}}`), so `javascript:` and friends are refused here too.
+ * exporter (http(s) / mailto / tel / sms / `#` / `/path` / `{{merge_tag}}`), so `javascript:` and friends are refused here too.
  */
 export function normalizeLinkInput(raw: string, safe: (u: string) => string): LinkInputResult {
   let v = raw.trim();

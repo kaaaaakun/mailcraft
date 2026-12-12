@@ -208,7 +208,7 @@ const attr = (attrs: string, name: string): string | undefined => {
 /** Display form of a link target: `mailto:a@b` → `a@b`, `tel:+1` → `+1`. */
 const showUrl = (href: string) => href.replace(/^(?:mailto|tel):/i, '');
 const sameText = (text: string, href: string) => {
-  const n = (s: string) => s.trim().replace(/^(?:mailto:|tel:|https?:\/\/)/i, '').replace(/\/$/, '').toLowerCase();
+  const n = (s: string) => s.trim().replace(/^(?:mailto:|tel:|sms:|https?:\/\/)/i, '').replace(/\/$/, '').toLowerCase();
   return n(text) === n(href);
 };
 

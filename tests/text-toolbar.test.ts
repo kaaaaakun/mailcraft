@@ -66,6 +66,7 @@ describe('richtext helpers', () => {
     expect(n('www.example.co.jp')).toEqual({ ok: true, url: 'https://www.example.co.jp' });
     expect(n('hello@example.com')).toEqual({ ok: true, url: 'mailto:hello@example.com' });
     expect(n('tel:+81312345678')).toEqual({ ok: true, url: 'tel:+81312345678' });
+    expect(n('sms:+81312345678')).toEqual({ ok: true, url: 'sms:+81312345678' });
     expect(n('{{unsubscribe_url}}')).toEqual({ ok: true, url: '{{unsubscribe_url}}' });
     expect(n('#top')).toEqual({ ok: true, url: '#top' });
     for (const bad of ['javascript:alert(1)', ' JaVaScRiPt:alert(1)', 'java\nscript:alert(1)', 'data:text/html,<b>', 'vbscript:x', '//evil.com', 'cid:img1', 'just some words'])
@@ -232,6 +233,19 @@ describe('floating text toolbar', () => {
     expect(linkPop().hasAttribute('role')).toBe(false);
     expect(textBlock(id).html).toMatch(/<a href="https:\/\/example\.com" target="_blank"[^>]*>.{4}<\/a>/);
     expect(document.activeElement).toBe(q('[contenteditable="true"]'));
+  });
+
+  it('special links (6-2): the link popover offers them; a click links the selection to the merge tag as is', async () => {
+    mount({ specialLinks: [{ label: { en: 'Unsubscribe', ja: '配信停止' }, url: '{{unsubscribe_url}}' }, { label: 'Bad', url: 'javascript:alert(1)' }] });
+    const el = await selectText(0, 4);
+    const id = el.dataset.editable!;
+    key(el, 'k', { ctrlKey: true });
+    const chips = qa<HTMLButtonElement>('.mc-tt-link .mc-sl-chip');
+    expect(chips.map((c) => c.textContent)).toEqual(['Unsubscribe']); // (the unsafe entry is dropped)
+    expect(q('.mc-tt-link .mc-sl').getAttribute('aria-label')).toBe('Special links');
+    chips[0].click();
+    expect(linkPop().hidden).toBe(true);
+    expect(textBlock(id).html).toMatch(/<a href="\{\{unsubscribe_url\}\}"[^>]*>.{4}<\/a>/);
   });
 
   it('editing an existing link shows its URL and can remove it', async () => {
