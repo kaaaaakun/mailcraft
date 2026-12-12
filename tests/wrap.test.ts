@@ -148,18 +148,22 @@ describe('huge input: no stack overflow, linear time (#96)', () => {
   const cases: [string, (n: number) => string][] = [
     ['one unbroken run', (n) => `<p>${'a'.repeat(n)}</p>`],
     ['a run of merge tags', (n) => `<p>${'{{x}}'.repeat(n / 5)}</p>`],
+    // the merge-tag path (wrapTags / wrapRun) with little allocation: a tag every 35 characters, inside one long run
+    ['merge tags spread through a run', (n) => `<p>${('{{x}}' + 'a'.repeat(30)).repeat(Math.round(n / 35))}</p>`],
     ['an unclosed merge tag', (n) => `<p>{{${'a'.repeat(n)}</p>`],
     ['one huge tag', (n) => `<p><a title="${'t'.repeat(n)}">x</a>${'a'.repeat(40)}</p>`],
     ['a tag that never closes', (n) => `<p>${'a'.repeat(40)}<a ${'b'.repeat(n)}`],
   ];
   for (const [name, make] of cases) {
     // scaling, not wall-clock time (#124): growth exponent from n/4 to n (tests/helpers/perf.ts). The merge-tag run is
-    // allocation-heavy (~2 s at 8M; GC makes it measure 1.1-1.25 even though it is linear): its scaling is measured up to
-    // 2M with more runs and a looser bound that still fails a real quadratic (~2). An injected quadratic term in
-    // breakLongRuns is caught by the four other cases, which run the same code (PR #126 description).
+    // Merge tags make many string pieces (ropes) that stay alive until the end, and V8's GC then costs a little more than
+    // linear: the two merge-tag cases measure 1.1-1.4 although the code is linear (PR #126: up to 1.40 with every core
+    // busy). They get 5 runs and a bound of 1.5; a quadratic term on the merge-tag path measures 1.67-2.0 there. The
+    // all-tag run is measured up to 2M (~2 s at 8M); the spread one (a tag every 35 characters) up to 8M.
     it(`${name}: 8M characters`, () => {
       expect(breakLongRuns(make(N)).length).toBeGreaterThanOrEqual(N); // no RangeError, nothing lost
       if (name === 'a run of merge tags') expectLinear(make, (s) => breakLongRuns(s), N / 4, { runs: 5, maxExponent: 1.5 });
+      else if (name === 'merge tags spread through a run') expectLinear(make, (s) => breakLongRuns(s), N, { runs: 5, maxExponent: 1.5 });
       else expectLinear(make, (s) => breakLongRuns(s), N);
     }, 60_000);
   }
