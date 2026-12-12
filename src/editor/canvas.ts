@@ -1,4 +1,5 @@
 import { renderBlockContent, paddingCss } from '../core/render.js';
+import type { RenderOptions } from '../core/render/shared.js';
 import type { Block, Row } from '../core/types.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
@@ -25,6 +26,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
   openMedia?: (blockId: string) => void;
   /** Merge tag chips for blocks that are not edited in place (the button label); text / heading go through `attachEditable`. */
   decorateStatic?: (content: HTMLElement) => void;
+  /** The editor's merge-tag syntax (a plugin attribute over its maxLength is cut keeping custom-delimiter tags whole, #127). */
+  mergeTagSyntax?: () => RenderOptions['mergeTagSyntax'];
   renderToolbar(): void;
 }) {
   const { store, state, t } = ctx;
@@ -90,7 +93,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
     } else if (b.type.includes('/') && !ctx.blocks.custom(b.type)) {
       // a plugin block whose plugin is not loaded: kept in the design, shown as a placeholder, never exported
       content.append(h('div', { class: 'mc-cb-missing', role: 'note' }, h('strong', {}, icon('warn', 16), t('cbMissing', { type: b.type })), h('span', {}, t('cbMissingHint'))));
-    } else content.innerHTML = renderBlockContent(b, { blocks: ctx.blocks.registry }); // coerces fields + sanitizes text/html / plugin output (same code as the export)
+    } else content.innerHTML = renderBlockContent(b, { blocks: ctx.blocks.registry, mergeTagSyntax: deps.mergeTagSyntax?.() }); // coerces fields + sanitizes text/html / plugin output (same code as the export)
     // Links never navigate and never take part in keyboard navigation inside the canvas.
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
     if (b.type === 'button') deps.decorateStatic?.(content);

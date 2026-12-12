@@ -268,7 +268,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   let mergeSyntax = options.mergeTagSyntax;
   /** The options every export path uses (exportHtml, copyHtml, the test email), so they cannot drift apart. */
   const exportOptions = (o: RenderOptions = {}): RenderOptions => ({ mergeTagSyntax: mergeSyntax, ...fontHostsOf(options), ...o, blocks: ctx.blocks.registry });
-  const plainTextOptions = (o: PlainTextOptions = {}): PlainTextOptions => ({ ...o, blocks: ctx.blocks.registry });
+  const plainTextOptions = (o: PlainTextOptions = {}): PlainTextOptions => ({ mergeTagSyntax: mergeSyntax, ...o, blocks: ctx.blocks.registry });
   const text = createTextEditing(ctx, { syncHistory: () => tb.syncHistory(), mergeTags, onLiveEditable: (el, b) => slash.attach(el, b) });
   const focus = createFocus(ctx, { getEditable: text.getEditable });
   const actions = createActions(ctx, { announce: notice.announce, neighborFocusKey: focus.neighborFocusKey });
@@ -311,7 +311,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
   const rvUi = createRevisionsUi(ctx, { autosave, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   revisionsUi = rvUi;
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, decorateStatic: (el) => mergeTags.decorate(el), renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, decorateStatic: (el) => mergeTags.decorate(el), mergeTagSyntax: () => mergeSyntax, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
   textToolbar.addItem(mergeTags.toolbarItem);
 
