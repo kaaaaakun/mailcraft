@@ -3,7 +3,7 @@
 // now shown under the field and on the canvas, a few typing slips are fixed, and the checks report images that did
 // not load. Root cause of the silence: the canvas rendered an image the export drops as an empty block, and the panel
 // showed an uploaded image as the text "(uploaded image)", which typing then turned into "(uploaded image)https://…".
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { destroyLiveEditors } from './setup/editor-registry';
 import { auditDesign, createBlock, createDesign, createEditor, createRow, type Design, type EditorInstance, type ImageBlock } from '../src';
 import { fixImageUrl, imageUrlIssue } from '../src/core/image-url';
@@ -281,7 +281,7 @@ describe('image URL field and content locking (#137)', () => {
     expect((ed.getDesign().rows[0].columns[0].blocks[0] as ImageBlock).src).toBe('https://a.test/old.png');
     expect(el.querySelector('.mc-notice')?.textContent ?? '').toMatch(/locked/i);
     expect(el.querySelector('.mc-panel .mc-imgurl-msg p')).toBeNull();
-    expect(live.textContent ?? '').not.toMatch(/image|URL|https/i);
+    expect(live.textContent).not.toMatch(/image|URL|https/i);
   });
   it('a content-only image: the URL is still editable (and fixed)', async () => {
     const { el, ed } = await frozen('content');
@@ -292,5 +292,82 @@ describe('image URL field and content locking (#137)', () => {
     const b = ed.getDesign().rows[0].columns[0].blocks[0] as ImageBlock;
     expect(b.src).toBe('https://example.com/x.png');
     expect(b.widthPercent).toBe(40);
+  });
+});
+
+describe('debounced image URL write and plugin fields (PR #140 review, round 2)', () => {
+  afterEach(() => { destroyLiveEditors(); document.body.replaceChildren(); vi.useRealTimers(); });
+  const mk = () => {
+    const d = createDesign(); const r = createRow([1]); const b = createBlock('image') as ImageBlock;
+    b.id = 'img'; b.src = 'https://a.test/old.png'; r.columns[0].blocks.push(b); d.rows.push(r);
+    const el = document.createElement('div'); document.body.append(el);
+    const ed = createEditor(el, { locale: 'en', design: d });
+    el.querySelector<HTMLElement>('.mc-block[data-id="img"]')!.click();
+    const i = el.querySelector<HTMLInputElement>('.mc-panel input[data-image-url]')!;
+    const src = () => (ed.getDesign().rows[0].columns[0].blocks[0] as ImageBlock).src;
+    return { el, ed, i, src, d };
+  };
+  const type = (i: HTMLInputElement, v: string) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
+  it('stored after typing stops; on Enter right away', () => {
+    vi.useFakeTimers();
+    const { i, src } = mk();
+    type(i, 'https://a.test/new.png');
+    expect(src()).toBe('https://a.test/old.png');
+    vi.advanceTimersByTime(600);
+    expect(src()).toBe('https://a.test/new.png');
+    type(i, 'https://a.test/n2.png');
+    i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(src()).toBe('https://a.test/n2.png');
+  });
+  it('a pending value never overwrites loadDesign / undo / another change', () => {
+    vi.useFakeTimers();
+    const { ed, i, src, d } = mk();
+    type(i, 'https://a.test/typed.png');
+    const other = structuredClone(d); (other.rows[0].columns[0].blocks[0] as ImageBlock).src = 'https://a.test/loaded.png';
+    ed.loadDesign(other);
+    vi.advanceTimersByTime(600);
+    expect(src()).toBe('https://a.test/loaded.png');
+  });
+  it('undo within the delay: the typed value does not come back', () => {
+    vi.useFakeTimers();
+    const { ed, el, src } = mk();
+    const i1 = el.querySelector<HTMLInputElement>('.mc-panel input[data-image-url]')!;
+    type(i1, 'https://a.test/a.png'); vi.advanceTimersByTime(600);
+    expect(src()).toBe('https://a.test/a.png');
+    const i2 = el.querySelector<HTMLInputElement>('.mc-panel input[data-image-url]')!;
+    type(i2, 'https://a.test/b.png');
+    ed.undo();
+    vi.advanceTimersByTime(600);
+    expect(src()).toBe('https://a.test/old.png');
+  });
+  const plugin = async (image: boolean) => {
+    const { defineBlocks } = await import('../src');
+    const reg = defineBlocks([{ type: 'acme/pic', title: 'Pic', attributes: { photo: { type: 'url', default: '' } },
+      panel: [{ id: 's', title: 'S', fields: [{ kind: 'url', key: 'photo', label: 'Photo', ...(image ? { image: true } : {}) }] }],
+      render: (a, c) => c.html`<p>cap</p>${c.image({ src: a.photo, alt: 'p' })}` }]);
+    const d = createDesign(); const r = createRow([1]);
+    r.columns[0].blocks.push({ id: 'p1', type: 'acme/pic', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { photo: '' } } as never);
+    d.rows.push(r);
+    const el = document.createElement('div'); document.body.append(el);
+    createEditor(el, { locale: 'en', design: d, blocks: reg });
+    el.querySelector<HTMLElement>('.mc-block')!.click();
+    return { el, i: el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="photo"]')! };
+  };
+  it('image: true field with a value the definition drops: the canvas note too', async () => {
+    const { el, i } = await plugin(true);
+    type(i, 'javascript:alert(1)'); i.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(el.querySelector('.mc-panel .mc-imgurl-msg [data-kind="error"]')).not.toBeNull();
+    expect(el.querySelector('.mc-block .mc-img-note')?.getAttribute('data-img-note')).toBe('url');
+  });
+  it('url field without image: true: Enter then change announce once', async () => {
+    const { el, i } = await plugin(false);
+    const said: string[] = [];
+    // one record per write of the live region (several writes in one task come in one callback)
+    new MutationObserver((recs) => { for (const r of recs) if (r.addedNodes.length) said.push(r.addedNodes[0].textContent ?? ''); }).observe(el.querySelector('.mc-live')!, { childList: true, characterData: true, subtree: true });
+    type(i, 'javascript:alert(1)');
+    i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    i.dispatchEvent(new Event('change', { bubbles: true }));
+    await Promise.resolve();
+    expect(said.filter(Boolean)).toHaveLength(1);
   });
 });

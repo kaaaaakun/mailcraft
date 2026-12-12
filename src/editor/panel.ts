@@ -505,7 +505,7 @@ function fontLabel(i18n: I18n, name: string): string {
 }
 
 /** Panel sections of a block, built from its declarative description (block-panels.ts). */
-function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: string, v: unknown) => boolean | void): Node[] {
+function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: string, v: unknown) => unknown): Node[] {
   const sections = BLOCK_PANELS[b.type];
   if (!sections) return [];
   const { t } = ctx.i18n;
@@ -513,7 +513,7 @@ function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: 
   return sections.map((sec) => section(ctx, sec.id, t(sec.title), ...sec.fields.map((f) => panelControl(ctx, b.id, values, f, set))));
 }
 
-function panelControl(ctx: PanelContext, id: string, values: Record<string, unknown>, f: PanelField, set: (id: string, key: string, v: unknown) => boolean | void): Node {
+function panelControl(ctx: PanelContext, id: string, values: Record<string, unknown>, f: PanelField, set: (id: string, key: string, v: unknown) => unknown): Node {
   const { t } = ctx.i18n;
   const s = (key: string) => (v: unknown) => set(id, key, v);
   switch (f.kind) {
@@ -570,7 +570,8 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   }, opts);
   const set = (key: string) => (v: unknown) => write((a) => { a[key] = v as string; }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
   /** A control for one value: of the block (`specs` = the attributes) or of a list item (`specs` = the item's values). */
-  const control = (f: CustomScalarField, vals: Record<string, unknown>, specs: Readonly<Record<string, AttributeSpec>>, setter: (key: string) => (v: unknown) => boolean | void): Node | null => {
+  const storedOf = (key: string) => () => { const cur = findBlock(ctx.store.design, b.id)?.block; return cur && 'attrs' in cur ? norm(cur)[key] : undefined; };
+  const control = (f: CustomScalarField, vals: Record<string, unknown>, specs: Readonly<Record<string, AttributeSpec>>, setter: (key: string) => (v: unknown) => unknown): Node | null => {
     if (f.kind === 'hint') return h('p', { class: 'mc-hint' }, txt(f.text));
     if (!(f.key in vals)) return null; // a field for an undeclared attribute: ignored
     const v = vals[f.key];
@@ -586,11 +587,14 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         if (max) limitText(el, max, { t, delims: () => ctx.mergeDelims?.(), announce: ctx.announce });
         // an image URL (`image: true`): the same inline reasons as the image block's field
         const input = f.kind !== 'textarea' && f.image === true ? el.querySelector('input') : null;
-        if (input) (input.closest('.mc-input-tag') ?? input).after(imageUrlChecks(ctx, input, setter(f.key)));
+        if (input) {
+          (input.closest('.mc-input-tag') ?? input).after(imageUrlChecks(ctx, input, setter(f.key)));
+          if (f.kind === 'url' && specs === def.attributes) trackDropped(ctx, input, b.id, f.key, storedOf(f.key));
+        }
         // any other url field of the block: say it when the definition drops what was typed (never silent, PR #140 review)
         else if (f.kind === 'url' && specs === def.attributes && (specs[f.key] as { type: string } | undefined)?.type === 'url') {
           const inp = el.querySelector('input');
-          if (inp) (inp.closest('.mc-input-tag') ?? inp).after(droppedUrlNote(ctx, inp, b.id, f.key, () => { const cur = findBlock(ctx.store.design, b.id)?.block; return cur && 'attrs' in cur ? norm(cur)[f.key] : undefined; }, b.attrs[f.key]));
+          if (inp) (inp.closest('.mc-input-tag') ?? inp).after(droppedUrlNote(ctx, inp, b.id, f.key, storedOf(f.key), b.attrs[f.key]));
         }
         return f.kind === 'url' ? withSpecialLinks(ctx, el, String(v), setter(f.key)) : el;
       }
@@ -655,14 +659,23 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
  * An uploaded image (data URL) is not shown as text: the field is empty with a placeholder, so typing replaces it
  * instead of being appended to a label (the old "(uploaded image)https://…").
  */
-function imageUrlField(ctx: PanelContext, id: string, label: string, value: string, set: (v: unknown) => boolean | void): HTMLElement {
+function imageUrlField(ctx: PanelContext, id: string, label: string, value: string, set: (v: unknown) => unknown): HTMLElement {
   const uploaded = /^data:/i.test(value);
   const input = h('input', { type: 'text', value: uploaded ? '' : value, inputmode: 'url', spellcheck: 'false', autocomplete: 'off', 'data-image-url': id, ...(uploaded ? { placeholder: ctx.i18n.t('fImageUrlUploaded') } : {}) });
   // stored a moment after typing stops, and right away on Enter / leaving the field: the canvas does not request every
   // partial URL while it is typed (PR #140 review)
+  // A pending value is dropped when the field is gone (the panel was rendered again: undo, loadDesign, another block)
+  // or the stored URL changed meanwhile: it never overwrites a later change (PR #140 review).
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const flush = () => { if (timer !== undefined) { clearTimeout(timer); timer = undefined; set(input.value); } };
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(flush, 500); });
+  let base: unknown;
+  const storedSrc = (): unknown => { const b = findBlock(ctx.store.design, id)?.block; return b && 'src' in b ? b.src : undefined; };
+  const flush = () => {
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    timer = undefined;
+    if (input.isConnected && storedSrc() === base) set(input.value);
+  };
+  input.addEventListener('input', () => { if (timer === undefined) base = storedSrc(); clearTimeout(timer); timer = setTimeout(flush, 500); });
   input.addEventListener('change', flush);
   input.addEventListener('blur', flush);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) flush(); });
@@ -679,7 +692,7 @@ let imgUrlUid = 0;
  * (`probeImage`: 404, a page instead of an image, blocked, ~10 s timeout). The typed text always stays in the field;
  * typing clears the message until the next commit.
  */
-function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unknown) => boolean | void, msgId = `mc-imgurl-u${++imgUrlUid}`, uploaded = false): HTMLElement {
+function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unknown) => unknown, msgId = `mc-imgurl-u${++imgUrlUid}`, uploaded = false): HTMLElement {
   const t = (k: MessageKey) => ctx.i18n.t(k);
   const msg = h('div', { class: 'mc-imgurl-msg', id: msgId });
   input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), msg.id].filter(Boolean).join(' '));
@@ -750,6 +763,25 @@ function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unk
  * only the default), checked on Enter / leaving the field and for a stored value the definition drops. Announced once;
  * the canvas shows the same note (`rememberDropped`).
  */
+/**
+ * Remembers (for the canvas note) a value typed into a plugin `url` field that the definition dropped, on Enter /
+ * leaving the field; `onCheck` gets it (null: kept). Used under fields with and without `image: true`.
+ */
+function trackDropped(ctx: PanelContext, input: HTMLInputElement, blockId: string, key: string, stored: () => unknown, onCheck?: (bad: string | null) => void): () => string | null {
+  let last: string | null = typedDroppedOf(ctx.store, blockId, key);
+  const check = () => {
+    if (!input.isConnected) return; // refused by a lock: put back and told by the store (#137)
+    const typed = input.value.trim();
+    const bad = typed && stored() !== typed ? typed : null;
+    rememberDropped(ctx.store, blockId, key, bad);
+    onCheck?.(bad);
+    if (bad !== last) { last = bad; ctx.refreshCanvas?.(); }
+  };
+  input.addEventListener('change', check);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) check(); });
+  return () => last;
+}
+
 function droppedUrlNote(ctx: PanelContext, input: HTMLInputElement, blockId: string, key: string, stored: () => unknown, raw: unknown): HTMLElement {
   const msg = h('div', { class: 'mc-imgurl-msg', id: `mc-urlchk-${blockId}-${key}` });
   input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), msg.id].filter(Boolean).join(' '));
@@ -757,20 +789,13 @@ function droppedUrlNote(ctx: PanelContext, input: HTMLInputElement, blockId: str
     const text = ctx.i18n.t('urlDropped');
     msg.replaceChildren(...(bad ? [h('p', { class: 'mc-imgurl-error mc-upload-error', 'data-kind': 'error' }, icon('warn', 14), h('span', {}, text))] : []));
     if (bad) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
-    if (bad && announce) ctx.announce?.(text);
+    // once per commit: Enter and the change after it check the same value
+    if (bad && announce && bad !== spoken) ctx.announce?.(text);
+    spoken = bad;
   };
-  let last: string | null = typedDroppedOf(ctx.store, blockId, key);
-  const check = () => {
-    if (!input.isConnected) return; // refused by a lock: put back and told by the store (#137)
-    const typed = input.value.trim();
-    const bad = typed && stored() !== typed ? typed : null;
-    rememberDropped(ctx.store, blockId, key, bad);
-    paint(bad, true);
-    if (bad !== last) { last = bad; ctx.refreshCanvas?.(); }
-  };
-  input.addEventListener('input', () => { msg.replaceChildren(); input.removeAttribute('aria-invalid'); });
-  input.addEventListener('change', check);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) check(); });
+  let spoken: string | null = null;
+  const last = trackDropped(ctx, input, blockId, key, stored, (bad) => { paint(bad, true); })();
+  input.addEventListener('input', () => { msg.replaceChildren(); input.removeAttribute('aria-invalid'); spoken = null; });
   // a value the definition drops: stored that way (e.g. from the design JSON) or typed before this panel was rendered
   // again (the store only kept the default): shown with the reason when the panel opens, not announced again
   const shown = last ?? (typeof raw === 'string' && raw.trim() && stored() !== raw.trim() ? raw : null);
