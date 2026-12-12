@@ -3,4 +3,4 @@
  * render with `defineBlocks([...])`; nothing here is registered globally, and importing one block does not pull in the
  * others (each is a plain object; this entry has no side effects).
  */
-export { menuBlock, menuItems, MENU_ITEMS, type MenuAttrs } from './menu.js';
+export { menuBlock, menuItems, MENU_ITEMS, type MenuAttrs, type MenuLink } from './menu.js';

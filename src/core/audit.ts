@@ -19,6 +19,7 @@ import { decodeAttrEntities, sanitizeHtml } from './sanitize-html.js';
 import type { Block, CustomBlock, Design, Row } from './types.js';
 import type { BlockRegistry } from './blocks/custom-types.js';
 import { pickText } from './localize.js';
+import { normalizeSpecialLinks, specialLinkKey, specialLinkLabel, type SpecialLink } from './special-links.js';
 import { normalizeDesign } from './validate.js';
 
 export type { AuditCode } from './audit-messages.js';
@@ -82,6 +83,11 @@ export interface AuditOptions {
   mergeTagSyntax?: MergeTagSyntax;
   /** Custom blocks (`defineBlocks`): their `audit` hooks run, and plugin blocks without a definition are reported. */
   blocks?: BlockRegistry;
+  /**
+   * The host's special links (`EditorOptions.specialLinks`): a `required` one that no link in the email points to is reported
+   * as `link-required-missing`; a link to an `unsubscribe` one counts as the unsubscribe link.
+   */
+  specialLinks?: readonly SpecialLink[];
 }
 
 /** Thresholds used by the checks (exported for documentation / UI). */
@@ -107,6 +113,7 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'size-gmail-clip': 'error',
   'size-near-clip': 'warning',
   'unsubscribe-missing': 'warning',
+  'link-required-missing': 'warning',
   'all-images': 'warning',
   'image-src-missing': 'error',
   'image-alt-missing': 'info', // alt="" is correct for decorative images; the schema cannot tell them apart
@@ -296,21 +303,57 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   let visibleText = 0;
   let images = 0;
   let unsubscribe = false;
+  const hrefs = new Set<string>(); // every link target (`specialLinkKey`), for the special links
+  const href = (u: string) => hrefs.add(specialLinkKey(u));
   for (const b of blocks) {
     const c = clean.get(b);
-    if (c) {
+    if (b.type.includes('/')) {
+      // plugin block: only its `url` attributes (also inside list items) are links, and only when the plugin is registered
+      // here (an unregistered block is not exported). Free text such as a label '{{prefs}}' is not a link.
+      const def = opts.blocks?.get(b.type);
+      if (!def) continue;
+      const attrs = def.attrs(b as CustomBlock);
+      const url = (v: unknown) => {
+        if (typeof v !== 'string' || v.length > 2000) return;
+        href(v);
+        if (UNSUB_HREF.test(v)) unsubscribe = true;
+      };
+      for (const [k, spec] of Object.entries(def.attributes)) {
+        const v = attrs[k];
+        if (spec.type === 'url') url(v);
+        else if (spec.type === 'list' && Array.isArray(v)) {
+          const keys = Object.entries(spec.item).filter(([, s]) => s.type === 'url').map(([ik]) => ik);
+          for (const it of v.slice(0, 100)) for (const ik of keys) url((it as Record<string, unknown>)[ik]); // (normalized: items are objects)
+        }
+      }
+    } else if (c) {
       visibleText += c.text.length;
-      for (const a of c.links) if (UNSUB_HREF.test(a.rawHref ?? '') || UNSUB_TEXT.test(a.text)) unsubscribe = true;
+      for (const a of c.links) {
+        href(a.rawHref ?? '');
+        if (UNSUB_HREF.test(a.rawHref ?? '') || UNSUB_TEXT.test(a.text)) unsubscribe = true;
+      }
     } else if (b.type === 'heading') visibleText += b.text.trim().length;
     else if (b.type === 'button') {
       visibleText += b.text.trim().length;
+      href(b.href);
       if (UNSUB_HREF.test(b.href) || UNSUB_TEXT.test(b.text)) unsubscribe = true;
     } else if (b.type === 'image' && safeImgSrc(b.src)) {
       images++;
+      href(b.href);
       if (UNSUB_HREF.test(b.href) || UNSUB_TEXT.test(b.alt)) unsubscribe = true;
     }
   }
+  const special = normalizeSpecialLinks(opts.specialLinks);
+  // a plugin may write a special link in its own markup (a footer block with a fixed {{unsubscribe_url}}): when one is
+  // still missing and the design has loaded plugin blocks, look at the links of their rendered output too
+  const unmatched = () => special.some((l) => (l.required === true || (l.unsubscribe === true && !unsubscribe)) && !hrefs.has(specialLinkKey(l.url)));
+  if (opts.blocks && unmatched() && blocks.some((b) => b.type.includes('/') && opts.blocks?.get(b.type))) {
+    const html = renderHtmlWithReport({ ...d, rows: d.rows.filter((r) => r.columns.some((c) => c.blocks.some((b) => b.type.includes('/')))) }, { ...ro, blocks: opts.blocks }).html;
+    for (const m of html.matchAll(/\shref="([^"]*)"/gi)) href(decodeAttrEntities(m[1]));
+  }
+  if (special.some((l) => l.unsubscribe && hrefs.has(specialLinkKey(l.url)))) unsubscribe = true;
   if (blocks.length && !unsubscribe) add('unsubscribe-missing', '');
+  if (blocks.length) for (const l of special) if (l.required && !hrefs.has(specialLinkKey(l.url))) add('link-required-missing', '', { label: specialLinkLabel(l, lang), url: l.url });
   if (images > 0 && visibleText < AUDIT_LIMITS.minTextWithImages) add('all-images', '', { images, characters: visibleText });
 
   // ---- dark mode ------------------------------------------------------------------------------------------------
@@ -335,7 +378,8 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
     const fg = col(color);
     const bgD = rowBg(row, true);
     if (!darkOn || !fg || toHex(bgD) === toHex(rowBg(row, false))) return null;
-    return Math.round(contrastRatio(over(fg, bgD), bgD) * 100) / 100;
+    // unrounded: a hook compares it with 4.5 (rounding first would let 4.495 pass), and rounds only for display
+    return contrastRatio(over(fg, bgD), bgD);
   };
 
   const checkContrast = (code: 'contrast-low' | 'dark-contrast-low', fg: RGBA | null, bg: RGBA, large: boolean, path: string, ids: Record<string, string>) => {

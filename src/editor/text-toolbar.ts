@@ -5,6 +5,8 @@ import type { MessageKey } from '../i18n/index.js';
 import { h } from './dom.js';
 import { icon, type IconName } from './icons.js';
 import { normalizeLinkInput, stripColor } from './richtext.js';
+import { specialLinkChips } from './special-links.js';
+import type { SpecialLink } from '../core/special-links.js';
 import { editableId, LIVE_EDITABLE_SEL } from './text-edit.js';
 import type { EditorCtx } from './context.js';
 import { isMacLike, matchShortcut, shortcutText } from './shortcuts.js';
@@ -28,6 +30,8 @@ function ttIcon(name: IconName | ExtraIcon, size = 16): HTMLElement {
 
 /** Marker used to reset text to the block's own color (see `stripColor`). */
 const COLOR_MARKER = { hex: '#010203', rgb: 'rgb(1,2,3)' };
+/** Quiet time after the last scroll event that counts as "scrolling stopped" where `scrollend` is not supported. */
+const SETTLE_MS = 120;
 
 /**
  * An extra toolbar button contributed later (e.g. merge tags, 2-x). It lands in the `data-slot="insert"` group.
@@ -53,6 +57,8 @@ export interface TextToolbarDeps {
   refreshPanel(): void;
   /** Refresh the undo / redo buttons after a `render:'none'` change. */
   syncHistory(): void;
+  /** The host's special links (`EditorOptions.specialLinks`), offered under the URL box. */
+  specialLinks?: readonly SpecialLink[];
 }
 
 type Mode = 'bar' | 'link' | 'color';
@@ -91,6 +97,8 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
   let pointerSelecting = false;
   let roving = 0;
   let raf = 0;
+  /** The last placement stepped around the block toolbar (`position`). */
+  let dodged: 'above' | 'below' | null = null;
   let editingLink: HTMLAnchorElement | null = null;
 
   const inFloating = (n: Node | null) => !!n && floating.some((f) => f.contains(n));
@@ -160,8 +168,13 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
    * Above the target if it fits inside the visible canvas area, else below, else on the side with more room. Horizontally
    * centred on the target and clamped to the visible area. Coordinates are in the scroll content of `.mc-canvas-wrap`, so the
    * toolbar moves with the text when the canvas scrolls; we re-run on scroll / resize for the flip and the clamp.
+   *
+   * `scrolling`: a re-place while scrolling. The toolbar follows the text and does not newly step around the block
+   * toolbar (that one moves as well, so stepping around it frame by frame made this toolbar jump; text-toolbar-real T6);
+   * a step already in effect on the same side is kept while it fits. When scrolling stops, `settle` runs the full
+   * placement again, so the toolbar never stays on top of the block toolbar (PR #111 review).
    */
-  function position() {
+  function position(scrolling = false) {
     if (!mode) return;
     const pop = mode === 'bar' ? bar : mode === 'link' ? linkPop : colorPop;
     const target = targetRect();
@@ -175,26 +188,55 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     const w = pop.offsetWidth;
     const ht = pop.offsetHeight;
     const gap = 8;
-    // Stay clear of the selected block's own toolbar (chrome.ts) too when there is room for that (it usually sits just
-    // above the first line); otherwise this toolbar simply floats over it while text is selected.
-    const chrome = canvas.querySelector<HTMLElement>('.mc-block.selected > .mc-chrome')?.getBoundingClientRect();
-    const cx = target.left + target.width / 2 - w / 2;
-    const clash = (top: number) => !!chrome && chrome.width > 0 && cx < chrome.right && cx + w > chrome.left && top < chrome.bottom && top + ht > chrome.top;
-    let above = target.top - gap - ht;
-    if (clash(above) && chrome!.top - gap - ht >= vis.top + 2) above = chrome!.top - gap - ht;
-    let below = target.bottom + gap;
-    if (clash(below) && chrome!.bottom + gap + ht <= vis.bottom - 2) below = chrome!.bottom + gap;
-    let top: number;
-    let placement: 'above' | 'below';
-    if (above >= vis.top + 2) { top = above; placement = 'above'; }
-    else if (below + ht <= vis.bottom - 2) { top = below; placement = 'below'; }
-    else if (target.top - vis.top >= vis.bottom - target.bottom) { top = Math.max(vis.top + 2, above); placement = 'above'; }
-    else { top = Math.min(vis.bottom - ht - 2, below); placement = 'below'; }
     let left = target.left + target.width / 2 - w / 2;
     left = Math.max(vis.left + 4, Math.min(left, vis.right - w - 4));
+    // Stay clear of the selected block's own toolbar (chrome.ts) too when there is room for that (it usually sits just
+    // above the first line); otherwise this toolbar floats over the block toolbar. It never goes over the selected text
+    // itself when any spot is free of it: the text is what the user is working on (PR #111 review).
+    const chrome = canvas.querySelector<HTMLElement>('.mc-block.selected > .mc-chrome')?.getBoundingClientRect();
+    const across = (r: { top: number; bottom: number; left: number; right: number }, top: number) => left < r.right && left + w > r.left && top < r.bottom && top + ht > r.top;
+    const clash = (top: number) => !!chrome && chrome.width > 0 && across(chrome, top);
+    const covers = (top: number) => across(target, top);
+    const fits = (t: number) => t >= vis.top + 2 && t + ht <= vis.bottom - 2;
+    const aboveNat = target.top - gap - ht;
+    const belowNat = target.bottom + gap;
+    const aboveDodge = chrome ? chrome.top - gap - ht : aboveNat;
+    const belowDodge = chrome ? chrome.bottom + gap : belowNat;
+    let top: number;
+    let placement: 'above' | 'below';
+    let side: typeof dodged = null;
+    if (scrolling) {
+      // follow the text: no new step around the block toolbar (one already in effect on the same side is kept while it
+      // fits and stays off the text); the full placement runs again when scrolling stops (settle)
+      let above = aboveNat;
+      let dodgedAbove = false;
+      if (dodged === 'above' && clash(above) && fits(aboveDodge) && !covers(aboveDodge)) { above = aboveDodge; dodgedAbove = true; }
+      let below = belowNat;
+      let dodgedBelow = false;
+      if (dodged === 'below' && clash(below) && fits(belowDodge) && !covers(belowDodge)) { below = belowDodge; dodgedBelow = true; }
+      if (above >= vis.top + 2) { top = above; placement = 'above'; side = dodgedAbove ? 'above' : null; }
+      else if (below + ht <= vis.bottom - 2) { top = below; placement = 'below'; side = dodgedBelow ? 'below' : null; }
+      else if (target.top - vis.top >= vis.bottom - target.bottom) { top = Math.max(vis.top + 2, above); placement = 'above'; }
+      else { top = Math.min(vis.bottom - ht - 2, below); placement = 'below'; }
+    } else {
+      // Full placement, the first spot that fits, stays off the text and clear of the block toolbar: above the text,
+      // above the block toolbar, below the text, below the block toolbar. A dodge spot that would land on the text (the
+      // block toolbar on the far side of the selection, e.g. below it when the block's top is scrolled out) is skipped.
+      // None free: next to the text over the block toolbar (above, then below), else the side with more room, clamped.
+      const free: [number, 'above' | 'below', typeof dodged][] = [
+        [aboveNat, 'above', null], [aboveDodge, 'above', 'above'], [belowNat, 'below', null], [belowDodge, 'below', 'below'],
+      ];
+      const pick = free.find(([t]) => fits(t) && !clash(t) && !covers(t));
+      if (pick) [top, placement, side] = pick;
+      else if (fits(aboveNat)) { top = aboveNat; placement = 'above'; }
+      else if (fits(belowNat)) { top = belowNat; placement = 'below'; }
+      else if (target.top - vis.top >= vis.bottom - target.bottom) { top = Math.max(vis.top + 2, aboveNat); placement = 'above'; }
+      else { top = Math.min(vis.bottom - ht - 2, belowNat); placement = 'below'; }
+    }
     pop.style.top = `${Math.round(top - wrap.top + canvasWrap.scrollTop)}px`;
     pop.style.left = `${Math.round(left - wrap.left + canvasWrap.scrollLeft)}px`;
     pop.dataset.placement = placement;
+    dodged = side;
     // The text scrolled out of view: hide (but keep the state, it comes back when scrolled in again).
     pop.classList.toggle('mc-tt-off', target.bottom < vis.top || target.top > vis.bottom);
   }
@@ -317,7 +359,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     const id = activeId;
     const el = editable();
     if (!id || !el) return;
-    store.change((d) => { const loc = findBlock(d, id); if (loc && (loc.block.type === 'text' || loc.block.type === 'heading')) loc.block.align = a; }, { render: 'none', coalesceKey: `align:${id}` });
+    if (!store.change((d) => { const loc = findBlock(d, id); if (loc && (loc.block.type === 'text' || loc.block.type === 'heading')) loc.block.align = a; }, { render: 'none', coalesceKey: `align:${id}` })) return; // a lock refused it (told)
     el.style.textAlign = a; // the content element carries the block's text-align (same markup as the export)
     deps.syncHistory();
     deps.refreshPanel();
@@ -331,7 +373,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     if (!id || !el) return;
     if (activeType === 'heading') {
       if (!color) return;
-      store.change((d) => { const loc = findBlock(d, id); if (loc && loc.block.type === 'heading') loc.block.color = color; }, { render: 'none', coalesceKey: `hcolor:${id}` });
+      if (!store.change((d) => { const loc = findBlock(d, id); if (loc && loc.block.type === 'heading') loc.block.color = color; }, { render: 'none', coalesceKey: `hcolor:${id}` })) return; // a lock refused it (told)
       el.style.color = color;
       deps.syncHistory();
       deps.refreshPanel();
@@ -400,6 +442,9 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
       h('div', { class: 'mc-tt-row mc-tt-row-sub' },
         h('label', { class: 'mc-tt-check' }, newTab, h('span', {}, t('linkNewTab'))),
         editingLink ? h('button', { type: 'button', class: 'mc-tt-unlink', 'on:click': unlink }, ttIcon('unlink', 14), h('span', {}, t('linkRemove'))) : null),
+      // the host's special links (unsubscribe, view in browser, ...), after the new-tab / remove row (Tab order: URL, Apply,
+      // new tab, remove, then the suggestions): one click links the selection (or inserts the label)
+      specialLinkChips(ctx.i18n, deps.specialLinks ?? [], input.value, (l, label) => { input.value = l.url; applyLink(l.url, newTab.checked, label); }) ?? '',
     );
     linkPop.onkeydown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return;
@@ -416,7 +461,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     close(true);
   }
 
-  function applyLink(url: string, newTab: boolean) {
+  function applyLink(url: string, newTab: boolean, text?: string) {
     const el = restoreSelection();
     const id = activeId;
     if (!el || !id) return;
@@ -436,11 +481,11 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
       }
       el.querySelectorAll('a').forEach((a) => { if (a.getAttribute('href') === url && (!sel?.rangeCount || sel.getRangeAt(0).intersectsNode(a))) setTarget(a); });
     } else {
-      // Nothing selected: insert the address itself as the link text.
+      // Nothing selected: insert the address itself (or the special link's label) as the link text.
       const a = document.createElement('a');
       a.setAttribute('href', url);
       setTarget(a);
-      a.textContent = url.replace(/^mailto:/i, '');
+      a.textContent = text ?? url.replace(/^mailto:/i, '');
       const r = saved && el.contains(saved.commonAncestorContainer) ? saved : (() => { const x = document.createRange(); x.selectNodeContents(el); x.collapse(false); return x; })();
       r.insertNode(a);
       r.setStartAfter(a); r.collapse(true);
@@ -569,7 +614,19 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     if (mode && mode !== 'bar') close(); // a click elsewhere dismisses the link / color popover (without applying)
   };
   const onPointerUp = () => { if (pointerSelecting) { pointerSelecting = false; schedule(); } };
-  const onScroll = () => { if (mode) { if (!raf) raf = requestAnimationFrame(() => { raf = 0; position(); }); } };
+  /** Scrolling stopped (`scrollend`, or no scroll event for SETTLE_MS where scrollend is missing): place from scratch. */
+  let settleTimer = 0;
+  const settle = () => { clearTimeout(settleTimer); settleTimer = 0; if (mode && !composing) position(); };
+  /** Scroll: follow the text (see `position(true)`), then place from scratch once it stops. */
+  const onScroll = () => {
+    if (!mode) return;
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; position(true); });
+    clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(settle, SETTLE_MS);
+  };
+  const onScrollEnd = () => { if (settleTimer) requestAnimationFrame(settle); };
+  /** Resize: place again from scratch (a pending update wins). */
+  const onResize = () => { if (mode) { if (!raf) raf = requestAnimationFrame(() => { raf = 0; position(); }); } };
 
   canvas.addEventListener('keydown', onEditableKeydown);
   canvas.addEventListener('compositionstart', onCompStart);
@@ -578,7 +635,8 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
   document.addEventListener('mousedown', onPointerDown, true);
   document.addEventListener('mouseup', onPointerUp, true);
   document.addEventListener('scroll', onScroll, true);
-  window.addEventListener('resize', onScroll);
+  document.addEventListener('scrollend', onScrollEnd, true);
+  window.addEventListener('resize', onResize);
 
   function destroy() {
     cancelAnimationFrame(raf);
@@ -586,7 +644,9 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     document.removeEventListener('mousedown', onPointerDown, true);
     document.removeEventListener('mouseup', onPointerUp, true);
     document.removeEventListener('scroll', onScroll, true);
-    window.removeEventListener('resize', onScroll);
+    document.removeEventListener('scrollend', onScrollEnd, true);
+    clearTimeout(settleTimer);
+    window.removeEventListener('resize', onResize);
     floating.forEach((f) => f.remove());
   }
 

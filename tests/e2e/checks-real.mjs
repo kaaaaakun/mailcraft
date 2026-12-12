@@ -35,6 +35,11 @@ function flawed(lang = 'en') {
 async function fresh(design, q = '', vp = { width: 1400, height: 950 }, locale = 'en-US') {
   const ctx = await b.newContext({ locale, viewport: vp });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(BASE).origin });
+  // Hermetic network: the fixture image (img.example.com) never resolves, and the page's `load` event waits for it.
+  // How long a failed DNS lookup takes depends on the host's resolver (1 s to 30 s seen), so goto() timed out at random.
+  // Serve the example hosts locally (like render-matrix-real / export-shots) and abort everything else off-origin.
+  await ctx.route('https://*.example.com/**', (r) => r.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64') }));
+  await ctx.route((u) => u.origin !== new URL(BASE).origin && /^https?:$/.test(u.protocol) && !u.hostname.endsWith('.example.com'), (r) => r.abort());
   const p = await ctx.newPage(); p.setDefaultTimeout(5000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));

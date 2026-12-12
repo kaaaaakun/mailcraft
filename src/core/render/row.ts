@@ -50,7 +50,7 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
   dark.backdrop = { body: d.body, light: rowBackdrop(row, backdrops(d.body).contentLight, false), dark: rowBg };
   const own = isDarkBg(rowBg) !== isDarkBg(content) ? darkDefaults(d.body, rowBg) : null;
   const need = own ? inherits([row], reg) : null;
-  const bgAttr = classAttr(dark.add({ backgroundColor: row.dark?.backgroundColor, color: need?.text ? own!.text : '', link: need?.link ? own!.link : '' })) + (row.backgroundColor ? ` bgcolor="${esc(row.backgroundColor)}"` : '');
+  const bgAttr = classAttr(dark.add({ backgroundColor: row.dark?.backgroundColor, color: own && need?.text ? own.text : '', link: own && need?.link ? own.link : '' })) + (row.backgroundColor ? ` bgcolor="${esc(row.backgroundColor)}"` : '');
   const bgCss = row.backgroundColor ? `background-color:${esc(row.backgroundColor)};` : '';
 
   if (!row.stackOnMobile) {

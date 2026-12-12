@@ -23,7 +23,7 @@ import { createElement, forwardRef, useCallback, useEffect, useImperativeHandle,
 import type { CSSProperties, ForwardedRef, ReactElement, RefAttributes } from 'react';
 import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
 import type {
-  AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
+  SpecialLink, StyleVariation, AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   BlockRegistry, MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
   MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, SelectImageHook, AutosaveOptions, RevisionsAdapter, SendTestOptions, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';
@@ -33,6 +33,11 @@ export type MailcraftReactSectionsAdapter = SectionsAdapter;
 
 /** Options of `useMailcraft` / props of `<MailcraftEditor>` (besides `style` / `className` / `minHeight`). */
 export interface MailcraftReactOptions {
+  /**
+   * Content locking: `'enforce'` (default) keeps the design's locks, `'author'` lets the template author set and clear
+   * them. Read at creation (a change re-creates the editor, design carried over); a design never selects `'author'`.
+   */
+  locking?: 'enforce' | 'author';
   /**
    * Design to show. Applied at mount; when the prop later changes to a design that differs from what the editor last
    * reported through `onChange`, it is loaded with `loadDesign` (which resets the undo history). Recommended:
@@ -52,8 +57,12 @@ export interface MailcraftReactOptions {
   maxImageBytes?: number;
   /** Image editing lite (`EditorOptions.imageEditor`): `false` hides "Edit image", `{ webp: true }` adds WebP output. Changing it re-creates the editor. */
   imageEditor?: boolean | { webp?: boolean };
+  /** Special links (`EditorOptions.specialLinks`): unsubscribe, view in browser... Changing them re-creates the editor. */
+  specialLinks?: SpecialLink[];
   /** Hosts web fonts (Styles section) may be loaded from (`EditorOptions.fontHosts`). Changing it re-creates the editor. */
   fontHosts?: string[];
+  /** Style variations (`EditorOptions.styleVariations`, e.g. `starterStyleVariations`). Changing them (by value) re-creates the editor. */
+  styleVariations?: readonly StyleVariation[];
   /** Debounce of `onChange` in ms (SDK `updateDebounceMs`, default 300). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (`{ }` buttons, typing `{{`); a change is applied in place with `setMergeTags`. */
@@ -316,7 +325,7 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
 
   // A change of these recreates the editor (design carried over).
   const iframe = options.mode === 'iframe';
-  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null, options.imageEditor ?? null, options.fontHosts ?? null,
+  const initKey = json([iframe, iframe ? [RECREATE_KEYS.map((k) => options[k]), options.iframeAttributes] : null, options.templates?.map((x) => x.id) ?? null, options.patterns?.map((x) => x.id) ?? null, options.imageEditor ?? null, options.fontHosts ?? null, options.specialLinks ?? null, options.locking === 'author', options.styleVariations ?? null,
     iframe ? null : registryKey(options.blocks),
     capsOf(options.media, MEDIA_OPTIONAL), capsOf(options.sections, SECTIONS_OPTIONAL), !!options.onSelectImage,
     capsOf(options.autosave, AUTOSAVE_OPTIONAL), options.autosave ? [options.autosave.debounceMs ?? null, options.autosave.warnUnsaved ?? null] : null, capsOf(options.revisions, REVISIONS_OPTIONAL),
@@ -390,8 +399,9 @@ export function useMailcraft(options: MailcraftReactOptions = {}): UseMailcraftR
       propPending.current = false;
       const base = {
         design, locale: o.locale, messages: o.messages, theme: o.theme, appearance: o.appearance, layout: o.layout,
-        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns, imageEditor: o.imageEditor, fontHosts: o.fontHosts,
+        statusBar: o.statusBar, maxImageBytes: o.maxImageBytes, updateDebounceMs: o.updateDebounceMs, projectId: o.projectId, displayMode: o.displayMode, templates: o.templates, patterns: o.patterns, imageEditor: o.imageEditor, fontHosts: o.fontHosts, specialLinks: o.specialLinks, styleVariations: o.styleVariations ? [...o.styleVariations] : undefined,
         mergeTags: o.mergeTags, mergeTagSyntax: o.mergeTagSyntax,
+        ...(o.locking === 'author' ? { locking: 'author' as const } : {}),
         // Always the latest prop; the SDK default (data URL) when none is given.
         imageUploader: o.imageUploader ? ((up) => (f: File) => (opts.current.imageUploader ?? up)(f))(o.imageUploader) : undefined,
         onSelectImage: o.onSelectImage ? ((pick: SelectImageHook): SelectImageHook => (c) => (opts.current.onSelectImage ?? pick)(c))(o.onSelectImage) : undefined,

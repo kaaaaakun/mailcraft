@@ -10,6 +10,7 @@ import { clampNum, isSafeFontFamily, toNumber } from './safe.js';
 import { exportStyles, normalizeStyles } from './styles.js';
 import type { Block, BlockType, Column, CustomBlock, Design, Padding, Row } from './types.js';
 import { pad } from './ids.js';
+import { normalizeLock, type Lock } from './lock.js';
 
 /** `vendor/name` (lowercase letters, digits, dashes). Same rule as `defineBlocks`. */
 export const CUSTOM_TYPE_RE = /^[a-z][a-z0-9-]{0,31}\/[a-z][a-z0-9-]{0,47}$/;
@@ -41,7 +42,7 @@ export function normalizeBlock(raw: unknown, c: Ctx = newCtx(), path = 'block'):
     let o: Record<string, unknown> = {};
     try { o = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>; } catch { /* cycles / BigInt: nothing kept but the core fields */ }
     const { v, attrs, ...rest } = o;
-    return { ...rest, id: fId(c, raw, path, 'blk'), type: type as CustomBlock['type'], padding: fPadding(c, raw.padding, `${path}.padding`, pad(10, 20, 10, 20)), ...(Number.isInteger(v) && (v as number) > 0 ? { v: v as number } : {}), attrs: (isObj(attrs) ? attrs : {}) as CustomBlock['attrs'] };
+    return withLock<CustomBlock>(c, raw, path, { ...rest, id: fId(c, raw, path, 'blk'), type: type as CustomBlock['type'], padding: fPadding(c, raw.padding, `${path}.padding`, pad(10, 20, 10, 20)), ...(Number.isInteger(v) && (v as number) > 0 ? { v: v as number } : {}), attrs: (isObj(attrs) ? attrs : {}) as CustomBlock['attrs'] });
   }
   if (!def) {
     err(c, `${path}.type`, `unknown block type ${JSON.stringify(typeof type === 'string' ? type.slice(0, 40) : type)}; skipped`);
@@ -50,7 +51,15 @@ export function normalizeBlock(raw: unknown, c: Ctx = newCtx(), path = 'block'):
   const d = createBlock(def.type as BlockType);
   const id = fId(c, raw, path, 'blk');
   const padding = fPadding(c, raw.padding, `${path}.padding`, d.padding);
-  return def.normalize(fieldReader(c, raw, path), { id, type: def.type, padding }, d);
+  return withLock(c, raw, path, def.normalize(fieldReader(c, raw, path), { id, type: def.type, padding }, d));
+}
+
+/** `item` with its `lock` when the design is read with locks (normalizeDesign) and the item has a valid one. */
+function withLock<T extends { lock?: Lock }>(c: Ctx, raw: Obj, path: string, item: T): T {
+  const lock = c.lock?.(raw.lock, path);
+  if (lock) item.lock = lock;
+  else delete item.lock; // (a plugin block keeps its other keys as they are: not an invalid / unread lock)
+  return item;
 }
 
 function stackOnMobile(c: Ctx, raw: Obj, path: string): boolean {
@@ -93,7 +102,7 @@ function normalizeRow(raw: unknown, c: Ctx, path: string): Row | null {
   while (columns.length < n) columns.push({ id: fId(c, {}, path, 'col'), blocks: [] });
   while (ratios.length < n) ratios.push(1);
   const pad0: Padding = { top: 0, right: 0, bottom: 0, left: 0 };
-  return {
+  return withLock<Row>(c, raw, path, {
     id,
     ratios,
     columns,
@@ -101,7 +110,7 @@ function normalizeRow(raw: unknown, c: Ctx, path: string): Row | null {
     padding: fPadding(c, raw.padding, `${path}.padding`, pad0),
     stackOnMobile: stackOnMobile(c, raw, path),
     ...fDark(c, raw, path, ['backgroundColor']),
-  };
+  });
 }
 
 function fLang(c: Ctx, o: Obj): { lang?: string; dir?: (typeof DIRS)[number] } {
@@ -147,8 +156,13 @@ function normalizeBody(raw: unknown, c: Ctx, styles: StylesReader): Design['body
 /** `{ styles }` only when there are valid styles (a design without them keeps exactly the same JSON). */
 const withStyles = (styles: ReturnType<typeof normalizeStyles>) => (styles ? { styles } : {});
 
-function run(input: unknown, styles: StylesReader): { design: Design; errors: ValidationError[] } {
+/** Reads `lock` (core/lock.ts) into `c`; passed by normalizeDesign / validateDesign only, so the export never loads it. */
+type LockReader = (c: Ctx) => void;
+const readLocks: LockReader = (c) => { c.lock = (raw, path) => normalizeLock(raw, (m) => err(c, `${path}.lock`, m)); };
+
+function run(input: unknown, styles: StylesReader, locks?: LockReader): { design: Design; errors: ValidationError[] } {
   const c = newCtx();
+  locks?.(c);
   if (!isObj(input)) {
     err(c, '', 'design must be an object');
     return { design: { version: 1, body: normalizeBody(undefined, c, styles), rows: [] }, errors: c.errors };
@@ -163,7 +177,7 @@ function run(input: unknown, styles: StylesReader): { design: Design; errors: Va
 
 /** Tolerant: always returns a valid Design, never throws. Cost: one O(size) walk that allocates a fresh copy. */
 export function normalizeDesign(input: unknown): Design {
-  return normalizeWith(input, normalizeStyles);
+  return normalizeWith(input, normalizeStyles, readLocks);
 }
 
 /** `normalizeDesign` for the export: `body.styles` keeps only what renderHtml uses (core/styles.ts `exportStyles`). */
@@ -171,14 +185,14 @@ export function normalizeForExport(input: unknown): Design {
   return normalizeWith(input, exportStyles);
 }
 
-function normalizeWith(input: unknown, styles: StylesReader): Design {
-  try { return run(input, styles).design; } catch { return { version: 1, body: normalizeBody(undefined, newCtx(), styles), rows: [] }; }
+function normalizeWith(input: unknown, styles: StylesReader, locks?: LockReader): Design {
+  try { return run(input, styles, locks).design; } catch { return { version: 1, body: normalizeBody(undefined, newCtx(), styles), rows: [] }; }
 }
 
 /** Like `normalizeDesign` but also reports every problem found. `ok` is true when nothing had to be fixed. */
 export function validateDesign(input: unknown): ValidationResult {
   try {
-    const { design, errors } = run(input, normalizeStyles);
+    const { design, errors } = run(input, normalizeStyles, readLocks);
     return { ok: errors.length === 0, errors, design };
   } catch (e) {
     return { ok: false, errors: [{ path: '', message: `unexpected error: ${String((e as { message?: unknown } | null | undefined)?.message ?? e)}` }], design: normalizeDesign(undefined) };

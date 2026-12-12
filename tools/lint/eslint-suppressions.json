@@ -60,11 +60,6 @@
       "count": 1
     }
   },
-  "src/core/render/row.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
   "src/core/safe.ts": {
     "@typescript-eslint/no-base-to-string": {
       "count": 1
@@ -460,7 +455,7 @@
       "count": 14
     },
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
+      "count": 2
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 3
