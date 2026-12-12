@@ -9,6 +9,8 @@ import { defineBlock, type BlockSchema } from './types.js';
 
 /** Line height of the button label (shared by the HTML button and the VML height). */
 const LINE = 1.2;
+/** The exported button's height in px (label line + vertical padding): the VML button and the `tap-target-small` check. */
+export const buttonHeight = (b: Pick<ButtonBlock, 'fontSize' | 'innerPaddingY'>) => Math.round(b.fontSize * LINE + 2 * b.innerPaddingY);
 
 /**
  * Call-to-action button. The HTML version (padding on the link, so the whole area is clickable) is what every client
@@ -45,7 +47,7 @@ export const buttonBlock = defineBlock<ButtonBlock>({
         `</td></tr></table>`;
       return msoOnly(mso) + notMso(html);
     }
-    const height = Math.round(b.fontSize * LINE + 2 * b.innerPaddingY);
+    const height = buttonHeight(b);
     // at least as wide as tall, but never wider than the column (clamped last)
     const width = Math.max(1, Math.min(x.width, Math.max(height, estimateTextWidth(b.text, b.fontSize) + 2 * b.innerPaddingX)));
     // arcsize = corner radius as a percentage of the shorter side (same formula as buttons.cm); 50% = pill.
