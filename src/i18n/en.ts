@@ -203,6 +203,8 @@ export const en = {
   emptyCanvasHint: 'Drag a content tool here, pick a row layout, or click a tool to add it.',
   imagePlaceholder: 'Choose an image in the Properties panel',
   imgBadUrl: 'This image URL cannot be used. See the Properties panel.',
+  urlBadNote: 'A URL in this block cannot be used and is left out of the email. See the Properties panel.',
+  urlDropped: 'This URL cannot be used (it must start with https:// or http://), so it is left out of the email.',
   imgLoadError: 'The image could not be loaded. Is this a web page rather than an image? See the Properties panel.',
   imgMergeTagPreview: 'Image from a merge tag (filled in when sent)',
   dragToMove: 'Drag to move',

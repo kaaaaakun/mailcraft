@@ -200,6 +200,8 @@ export const ja: Messages = {
   emptyCanvasHint: 'コンテンツのツールや行レイアウトをここへドラッグするか、ツールをクリックして追加します。',
   imagePlaceholder: 'プロパティパネルで画像を選択してください',
   imgBadUrl: 'この画像の URL は使えません。プロパティパネルを確認してください。',
+  urlBadNote: 'このブロックの URL は使えないため、メールから除かれます。プロパティパネルを確認してください。',
+  urlDropped: 'この URL は使えません(https:// か http:// で始まる必要があります)。メールからは除かれます。',
   imgLoadError: '画像を読み込めません。画像ではなく Web ページの URL かもしれません(プロパティパネルを確認してください)。',
   imgMergeTagPreview: '差し込みタグの画像(送信時に置き換わります)',
   dragToMove: 'ドラッグして移動',

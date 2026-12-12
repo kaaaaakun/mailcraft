@@ -182,6 +182,79 @@ describe('plugin image URL fields (`image: true`)', () => {
     img.value = 'javascript:alert(1)'; img.dispatchEvent(new Event('input', { bubbles: true })); img.dispatchEvent(new Event('change', { bubbles: true }));
     expect(box.querySelector('[data-kind="error"]')).not.toBeNull();
     expect(img.getAttribute('aria-invalid')).toBe('true');
-    expect(el.querySelectorAll('.mc-panel .mc-imgurl-msg')).toHaveLength(1); // not on the plain link field
+    expect(el.querySelectorAll('.mc-panel .mc-imgurl-msg p')).toHaveLength(1); // nothing under the plain link field
+  });
+});
+
+describe('plugin / HTML images (PR #140 review M3)', () => {
+  it('ctx.image with a src the export drops: a canvas-only marker (the export is unchanged)', async () => {
+    const { defineBlocks, renderHtml } = await import('../src');
+    const reg = defineBlocks([{ type: 'acme/pic', title: 'Pic', attributes: { photo: { type: 'string', default: '' } }, render: (a, c) => c.html`<p>cap</p>${c.image({ src: a.photo, alt: 'p' })}` }]);
+    const blk = { id: 'p1', type: 'acme/pic', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { photo: 'javascript:alert(1)' } } as never;
+    const canvas = reg.get('acme/pic')!.html(blk, undefined);
+    expect(canvas).toContain('data-mc-img-bad="javascript:alert(1)"');
+    const d = createDesign(); const r = createRow([1]); r.columns[0].blocks.push(blk); d.rows.push(r);
+    const out = renderHtml(d, { blocks: reg });
+    expect(out).not.toContain('data-mc-img-bad');
+    expect(out).not.toContain('javascript:');
+  });
+  it('the editor canvas shows the "bad URL" note for it', async () => {
+    const { defineBlocks } = await import('../src');
+    const reg = defineBlocks([{ type: 'acme/pic', title: 'Pic', attributes: { photo: { type: 'string', default: '' } }, render: (a, c) => c.html`<p>cap</p>${c.image({ src: a.photo, alt: 'p' })}` }]);
+    const d = createDesign(); const r = createRow([1]);
+    r.columns[0].blocks.push({ id: 'p1', type: 'acme/pic', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { photo: 'javascript:alert(1)' } } as never);
+    d.rows.push(r);
+    const el = document.createElement('div'); document.body.append(el);
+    createEditor(el, { design: d, blocks: reg });
+    const note = el.querySelector('.mc-block .mc-img-note');
+    expect(note?.getAttribute('data-img-note')).toBe('bad');
+    expect(note?.getAttribute('role')).toBe('note');
+    destroyLiveEditors(); document.body.replaceChildren();
+  });
+  it('image-not-loaded also for plugin and custom HTML images', async () => {
+    const { defineBlocks } = await import('../src');
+    const reg = defineBlocks([{ type: 'acme/pic', title: 'Pic', attributes: { photo: { type: 'url', default: '' } }, render: (a, c) => c.image({ src: a.photo, alt: 'p' }) }]);
+    const d = createDesign(); const r = createRow([1]);
+    r.columns[0].blocks.push({ id: 'p1', type: 'acme/pic', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { photo: 'https://a.test/p.png?x=1&y=2' } } as never);
+    const html = createBlock('html') as { html: string } & ReturnType<typeof createBlock>;
+    html.html = '<p>x</p><img src="https://a.test/h.png" alt="h">';
+    r.columns[0].blocks.push(html);
+    d.rows.push(r);
+    const got = auditDesign(d, { blocks: reg, unloadedImages: ['https://a.test/p.png?x=1&y=2', 'https://a.test/h.png'] }).filter((i) => i.code === 'image-not-loaded');
+    expect(got.map((i) => i.blockId)).toEqual(['p1', html.id]);
+    expect(auditDesign(d, { blocks: reg }).some((i) => i.code === 'image-not-loaded')).toBe(false);
+  });
+});
+
+describe('plugin url fields without `image: true` (PR #140 review M3)', () => {
+  afterEach(() => { destroyLiveEditors(); document.body.replaceChildren(); });
+  const setup = async (photo: string) => {
+    const { defineBlocks } = await import('../src');
+    const reg = defineBlocks([{ type: 'acme/pic', title: 'Pic', attributes: { photo: { type: 'url', default: '' } },
+      panel: [{ id: 's', title: 'S', fields: [{ kind: 'url', key: 'photo', label: 'Photo' }] }],
+      render: (a, c) => c.html`<p>cap</p>${c.image({ src: a.photo, alt: 'p' })}` }]);
+    const d = createDesign(); const r = createRow([1]);
+    r.columns[0].blocks.push({ id: 'p1', type: 'acme/pic', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { photo } } as never);
+    d.rows.push(r);
+    const el = document.createElement('div'); document.body.append(el);
+    createEditor(el, { design: d, blocks: reg });
+    el.querySelector<HTMLElement>('.mc-block')!.click();
+    return el;
+  };
+  it('a stored value the definition drops: error under the field and a note on the canvas', async () => {
+    const el = await setup('javascript:alert(1)');
+    expect(el.querySelector('.mc-panel .mc-imgurl-msg [data-kind="error"]')).not.toBeNull();
+    expect(el.querySelector('.mc-block .mc-img-note')?.getAttribute('data-img-note')).toBe('url');
+  });
+  it('typed + committed: error under the field and the canvas note; a good URL clears both', async () => {
+    const el = await setup('');
+    const i = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="photo"]')!;
+    i.value = 'javascript:alert(1)'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(el.querySelector('.mc-panel .mc-imgurl-msg [data-kind="error"]')).not.toBeNull();
+    expect(i.getAttribute('aria-invalid')).toBe('true');
+    expect(el.querySelector('.mc-block .mc-img-note')?.getAttribute('data-img-note')).toBe('url');
+    i.value = 'https://a.test/p.png'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(el.querySelector('.mc-panel .mc-imgurl-msg [data-kind="error"]')).toBeNull();
+    expect(el.querySelector('.mc-block .mc-img-note[data-img-note="url"]')).toBeNull();
   });
 });

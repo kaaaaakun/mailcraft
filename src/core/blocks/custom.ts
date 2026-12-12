@@ -470,6 +470,8 @@ function renderCtx(bd: Builder, x: ExportCtx | undefined, width: number): Custom
       return bd.island(buttonBlock.render(b, x, false));
     },
     image: (o) => {
+      // canvas only: a src the export drops leaves a marker the editor turns into a visible reason (never an empty block)
+      if (!x && typeof o.src === 'string' && o.src.trim() && !safeImgSrc(o.src)) return bd.island(`<div data-mc-img-bad="${esc(o.src.slice(0, 2000))}"></div>`);
       const def = imageBlock.create('i', {});
       const b = imageBlock.normalize(fieldReaderOf(newCtx(), { src: o.src, alt: o.alt, href: o.href ?? '', widthPercent: o.widthPercent, align: o.align }), { id: 'i', type: 'image', padding: def.padding }, def);
       return bd.island(imageBlock.render(b, x, false));

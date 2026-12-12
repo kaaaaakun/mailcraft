@@ -238,6 +238,13 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const lang: 'en' | 'ja' = typeof opts.locale === 'string' && opts.locale.toLowerCase().startsWith('ja') ? 'ja' : 'en';
   const ro = opts.renderOptions ?? {};
   const unloaded = new Set((Array.isArray(opts.unloadedImages) ? opts.unloadedImages : []).filter((s): s is string => typeof s === 'string').map((s) => safeImgSrc(s)));
+  /** `image-not-loaded` for the images in a block's HTML (plugin / custom HTML blocks) that the editor could not load. */
+  const notLoaded = (html: string, path: string, ids: Record<string, string>) => {
+    for (const m of html.matchAll(/<img\b[^>]*?\ssrc="([^"]*)"/gi)) {
+      const src = safeImgSrc(m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
+      if (src && unloaded.has(src)) add('image-not-loaded', path, { src: src.length > 80 ? `${src.slice(0, 77)}...` : src }, ids);
+    }
+  };
   const issues: AuditIssue[] = [];
   const add = (code: AuditCode, path: string, params: Record<string, string | number> = {}, ids: Partial<Pick<AuditIssue, 'rowId' | 'columnId' | 'blockId'>> = {}, severity: AuditSeverity = SEVERITY[code], fix?: AuditFix) => {
     if (opts.disable?.[code]) return;
@@ -371,7 +378,10 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
         if (b.type.includes('/')) { // plugin block (Phase 3): its own hook, or "not loaded"
           const def = opts.blocks?.get(b.type);
           if (!def) add('block-unknown', path, { type: b.type }, ids);
-          else for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c) => customDarkContrast(row, c) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+          else {
+            for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c) => customDarkContrast(row, c) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+            if (unloaded.size) notLoaded(def.html(b as CustomBlock, undefined), path, ids);
+          }
           return;
         }
         const bgL = rowBg(row, false);
@@ -471,6 +481,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
           }
           case 'html': {
             const { html, text, links } = clean.get(b)!;
+            if (unloaded.size) notLoaded(html, path, ids);
             if (isPlaceholder('html', text)) add('default-text', path, { block: blockName('html'), text }, ids);
             linkChecks(links);
             // Uncolored text inherits the dark-mode default of its row / content area (darkDefaults, as renderHtml).
