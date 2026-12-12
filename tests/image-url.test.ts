@@ -287,19 +287,23 @@ describe('image URL field and content locking (#137)', () => {
     el.querySelector<HTMLElement>('.mc-block[data-id="img"]')!.click();
     return { el, ed };
   };
-  it('a frozen image: the lock reason is told, no image error, the URL is not changed', async () => {
+  // stage 2 (PR #143): the field is disabled and described by the lock note; input that reaches it anyway (a script,
+  // assistive tech) is ignored by the field itself: nothing stored, converted or probed, no second "locked" notice
+  it('a frozen image: the field is disabled and takes no input: no write, no image error, nothing announced', async () => {
     const { el, ed } = await frozen('none');
     const live = el.querySelector('.mc-live')!;
     const i = el.querySelector<HTMLInputElement>('.mc-panel input[data-image-url]')!;
+    expect(i.matches(':disabled')).toBe(true);
+    expect(i.getAttribute('aria-describedby')).toMatch(/mc-imgurl-\S+ mc-lock-note-/);
     i.value = 'example.com/x.png'; // would be auto-fixed to https:// on commit
     i.dispatchEvent(new Event('input', { bubbles: true }));
     i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     i.dispatchEvent(new Event('change', { bubbles: true }));
     await new Promise((r) => setTimeout(r, 1700)); // past the panel's announcement cap
     expect((ed.getDesign().rows[0].columns[0].blocks[0] as ImageBlock).src).toBe('https://a.test/old.png');
-    expect(el.querySelector('.mc-notice')?.textContent ?? '').toMatch(/locked/i);
+    expect(el.querySelector('.mc-notice')?.textContent ?? '').not.toMatch(/locked/i); // the store was never asked
     expect(el.querySelector('.mc-panel .mc-imgurl-msg p')).toBeNull();
-    expect(live.textContent).not.toMatch(/image|URL|https/i);
+    expect(live.textContent).not.toMatch(/image|URL|https|locked/i);
   });
   it('a content-only image: the URL is still editable (and fixed)', async () => {
     const { el, ed } = await frozen('content');
