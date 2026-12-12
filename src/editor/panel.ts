@@ -632,12 +632,16 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         const spec = specs[f.key] as AttributeSpec | undefined;
         const max = spec?.type === 'string' ? spec.maxLength ?? 5000 : undefined;
         // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field; special links under url fields
-        const el = textField(txt(f.label), String(v), setter(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
+        // an image URL field stores the fixed URL as you type (a Wikipedia page -> its image, #139): the canvas never
+        // loads the page; the commit then shows it in the field and says what changed (imageUrlChecks)
+        const image = f.kind !== 'textarea' && f.image === true;
+        const save = image ? (x: unknown) => setter(f.key)(typeof x === 'string' ? fixImageUrl(x).value : x) : setter(f.key);
+        const el = textField(txt(f.label), String(v), save, f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
         if (max) limitText(el, max, { t, delims: () => ctx.mergeDelims?.(), announce: ctx.announce });
         // an image URL (`image: true`): the same inline reasons as the image block's field
-        const input = f.kind !== 'textarea' && f.image === true ? el.querySelector('input') : null;
+        const input = image ? el.querySelector('input') : null;
         if (input) {
-          (input.closest('.mc-input-tag') ?? input).after(imageUrlChecks(ctx, input, setter(f.key)));
+          (input.closest('.mc-input-tag') ?? input).after(imageUrlChecks(ctx, input, save));
           if (f.kind === 'url' && specs === def.attributes) trackDropped(ctx, input, b.id, f.key, storedOf(f.key));
         }
         // any other url field of the block: say it when the definition drops what was typed (never silent, PR #140 review)
@@ -722,11 +726,14 @@ function imageUrlField(ctx: PanelContext, id: string, label: string, value: stri
   let base: unknown;
   const alive = fieldAlive(ctx);
   const storedSrc = (): unknown => { const b = findBlock(ctx.store.design, id)?.block; return b && 'src' in b ? b.src : undefined; };
+  // What is stored is always the fixed URL (`fixImageUrl`), also after a pause in typing: the canvas never loads what
+  // was typed when it is going to change (a Wikipedia page -> its image, #139), and a commit adds no second undo step.
+  // The field keeps what was typed until the commit, which shows the fixed URL and says what changed, once.
   const flush = () => {
     if (timer === undefined) return;
     clearTimeout(timer);
     timer = undefined;
-    if (alive() && storedSrc() === base) set(input.value);
+    if (alive() && storedSrc() === base) set(fixImageUrl(input.value).value);
   };
   input.addEventListener('input', () => { if (timer === undefined) base = storedSrc(); clearTimeout(timer); timer = setTimeout(flush, 500); });
   input.addEventListener('change', flush);
@@ -873,7 +880,7 @@ function fieldAlive(ctx: PanelContext): () => boolean {
 }
 
 const ISSUE_TEXT: Record<ImageUrlIssue, MessageKey> = { scheme: 'imgUrlScheme', invalid: 'imgUrlInvalid', webPage: 'imgUrlWebPage', mergeTag: 'imgUrlMergeTag' };
-const FIX_TEXT: Record<ImageUrlFix, MessageKey> = { width: 'imgUrlFixWidth', space: 'imgUrlFixSpace', scheme: 'imgUrlFixScheme' };
+const FIX_TEXT: Record<ImageUrlFix, MessageKey> = { width: 'imgUrlFixWidth', space: 'imgUrlFixSpace', scheme: 'imgUrlFixScheme', wikimedia: 'imgUrlFixWikimedia' };
 
 /** File picker with validation feedback: a pending state while uploading and an inline error on failure. */
 function uploadField(ctx: PanelContext, id: string, key: string, set: (id: string, key: string, v: unknown) => void): HTMLElement {

@@ -194,8 +194,8 @@ const unsupportedLink = (raw: string) => FOREIGN_MERGE_TAG.test(raw) || HAS_MERG
 const MAX_PARAM = 200;
 const cut = (v: string | number) => (typeof v === 'string' && v.length > MAX_PARAM ? `${v.slice(0, MAX_PARAM - 1)}…` : v);
 const GENERIC_LINK_TEXT_RE = /^(?:click here|click|here|read more|more|learn more|link|this link|go|こちら|ここ|こちらをクリック|ここをクリック|詳しくはこちら|詳細はこちら|こちらから|詳しくは|詳しくはこちらから|詳細|詳細を見る|詳細はこちらから|もっと見る|続きを読む|続きはこちら|こちらをご覧ください|こちらをご確認ください|クリック|リンク|ここから)$/i;
-/** Link text that does not say where it goes; trailing punctuation / arrows ("こちら。", "Read more →") are ignored. */
-const GENERIC_LINK_TEXT = { test: (t: string) => GENERIC_LINK_TEXT_RE.test(t.trim().replace(/(?:[\s。．.、,!！:：>＞›»→▸]|▶\uFE0F?)+$/u, '').replace(/^(?:[\s>＞›»→▸]|▶\uFE0F?)+/u, '')) };
+/** Link text that does not say where it goes; trailing punctuation / ellipses / arrows ("こちら。", "続きを読む…", "Read more →", "詳細 ▶︎") are ignored. */
+const GENERIC_LINK_TEXT = { test: (t: string) => GENERIC_LINK_TEXT_RE.test(t.trim().replace(/(?:[\s。．.、,!！:：>＞›»→▸…]|▶[\uFE0E\uFE0F]?)+$/u, '').replace(/^(?:[\s>＞›»→▸]|▶[\uFE0E\uFE0F]?)+/u, '')) };
 
 const stripTags = (html: string) => decodeAttrEntities(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
@@ -225,11 +225,49 @@ function anchors(raw: string, sanitized: string): Anchor[] {
   return out;
 }
 
-/** Background colors Custom HTML paints itself (`bgcolor="…"`, `background(-color): …`). */
+const VOID_TAGS = new Set('area base br col embed hr img input link meta source track wbr'.split(' '));
+/** A `height` attribute / style of at most this many px marks a divider or spacer, not a text background. */
+const MAX_DECORATIVE_HEIGHT = 4;
+/**
+ * Background colors Custom HTML paints itself behind text: `bgcolor="…"` and `background(-color): …` in a `style`
+ * attribute, on elements that contain visible text and are taller than a divider (`<td bgcolor height="1"></td>` is skipped).
+ * One pass over the (sanitized) tags; text is counted, not sliced, so nesting stays linear.
+ */
 function paintedColors(html: string): string[] {
   const out: string[] = [];
-  for (const m of html.matchAll(/\bbgcolor\s*=\s*["']?([^"'\s>]{1,64})/gi)) out.push(m[1]);
-  for (const m of html.matchAll(/background(?:-color)?\s*:\s*([^;"'}]{1,200})/gi)) out.push(...m[1].trim().split(/\s+(?![^(]*\))/));
+  const stack: { tag: string; colors: string[]; textAt: number }[] = [];
+  let text = 0;
+  let last = 0;
+  const countText = (chunk: string) => { text += decodeAttrEntities(chunk).replace(/\s+/g, '').length; };
+  const close = (i: number) => {
+    for (const e of stack.splice(i)) if (e.colors.length && text > e.textAt) out.push(...e.colors);
+  };
+  for (const m of html.matchAll(/<(\/?)([a-z][a-z0-9]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    countText(html.slice(last, m.index));
+    last = m.index + m[0].length;
+    const tag = m[2].toLowerCase();
+    if (m[1]) {
+      let i = stack.length - 1;
+      while (i >= 0 && stack[i].tag !== tag) i--;
+      if (i >= 0) close(i);
+      continue;
+    }
+    if (VOID_TAGS.has(tag) || m[3].trimEnd().endsWith('/')) continue;
+    const attrs = m[3];
+    const colors: string[] = [];
+    /** An attribute's value (double-, single- or unquoted), or undefined. */
+    const attr = (name: string) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(attrs)?.slice(1).find((v) => !!v);
+    const bg = attr('bgcolor');
+    if (bg) colors.push(bg.trim());
+    const st = attr('style');
+    const style = st ? decodeAttrEntities(st) : '';
+    for (const c of style.matchAll(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]{1,200})/gi)) colors.push(...c[1].trim().split(/\s+(?![^(]*\))/));
+    const h = attr('height');
+    const height = h ? parseFloat(h) : parseFloat(/(?:^|;)\s*(?:height|max-height)\s*:\s*([\d.]+)px/i.exec(style)?.[1] ?? 'NaN');
+    stack.push({ tag, colors: height <= MAX_DECORATIVE_HEIGHT ? [] : colors, textAt: text });
+  }
+  countText(html.slice(last));
+  close(0);
   return out;
 }
 

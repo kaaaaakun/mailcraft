@@ -444,7 +444,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `all-images` | warning | images but fewer than 50 visible characters |
 | `image-src-missing` | error | invalid / missing `src` (the image is dropped from the export) |
 | `image-alt-missing` / `image-link-alt-missing` | info / error | no `alt`: fine for a purely decorative image (`alt=""`), but a linked image then has no accessible name |
-| `image-alt-filename` | warning | `alt` that does not describe the image: a file name (`hero.png`), a camera / screenshot name (`IMG_1234`, `DSC0012`), a generic word ("image", "画像") or the image's own file name (3+ characters, with or without the extension) |
+| `image-alt-filename` | warning | `alt` that does not describe the image: a file name (`hero.png`), a camera / screenshot name as the whole text (`IMG_1234`, `DSC0012`, `Screenshot 2024-01-02`; not "Img 2 of our store"), a generic word ("image", "画像") or the image's own file name when it looks like one (has `-`, `_` or a digit: `banner-autumn`; "Map" on `map.png` is fine) |
 | `image-data-url` / `image-too-large` | warning | base64 image (Gmail / Outlook.com do not show it) / embedded image > 50KB |
 | `image-insecure` / `link-insecure` | warning / info | `http://` image / link |
 | `image-not-loaded` | warning | the editor's browser could not load the image (404, a web page URL such as a Wikipedia article instead of the image file, not public). Only with `unloadedImages` (the editor passes the URLs its canvas failed to load); `auditDesign` never fetches anything |
@@ -453,7 +453,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `merge-tag-unknown` | warning | a simple tag in `mergeTagSyntax` (`{{frist_name}}`) that is not in `mergeTags` (only when a list is given; helpers / conditionals such as `{{#if x}}` are left alone). `fix` suggests the closest known tag |
 | `merge-tag-unbalanced` | warning | a delimiter without its partner (`{{first_name}`, `first_name}}`, `*\|FNAME`) in a text, URL, alt, preheader or the subject. `fix` completes the tag when the name is clear |
 | `link-placeholder` | warning | link still points to `example.com` / `.net` / `.org` (the default button link), whatever the label |
-| `link-text-generic` | info | "click here", "read more", "こちら", "詳しくは", "詳細", "もっと見る", "続きを読む", ...; trailing punctuation and arrows are ignored ("こちら。", "Read more →") |
+| `link-text-generic` | info | "click here", "read more", "こちら", "詳しくは", "詳細", "もっと見る", "続きを読む", ...; trailing punctuation, ellipses and arrows are ignored ("こちら。", "続きを読む…", "Read more →", "詳細 ▶︎") |
 | `heading-skip` | info | a heading level that goes up by more than one from the previous heading in reading order (H1 → H3); going back down is fine, and the first heading may be any level |
 | `tap-target-small` | info | the exported button is under 40px tall (font size × 1.2 + vertical padding). 44px is recommended (Apple HIG, WCAG 2.5.5); the check starts at 40 so the default button (43px) passes. `AUDIT_LIMITS.minTapTarget` |
 | `text-empty` / `default-text` | warning | empty heading / text / button label, or placeholder text left in (a fixed en / ja list of current and older defaults, Lorem ipsum, plus `options.placeholders`) |
@@ -461,7 +461,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `font-small` | info (warning < 12px) | font size < 14px |
 | `dark-contrast-low` | warning | dark mode on: low contrast with the dark-mode colors |
 | `dark-html-uncolored` | warning | dark mode on: Custom HTML without its own color has low contrast (< 4.5:1) in dark mode (inherited `#000000`, `#ffffff` or `body.dark.color` on the row's dark background) |
-| `dark-html-own-bg` | warning | dark mode on: Custom HTML without its own text color paints its own background (`bgcolor`, `background(-color)`) that the dark-mode text color is unreadable on, e.g. a white card whose text turns white. Report the worst background |
+| `dark-html-own-bg` | warning | dark mode on: Custom HTML without its own text color paints its own background (`bgcolor`, `background(-color)` in a `style` attribute) behind text that the dark-mode text color is unreadable on, e.g. a white card whose text turns white. Elements without text and divider / spacer fills (`height` ≤ 4px) are skipped. Reports the worst background |
 | `dark-ignored` | info | dark-mode colors that are not used (no dark body background, or `colorScheme: 'light'`) |
 
 Options: `locale` (`'en'` / `'ja'`), `messages` (override templates by code, `{param}` placeholders), `subject`,
@@ -697,6 +697,8 @@ templates: [
 - it contains a merge tag, so there is no preview.
 
 The canvas shows the same reason in place of the image, not an empty block, and the checks report `image-not-loaded`. What was typed stays in the field. On Enter or when leaving the field, a missing `https://` is added, full-width `ｈｔｔｐｓ：／／…` in the scheme or host is changed to half-width, and spaces are encoded. An uploaded image is not shown as text: typing a URL replaces it.
+
+A Wikipedia / Wikimedia Commons link that *shows* an image (the MediaViewer link `…/wiki/Article#/media/File:X.jpg`, or a `File:` page, in any language) is changed on commit to that image: `https://<same wiki>/wiki/Special:FilePath/X.jpg?width=1200` (the field shows the new URL, and the change is said once). `Special:FilePath` answers with a **redirect** to the file on `upload.wikimedia.org` (a thumbnail up to 1200 px wide). Browsers and most mail clients follow it, but **some mail clients or image proxies may not follow redirects**; for those, paste the `upload.wikimedia.org` address (right-click the image → "Copy image address"). Check the image's license on its file page before using it.
 
 Pass a `media` adapter and the editor gets a WordPress-style **Media Library**: a dialog with a thumbnail grid (lazy loading, paging with a cursor, search), upload by button or drag & drop with progress and cancel, alt text editing and delete. It opens from the image block's properties ("Choose from library") and from empty image placeholders; choosing an image sets `src`, `alt` and a width that never upscales, as one undo step. It is keyboard and screen-reader friendly (modal dialog, listbox grid with arrow keys, Enter to use, Esc to close, focus returned) and becomes a bottom sheet on narrow screens. Without `media` the plain upload field stays as before.
 

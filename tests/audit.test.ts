@@ -489,4 +489,51 @@ describe('auditDesign: accessibility checks (alt text, heading order, generic li
     block<'html'>(d, 3).html = '<div style="background:#ffffff">Light card</div>';
     expect(codes(d, { renderOptions: { colorScheme: 'light' } })).not.toContain('dark-html-own-bg'); // no dark mode
   });
+
+  it('PR #145 review: no false positives on descriptive alts, decorative fills; more trailing marks stripped', () => {
+    // m2: camera / screenshot names only as the whole alt; a plain word equal to the file name is a fair alt
+    for (const [alt, src] of [['Img 2 of our store', 'https://shop.test/IMG_2.jpg'], ['DSC 2023 trip', 'https://shop.test/a.jpg'], ['PXL 7 phone', 'https://shop.test/a.jpg'],
+      ['Screenshot of the dashboard', 'https://shop.test/a.png'], ['Map', 'https://shop.test/map.png'], ['Sale', 'https://shop.test/img/sale.jpg']]) {
+      const d = clean();
+      push(d, img({ alt, src }));
+      expect(codes(d), alt).toEqual([]);
+    }
+    for (const [alt, src] of [['IMG_1234', 'https://shop.test/a.jpg'], ['PXL_20231012_123456789', 'https://shop.test/a.jpg'], ['DSC-0012 (2)', 'https://shop.test/a.jpg'],
+      ['Screenshot 2024-01-02 at 10.11.12', 'https://shop.test/a.png'], ['Screenshot', 'https://shop.test/a.png'], ['hero_2x', 'https://shop.test/hero_2x.webp'], ['photo1', 'https://shop.test/photo1.jpg']]) {
+      const d = clean();
+      push(d, img({ alt, src }));
+      expect(codes(d), alt).toEqual(['image-alt-filename']);
+    }
+    // m3: an ellipsis and ▶ with either variation selector
+    for (const t of ['続きを読む…', '詳細 ▶︎', '詳細 ▶️', '詳細 ▶', 'Read more…']) {
+      const d = clean();
+      push(d, text(`<p>Our autumn range is in. <a href="https://shop.test/a">${t}</a></p>`));
+      expect(codes(d), t).toEqual(['link-text-generic']);
+    }
+    // m1: painted elements without text, or divider-high, are not text backgrounds
+    const d = clean();
+    d.body.dark = { contentBackgroundColor: '#111111' };
+    const html = (h: string) => ({ ...(createBlock('html') as Extract<Block, { type: 'html' }>), html: h });
+    push(d, html('<p>Intro</p>'));
+    for (const ok of [
+      '<p>Intro</p><table width="100%"><tr><td bgcolor="#f0f0f0" height="1"></td></tr></table>', // empty divider
+      '<p>Intro</p><table width="100%"><tr><td bgcolor="#f0f0f0">&nbsp;<br></td></tr></table>', // whitespace only
+      '<p>Intro</p><div style="background:#f0f0f0;height:2px;font-size:1px;line-height:2px">x</div>', // ≤ 4px high
+      '<p>Intro</p><table><tr><td bgcolor="#eeeeee" height="4">.</td></tr></table>',
+      '<p>Set background: white in your CSS</p>', // "background:" in text, not in a style attribute
+      '<p data-style="background:#ffffff">Intro</p>',
+    ]) {
+      block<'html'>(d, 3).html = ok;
+      expect(codes(d), ok).toEqual([]);
+    }
+    for (const bad of [
+      '<table><tr><td bgcolor="#f0f0f0" height="40"><span>Card text</span></td></tr></table>',
+      '<div style="height:5px;background:#ffffff">Text</div>',
+      '<div style="background:#ffffff"><div></div>Text after a child</div>',
+      '<table><tr><td bgcolor=#ffffff>Unquoted</td></tr></table>',
+    ]) {
+      block<'html'>(d, 3).html = bad;
+      expect(codes(d), bad).toEqual(['dark-html-own-bg']);
+    }
+  });
 });
