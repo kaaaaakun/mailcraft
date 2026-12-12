@@ -48,6 +48,8 @@ const server = createServer((req, rsp) => {
   const path = new URL(req.url, 'http://x').pathname;
   if (path === '/harness.html') { rsp.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return rsp.end(HARNESS); }
   if (path === '/img/ok.png') { rsp.writeHead(200, { 'content-type': 'image/png' }); return rsp.end(PNG); }
+  // stand-in for upload.wikimedia.org (Special:FilePath redirects here; see section 1a)
+  if (path.startsWith('/upload.wikimedia.org/')) { rsp.writeHead(200, { 'content-type': 'image/png' }); return rsp.end(PNG); }
   if (path === '/img/redirect') { rsp.writeHead(302, { location: '/img/ok.png' }); return rsp.end(); }
   if (path.startsWith('/wiki/')) { rsp.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return rsp.end('<!doctype html><title>Penguin</title><p>An article page'); }
   if (path === '/img/missing.png') { rsp.writeHead(404); return rsp.end(); }
@@ -103,8 +105,8 @@ const WIKI_PATH = '/wiki/%E3%83%9A%E3%83%B3%E3%82%AE%E3%83%B3#/media/%E3%83%95%E
 for (const lang of ['ja', 'en']) {
   section = `1 web page (${lang})`;
   const { p, ctx, errors } = await fresh({ lang });
-  // the real URL (network): the "web page" warning is decided from the URL alone
-  const real = 'https://ja.wikipedia.org' + WIKI_PATH;
+  // a real article URL (no image in it): the "web page" warning is decided from the URL alone
+  const real = 'https://ja.wikipedia.org' + WIKI_PATH.split('#')[0];
   await enter(p, real, 'enter', 'paste');
   check('kept as typed (field + design)', (await field(p).inputValue()) === real && (await stored(p)) === real);
   const m = await msgs(p);
@@ -119,6 +121,41 @@ for (const lang of ['ja', 'en']) {
   check('the block keeps a visible height', h >= 60, h);
   await p.screenshot({ path: `${OUT}/01-web-page-${lang}.png` });
   check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
+// 1a. the owner's exact URL (#139): a Wikipedia MediaViewer link -> converted to the image (Special:FilePath), which
+// redirects to the file. Wikimedia hosts are routed to local answers (no network): FilePath -> 302 -> a PNG from this
+// server's /upload.wikimedia.org/… stand-in (Chrome does not route the second hop of a fulfilled redirect: ORB).
+for (const lang of ['ja', 'en']) for (const how of ['enter', 'tab']) {
+  section = `1a owner's Wikipedia URL (${lang}/${how})`;
+  const { p, ctx, errors } = await fresh({ lang });
+  const seen = [];
+  await ctx.route(/^https:\/\/[a-z.]*wikipedia\.org\//, (r) => {
+    seen.push(r.request().url());
+    const m = /\/wiki\/Special:FilePath\/([^?]+)/.exec(r.request().url());
+    if (m) return r.fulfill({ status: 302, headers: { location: `${ORIGIN}/upload.wikimedia.org/wikipedia/commons/thumb/b/b1/${m[1]}/1200px-${m[1]}` } });
+    return r.fulfill({ status: 200, contentType: 'text/html', body: '<p>article' });
+  });
+  p.on('request', (r) => { if (r.url().includes('/upload.wikimedia.org/')) seen.push(r.url()); });
+  await p.evaluate(() => { window.__live = []; });
+  const owner = 'https://ja.wikipedia.org' + WIKI_PATH;
+  const direct = 'https://ja.wikipedia.org/wiki/Special:FilePath/African_Penguin_at_Boulders_Beach_1.jpg?width=1200';
+  await enter(p, owner, how, 'paste');
+  await p.waitForTimeout(1800);
+  check('converted: the field shows the image URL, the design stores it', (await field(p).inputValue()) === direct && (await stored(p)) === direct, { field: await field(p).inputValue(), stored: await stored(p) });
+  const m = await msgs(p);
+  check('said under the field (info, no warning / error)', m.length === 1 && m[0].kind === 'info' && /Wikipedia/.test(m[0].text), m);
+  const heard = await p.evaluate(() => window.__live);
+  check('announced once', heard.length === 1 && /Wikipedia/.test(heard[0]), heard);
+  const img = await p.waitForFunction(() => { const i = document.querySelector('.mc-block[data-id="img1"] img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 5000 }).then(() => true, () => false);
+  check('the canvas shows the image (FilePath -> 302 -> the file)', img && !(await note(p)), { note: await note(p), seen });
+  check('the article page itself is never requested', !seen.some((u) => /\/wiki\/%E3%83%9A/.test(u)), seen);
+  check('requests went FilePath -> the file (redirect followed)', seen.some((u) => u.startsWith(direct.split('?')[0])) && seen.some((u) => u.startsWith(`${ORIGIN}/upload.wikimedia.org/`)), seen);
+  const html = await p.evaluate(() => window.ed.exportHtml());
+  check('the export uses the converted URL', html.includes('Special:FilePath/African_Penguin_at_Boulders_Beach_1.jpg') && !html.includes('#/media/'));
+  check('no page errors', errors.length === 0, errors);
+  if (how === 'enter') await p.screenshot({ path: `${OUT}/01a-wikipedia-converted-${lang}.png` });
   await ctx.close();
 }
 

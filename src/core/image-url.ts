@@ -9,8 +9,9 @@
 //        └──────imageUrlIssue──▶ why it still cannot be shown, if anything      (editor: message under the field)
 import { tagSpans } from './merge-tag-scan.js';
 import { safeImgSrc } from './safe.js';
+import { toDirectImageUrl } from './wikimedia-url.js';
 
-export type ImageUrlFix = 'width' | 'space' | 'scheme';
+export type ImageUrlFix = 'width' | 'space' | 'scheme' | 'wikimedia';
 /** `scheme`/`invalid`: dropped by the export; `webPage`: most likely a page, not an image; `mergeTag`: filled in when sent (no preview). */
 export type ImageUrlIssue = 'scheme' | 'invalid' | 'webPage' | 'mergeTag';
 
@@ -29,7 +30,9 @@ const decode = (s: string) => { try { return decodeURIComponent(s); } catch { re
  * usable one portable) are made:
  * - full-width characters in the scheme / host part ("ｈｔｔｐｓ：／／ｅｘａｍｐｌｅ．ｃｏｍ/…") -> half-width (the path is kept),
  * - spaces inside the URL -> `%20` (mail clients do not encode them),
- * - a missing scheme ("www.example.com/a.png", "//cdn.example.com/a.png") -> `https://`.
+ * - a missing scheme ("www.example.com/a.png", "//cdn.example.com/a.png") -> `https://`,
+ * - a Wikipedia / Wikimedia Commons page that shows an image (MediaViewer `#/media/File:…`, a `File:` page) -> that
+ *   wiki's `Special:FilePath/<file>?width=1200`, which redirects to the image on upload.wikimedia.org (`toDirectImageUrl`).
  * Data URLs and URLs with merge tags are only trimmed. When the changes would not make the URL usable, the typed text is
  * kept as it is (trimmed), so the user sees it with the reason.
  */
@@ -52,6 +55,9 @@ export function fixImageUrl(raw: string): { value: string; fixes: ImageUrlFix[] 
   if (v.startsWith('//')) { v = `https:${v}`; fixes.push('scheme'); }
   else if (!SCHEME.test(v) && !v.startsWith('/') && BARE_HOST.test(v)) { v = `https://${v}`; fixes.push('scheme'); }
   if (fixes.length && !safeImgSrc(v)) return { value: typed, fixes: [] };
+  const direct = toDirectImageUrl(v);
+  // (the file name's spaces become `_` there: no "spaces -> %20" note for it)
+  if (direct !== v && safeImgSrc(direct)) return { value: direct, fixes: [...fixes.filter((f) => f !== 'space'), 'wikimedia'] };
   return { value: v, fixes };
 }
 

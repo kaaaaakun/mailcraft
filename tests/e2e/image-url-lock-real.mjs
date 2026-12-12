@@ -70,14 +70,14 @@ async function type(p, text) {
 }
 
 // 1. a frozen image (edit: 'none'): only the lock is told; no image error, no announcement of it, no probe request
-for (const how of ['enter', 'tab', 'wait']) for (const [kind, url] of [['javascript', 'javascript:alert(1)'], ['webpage', `${O}/wiki/Penguin`], ['fixable', fw('http://127.0.0.1') + O.slice(16) + '/img/ok.png?v=2']]) {
+for (const how of ['enter', 'tab', 'wait']) for (const [kind, url] of [['javascript', 'javascript:alert(1)'], ['webpage', `${O}/wiki/Penguin`], ['fixable', fw('http://127.0.0.1') + O.slice(16) + '/img/ok.png?v=2'], ['wikipedia', 'https://ja.wikipedia.org/wiki/%E3%83%9A%E3%83%B3%E3%82%AE%E3%83%B3#/media/%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB:African_Penguin_at_Boulders_Beach_1.jpg']]) {
   const { p, errs, reqs } = await page('none');
   const before = reqs.length;
   const f = await type(p, url);
   if (how === 'enter') await f.press('Enter'); else if (how === 'tab') await f.press('Tab'); else await p.waitForTimeout(700);
   await p.waitForTimeout(1900);
   const r = await state(p);
-  const probes = reqs.slice(before).filter((u) => u.includes('/wiki/') || u.includes('?v=2'));
+  const probes = reqs.slice(before).filter((u) => u.includes('/wiki/') || u.includes('?v=2') || u.includes('wikipedia.org'));
   check(`frozen/${kind}/${how}: lock notice only`, r.src === `${O}/img/ok.png` && /locked/i.test(r.notice) && r.live.every((x) => /locked/i.test(x)) && r.panelMsgs.length === 0 && r.canvasNote === null && probes.length === 0 && errs.length === 0, { ...r, probes, errs });
   await p.close();
 }

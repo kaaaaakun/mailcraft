@@ -653,6 +653,8 @@ templates: [
 
 The canvas shows the same reason in place of the image, not an empty block, and the checks report `image-not-loaded`. What was typed stays in the field. On Enter or when leaving the field, a missing `https://` is added, full-width `ｈｔｔｐｓ：／／…` in the scheme or host is changed to half-width, and spaces are encoded. An uploaded image is not shown as text: typing a URL replaces it.
 
+A Wikipedia / Wikimedia Commons link that *shows* an image (the MediaViewer link `…/wiki/Article#/media/File:X.jpg`, or a `File:` page, in any language) is changed on commit to that image: `https://<same wiki>/wiki/Special:FilePath/X.jpg?width=1200` (the field shows the new URL, and the change is said once). `Special:FilePath` answers with a **redirect** to the file on `upload.wikimedia.org` (a thumbnail up to 1200 px wide). Browsers and most mail clients follow it, but **some mail clients or image proxies may not follow redirects**; for those, paste the `upload.wikimedia.org` address (right-click the image → "Copy image address"). Check the image's license on its file page before using it.
+
 Pass a `media` adapter and the editor gets a WordPress-style **Media Library**: a dialog with a thumbnail grid (lazy loading, paging with a cursor, search), upload by button or drag & drop with progress and cancel, alt text editing and delete. It opens from the image block's properties ("Choose from library") and from empty image placeholders; choosing an image sets `src`, `alt` and a width that never upscales, as one undo step. It is keyboard and screen-reader friendly (modal dialog, listbox grid with arrow keys, Enter to use, Esc to close, focus returned) and becomes a bottom sheet on narrow screens. Without `media` the plain upload field stays as before.
 
 ```ts
