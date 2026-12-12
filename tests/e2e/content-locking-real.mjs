@@ -129,6 +129,62 @@ section = 'enforce';
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- 1b. enforce: what the UI shows (stage 2)
+section = 'ui';
+{
+  const { p, ctx, errors } = await fresh('?lang=en&autosave=0&locks=1');
+  const d0 = await design(p);
+  const n = d0.rows.length;
+  const rows = await p.evaluate(() => Array.from(document.querySelectorAll('.mc-row')).map((r) => ({ locked: r.classList.contains('mc-locked'), label: r.getAttribute('aria-label'), badge: !!r.querySelector(':scope > .mc-lock-badge') })));
+  check('locked rows carry a badge and "(locked)" in their name', rows[0].locked && rows[0].badge && rows[0].label.includes('(locked)') && rows[n - 1].locked && !rows[1].locked, rows.map((r) => r.label));
+  await selectRow(p, 0);
+  const chrome = await p.evaluate(() => {
+    const c = document.querySelector('.mc-row.selected > .mc-chrome');
+    const b = (a) => c.querySelector(`[data-act="${a}"]`);
+    return { del: b('del').disabled, delTitle: b('del').title, up: b('up').disabled, down: b('down').disabled, dup: b('dup').disabled, handle: !!b('handle-locked'), drag: !!b('handle') };
+  });
+  check('row toolbar: delete / up / down disabled, the reason in the tooltip; duplicate allowed', chrome.del && chrome.up && chrome.down && !chrome.dup && chrome.delTitle.includes('cannot be deleted'), chrome);
+  check('row toolbar: the drag handle is a lock (not draggable)', chrome.handle && !chrome.drag);
+  const rowPanel = await p.evaluate(() => {
+    const note = document.querySelector('.mc-panel .mc-lock-note');
+    const layouts = Array.from(document.querySelectorAll('.mc-panel .mc-layout'));
+    return { note: note?.textContent ?? '', layoutsDisabled: layouts.length > 0 && layouts.every((x) => x.matches(':disabled')), described: !!document.querySelector(`.mc-panel fieldset[aria-describedby="${note?.id}"]`) };
+  });
+  check('row panel: lock note, layout buttons disabled and described by it', rowPanel.note.includes("layout, style and blocks") && rowPanel.layoutsDisabled && rowPanel.described, rowPanel);
+  check('no + inside the content-only row', await p.evaluate(() => document.querySelectorAll('.mc-row')[0].querySelectorAll('.mc-ins-blk, button.mc-empty-col').length === 0));
+  check('…but there is one inside an unlocked row', await p.evaluate(() => document.querySelectorAll('.mc-row')[1].querySelectorAll('.mc-ins-blk, button.mc-empty-col').length > 0));
+  // a block of the content-only row: content fields enabled, the rest disabled
+  await p.locator('.mc-row').nth(0).locator('.mc-block').first().click(); await p.waitForTimeout(200);
+  const blk = await p.evaluate(() => {
+    const panel = document.querySelector('.mc-panel');
+    const inputs = Array.from(panel.querySelectorAll('input, select, textarea, button.mc-align-btn, .mc-align button'));
+    const enabled = inputs.filter((x) => !x.matches(':disabled')).map((x) => x.getAttribute('data-heading-text') !== null ? 'text' : x.type || x.tagName);
+    return { note: panel.querySelector('.mc-lock-note')?.textContent ?? '', enabled, color: panel.querySelector('input[type=color]')?.matches(':disabled') ?? null, type: document.querySelector('.mc-block.selected')?.getAttribute('aria-label'), inPlace: !!document.querySelector('.mc-block.selected [contenteditable="true"]') };
+  });
+  check('content-only block: note says only text / image / link', blk.note.includes('only the text'), blk);
+  check('…its style fields (color, size) are disabled; its text stays editable in place', blk.color === true && blk.enabled.length === 0 && blk.inPlace, blk);
+  await shot(p, 'locked-panel-content-only');
+  // the frozen footer's text: not editable in place, every field disabled
+  const fb = p.locator('.mc-row').nth(n - 1).locator('.mc-block').first();
+  await fb.scrollIntoViewIfNeeded(); await fb.click(); await p.waitForTimeout(200);
+  const frozen = await p.evaluate(() => ({
+    editable: !!document.querySelector('.mc-block.selected [contenteditable="true"]'),
+    note: document.querySelector('.mc-panel .mc-lock-note')?.textContent ?? '',
+    enabled: Array.from(document.querySelectorAll('.mc-panel input, .mc-panel select, .mc-panel textarea')).filter((x) => !x.matches(':disabled')).length,
+  }));
+  check('frozen block: not editable in place, no enabled field, note', !frozen.editable && frozen.enabled === 0 && frozen.note.includes('cannot be changed'), frozen);
+  // list view
+  await p.locator('[data-tab="list"]').click(); await p.waitForTimeout(250);
+  const lv = await p.evaluate(() => {
+    const locked = Array.from(document.querySelectorAll('.mc-lv-node')).filter((x) => x.querySelector(':scope > .mc-lv-line .mc-lv-lock'));
+    return { n: locked.length, draggable: locked.map((x) => x.getAttribute('draggable')), labels: locked.map((x) => x.getAttribute('aria-label')) };
+  });
+  check('list view: a lock on each locked row, not draggable, "(locked)" in the name', lv.n === 2 && lv.draggable.every((x) => x === null) && lv.labels.every((l) => l.includes('(locked)')), lv);
+  await shot(p, 'locked-list-view');
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
 // ---------------------------------------------------------------- 2. author: nothing refused; export byte-identical
 section = 'author';
 {
@@ -141,6 +197,18 @@ section = 'author';
   check('…no lock notice', !(await notice(p)).includes('locked'));
   await p.evaluate(() => window.mailcraftEditor.undo()); await p.waitForTimeout(150);
   check('…undo restores it with its lock', JSON.stringify((await design(p)).rows[0].lock) === JSON.stringify(d0.rows[0].lock));
+  // the author's Lock section (row 2): set "Prevent deleting" and "Content only", undo
+  await selectRow(p, 1);
+  const sec = await p.evaluate(() => ({ remove: !!document.querySelector('.mc-panel [data-field="lock.remove"]'), edit: !!document.querySelector('.mc-panel [data-field="lock.edit"]'), note: !!document.querySelector('.mc-panel .mc-lock-note') }));
+  check('author: the row panel has a Lock section (and no lock note)', sec.remove && sec.edit && !sec.note, sec);
+  await p.locator('.mc-panel [data-field="lock.remove"]').check(); await p.waitForTimeout(150);
+  await p.locator('.mc-panel [data-field="lock.edit"]').selectOption('content'); await p.waitForTimeout(150);
+  check('…sets row.lock', JSON.stringify((await design(p)).rows[1].lock) === JSON.stringify({ remove: true, edit: 'content' }), (await design(p)).rows[1].lock);
+  await shot(p, 'author-lock-section');
+  await p.evaluate(() => { window.mailcraftEditor.undo(); window.mailcraftEditor.undo(); }); await p.waitForTimeout(150);
+  check('…two undo steps remove it again', (await design(p)).rows[1].lock === undefined);
+  await p.locator('.mc-row').nth(0).locator('.mc-block').first().click(); await p.waitForTimeout(150);
+  check('author: a block of a locked row is editable in the panel (nothing disabled)', await p.evaluate(() => !document.querySelector('.mc-panel fieldset.mc-lock-fixed') && !!document.querySelector('.mc-panel [data-field="lock.edit"]')));
   const plainHtml = await p.evaluate((d) => {
     const strip = JSON.parse(JSON.stringify(d), (k, v) => (k === 'lock' ? undefined : v));
     window.mailcraftEditor.loadDesign(strip);

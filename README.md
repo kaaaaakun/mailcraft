@@ -1061,6 +1061,12 @@ block.lock = { remove: true, edit: 'none' };                // cannot be deleted
   step and says why. `'author'` is the template author's editor: nothing is refused. Only this option (also
   `createMailcraft({ locking })` and the React `locking` prop) selects `'author'`; a design never does, and any other
   value means `'enforce'`.
+- **What the editor shows** (`'enforce'`): a lock badge on locked rows / blocks (and "(locked)" in their accessible
+  names, also in the list view); the drag handle of an item locked in place becomes a lock, and move / duplicate / delete
+  buttons it forbids are disabled with the reason as tooltip; a content-only / frozen row has no `+` inside; the panel
+  starts with "Locked: …" and disables the fields the lock fixes (described by that note); a frozen text is not edited in
+  place. `'author'` adds a **Lock** section to the row and block panels (Keep in place, Prevent deleting, Editing:
+  anything / content only / nothing), one undo step per change.
 - **New content never brings locks in** (`'enforce'`): a pasted copy, a pattern or a saved section arrives without locks.
   Templates from the gallery and restored versions keep theirs (they come from the host).
 - **Undo / redo are never refused**: they only move through states that were accepted or loaded.

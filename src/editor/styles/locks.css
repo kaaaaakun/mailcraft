@@ -1,0 +1,14 @@
+/* Content locking (ROADMAP 4-6): badges on locked rows / blocks, the locked drag handle, the panel's lock note / section. */
+.mc-lock-badge{position:absolute;top:3px;right:3px;z-index:3;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:4px;background:var(--mc-panel);color:var(--mc-muted);box-shadow:0 0 0 1px var(--mc-border);pointer-events:none}
+/* a row's badge sits in the page margin (never over the email), level with the row's top */
+.mc-lock-badge-row{right:auto;left:-34px;top:4px}
+.mc-tag .mc-lock-badge{position:static;width:auto;height:auto;margin-right:4px;background:none;box-shadow:none;color:inherit;vertical-align:-2px}
+.mc-chrome .mc-handle-locked{cursor:not-allowed;opacity:.85}
+.mc-chrome button:disabled{opacity:.4;cursor:not-allowed}
+.mc-lock-note{display:flex;gap:6px;align-items:flex-start;margin:0 0 12px;padding:8px 10px;border-radius:var(--mc-radius);background:var(--mc-hover);color:var(--mc-text);font-size:12px;line-height:1.45}
+.mc-lock-note svg{flex:none;margin-top:1px}
+.mc-lock-fixed{border:0;margin:0;padding:0;min-width:0}
+.mc-lock-fixed:disabled{opacity:.55}
+.mc-lock-sec .mc-check{display:inline-flex}
+.mc-lock-sec .mc-lock-hint{font-size:12px;color:var(--mc-muted);margin:6px 0 0}
+.mc-lv-lock{display:inline-flex;margin-left:4px;color:var(--mc-muted);vertical-align:-2px}

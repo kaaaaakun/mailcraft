@@ -1,4 +1,5 @@
 import { applyStyles, stylesOf } from '../core/styles.js';
+import { itemLock } from '../core/lock.js';
 import { createBlock, createRow } from '../core/defaults.js';
 import { findBlock, insertBlock, insertRow, moveBlock, moveRow, removeBlock } from '../core/ops.js';
 import type { Block, BlockType } from '../core/types.js';
@@ -137,7 +138,12 @@ export function createDnd(ctx: EditorCtx, deps: {
   };
 
   /** Drag handle in a block / row floating toolbar. */
-  function handle(payload: Payload, dragImageOf: () => HTMLElement) {
+  /** `locked` (content locking): the item stays in place, so the handle is a lock that does not drag. */
+  function handle(payload: Payload, dragImageOf: () => HTMLElement, locked = false) {
+    if (locked) {
+      const why = t(payload.kind === 'move-row' ? 'lockRowMove' : 'lockBlockMove');
+      return h('span', { class: 'mc-handle mc-handle-locked', title: why, role: 'img', 'aria-label': why, 'data-act': 'handle-locked' }, icon('lock', 14));
+    }
     return h('span', {
       class: 'mc-handle', draggable: 'true', title: t('dragToMove'), role: 'button', 'aria-label': t('dragHandleLabel'), 'data-act': 'handle',
       'on:dragstart': (e: DragEvent) => { begin(payload); canvas.classList.add('mc-dragging'); e.dataTransfer?.setData('text/plain', 'move'); e.dataTransfer?.setDragImage(dragImageOf(), 0, 0); e.stopPropagation(); },
@@ -236,6 +242,8 @@ export function createDnd(ctx: EditorCtx, deps: {
     const item = el.closest<HTMLElement>('.mc-block, .mc-row');
     if (item && canvas.contains(item) && item.dataset.id) {
       const kind = item.classList.contains('mc-row') ? 'move-row' : 'move-block';
+      // locked in place (content locking): a long press does not pick it up (the store would refuse the drop anyway)
+      if (ctx.options.locking !== 'author' && itemLock(ctx.store.design, kind === 'move-row' ? 'row' : 'block', item.dataset.id).move) return null;
       return { payload: { kind, id: item.dataset.id }, source: item, immediate: !!handleEl };
     }
     const tile = el.closest<HTMLElement>('.mc-item');

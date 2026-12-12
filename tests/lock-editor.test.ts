@@ -107,4 +107,86 @@ describe('content locking in the editor', () => {
       inst.destroy();
     }
   });
+
+  describe('what the UI shows (stage 2)', () => {
+    /** Row 0 content-only with a heading; row 1 frozen; block b2 locked in place. */
+    function design(): Design {
+      const d = createSampleDesign();
+      const head = d.rows.find((r) => r.columns.some((c) => c.blocks.some((b) => b.type === 'heading')))!;
+      d.rows = [head, d.rows[d.rows.length - 1], ...d.rows.filter((r) => r !== head).slice(0, 1)];
+      d.rows[0].lock = { edit: 'content' };
+      d.rows[1].lock = { edit: 'none', remove: true };
+      d.rows[2].columns[0].blocks[0].lock = { move: true };
+      return d;
+    }
+    const selectBlock = (id: string) => { q(`.mc-block[data-id="${id}"]`).click(); };
+
+    it('content-only row: a heading keeps its text field, its style fields are disabled and described by the note', () => {
+      ed = createEditor(host, { locale: 'en', design: design() });
+      const hb = ed.getDesign().rows[0].columns.flatMap((c) => c.blocks).find((b) => b.type === 'heading')!;
+      selectBlock(hb.id);
+      const text = q<HTMLInputElement>('.mc-panel [data-heading-text]');
+      expect(text.matches(':disabled')).toBe(false);
+      const color = q<HTMLInputElement>('.mc-panel input[type=color]');
+      expect(color.matches(':disabled')).toBe(true);
+      const note = q('.mc-panel .mc-lock-note');
+      expect(note.textContent).toContain('only the text');
+      expect(color.closest('fieldset')!.getAttribute('aria-describedby')).toBe(note.id);
+      // no `+` in the row, chrome: no move / delete / duplicate
+      const chrome = q('.mc-block.selected > .mc-chrome');
+      for (const a of ['up', 'down', 'dup', 'del']) expect(chrome.querySelector<HTMLButtonElement>(`[data-act="${a}"]`)!.disabled, a).toBe(true);
+      expect(chrome.querySelector('[data-act="insert"]')).toBeNull();
+      expect(host.querySelectorAll('.mc-row')[0].querySelectorAll('.mc-ins-blk').length).toBe(0);
+    });
+
+    it('frozen row: its blocks are not editable in place and every panel field is disabled; badges and names', () => {
+      ed = createEditor(host, { locale: 'en', design: design() });
+      const fb = ed.getDesign().rows[1].columns[0].blocks[0];
+      selectBlock(fb.id);
+      expect(host.querySelector('.mc-block.selected [contenteditable="true"]')).toBeNull();
+      expect(Array.from(host.querySelectorAll<HTMLInputElement>('.mc-panel input, .mc-panel select')).filter((x) => !x.matches(':disabled'))).toHaveLength(0);
+      const rows = host.querySelectorAll('.mc-row');
+      expect(rows[1].getAttribute('aria-label')).toContain('(locked)');
+      expect(rows[1].querySelector(':scope > .mc-lock-badge')).not.toBeNull();
+      expect(rows[2].querySelector(':scope > .mc-lock-badge')).toBeNull();
+    });
+
+    it('a block locked in place: its handle is a lock, up / down disabled, delete allowed', () => {
+      ed = createEditor(host, { locale: 'en', design: design() });
+      const b = ed.getDesign().rows[2].columns[0].blocks[0];
+      selectBlock(b.id);
+      const chrome = q('.mc-block.selected > .mc-chrome');
+      expect(chrome.querySelector('[data-act="handle"]')).toBeNull();
+      expect(chrome.querySelector('[data-act="handle-locked"]')!.getAttribute('aria-label')).toBe('This block is locked in place.');
+      expect(chrome.querySelector<HTMLButtonElement>('[data-act="up"]')!.disabled).toBe(true);
+      expect(chrome.querySelector<HTMLButtonElement>('[data-act="del"]')!.disabled).toBe(false);
+      expect(q('.mc-block.selected').getAttribute('aria-label')).toContain('(locked)');
+    });
+
+    it("author: no disabled fields; the Lock section sets / clears a lock in one undo step each", () => {
+      const dz = design();
+      ed = createEditor(host, { locale: 'en', design: dz, locking: 'author' });
+      const row = ed.getDesign().rows[2];
+      q(`.mc-row[data-id="${row.id}"]`).click();
+      expect(host.querySelector('.mc-panel .mc-lock-fixed, .mc-panel .mc-lock-note')).toBeNull();
+      const remove = q<HTMLInputElement>('.mc-panel [data-field="lock.remove"]');
+      remove.checked = true;
+      remove.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(ed.getDesign().rows[2].lock).toEqual({ remove: true });
+      const edit = q<HTMLSelectElement>('.mc-panel [data-field="lock.edit"]');
+      edit.value = 'none';
+      edit.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(ed.getDesign().rows[2].lock).toEqual({ remove: true, edit: 'none' });
+      expect(ed.getHistory().entries.map((e) => e.label)).toEqual(['Lock', 'Lock']);
+      ed.undo();
+      ed.undo();
+      expect(ed.getDesign().rows[2].lock).toBeUndefined();
+      // in enforce mode there is no Lock section
+      ed.destroy();
+      host.replaceChildren();
+      ed = createEditor(host, { locale: 'en', design: dz });
+      q(`.mc-row[data-id="${row.id}"]`).click();
+      expect(host.querySelector('.mc-panel [data-field^="lock."]')).toBeNull();
+    });
+  });
 });

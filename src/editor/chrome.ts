@@ -1,4 +1,5 @@
 import { h } from './dom.js';
+import type { ItemLock } from '../core/lock.js';
 import { icon, type IconName } from './icons.js';
 import type { Actions } from './actions.js';
 import type { EditorCtx, ItemKind } from './context.js';
@@ -24,15 +25,21 @@ export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
   const { canvas, canvasWrap } = ctx.dom;
   const { selectParentRow, moveItem, duplicateItem, deleteItem } = deps.actions;
 
-  function actionBtns(kind: ItemKind, id: string) {
-    const mk = (act: string, ic: IconName, title: string, fn: () => void) =>
-      h('button', { type: 'button', title, 'aria-label': title, 'data-act': act, 'on:click': (e: Event) => { e.stopPropagation(); fn(); } }, icon(ic, 15));
+  /** `lock` (content locking, enforce mode): the actions it forbids are disabled, their tooltip says why. */
+  function actionBtns(kind: ItemKind, id: string, lock?: ItemLock) {
+    const mk = (act: string, ic: IconName, title: string, fn: () => void, why?: string | false) =>
+      h('button', {
+        type: 'button', title: why ? `${title} — ${why}` : title, 'aria-label': title, 'data-act': act, ...(why ? { disabled: true } : {}),
+        'on:click': (e: Event) => { e.stopPropagation(); fn(); },
+      }, icon(ic, 15));
+    const row = kind === 'row';
+    const moveWhy = !!lock?.move && t(row ? 'lockRowMove' : 'lockBlockMove');
     return [
       ...(kind === 'block' ? [mk('select-parent', 'rows', t('selectParentRow'), () => selectParentRow(id))] : []),
-      mk('up', 'up', t('moveUp'), () => moveItem(kind, id, -1)),
-      mk('down', 'down', t('moveDown'), () => moveItem(kind, id, 1)),
-      mk('dup', 'copy', t('duplicate'), () => duplicateItem(kind, id)),
-      mk('del', 'trash', t('delete'), () => deleteItem(kind, id)),
+      mk('up', 'up', t('moveUp'), () => moveItem(kind, id, -1), moveWhy),
+      mk('down', 'down', t('moveDown'), () => moveItem(kind, id, 1), moveWhy),
+      mk('dup', 'copy', t('duplicate'), () => duplicateItem(kind, id), !!lock?.duplicate && t('lockRowEdit')),
+      mk('del', 'trash', t('delete'), () => deleteItem(kind, id), !!lock?.remove && t(row ? 'lockRowRemove' : 'lockBlockRemove')),
     ];
   }
 

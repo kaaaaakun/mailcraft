@@ -1,4 +1,5 @@
 import { cleanAssetId, type MediaAsset } from './media.js';
+import { CONTENT_KEYS, effectiveEdit, type Lock, type LockMode } from '../core/lock.js';
 import { canEditSrc } from './image-edit.js';
 import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
@@ -45,6 +46,45 @@ export interface PanelContext {
   editImage?: (blockId: string) => void;
   /** Opens the "Save as section" dialog for a row (only when the host passed `sections`). */
   saveSection?: (rowId: string) => void;
+  /** Content locking mode (`EditorOptions.locking`): `'enforce'` disables what a lock fixes, `'author'` adds a Lock section. */
+  locking?: LockMode;
+}
+
+// ---------------------------------------------------------------- content locking (ROADMAP 4-6)
+
+let lockNoteUid = 0;
+/** "Locked: …" at the top of the panel; returns the note and its id (fields it fixes point to it with aria-describedby). */
+function lockNote(text: string): [HTMLElement, string] {
+  const id = `mc-lock-note-${++lockNoteUid}`;
+  return [h('p', { class: 'mc-lock-note', id, role: 'note' }, icon('lock', 14), h('span', {}, text)), id];
+}
+/** `node` as a disabled group (every control in it is disabled natively), described by the lock note. */
+const fixedGroup = (noteId: string, ...kids: Node[]): HTMLElement => h('fieldset', { class: 'mc-lock-fixed', disabled: true, 'aria-describedby': noteId }, ...kids);
+/** Disable everything in the body of a panel section (its summary still opens / closes). */
+function fixSection(sec: Node, noteId: string): Node {
+  const body = sec instanceof HTMLElement ? sec.querySelector(':scope > .mc-section-body') : null;
+  if (body) body.replaceChildren(fixedGroup(noteId, ...Array.from(body.childNodes)));
+  return sec;
+}
+
+/** The author's Lock section of a row / block: keep in place, prevent deleting, what may be edited. */
+function lockSection(ctx: PanelContext, kind: 'row' | 'block', id: string, lock: Lock | undefined): HTMLElement {
+  const t = (k: MessageKey) => ctx.i18n.t(k);
+  const { store } = ctx;
+  const set = (patch: Partial<Record<keyof Lock, unknown>>) => store.change((d) => {
+    const item = kind === 'row' ? findRow(d, id) : findBlock(d, id)?.block;
+    if (!item) return;
+    const next = Object.fromEntries(Object.entries({ ...item.lock, ...patch }).filter(([, v]) => v !== undefined && v !== false)) as Lock;
+    if (Object.keys(next).length) item.lock = next;
+    else delete item.lock;
+  }, { label: t('secLock') });
+  const check = (key: 'move' | 'remove', label: MessageKey) => field(t(label), h('span', { class: 'mc-check' },
+    h('input', { type: 'checkbox', checked: !!lock?.[key], 'data-field': `lock.${key}`, 'on:change': (e: Event) => set({ [key]: (e.target as HTMLInputElement).checked || undefined }) })), true);
+  const edit = h('select', { 'data-field': 'lock.edit', 'on:change': (e: Event) => { const v = (e.target as HTMLSelectElement).value; set({ edit: v || undefined }); } },
+    ...([['', 'lockEditAny'], ['content', 'lockEditContent'], ['none', 'lockEditNone']] as const).map(([v, k]) => h('option', { value: v, ...(v === (lock?.edit ?? '') ? { selected: 'selected' } : {}) }, t(k))));
+  edit.value = lock?.edit ?? '';
+  return section(ctx, 'lock', t('secLock'), check('move', 'lockMove'), check('remove', 'lockRemove'), field(t('lockEdit'), edit),
+    h('p', { class: 'mc-lock-hint' }, t('lockAuthorHint')));
 }
 
 export const LAYOUTS: { ratios: number[] }[] = [
@@ -346,8 +386,17 @@ export function renderPanel(pctx: PanelContext, view: 'props' | 'body'): HTMLEle
     const b = loc.block;
     const id = b.id;
     root.append(panelTitle(ctx.blocks.icon(b.type, 18), ctx.blocks.name(b.type), b.type.includes('/') ? ctx.blocks.description(b.type) || undefined : undefined));
-    root.append(...(b.type.includes('/') ? customBlockFields(ctx, b as CustomBlock) : blockFields(ctx, b as BuiltinBlock, setBlock)));
-    root.append(section(ctx, 'spacing', t('secSpacing'), paddingFields(ctx, b.padding, (k, v) => setBlockPad(id, k, v))));
+    const author = ctx.locking === 'author';
+    const fixed = author ? undefined : effectiveEdit(b, loc.row);
+    const [note, noteId] = fixed ? lockNote(t(fixed === 'none' ? 'lockNoteNone' : 'lockNoteContent')) : [null, ''];
+    if (note) root.append(note);
+    // content-only: the fields that are not content are disabled (a plugin block's attrs are its content); frozen: all
+    const custom = b.type.includes('/');
+    const sections = custom ? customBlockFields(ctx, b as CustomBlock) : blockFields(ctx, b as BuiltinBlock, setBlock, fixed === 'content' ? { keys: CONTENT_KEYS[b.type] ?? [], noteId } : undefined);
+    root.append(...(fixed === 'none' ? sections.map((n) => fixSection(n, noteId)) : sections));
+    const spacing = section(ctx, 'spacing', t('secSpacing'), paddingFields(ctx, b.padding, (k, v) => setBlockPad(id, k, v)));
+    root.append(fixed ? fixSection(spacing, noteId) : spacing);
+    if (author) root.append(lockSection(ctx, 'block', id, b.lock));
     return root;
   }
 
@@ -361,13 +410,19 @@ export function renderPanel(pctx: PanelContext, view: 'props' | 'body'): HTMLEle
         'on:click': () => store.change((d) => { const r = findRow(d, row.id); if (r) setRowLayout(r, l.ratios); }),
       }, layoutPreview(l.ratios))));
     const stack = h('input', { type: 'checkbox', checked: row.stackOnMobile, 'on:change': (e: Event) => setRow('stackOnMobile', (e.target as HTMLInputElement).checked) });
+    const author = ctx.locking === 'author';
+    const fixed = author ? undefined : row.lock?.edit;
+    const [note, noteId] = fixed ? lockNote(t(fixed === 'none' ? 'lockNoteRowNone' : 'lockNoteRow')) : [null, ''];
+    const fix = (sec: Node) => (fixed ? fixSection(sec, noteId) : sec);
     root.append(
       panelTitle('rows', t('rowName')),
+      ...(note ? [note] : []),
       ...(ctx.saveSection ? [h('button', { type: 'button', class: 'mc-sec-btn mc-sec-save', 'data-sec-save': row.id, 'on:click': () => ctx.saveSection!(row.id) }, icon('plus', 14), h('span', {}, t('secSave')))] : []),
-      section(ctx, 'layout', t('secLayout'), field(t('fColumnLayout'), layouts), field(t('fStackOnMobile'), h('span', { class: 'mc-check' }, stack), true)),
-      section(ctx, 'style', t('secStyle'), colorField(ctx, t('fBackground'), row.backgroundColor, (v) => setRow('backgroundColor', v), true)),
-      section(ctx, 'spacing', t('secSpacing'),
-        paddingFields(ctx, row.padding, (k, v) => store.change((d) => { const r = findRow(d, row.id); if (r) r.padding[k] = v; }, { render: 'canvas', coalesceKey: `rp:${row.id}:${k}` }))),
+      fix(section(ctx, 'layout', t('secLayout'), field(t('fColumnLayout'), layouts), field(t('fStackOnMobile'), h('span', { class: 'mc-check' }, stack), true))),
+      fix(section(ctx, 'style', t('secStyle'), colorField(ctx, t('fBackground'), row.backgroundColor, (v) => setRow('backgroundColor', v), true))),
+      fix(section(ctx, 'spacing', t('secSpacing'),
+        paddingFields(ctx, row.padding, (k, v) => store.change((d) => { const r = findRow(d, row.id); if (r) r.padding[k] = v; }, { render: 'canvas', coalesceKey: `rp:${row.id}:${k}` })))),
+      ...(author ? [lockSection(ctx, 'row', row.id, row.lock)] : []),
     );
     return root;
   }
@@ -489,12 +544,17 @@ function fontLabel(i18n: I18n, name: string): string {
 }
 
 /** Panel sections of a block, built from its declarative description (block-panels.ts). */
-function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: string, v: unknown) => void): Node[] {
+/** `contentOnly`: a content-only lock; the controls of other keys are disabled (described by the lock note). */
+function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: string, v: unknown) => void, contentOnly?: { keys: readonly string[]; noteId: string }): Node[] {
   const sections = BLOCK_PANELS[b.type];
   if (!sections) return [];
   const { t } = ctx.i18n;
   const values = b as unknown as Record<string, unknown>;
-  return sections.map((sec) => section(ctx, sec.id, t(sec.title), ...sec.fields.map((f) => panelControl(ctx, b.id, values, f, set))));
+  const control = (f: PanelField): Node => {
+    const n = panelControl(ctx, b.id, values, f, set);
+    return contentOnly && 'key' in f && !contentOnly.keys.includes(f.key) ? fixedGroup(contentOnly.noteId, n) : n;
+  };
+  return sections.map((sec) => section(ctx, sec.id, t(sec.title), ...sec.fields.map(control)));
 }
 
 function panelControl(ctx: PanelContext, id: string, values: Record<string, unknown>, f: PanelField, set: (id: string, key: string, v: unknown) => void): Node {
