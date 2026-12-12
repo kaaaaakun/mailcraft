@@ -39,6 +39,8 @@ export interface EditorState {
   focusTextId: string | null;
   /** Focus key (see focus.ts) where focus should land after the next render; consumed by `restoreFocus`. */
   focusOverride: string | null;
+  /** Image URLs the canvas could not load (img error): shown as a note on the block, reported by the checks. */
+  unloadedImages: Set<string>;
 }
 
 /**
