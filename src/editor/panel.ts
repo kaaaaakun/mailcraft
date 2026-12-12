@@ -10,6 +10,7 @@ import type { DesignStyles } from '../core/types.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { ChangeOptions, EditorStore } from '../core/store.js';
 import type { Align, BlockType, BuiltinBlock, CustomBlock, Design, Padding, Row } from '../core/types.js';
+import { conditionsById, type DisplayCondition } from '../core/conditions.js';
 import { pickText } from '../core/localize.js';
 import type { SpecialLink } from '../core/special-links.js';
 import { specialLinkChips } from './special-links.js';
@@ -45,6 +46,8 @@ export interface PanelContext {
   mergeDelims?: () => Delims | undefined;
   /** Re-render the canvas only (a note that depends on what the panel saw, e.g. a dropped plugin URL). */
   refreshCanvas?: () => void;
+  /** The host's display conditions (`EditorOptions.displayConditions`): the row panel's picker (ROADMAP 6-3). */
+  displayConditions?: () => readonly DisplayCondition[] | undefined;
   /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
   mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
   /** The host's special links, offered under link fields (`href`, custom `url` fields). */
@@ -386,6 +389,7 @@ export function renderPanel(pctx: PanelContext, view: 'props' | 'body'): HTMLEle
       ...(ctx.saveSection ? [h('button', { type: 'button', class: 'mc-sec-btn mc-sec-save', 'data-sec-save': row.id, 'on:click': () => ctx.saveSection!(row.id) }, icon('plus', 14), h('span', {}, t('secSave')))] : []),
       section(ctx, 'layout', t('secLayout'), field(t('fColumnLayout'), layouts), field(t('fStackOnMobile'), h('span', { class: 'mc-check' }, stack), true)),
       section(ctx, 'style', t('secStyle'), colorField(ctx, t('fBackground'), row.backgroundColor, (v) => setRow('backgroundColor', v), true)),
+      ...[conditionSection(ctx, row)].filter((x): x is Node => !!x),
       section(ctx, 'spacing', t('secSpacing'),
         paddingFields(ctx, row.padding, (k, v) => store.change((d) => { const r = findRow(d, row.id); if (r) r.padding[k] = v; }, { render: 'canvas', coalesceKey: `rp:${row.id}:${k}` }))),
     );
@@ -408,6 +412,46 @@ export function renderPanel(pctx: PanelContext, view: 'props' | 'body'): HTMLEle
     stylesSection(ctx),
   );
   return root;
+}
+
+/**
+ * "Display condition" of a row (ROADMAP 6-3): Everyone, or one of the host's conditions. Shown when the host offers
+ * conditions or the row has one (a condition the host does not offer here stays listed, marked, until it is changed).
+ * One undo step per pick. The design stores only the id and label; the code comes from the host at render time.
+ */
+function conditionSection(ctx: PanelContext, row: Row): Node | null {
+  const t = ctx.i18n.t.bind(ctx.i18n);
+  const byId = conditionsById(ctx.displayConditions?.());
+  const cur = row.condition;
+  if (!byId.size && !cur) return null;
+  const unknown = !!cur && !byId.has(cur.id);
+  const opts: [string, string][] = [['', t('condEveryone')], ...[...byId.values()].map((c) => [c.id, c.label] as [string, string])];
+  if (unknown) opts.push([cur.id, t('condUnavailable', { label: cur.label ?? cur.id })]);
+  const hintId = `mc-cond-hint-${row.id}`;
+  const hint = h('p', { class: 'mc-hint', id: hintId });
+  /** The picked condition's description (or the general hint); a warning while an unavailable one is picked. */
+  const showHint = (id: string) => {
+    const off = !!id && !byId.has(id);
+    hint.classList.toggle('mc-cond-warn', off);
+    if (off) hint.setAttribute('role', 'note'); else hint.removeAttribute('role');
+    const desc = byId.get(id)?.description?.trim() ?? '';
+    hint.replaceChildren(...(off ? [icon('warn', 14), h('span', {}, t('condUnavailableHint'))] : [desc.length > 0 ? desc : t('condHint')]));
+  };
+  const pick = (id: string) => {
+    ctx.store.change((d) => {
+      const r = findRow(d, row.id);
+      if (!r) return;
+      const c = byId.get(id);
+      if (c) r.condition = { id: c.id, label: c.label };
+      else if (!id) delete r.condition;
+    }, { render: 'canvas' }); // (the panel stays: the select keeps focus)
+    showHint(id);
+  };
+  const sel = selectField(t('fCondition'), opts, cur?.id ?? '', pick);
+  sel.querySelector('select')?.setAttribute('data-field', 'row.condition');
+  sel.querySelector('select')?.setAttribute('aria-describedby', hintId);
+  showHint(cur?.id ?? '');
+  return section(ctx, 'condition', t('secCondition'), sel, hint);
 }
 
 /** Font choices: the built-in stacks, plus each web font of the global styles in front of the sans-serif stack. */

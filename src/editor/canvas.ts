@@ -7,6 +7,7 @@ import type { Block, CustomBlock, Row } from '../core/types.js';
 import { blockDroppedUrls } from './image-url.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
+import { conditionsById, type DisplayCondition } from '../core/conditions.js';
 import type { Actions } from './actions.js';
 import type { Chrome } from './chrome.js';
 import type { Dnd } from './dnd.js';
@@ -167,6 +168,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
     return el;
   }
 
+  /** The host's display conditions by id (refreshed at each render). */
+  let conds = new Map<string, DisplayCondition>();
   function renderRowEl(row: Row, index: number): HTMLElement {
     const selected = store.selection.kind === 'row' && store.selection.id === row.id;
     // keyboard reach: the `+` controls of a row are tab stops while the row or one of its blocks is selected
@@ -179,14 +182,18 @@ export function createCanvas(ctx: EditorCtx, deps: {
         ...(col.blocks.length ? col.blocks.map((b, j) => renderBlock(b, col.id, j, row)) : [empty]));
       return colEl;
     });
+    // display condition (ROADMAP 6-3): a badge on the row, and in the row's name for screen readers
+    const cond = row.condition ? { id: row.condition.id, label: conds.get(row.condition.id)?.label ?? row.condition.label ?? row.condition.id, unknown: !conds.has(row.condition.id) } : null;
+    const condText = cond ? t(cond.unknown ? 'condBadgeUnavailable' : 'condBadge', { label: cond.label }) : '';
     const el: HTMLElement = h('div', {
-      class: 'mc-row' + (selected ? ' selected' : ''), 'data-id': row.id, tabindex: '-1', role: 'group', 'aria-label': `${t('rowName')} ${index + 1}`, ...(selected ? { 'aria-current': 'true' } : {}),
+      class: 'mc-row' + (selected ? ' selected' : '') + (cond ? ' mc-row-cond' : ''), 'data-id': row.id, tabindex: '-1', role: 'group', 'aria-label': `${t('rowName')} ${index + 1}${cond ? ` (${condText})` : ''}`, ...(selected ? { 'aria-current': 'true' } : {}),
       'on:click': () => { if (!state.preview) store.select({ kind: 'row', id: row.id }); },
     },
       // A strip in the left margin selects the row even when its columns are filled edge to edge (row padding 0).
       state.preview ? null : h('div', { class: 'mc-row-gutter', title: t('selectRow'), 'aria-hidden': 'true' }),
       state.preview ? null : h('div', { class: 'mc-chrome mc-chrome-row' }, handle({ kind: 'move-row', id: row.id }, () => el), h('span', { class: 'mc-tag' }, t('rowName')),
         ...actionBtns('row', row.id), selected ? chromeIns(t('insAddRowAfter', { n: index + 1 }), { kind: 'row', index: index + 1 }, 'rows', row.id) : null),
+      cond ? h('span', { class: 'mc-cond-badge' + (cond.unknown ? ' mc-cond-unknown' : ''), 'data-cond': cond.id, title: condText, 'aria-hidden': 'true' }, icon(cond.unknown ? 'warn' : 'target', 12), h('span', {}, cond.label)) : null,
       h('div', { class: 'mc-row-inner' + (row.stackOnMobile ? ' stack' : ''), style: `background:${row.backgroundColor || 'transparent'};padding:${paddingCss(row.padding)}` }, ...cols),
       state.preview || index > 0 ? null : rowIns('before', row, index, near),
       state.preview ? null : rowIns('after', row, index, near));
@@ -203,6 +210,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
 
   function render() {
     const d = store.design;
+    conds = conditionsById(ctx.options.displayConditions);
     page.style.background = d.body.backgroundColor;
     canvas.className = 'mc-canvas' + (state.device === 'mobile' ? ' mc-mobile' : '') + (state.preview ? ' mc-preview' : '');
     canvas.style.cssText = `width:${state.device === 'mobile' ? 375 : d.body.contentWidth}px;background:${d.body.contentBackgroundColor};font-family:${d.body.fontFamily}`;
