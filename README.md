@@ -1180,6 +1180,45 @@ createEditor(el, {
 - **Safety**: every `url` must pass `safeUrl`, the same check as any typed link. Entries that do not pass (`javascript:`, `data:`, `#`, a URL a tag could turn into another scheme) are ignored. ESP tags such as `*|UNSUB|*`, `%%view_email_url%%` and `{{{unsubscribe}}}` pass. Labels are set as text. At most 20 entries are kept, from the first 200 looked at; an entry whose getters throw is skipped.
 - **SDK and React**: also available as `mailcraft.init({ specialLinks })` (re-validated inside the frame) and the React `specialLinks` prop. Changing the prop re-creates the editor. `normalizeSpecialLinks(list)` shows which entries are kept.
 
+## Display conditions
+
+Send a row only to some recipients (VIP customers, a country, subscribers without an order). The host defines the
+conditions with its ESP's template code; the editor's row panel picks one ("Send this row to: Everyone / VIP customers / …").
+
+```ts
+const displayConditions = [
+  { id: 'vip', label: 'VIP customers', before: '{% if customer.vip %}', after: '{% endif %}', description: 'Tagged "vip"' },
+  { id: 'mc-vip', label: 'VIP (Mailchimp)', before: '*|IF:VIP|*', after: '*|END:IF|*' },
+];
+createEditor(el, { displayConditions });            // also mailcraft.init({ displayConditions }) and <MailcraftEditor displayConditions>
+editor.setOptions({ displayConditions: other });     // in place (SDK: setOptions too)
+renderHtml(design, { displayConditions });           // server-side export: pass the same list
+renderPlainText(design, { displayConditions });
+```
+
+- **What is stored:** only `row.condition = { id, label }`. The code comes from the host's list when the email is
+  rendered, so a loaded or imported design can never inject template code or HTML. A condition the host does not offer is
+  left out of the export (the row goes to everyone), shown as "not available" on the canvas and in the panel, and
+  reported by `auditDesign` (`condition-unknown`, pass the list in `renderOptions.displayConditions`).
+- **Where the code goes:** in HTML comments around the row, `<!--{% if customer.vip %}--><tr>…</tr><!--{% endif %}-->`.
+  Template engines run before the HTML is parsed, so a false condition removes the row, and the HTML is valid either
+  way (the canvas and the preview show every row). Code that could end the comment or be read as markup is refused
+  (`--`, `<!`, a leading `>` / `->`, a trailing `-`), as are Outlook conditional-comment lookalikes (`[if mso]>`,
+  `[endif]`) and control characters; `conditionProblems(list)` says why.
+- **Warning: it fails open when comments are removed.** If anything strips HTML comments before your ESP's template engine runs,
+  the condition disappears and **every recipient gets the row**. That can be a minifier / CSS inliner in your pipeline or
+  the ESP itself: Marketo removes all HTML comments when a template is approved. What is known per syntax:
+  - Liquid (Shopify, Klaviyo, Braze…), Handlebars, Jinja: the engine reads the template as text, so code inside comments
+    runs (Shopify: "HTML comments can't be used to comment out Liquid").
+  - Mailchimp `*|IF:|*`, AMPscript `%%[ ]%%`: not documented either way for code inside comments. Mailchimp also needs
+    each `*|IF:|*` to close in the same content block.
+  - **Before relying on a condition, send a test to a recipient who does NOT match it** and check the row is gone.
+- **Plain text:** the code is on lines of its own around the row's text, and the row's links stay inline (`text (url)`)
+  even with `links: 'footnotes'`: the footnote list is outside every condition, so a VIP-only URL there would reach
+  everyone.
+- **Editor:** a badge on the row ("Only: VIP customers", also in the row's accessible name), and the picker in the row
+  panel (one undo step per pick).
+
 ## Email client compatibility
 
 **Render matrix.** Every starter template and pattern, plus fixtures that use every block, column layout, merge-tag
