@@ -368,6 +368,7 @@ export const en = {
   imgUrlFixWidth: 'Changed full-width characters to half-width.',
   imgUrlFixSpace: 'Replaced the spaces in the URL with %20.',
   imgUrlFixScheme: 'Added "https://" to the start of the URL.',
+  imgUrlFixWikimedia: 'Changed the Wikipedia page URL to the URL of its image.',
   imgUrlScheme: 'This kind of link cannot be an image. Use a URL that starts with https:// (or http://).',
   imgUrlInvalid: 'This is not a usable image URL. Check for typos. It should look like https://example.com/photo.jpg.',
   imgUrlLoadError: 'The image could not be loaded. If this is a web page, right-click the image, choose "Copy image address" and paste that URL. Otherwise check that the image exists and is public.',

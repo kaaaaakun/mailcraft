@@ -25,6 +25,11 @@ describe('fixImageUrl', () => {
     ['/img/a.png', '/img/a.png', []],
     ['javascript:alert(1)', 'javascript:alert(1)', []], // not made usable: kept as typed, the reason is shown
     ['not a url', 'not a url', []],
+    // the owner's report (#139): a Wikipedia MediaViewer link -> the image through Special:FilePath
+    [WIKI, 'https://ja.wikipedia.org/wiki/Special:FilePath/African_Penguin_at_Boulders_Beach_1.jpg?width=1200', ['wikimedia']],
+    ['ja.m.wikipedia.org/wiki/ファイル:A b.png', 'https://ja.wikipedia.org/wiki/Special:FilePath/A_b.png?width=1200', ['scheme', 'wikimedia']],
+    ['https://commons.wikimedia.org/wiki/File:X.svg', 'https://commons.wikimedia.org/wiki/Special:FilePath/X.svg?width=1200', ['wikimedia']],
+    ['https://en.wikipedia.org/wiki/Penguin', 'https://en.wikipedia.org/wiki/Penguin', []], // an article: kept, warned
   ])('%j -> %j %j', (raw, value, fixes) => {
     expect(fixImageUrl(raw)).toEqual({ value, fixes });
   });
@@ -114,11 +119,21 @@ describe('editor: image URL field and canvas', () => {
   it('a web page: kept as typed, a warning under the field, aria-describedby', () => {
     const { el, src } = open('', 'ja');
     const i = input(el);
-    type(i, WIKI); commit(i);
-    expect(src()).toBe(WIKI);
-    expect(i.value).toBe(WIKI);
+    const page = 'https://ja.wikipedia.org/wiki/%E3%83%9A%E3%83%B3%E3%82%AE%E3%83%B3';
+    type(i, page); commit(i);
+    expect(src()).toBe(page);
+    expect(i.value).toBe(page);
     expect(msgs(el)).toEqual([['warn', expect.stringContaining('Web ページのようです')]]);
     expect(i.getAttribute('aria-describedby')).toBe(el.querySelector('.mc-panel .mc-imgurl-msg')!.id);
+  });
+  it("the owner's Wikipedia image link: converted, the new URL shown in the field, the change said (#139)", () => {
+    const { el, src } = open('', 'ja');
+    const i = input(el);
+    type(i, WIKI); commit(i);
+    const direct = 'https://ja.wikipedia.org/wiki/Special:FilePath/African_Penguin_at_Boulders_Beach_1.jpg?width=1200';
+    expect(src()).toBe(direct);
+    expect(i.value).toBe(direct);
+    expect(msgs(el)).toEqual([['info', expect.stringContaining('Wikipedia')]]);
   });
   it('a URL the export drops: an error under the field and a note on the canvas (not an empty block)', () => {
     const { el, src } = open('');

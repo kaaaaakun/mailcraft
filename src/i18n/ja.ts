@@ -360,6 +360,7 @@ export const ja: Messages = {
   imgUrlFixWidth: '全角の文字を半角に直しました。',
   imgUrlFixSpace: 'URL の中の空白を %20 に置き換えました。',
   imgUrlFixScheme: 'URL の先頭に「https://」を補いました。',
+  imgUrlFixWikimedia: 'Wikipedia のページの URL を、その画像の URL に変えました。',
   imgUrlScheme: 'この形式のリンクは画像に使えません。https://(または http://)で始まる URL を入れてください。',
   imgUrlInvalid: '画像の URL として使えません。入力ミスがないか確認してください(例: https://example.com/photo.jpg)。',
   imgUrlLoadError: '画像を読み込めませんでした。Web ページの URL なら、画像を右クリック →「画像アドレスをコピー」した URL を貼ってください。そうでなければ、画像が存在して公開されているか確認してください。',

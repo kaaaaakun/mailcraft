@@ -719,16 +719,18 @@ function imageUrlField(ctx: PanelContext, id: string, label: string, value: stri
   let base: unknown;
   const alive = fieldAlive(ctx);
   const storedSrc = (): unknown => { const b = findBlock(ctx.store.design, id)?.block; return b && 'src' in b ? b.src : undefined; };
-  const flush = () => {
+  // `committed` (Enter / change / blur): the fixed URL is stored right away, so the canvas never loads what was typed
+  // when it is going to change (a Wikipedia page -> its image, #139); the checks below then say what was fixed
+  const flush = (committed: boolean) => {
     if (timer === undefined) return;
     clearTimeout(timer);
     timer = undefined;
-    if (alive() && storedSrc() === base) set(input.value);
+    if (alive() && storedSrc() === base) set(committed ? fixImageUrl(input.value).value : input.value);
   };
-  input.addEventListener('input', () => { if (timer === undefined) base = storedSrc(); clearTimeout(timer); timer = setTimeout(flush, 500); });
-  input.addEventListener('change', flush);
-  input.addEventListener('blur', flush);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) flush(); });
+  input.addEventListener('input', () => { if (timer === undefined) base = storedSrc(); clearTimeout(timer); timer = setTimeout(() => { flush(false); }, 500); });
+  input.addEventListener('change', () => { flush(true); });
+  input.addEventListener('blur', () => { flush(true); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) flush(true); });
   return field(label, h('div', { class: 'mc-imgurl' }, input, imageUrlChecks(ctx, input, set, `mc-imgurl-${id}`, uploaded)));
 }
 
@@ -870,7 +872,7 @@ function fieldAlive(ctx: PanelContext): () => boolean {
 }
 
 const ISSUE_TEXT: Record<ImageUrlIssue, MessageKey> = { scheme: 'imgUrlScheme', invalid: 'imgUrlInvalid', webPage: 'imgUrlWebPage', mergeTag: 'imgUrlMergeTag' };
-const FIX_TEXT: Record<ImageUrlFix, MessageKey> = { width: 'imgUrlFixWidth', space: 'imgUrlFixSpace', scheme: 'imgUrlFixScheme' };
+const FIX_TEXT: Record<ImageUrlFix, MessageKey> = { width: 'imgUrlFixWidth', space: 'imgUrlFixSpace', scheme: 'imgUrlFixScheme', wikimedia: 'imgUrlFixWikimedia' };
 
 /** File picker with validation feedback: a pending state while uploading and an inline error on failure. */
 function uploadField(ctx: PanelContext, id: string, key: string, set: (id: string, key: string, v: unknown) => void): HTMLElement {
