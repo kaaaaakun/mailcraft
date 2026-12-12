@@ -658,6 +658,8 @@ export const ja: Messages = {
   lockRowRemove: 'この行はロックされていて削除できません。',
   lockRowEdit: 'この行はロックされていて、レイアウトとブロックは変更できません。',
   lockBlockMove: 'このブロックは位置が固定されています。',
+  lockRowMoveOther: '行 {n} は位置が固定されているため、またいで移動できません。',
+  lockBlockMoveOther: '「{name}」は位置が固定されているため、またいで移動できません。',
   lockBlockRemove: 'このブロックはロックされていて削除できません。',
   lockBlockEdit: 'このブロックはロックされていて、変更できるのは文章・画像・リンクだけです。',
   lockBlockFrozen: 'このブロックはロックされていて変更できません。',

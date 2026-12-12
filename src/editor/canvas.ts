@@ -1,5 +1,5 @@
 import { renderBlockContent, paddingCss } from '../core/render.js';
-import { itemLock, rowTakesBlocks, type ItemLock } from '../core/lock.js';
+import { itemLock, lockIndex, rowTakesBlocks, type ItemLock } from '../core/lock.js';
 import type { RenderOptions } from '../core/render/shared.js';
 import type { Block, Row } from '../core/types.js';
 import { h } from './dom.js';
@@ -46,7 +46,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
   canvasWrap.addEventListener('keydown', () => { lastPointer = ''; }, true);
   // content locking (core/lock.ts): what the UI offers on a locked item ('author': everything, badges only)
   const enforce = ctx.options.locking !== 'author';
-  const lockOf = (kind: 'row' | 'block', id: string): ItemLock => itemLock(store.design, kind, id);
+  let locks = new Map<string, ItemLock>(); // (built once per render: O(n))
+  const lockOf = (kind: 'row' | 'block', id: string): ItemLock => locks.get(id) ?? itemLock(store.design, kind, id);
   const lockBadge = (): HTMLElement => h('span', { class: 'mc-lock-badge', title: t('lockLocked'), 'aria-hidden': 'true' }, icon('lock', 12));
   const ownSel = (ids: string[]) => store.selection.kind !== 'body' && ids.includes(store.selection.id);
 
@@ -135,10 +136,10 @@ export function createCanvas(ctx: EditorCtx, deps: {
     const lock = lockOf('row', row.id);
     const takesBlocks = !enforce || rowTakesBlocks(store.design, row.id); // a content-only / frozen row gets no `+` inside
     const cols = row.columns.map((col, i) => {
-      const empty = state.preview || !takesBlocks
-        ? h('div', { class: 'mc-empty-col' }, h('span', {}, t('dropBlockHere')))
+      const empty = state.preview ? h('div', { class: 'mc-empty-col' }, h('span', {}, t('dropBlockHere')))
+        : !takesBlocks ? h('div', { class: 'mc-empty-col' }) // (a locked row takes no blocks: no "Drop a block here")
         : insButton('mc-empty-col', t('insAddToColumn'), { kind: 'col', colId: col.id, index: 0 }, 'blocks', near, `col|${col.id}`, icon('plus', 16), h('span', {}, t('insAddToColumn')));
-      const colEl = h('div', { class: 'mc-col', 'data-col': col.id, style: `flex:${row.ratios[i]} 1 0` },
+      const colEl = h('div', { class: 'mc-col', 'data-col': col.id, ...(takesBlocks ? {} : { 'data-no-blocks': '' }), style: `flex:${row.ratios[i]} 1 0` },
         ...(col.blocks.length ? col.blocks.map((b, j) => renderBlock(b, col.id, j, takesBlocks)) : [empty]));
       return colEl;
     });
@@ -172,6 +173,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
   function render() {
     const d = store.design;
     conds = conditionsById(ctx.options.displayConditions);
+    locks = lockIndex(d);
     page.style.background = d.body.backgroundColor;
     canvas.className = 'mc-canvas' + (state.device === 'mobile' ? ' mc-mobile' : '') + (state.preview ? ' mc-preview' : '');
     canvas.style.cssText = `width:${state.device === 'mobile' ? 375 : d.body.contentWidth}px;background:${d.body.contentBackgroundColor};font-family:${d.body.fontFamily}`;

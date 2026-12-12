@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEditor, createMailcraft, createSampleDesign, lockViolations, normalizeDesign, type EditorInstance } from '../src';
 import { clipboardMemory } from '../src/editor/clipboard';
 import { applyStyleVariation } from '../src/core/style-variations';
+import { lockIndex } from '../src/core/lock';
+import { shiftBlock, shiftRow } from '../src/core/ops';
+import { h } from '../src/editor/dom';
 import { restyleDesign } from '../src/core/restyle';
 import { starterStyleVariations } from '../src/templates';
 import type { Design } from '../src/core/types';
@@ -17,6 +20,14 @@ const clip = (target: EventTarget, type: 'copy' | 'cut' | 'paste', data: Record<
 let host: HTMLElement;
 let ed: EditorInstance;
 const q = <T extends HTMLElement = HTMLElement>(sel: string) => host.querySelector<T>(sel)!;
+/** A toolbar action a lock forbids: aria-disabled (still focusable), described by its reason (PR #143 review m1). */
+const off = (scope: ParentNode, act: string): boolean => {
+  const b = scope.querySelector<HTMLButtonElement>(`[data-act="${act}"]`)!;
+  if (b.disabled) throw new Error(`${act}: disabled removes it from the tab order`);
+  const on = b.getAttribute('aria-disabled') === 'true';
+  if (on && !document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent) throw new Error(`${act}: no reason`);
+  return on;
+};
 
 /** The sample design with its first row locked in place and its first block frozen. */
 function locked(): Design {
@@ -137,7 +148,7 @@ describe('content locking in the editor', () => {
       expect(color.closest('fieldset')!.getAttribute('aria-describedby')).toBe(note.id);
       // no `+` in the row, chrome: no move / delete / duplicate
       const chrome = q('.mc-block.selected > .mc-chrome');
-      for (const a of ['up', 'down', 'dup', 'del']) expect(chrome.querySelector<HTMLButtonElement>(`[data-act="${a}"]`)!.disabled, a).toBe(true);
+      for (const a of ['up', 'down', 'dup', 'del']) expect(off(chrome, a), a).toBe(true);
       expect(chrome.querySelector('[data-act="insert"]')).toBeNull();
       expect(host.querySelectorAll('.mc-row')[0].querySelectorAll('.mc-ins-blk').length).toBe(0);
     });
@@ -161,8 +172,8 @@ describe('content locking in the editor', () => {
       const chrome = q('.mc-block.selected > .mc-chrome');
       expect(chrome.querySelector('[data-act="handle"]')).toBeNull();
       expect(chrome.querySelector('[data-act="handle-locked"]')!.getAttribute('aria-label')).toBe('This block is locked in place.');
-      expect(chrome.querySelector<HTMLButtonElement>('[data-act="up"]')!.disabled).toBe(true);
-      expect(chrome.querySelector<HTMLButtonElement>('[data-act="del"]')!.disabled).toBe(false);
+      expect(off(chrome, 'up')).toBe(true);
+      expect(off(chrome, 'del')).toBe(false);
       expect(q('.mc-block.selected').getAttribute('aria-label')).toContain('(locked)');
     });
 
@@ -376,6 +387,128 @@ describe('content locking in the editor', () => {
     host.replaceChildren();
     ed = createEditor(host, { locale: 'en', design: structuredClone(d), displayConditions: conds, locking: 'author' });
     expect(picker(0).matches(':disabled')).toBe(false);
+  });
+
+  describe('what the guard would refuse is not offered (PR #143 review M1 / m1 / m2)', () => {
+    const frame = () => new Promise((r) => setTimeout(r, 40));
+    /** Rows [A, L, B, …]: L locked in place; in L's column (heading, text, button) the text locked in place. */
+    function moveDesign(): Design {
+      const d = createSampleDesign();
+      d.rows[1].lock = { move: true };
+      d.rows[1].columns[0].blocks[1].lock = { move: true }; // (heading, text, button: the text)
+      return d;
+    }
+    const chromeOf = (sel: string) => { q(sel).click(); return q(`${sel} > .mc-chrome`); };
+
+    it('core lockIndex: up / down name the item that forbids them (itself or the locked neighbour)', () => {
+      const d = moveDesign();
+      const ix = lockIndex(d);
+      const [a, l, b] = d.rows;
+      expect(ix.get(a.id)).toMatchObject({ up: null, down: l.id });
+      expect(ix.get(l.id)).toMatchObject({ up: l.id, down: l.id, move: true });
+      expect(ix.get(b.id)).toMatchObject({ up: l.id, down: null });
+      const col = d.rows.flatMap((r) => r.columns).find((c) => c.blocks.some((x) => x.lock?.move))!;
+      const [x, y, z] = col.blocks;
+      expect(ix.get(x.id)).toMatchObject({ up: null, down: y.id });
+      expect(ix.get(z.id)).toMatchObject({ up: y.id });
+      // the UI and the guard agree: every move it offers is accepted, every one it withholds is refused
+      for (const [id, lk] of ix) for (const [k, delta] of [['up', -1], ['down', 1]] as const) {
+        const isRow = d.rows.some((r) => r.id === id);
+        const after = structuredClone(d);
+        if (isRow) shiftRow(after, id, delta); else shiftBlock(after, id, delta);
+        if (JSON.stringify(after) === JSON.stringify(d)) continue; // (an edge: nothing moves)
+        expect(lockViolations(d, after).length > 0, `${id} ${k}`).toBe(lk[k] !== null);
+      }
+    });
+
+    it('move up / down next to a locked neighbour: aria-disabled with its reason (naming the neighbour); activating only announces', () => {
+      ed = createEditor(host, { locale: 'en', design: moveDesign() });
+      const d = ed.getDesign();
+      const chrome = chromeOf(`.mc-row[data-id="${d.rows[2].id}"]`);
+      expect(off(chrome, 'up')).toBe(true);
+      expect(off(chrome, 'down')).toBe(false);
+      const up = chrome.querySelector<HTMLButtonElement>('[data-act="up"]')!;
+      expect(document.getElementById(up.getAttribute('aria-describedby')!)!.textContent).toBe('Row 2 is locked in place: nothing can be moved across it.');
+      up.click();
+      expect(ed.getDesign()).toEqual(d);
+      expect(q('.mc-live').textContent).toContain('Row 2 is locked in place');
+      expect(host.querySelector('.mc-notice')?.textContent ?? '').toBe(''); // nothing was tried, nothing refused
+      // the keyboard path still goes to the guard: its notice names the locked row too
+      key(q('.mc-row.selected'), 'ArrowUp', { altKey: true });
+      expect(ed.getDesign()).toEqual(d);
+      expect(q('.mc-notice').textContent).toContain('Row 2 is locked in place: nothing can be moved across it.');
+      // a block below a block locked in place
+      const col = d.rows.flatMap((r) => r.columns).find((c) => c.blocks.some((x) => x.lock?.move))!;
+      const bc = chromeOf(`.mc-block[data-id="${col.blocks[2].id}"]`);
+      expect(off(bc, 'up')).toBe(true);
+      expect(document.getElementById(bc.querySelector('[data-act="up"]')!.getAttribute('aria-describedby')!)!.textContent).toMatch(/is locked in place: nothing can be moved across it\.$/);
+    });
+
+    it('text toolbar on a content-only text: alignment is off (reason, no change); inline formatting stays', async () => {
+      const d = createSampleDesign();
+      const r = d.rows.find((x) => x.columns.some((c) => c.blocks.some((b) => b.type === 'text')))!;
+      r.lock = { edit: 'content' };
+      ed = createEditor(host, { locale: 'en', design: d });
+      const before = ed.getDesign();
+      const blk = Array.from(host.querySelectorAll<HTMLElement>('.mc-block')).find((b) => b.querySelector('[data-editable]'))!;
+      blk.click();
+      const el = q('[data-editable][contenteditable="true"]');
+      el.focus();
+      const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!;
+      const range = document.createRange(); range.setStart(node, 0); range.setEnd(node, Math.min(3, node.textContent!.length));
+      getSelection()!.removeAllRanges(); getSelection()!.addRange(range);
+      document.dispatchEvent(new Event('selectionchange'));
+      await frame();
+      const right = q<HTMLButtonElement>('[data-tt="align-right"]');
+      expect(right.getAttribute('aria-disabled')).toBe('true');
+      expect(document.getElementById(right.getAttribute('aria-describedby')!)!.textContent).toContain('only its text');
+      expect(q('[data-tt="bold"]').hasAttribute('aria-disabled')).toBe(false);
+      right.click();
+      expect(ed.getDesign()).toEqual(before);
+      expect(ed.getHistory().entries).toHaveLength(0);
+      expect(q('.mc-live').textContent).toContain('only its text');
+    });
+
+    it('inserting next to a block of a content-only row: the palette click goes after the row; "/" does not open the menu', async () => {
+      const d = createSampleDesign();
+      const ri = d.rows.findIndex((x) => x.columns.some((c) => c.blocks.some((b) => b.type === 'text')));
+      d.rows[ri].lock = { edit: 'content' };
+      ed = createEditor(host, { locale: 'en', design: d });
+      const blk = Array.from(host.querySelectorAll<HTMLElement>('.mc-block')).find((b) => b.querySelector('[data-editable]'))!;
+      blk.click();
+      q('[data-block-type="divider"]').click(); // palette tile: "after the selected block"
+      const after = ed.getDesign();
+      expect(after.rows).toHaveLength(d.rows.length + 1);
+      expect(after.rows[ri + 1].columns[0].blocks[0].type).toBe('divider'); // a new row right after the locked one
+      expect(after.rows[ri]).toEqual(ed.getDesign().rows[ri]);
+      expect(host.querySelector('.mc-notice')?.textContent ?? '').toBe('');
+      // "/" in the locked text: just text
+      host.querySelector<HTMLElement>(`.mc-block[data-id="${d.rows[ri].columns.flatMap((c) => c.blocks).find((b) => b.type === 'text')!.id}"]`)!.click();
+      await Promise.resolve();
+      const el = q('.mc-block.selected [data-editable]');
+      el.focus();
+      const tn = document.createTextNode('/'); el.replaceChildren(h('p', {}, tn));
+      const r = document.createRange(); r.setStart(tn, 1); r.collapse(true); getSelection()!.removeAllRanges(); getSelection()!.addRange(r);
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '/' }));
+      expect(host.querySelector('.mc-ins-pop:not([hidden])')).toBeNull();
+      // its columns take no drop, and an empty one does not say "Drop a block here"
+      expect(host.querySelectorAll(`.mc-row[data-id="${d.rows[ri].id}"] .mc-col:not([data-no-blocks])`)).toHaveLength(0);
+    });
+
+    it('list view: an item locked in place is not draggable; the others are (and author: all)', () => {
+      const d = moveDesign();
+      ed = createEditor(host, { locale: 'en', design: d });
+      q('[data-tab="list"]').click();
+      const node = (id: string) => host.querySelector<HTMLElement>(`.mc-lv-node[data-id="${id}"]`)!;
+      expect(node(d.rows[1].id).getAttribute('draggable')).toBeNull();
+      expect(node(d.rows[0].id).getAttribute('draggable')).toBe('true');
+      const locked = d.rows.flatMap((r) => r.columns).flatMap((c) => c.blocks).find((b) => b.lock?.move)!;
+      expect(node(locked.id).getAttribute('draggable')).toBeNull();
+      ed.destroy(); host.replaceChildren();
+      ed = createEditor(host, { locale: 'en', design: d, locking: 'author' });
+      q('[data-tab="list"]').click();
+      expect(host.querySelector<HTMLElement>(`.mc-lv-node[data-id="${d.rows[1].id}"]`)!.getAttribute('draggable')).toBe('true');
+    });
   });
 });
 

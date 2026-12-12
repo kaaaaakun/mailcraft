@@ -13,7 +13,7 @@ function setup() {
   document.body.append(root);
   const state: Record<string, unknown> = {};
   const ctx = { state, t, dom: { canvas, canvasWrap, root, sidebar: h('div', {}), panel: h('div', {}) } } as unknown as EditorCtx;
-  const actions = { selectParentRow: vi.fn(), moveItem: vi.fn(), duplicateItem: vi.fn(), deleteItem: vi.fn() };
+  const actions = { selectParentRow: vi.fn(), moveItem: vi.fn(), duplicateItem: vi.fn(), deleteItem: vi.fn(), itemName: vi.fn(() => 'Text') };
   const chrome = createChrome(ctx, { actions });
   const bar = h('div', { class: 'mc-chrome' }, h('span', { class: 'mc-handle' }), h('span', { class: 'mc-tag' }, 'Text'), ...chrome.actionBtns('block', 'b1'),
     h('button', { type: 'button', class: 'mc-chrome-ins', 'data-act': 'insert' }));

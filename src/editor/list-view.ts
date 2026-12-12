@@ -1,5 +1,5 @@
 import { findBlock, moveBlock, moveRow } from '../core/ops.js';
-import { itemLock } from '../core/lock.js';
+import { lockIndex, type ItemLock } from '../core/lock.js';
 import type { Block, Design } from '../core/types.js';
 import { h } from './dom.js';
 import { itemLabel } from './history.js';
@@ -146,6 +146,7 @@ export function createListView(ctx: EditorCtx, deps: {
   }
 
   // ---------- render ----------
+  let locks = new Map<string, ItemLock>(); // (built once per render)
   function renderNode(d: Design, n: TreeNode, setsize: number, posinset: number, sel: string | null): HTMLElement {
     const name = nodeName(d, n);
     const parent = n.children.length > 0;
@@ -159,7 +160,7 @@ export function createListView(ctx: EditorCtx, deps: {
     const detail = h('span', { class: 'mc-lv-detail' });
     detail.textContent = name.detail;
     // content locking: a badge on a locked row / block; one locked in place is not draggable (enforce mode)
-    const lock = n.kind === 'column' ? null : itemLock(d, n.kind, n.id);
+    const lock = n.kind === 'column' ? null : locks.get(n.id) ?? null;
     const label = lock?.own ? `${name.label} (${t('lockLocked')})` : name.label;
     const line = h('div', { class: 'mc-lv-line', style: `--mc-lv-depth:${n.level - 1}`, title: label }, toggle, typeof name.icon === 'string' ? icon(name.icon, 16) : name.icon, h('span', { class: 'mc-lv-name' }, title, detail),
       lock?.own ? h('span', { class: 'mc-lv-lock', 'aria-hidden': 'true' }, icon('lock', 12)) : null);
@@ -176,6 +177,7 @@ export function createListView(ctx: EditorCtx, deps: {
 
   function render() {
     const d = store.design;
+    locks = lockIndex(d);
     const hadFocus = el.contains(document.activeElement);
     const sel = selectedId();
     // A tree drag dropped on the canvas ends on a detached node (its dragend never reaches the tree): reset here.

@@ -4,7 +4,7 @@
 .mc-lock-badge-row{right:auto;left:-34px;top:4px}
 .mc-tag .mc-lock-badge{position:static;width:auto;height:auto;margin-right:4px;background:none;box-shadow:none;color:inherit;vertical-align:-2px}
 .mc-chrome .mc-handle-locked{cursor:not-allowed;opacity:.85}
-.mc-chrome button:disabled{opacity:.4;cursor:not-allowed}
+.mc-chrome button[aria-disabled="true"],.mc-tt-btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed}
 .mc-lock-note{display:flex;gap:6px;align-items:flex-start;margin:0 0 12px;padding:8px 10px;border-radius:var(--mc-radius);background:var(--mc-hover);color:var(--mc-text);font-size:12px;line-height:1.45}
 .mc-lock-note svg{flex:none;margin-top:1px}
 .mc-lock-fixed{border:0;margin:0;padding:0;min-width:0}

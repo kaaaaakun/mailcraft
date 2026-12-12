@@ -223,10 +223,17 @@ export function lockGuard(): ChangeGuard {
   };
 }
 
-/** What the editor UI may offer on a row / block (its own lock, plus what its row's `edit` lock implies for a block). */
+/**
+ * What the editor UI may offer on a row / block: its own lock, what its row's `edit` lock implies for a block, and its
+ * neighbours' `move` locks (a move up / down swaps it with the neighbour, which then moves too). Mirrors `violations`,
+ * so the UI does not offer what the guard would refuse (PR #143 review M1).
+ */
 export interface ItemLock {
-  /** Locked in place (no drag, no move up / down). */
+  /** Locked in place (no drag). */
   move: boolean;
+  /** Move up / down: the id of the item whose lock forbids it (this item, or the neighbour in that direction), else null. */
+  up: string | null;
+  down: string | null;
   /** Cannot be deleted (or cut). */
   remove: boolean;
   /** No new copy next to it (a duplicate / insert would change a content-locked row). */
@@ -236,24 +243,36 @@ export interface ItemLock {
   /** The item has a lock of its own (shown as a badge). */
   own: boolean;
 }
-const NO_LOCK: ItemLock = { move: false, remove: false, duplicate: false, edit: undefined, own: false };
+const NO_LOCK: ItemLock = { move: false, up: null, down: null, remove: false, duplicate: false, edit: undefined, own: false };
 
-export function itemLock(d: Design, kind: 'row' | 'block', id: string): ItemLock {
-  for (const row of d.rows) {
+/** `ItemLock` of every row and block of `d`, in one pass (the canvas and the list view render from it). */
+export function lockIndex(d: Design): Map<string, ItemLock> {
+  const out = new Map<string, ItemLock>();
+  /** Up / down for item `i` of `items`: itself when locked in place, else a neighbour that is. */
+  const dir = (items: readonly { id: string; lock?: Lock }[], i: number, self: boolean, k: -1 | 1): string | null =>
+    self ? items[i].id : items[i + k]?.lock?.move ? items[i + k].id : null;
+  d.rows.forEach((row, ri) => {
     const rowEdit = row.lock?.edit;
-    if (kind === 'row') {
-      if (row.id !== id) continue;
-      const holdsRemoveLocked = row.columns.some((c) => c.blocks.some((b) => b.lock?.remove));
-      return { move: !!row.lock?.move, remove: !!row.lock?.remove || holdsRemoveLocked, duplicate: false, edit: rowEdit, own: !!row.lock };
-    }
-    for (const c of row.columns) for (const b of c.blocks) {
-      if (b.id !== id) continue;
-      const fixed = !!rowEdit; // a content-only / frozen row: its blocks are not added, removed or moved
-      return { move: !!b.lock?.move || fixed, remove: !!b.lock?.remove || fixed, duplicate: fixed, edit: effectiveEdit(b, row), own: !!b.lock };
-    }
-  }
-  return NO_LOCK;
+    const holdsRemoveLocked = row.columns.some((c) => c.blocks.some((b) => b.lock?.remove));
+    const rowMove = !!row.lock?.move;
+    out.set(row.id, { move: rowMove, up: dir(d.rows, ri, rowMove, -1), down: dir(d.rows, ri, rowMove, 1), remove: !!row.lock?.remove || holdsRemoveLocked, duplicate: false, edit: rowEdit, own: !!row.lock });
+    const fixed = !!rowEdit; // a content-only / frozen row: its blocks are not added, removed or moved
+    for (const c of row.columns) c.blocks.forEach((b, bi) => {
+      const move = !!b.lock?.move || fixed;
+      out.set(b.id, { move, up: dir(c.blocks, bi, move, -1), down: dir(c.blocks, bi, move, 1), remove: !!b.lock?.remove || fixed, duplicate: fixed, edit: effectiveEdit(b, row), own: !!b.lock });
+    });
+  });
+  return out;
 }
+
+/** `ItemLock` of one row / block (one pass over `d`; for many items use `lockIndex`). */
+export const itemLock = (d: Design, kind: 'row' | 'block', id: string): ItemLock => {
+  const l = lockIndex(d).get(id);
+  return l && (kind === 'row') === d.rows.some((r) => r.id === id) ? l : NO_LOCK;
+};
 
 /** True when blocks may be added to (or dropped into) the columns of row `rowId`. */
 export const rowTakesBlocks = (d: Design, rowId: string): boolean => !d.rows.find((r) => r.id === rowId)?.lock?.edit;
+/** True when blocks may be inserted next to block `blockId` (its row has no `edit` lock). */
+export const blockTakesSiblings = (d: Design, blockId: string): boolean =>
+  !d.rows.find((r) => r.columns.some((c) => c.blocks.some((b) => b.id === blockId)))?.lock?.edit;

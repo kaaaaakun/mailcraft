@@ -670,6 +670,8 @@ export const en = {
   lockRowRemove: 'This row is locked and cannot be deleted.',
   lockRowEdit: 'This row is locked: its layout and blocks cannot be changed.',
   lockBlockMove: 'This block is locked in place.',
+  lockRowMoveOther: 'Row {n} is locked in place: nothing can be moved across it.',
+  lockBlockMoveOther: '“{name}” is locked in place: nothing can be moved across it.',
   lockBlockRemove: 'This block is locked and cannot be deleted.',
   lockBlockEdit: 'This block is locked: only its text, image and link can change.',
   lockBlockFrozen: 'This block is locked and cannot be changed.',

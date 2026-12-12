@@ -141,7 +141,8 @@ section = 'ui';
   const chrome = await p.evaluate(() => {
     const c = document.querySelector('.mc-row.selected > .mc-chrome');
     const b = (a) => c.querySelector(`[data-act="${a}"]`);
-    return { del: b('del').disabled, delTitle: b('del').title, up: b('up').disabled, down: b('down').disabled, dup: b('dup').disabled, handle: !!b('handle-locked'), drag: !!b('handle') };
+    const off = (x) => x.getAttribute('aria-disabled') === 'true';
+    return { del: off(b('del')), delTitle: b('del').title, up: off(b('up')), down: off(b('down')), dup: off(b('dup')), handle: !!b('handle-locked'), drag: !!b('handle') };
   });
   check('row toolbar: delete / up / down disabled, the reason in the tooltip; duplicate allowed', chrome.del && chrome.up && chrome.down && !chrome.dup && chrome.delTitle.includes('cannot be deleted'), chrome);
   check('row toolbar: the drag handle is a lock (not draggable)', chrome.handle && !chrome.drag);
@@ -186,6 +187,37 @@ section = 'ui';
 }
 
 // ---------------------------------------------------------------- 1c. style variations keep locked rows (#141 follow-up)
+section = 'offered';
+{
+  // PR #143 review M1 / m1: what the guard would refuse is not offered; the reason is focusable / described
+  const { p, ctx, errors } = await fresh('?lang=en&autosave=0&locks=1');
+  const d0 = await design(p);
+  await selectRow(p, 1);
+  const up = await p.evaluate(() => {
+    const b = document.querySelector('.mc-row.selected > .mc-chrome [data-act="up"]');
+    return { off: b.getAttribute('aria-disabled'), why: document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent ?? '', focusable: !b.disabled };
+  });
+  check('row 2: Move up is aria-disabled, focusable, described by "Row 1 is locked in place…"', up.off === 'true' && up.focusable && /^Row 1 is locked in place/.test(up.why), up);
+  await p.locator('.mc-row.selected > .mc-chrome [data-act="up"]').click({ force: true });
+  await p.waitForTimeout(150);
+  const live = await p.evaluate(() => document.querySelector('.mc-live')?.textContent ?? '');
+  check('activating it changes nothing and announces the reason', JSON.stringify(await design(p)) === JSON.stringify(d0) && /Row 1 is locked in place/.test(live) && (await steps(p)) === 0, live);
+  // text toolbar on the content-only header text: alignment off, bold on
+  await p.evaluate(() => document.querySelector('.mc-row')?.scrollIntoView({ block: 'center' }));
+  const ed = p.locator('.mc-row').first().locator('[data-editable], [data-heading-editable]').first();
+  await ed.dblclick();
+  await p.waitForTimeout(250);
+  const tt = await p.evaluate(() => {
+    const a = document.querySelector('.mc-tt:not([hidden]) [data-tt="align-right"]');
+    const bold = document.querySelector('.mc-tt:not([hidden]) [data-tt="bold"]');
+    return { shown: !!a, align: a?.getAttribute('aria-disabled') ?? null, bold: bold ? bold.getAttribute('aria-disabled') : 'n/a' };
+  });
+  check('header text toolbar: Align is aria-disabled, inline formatting is not', tt.shown && tt.align === 'true' && tt.bold !== 'true', tt);
+  await shot(p, 'locked-offered');
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
 section = 'styles';
 {
   const { p, ctx, errors } = await fresh('?lang=en&autosave=0&locks=1');

@@ -1,4 +1,5 @@
 import { findBlock } from '../core/ops.js';
+import { effectiveEdit } from '../core/lock.js';
 import { safeUrl } from '../core/render.js';
 import type { Align } from '../core/types.js';
 import type { MessageKey } from '../i18n/index.js';
@@ -10,6 +11,8 @@ import type { SpecialLink } from '../core/special-links.js';
 import { editableId, LIVE_EDITABLE_SEL } from './text-edit.js';
 import type { EditorCtx } from './context.js';
 import { isMacLike, matchShortcut, shortcutText } from './shortcuts.js';
+
+let whySeq = 0;
 
 const keys = (id: string) => shortcutText(id, isMacLike());
 
@@ -59,6 +62,8 @@ export interface TextToolbarDeps {
   syncHistory(): void;
   /** The host's special links (`EditorOptions.specialLinks`), offered under the URL box. */
   specialLinks?: readonly SpecialLink[];
+  /** Live-region announcement (why a locked button does nothing). */
+  announce?: (msg: string) => void;
 }
 
 type Mode = 'bar' | 'link' | 'color';
@@ -81,7 +86,9 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
   // The popovers only carry role="dialog" (and their label) while open, so a hidden one never matches `[role="dialog"]`.
   const linkPop = h('div', { class: 'mc-tt-pop mc-tt-link', hidden: true });
   const colorPop = h('div', { class: 'mc-tt-pop mc-tt-colors', hidden: true });
-  canvasWrap.append(bar, linkPop, colorPop);
+  /** The reason locked buttons are off (their `aria-describedby`; content locking). */
+  const whyEl = h('span', { id: `mc-tt-why-${++whySeq}`, hidden: true });
+  canvasWrap.append(bar, linkPop, colorPop, whyEl);
   const floating = [bar, linkPop, colorPop];
   function hideAll() {
     floating.forEach((f) => { f.hidden = true; });
@@ -333,6 +340,28 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     const loc = activeId ? findBlock(store.design, activeId) : null;
     const align = loc && (loc.block.type === 'text' || loc.block.type === 'heading') ? loc.block.align : 'left';
     (['left', 'center', 'right'] as Align[]).forEach((a) => set(`align-${a}`, a === align));
+    // content locking: alignment and a heading's color are not content (core CONTENT_KEYS); inline formatting, links and
+    // a text's inline color are (they are in its html). Locked buttons stay focusable, described by the reason.
+    const why = styleLockReason();
+    const locked = ['align-left', 'align-center', 'align-right', ...(activeType === 'heading' ? ['color'] : [])];
+    for (const b of bar.querySelectorAll<HTMLElement>('[data-tt]')) {
+      const off = !!why && locked.includes(b.dataset.tt ?? '');
+      b.toggleAttribute('aria-disabled', off);
+      if (off) { b.setAttribute('aria-disabled', 'true'); b.setAttribute('aria-describedby', whyEl.id); } else if (b.getAttribute('aria-describedby') === whyEl.id) b.removeAttribute('aria-describedby');
+    }
+    whyEl.textContent = why ?? '';
+  }
+  /** The reason the active block's styles cannot change ('enforce' and an `edit` lock on it or its row), else null. */
+  function styleLockReason(): string | null {
+    if (ctx.options.locking === 'author' || !activeId) return null;
+    const loc = findBlock(store.design, activeId);
+    return loc && effectiveEdit(loc.block, loc.row) ? t('lockBlockEdit') : null;
+  }
+  /** True (and the reason announced) when a lock keeps the active block's styles. */
+  function styleLocked(): boolean {
+    const why = styleLockReason();
+    if (why) deps.announce?.(why);
+    return !!why;
   }
 
   // ---------------------------------------------------------------- commands
@@ -358,7 +387,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
   function setAlign(a: Align) {
     const id = activeId;
     const el = editable();
-    if (!id || !el) return;
+    if (!id || !el || styleLocked()) return;
     if (!store.change((d) => { const loc = findBlock(d, id); if (loc && (loc.block.type === 'text' || loc.block.type === 'heading')) loc.block.align = a; }, { render: 'none', coalesceKey: `align:${id}` })) return; // a lock refused it (told)
     el.style.textAlign = a; // the content element carries the block's text-align (same markup as the export)
     deps.syncHistory();
@@ -515,7 +544,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
 
   // ---------------------------------------------------------------- color popover
   function openColors(fromBar: boolean) {
-    if (!editable()) return;
+    if (!editable() || (activeType === 'heading' && styleLocked())) return; // (a heading's color is block.color: not content)
     const brand = deps.brandColors();
     const swatches: [MessageKey, string | null][] = [
       ...(activeType === 'text' ? [['colorDefault', null] as [MessageKey, null]] : []),

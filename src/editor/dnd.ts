@@ -170,7 +170,8 @@ export function createDnd(ctx: EditorCtx, deps: {
       }
     }
     const colEl = isBlock ? under?.closest?.<HTMLElement>('.mc-col') : null;
-    if (colEl && canvas.contains(colEl) && colEl.dataset.col) {
+    // a column of a content-locked row takes no blocks (canvas.ts): the block goes into a new row instead
+    if (colEl && canvas.contains(colEl) && colEl.dataset.col && !colEl.hasAttribute('data-no-blocks')) {
       const { items, index } = indexByPointer(colEl, '.mc-block', y);
       dropTarget = { type: 'col', colId: colEl.dataset.col, index };
       colEl.insertBefore(indicator, items[index] ?? null);

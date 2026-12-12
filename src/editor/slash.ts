@@ -1,4 +1,5 @@
 import { applyStyles, stylesOf } from '../core/styles.js';
+import { blockTakesSiblings } from '../core/lock.js';
 import { findBlock, insertBlock, insertRow, removeBlock, removeRow } from '../core/ops.js';
 import { sanitizeRichText } from '../core/sanitize.js';
 import { createRow } from '../core/defaults.js';
@@ -183,6 +184,8 @@ export function createSlash(ctx: EditorCtx, deps: {
   }
 
   function start(el: HTMLElement, id: string, slash: Range) {
+    // a content-locked row takes no blocks and its blocks are not replaced: "/" is just text there (content locking)
+    if (ctx.options.locking !== 'author' && !blockTakesSiblings(store.design, id)) return;
     if (cur) cancel();
     cur = { el, id, slash };
     const loc = findBlock(store.design, id);
