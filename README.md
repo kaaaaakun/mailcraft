@@ -512,8 +512,8 @@ Blocks built only with the public custom-block API, in a separate, side-effect-f
 globally, and the main / render-only bundles do not grow.
 
 ```ts
-import { menuBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([menuBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
+import { menuBlock, videoBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock, videoBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
 ```
 
 - **`mailcraft/menu`**: a row of navigation links (up to 12).
@@ -521,6 +521,20 @@ const blocks = defineBlocks([menuBlock]);   // createEditor(el, { blocks }) / re
   - It wraps between whole items on narrow screens, with no media queries.
   - The audit warns about items without a link.
   - The links are a repeatable list in the panel: add, remove, and reorder by buttons, keyboard or drag (one undo step each). A link with empty text is hidden. Menus saved with the earlier six fixed slots (v1) are migrated to the list when loaded.
+- **`mailcraft/video`**: a video teaser. Email cannot play video, so this is a linked thumbnail with a play prompt under it.
+  - **The prompt:** a button (`ctx.button`, Outlook-proof), a text link, or none. It can show the length (for example "▶ Watch the video (3:12)") and a title.
+  - **No play mark over the image.** Drawing one needs a CSS background or VML, which plugin markup cannot use and Outlook would not show.
+  - **The export uses only what is stored.**
+    - For a YouTube link with no thumbnail, the pre-send checks show the exact thumbnail URL to paste, `https://i.ytimg.com/vi/<id>/hqdefault.jpg`. The panel hint describes the same pattern.
+    - Once pasted, recipients load the image from YouTube's image server (i.ytimg.com). You can rehost it, or use your own image instead.
+    - `createVideoBlock({ youtubeThumbnails: false })` turns the YouTube hint off.
+  - **The audit warns about:**
+    - a missing link or thumbnail;
+    - missing or meaningless alt text ("image", "thumbnail" ...);
+    - an empty prompt.
+
+    With no prompt, it also gives a hint when neither the alt text nor the title says the link opens a video.
+  - **Limit:** the thumbnail is entered as a URL. Plugin panels cannot use the media library yet.
 
 See [docs/PLUGINS.md](docs/PLUGINS.md).
 

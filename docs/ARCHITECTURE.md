@@ -197,6 +197,7 @@ Design
 - **プラグイン無し**: キャンバスはプレースホルダ(`.mc-cb-missing`)、書き出しは出力しない + 監査 `block-unknown`、
   埋め込み SDK の警告 `custom-block-missing`。
 - **埋め込み**: inline は `init({ blocks })`、iframe はフレーム側の `startFrame({ blocks })`(関数は postMessage を越えられない)。
+- **公式ブロック** (`src/blocks/*.ts`、エントリ `mailcraft/blocks`、ROADMAP 3-5): 公開 API だけで作り、コアには手を入れない。`menu.ts`(横並びリンク)、`video.ts`(リンク付きサムネイル + 再生の案内。重ね表示なし。YouTube のサムネイル URL は監査で案内し、書き出しは保存値のみ)
 
 ## ブロックインサーター (`inserter.ts`, ROADMAP 1-1)
 

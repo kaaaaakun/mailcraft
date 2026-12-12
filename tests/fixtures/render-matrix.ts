@@ -8,6 +8,7 @@ import { createDesign, createRow } from '../../src/core/defaults';
 import { defineBlocks } from '../../src/core/blocks/custom';
 import { starterTemplates, createFromTemplate as fromTemplate, starterPatterns, type StarterTemplateOptions } from '../../src/templates';
 import { productCard } from '../../examples/plugins/acme-product-card';
+import { videoBlock } from '../../src/blocks/video';
 import type { Block, Design, Padding, Row } from '../../src/core/types';
 
 function tpl(templateId: string, options?: StarterTemplateOptions): Design {
@@ -80,6 +81,16 @@ export function customBlockDesign(): Design {
   return d;
 }
 
+/** The video block (ROADMAP 3-5): the three play prompts, full width and in a half column. */
+export function videoDesign(): Design {
+  const d = createDesign();
+  const v = (attrs: Record<string, unknown>): Block => ({ id: id('v'), type: 'mailcraft/video', padding: pad(8, 0), attrs } as Block);
+  const base = { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', thumbnail: PHOTO, alt: 'Autumn collection film', title: 'Behind the seams', duration: '3:12' };
+  d.rows = [row([1], [[v(base)]]),
+    row([1, 1], [[v({ ...base, play: 'caption', align: 'left' })], [v({ ...base, play: 'none', width: 80, title: '' })]])];
+  return d;
+}
+
 /** Merge tags in every URL / label field, in the forms ESPs use (Liquid filters, Mailchimp, percent). */
 export function mergeTagDesign(): Design {
   const d = createDesign();
@@ -113,6 +124,7 @@ export interface MatrixCase {
 }
 
 const BLOCKS = defineBlocks([productCard]);
+const VIDEO = defineBlocks([videoBlock]);
 
 export function matrixCases(): MatrixCase[] {
   const out: MatrixCase[] = [];
@@ -136,6 +148,7 @@ export function matrixCases(): MatrixCase[] {
   out.push({ id: 'fixture/merge-tags', design: mergeTagDesign, options: { title: 'Merge tags' } });
   out.push({ id: 'fixture/hostile', design: hostileDesign, options: { title: 'Hostile input' } });
   out.push({ id: 'fixture/custom-block', design: customBlockDesign, options: { title: 'Custom block', blocks: BLOCKS } });
+  out.push({ id: 'fixture/video', design: videoDesign, options: { title: 'Video', blocks: VIDEO } });
   return out;
 }
 
