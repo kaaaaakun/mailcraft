@@ -659,6 +659,7 @@ text.dark.color             ──▶  <div class="mc-dk3">    ┘   @media (pre
   - 既定色は **継承する要素があるところだけ** 出す(issue #59、`render/inherits.ts`)。何が色を継承するかは **ブロック定義の `inheritsColor(b)`**(必須メンバー。新しいブロック種で書き忘れるとコンパイルエラー)で宣言する: html → 文字・リンク、image → alt があれば文字(画像ブロック時に表示される)、リンク付きならリンクも、text → サニタイズ後の HTML に色のない `<a>` があればリンク(`var()` / `currentColor` はサニタイザが落とすので色なし扱い)、heading / button / divider / spacer → なし。結果はブロックオブジェクトごとに WeakMap でキャッシュ。したがって出力が変わるのは「ダーク時にどこか(本文または行、`colorScheme: 'light dark'` 強制を含む)が暗い」**かつ**「そこに継承する要素がある」デザインだけ。
   - このためレンダラーも CSS 色パーサ(`core/color.ts`)を使う(renderHtml だけのバンドルで gzip +1.4 KB。`tests/bundle.test.ts` は issue #59 から gzip(再 minify 後)で予算を見る)。
   - `dark-html-uncolored` は同じ計算で継承色を求め、行の背景とのコントラストが 4.5:1 未満なら警告する(暗すぎる `body.dark.color` など)。
+  - `dark-html-own-bg` は同じ継承色を、Custom HTML が自分で塗る背景(サニタイズ後の `bgcolor` / `background(-color)`)と比べる。ダークで白くなる文字が白いカードに乗るケース。行の背景が暗いので `dark-html-uncolored` では見つからない。どの要素の文字がどの背景に乗るかまでは解析しないので、塗った背景が 1 つでも読めなければ報告する(ヒューリスティック)。
 - **限界**: `text.dark.color` は text ブロックの `<div>` にだけ効く。リッチテキスト内でインラインの色を持つ `<a>` / `<span>`(サンプルの Unsubscribe リンクなど)は、ダーク時もライトの色のまま。
 - 色は `normalizeDesign` で `isSafeColor` を通ったものだけ(`;{}<>` を含められない)、クラス名は連番の生成物なので `<style>` を抜けられない。
 - **ライト用の色だけ持つ text / heading**(`autoDarkText`、レンダーマトリクス #107 で発見): ダークで背景だけ暗くなり、ライト用の文字色が残ると読めない(例: `#1f2937` on `#161a22` は約 1.2:1)。そこで次の条件をすべて満たすときだけ、その背景のダーク既定色(`body.dark.color`、なければ `#ffffff`)を `mc-dkN` で出す。

@@ -3,4 +3,5 @@ warning unsubscribe-missing    (email)  No unsubscribe link found. Marketing ema
 warning link-placeholder       rows[0].columns[1].blocks[0]  The link still points to the placeholder address https://example.com/a?x=1&y=2.
 info    link-text-generic      rows[3].columns[1].blocks[0]  Link text "Go" does not say where it goes; describe the destination.
 warning link-placeholder       rows[3].columns[1].blocks[0]  The link still points to the placeholder address https://example.com/go.
+info    tap-target-small       rows[3].columns[1].blocks[0]  The button is about 38px tall; on phones a tap target should be at least 44px. Increase its vertical padding or font size.
 warning contrast-low           rows[3].columns[1].blocks[0]  Low contrast between text #ffffff and background #16a34a (3.29:1, needs 4.5:1).

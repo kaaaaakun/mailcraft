@@ -216,7 +216,7 @@ const productGrid: Build = (lang) => {
     heading(name, { level: 3, fontSize: 18, padding: pad(16, 16, 2, 16) }),
     text(desc, { fontSize: 15, ...muted, padding: pad(0, 16, 4, 16) }),
     text(P(`<b>${price}</b>`), { fontSize: 17, color: C.ink, dark: { color: C.dark.ink }, padding: pad(2, 16, 4, 16) }),
-    button(t.view, href, A, { align: 'left', fontSize: 15, innerPaddingY: 10, innerPaddingX: 20, padding: pad(4, 16, 16, 16) }),
+    button(t.view, href, A, { align: 'left', fontSize: 15, innerPaddingY: 12, innerPaddingX: 20, padding: pad(4, 16, 16, 16) }),
   ];
   return [
     row([1], [[heading(t.title, { level: 2, fontSize: 24, padding: pad(4, 24, 4, 24) })]], onContent({ padding: pad(28, 0, 4, 0) })),
