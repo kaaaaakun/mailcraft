@@ -185,6 +185,8 @@ describe('mailcraft/menu: plain text and audit', () => {
     expect(a.fontSize).toBe(16);
     expect(a.linkColor).toBe('#123456');
     expect(Object.keys(a)).not.toContain('label1');
+    // like v1 read them (core fStr): numbers / booleans as text, other values unset (PR #133 review)
+    expect((at({ label1: 123, url1: 'https://a.test/', label2: true, label3: { x: 1 }, label4: null }).links as MenuLink[]).map((l) => l.label)).toEqual(['123', 'true', 'Sale', 'About']);
     // a v2 block is not migrated again
     const v2 = def.attrs({ id: 'm', type: 'mailcraft/menu', v: 2, padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { links: [{ label: 'X', url: '#' }], label1: 'Old' } } as never);
     expect(v2.links).toEqual([{ label: 'X', url: '#' }]);
