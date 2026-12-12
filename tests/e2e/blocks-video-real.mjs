@@ -1,7 +1,7 @@
 // Real-browser checks for the first-party "mailcraft/video" block (`mailcraft/blocks`, ROADMAP 3-5) in the demo:
 // palette tile + click to add, the canvas placeholder, a YouTube link -> the checks show the exact i.ytimg.com URL ->
 // pasting it shows the thumbnail (i.ytimg.com and the photo CDN are served locally by a route), one undo step, play
-// prompts (button / caption / none), ⌘K in Japanese, the exported email at 600 / 320px light + dark (image fits, no
+// prompts (button / caption / none), ⌘K in Japanese, the exported email at 600 / 320px, each light + dark (image fits, no
 // overflow, readable button), 390px touch, and the email linter. NOT part of `npm test`.
 // Usage: OUT=/dir [BASE_URL=http://localhost:4731/] [CHROME=/path] [SHOTS=docs/images/blocks-video] node tests/e2e/blocks-video-real.mjs
 //   (needs `npm i --no-save playwright-core@1.65.2` and `npm run build && npx vite preview --outDir dist-demo --port 4731 --strictPort`)
@@ -47,6 +47,8 @@ async function fresh({ q = '?lang=en', vp = { width: 1400, height: 1000 }, schem
   const png = await thumbPng();
   await ctx.route('https://i.ytimg.com/**', (r) => { imageRequests.push(r.request().url()); return r.fulfill({ status: 200, contentType: 'image/png', body: png }); });
   await ctx.route('https://cdn.example.com/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: png }));
+  // a web page pasted as the thumbnail: answered locally (never the network), as an HTML page
+  await ctx.route('https://en.wikipedia.org/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Video</title>' }));
   const p = await ctx.newPage(); p.setDefaultTimeout(5000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
@@ -132,18 +134,31 @@ let exported;
   await p.waitForTimeout(300);
   const id = videos(await design(p)).at(-1)?.id;
   const el = p.locator(`.mc-canvas .mc-block[data-id="${id}"]`);
+  const inserted = videos(await design(p)).at(-1)?.attrs ?? {};
+  check('ja editor: a new block gets the Japanese prompt (createVideoBlock({ buttonText }))', inserted.buttonText === '▶ 動画を見る', inserted);
   await p.locator('.mc-panel input[data-attr="url"]').fill(YT);
-  await p.locator('.mc-panel input[data-attr="thumbnail"]').fill('https://cdn.example.com/film.png');
+  // the thumbnail is an image URL field: the YouTube page pasted there gets the reason under the field
+  const thumbIn = p.locator('.mc-panel input[data-attr="thumbnail"]');
+  await thumbIn.fill('https://en.wikipedia.org/wiki/Video');
+  await thumbIn.press('Enter');
+  await p.waitForTimeout(250);
+  const why = (await p.locator(`#${await thumbIn.evaluate((n) => (n.getAttribute('aria-describedby') ?? '').split(' ').find((x) => x.startsWith('mc-imgurl-')))}`).textContent()) ?? '';
+  check('thumbnail field: a web page URL gets the image-URL reason (image: true)', why.includes('Web ページ'), why);
+  await thumbIn.fill('ｈｔｔｐｓ：／／ｃｄｎ．ｅｘａｍｐｌｅ．ｃｏｍ/film.png');
+  await thumbIn.press('Enter');
+  await p.waitForTimeout(250);
+  const stored = videos(await design(p)).at(-1)?.attrs.thumbnail;
+  check('thumbnail field: full-width URL changed to half-width and kept', stored === 'https://cdn.example.com/film.png', stored);
   await p.locator('.mc-panel input[data-attr="alt"]').fill('秋の新作ムービー');
   const prompt = p.locator('.mc-panel .mc-field', { hasText: /^案内/ }).locator('select');
   if (!(await prompt.isVisible())) await p.locator('.mc-panel summary', { hasText: '再生の案内' }).click();
   await prompt.selectOption('caption');
   await p.waitForTimeout(250);
-  check('caption: a text link instead of the button', (await el.locator('a', { hasText: '▶ Watch the video' }).count()) === 1 && (await el.locator('table a, .mc-btn').count()) <= 1);
+  check('caption: a text link instead of the button', (await el.locator('a', { hasText: '▶ 動画を見る' }).count()) === 1 && (await el.locator('table a, .mc-btn').count()) <= 1);
   await prompt.selectOption('none');
   await p.waitForTimeout(250);
   const audit = await p.evaluate((id) => window.mailcraftEditor.audit().filter((i) => i.blockId === id).map((i) => i.message), id);
-  check('none: no prompt; the checks ask to say it is a video only when alt/title do not', !(await el.textContent()).includes('Watch the video') && audit.length === 0, audit);
+  check('none: no prompt; the checks ask to say it is a video only when alt/title do not', !(await el.textContent()).includes('動画を見る') && audit.length === 0, audit);
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }
@@ -151,7 +166,7 @@ let exported;
 // 3. the exported email: 600 / 320px, light / dark
 {
   section = '3 export view';
-  for (const [w, scheme] of [[600, 'light'], [320, 'light'], [320, 'dark']]) {
+  for (const [w, scheme] of [[600, 'light'], [600, 'dark'], [320, 'light'], [320, 'dark']]) {
     const ctx = await b.newContext({ viewport: { width: w, height: 800 }, colorScheme: scheme });
     const png = await thumbPng();
     await ctx.route('https://i.ytimg.com/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: png }));

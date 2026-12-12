@@ -15,6 +15,8 @@
  *   do not want that hint use `createVideoBlock({ youtubeThumbnails: false })`.
  */
 import type { CustomAuditCtx, CustomBlockDefinition, CustomRenderCtx, SafeHtml } from '../index.js';
+// a leaf module (no imports): the same alt-text check as the image block's (file names, camera names, generic words)
+import { altLooksUnhelpful } from '../core/alt-text.js';
 
 // a type, not an interface: `CustomBlockDefinition<A extends Attrs>` needs the implicit index signature of a type alias
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
@@ -26,7 +28,15 @@ export type VideoAttrs = {
 export interface VideoBlockOptions {
   /** Show the YouTube thumbnail URL hint in the checks for a YouTube link without a thumbnail (default true). */
   youtubeThumbnails?: boolean;
+  /**
+   * The prompt text of a new block, e.g. `VIDEO_BUTTON_TEXT.ja` for a Japanese editor (default
+   * `VIDEO_BUTTON_TEXT.en`). Stored in the block like any edit, so the export does not depend on the editor language.
+   */
+  buttonText?: string;
 }
+
+/** Default prompt texts per language, for `createVideoBlock({ buttonText })`. */
+export const VIDEO_BUTTON_TEXT = { en: '▶ Watch the video', ja: '▶ 動画を見る' } as const;
 
 /**
  * The video id of a YouTube watch / share / shorts / embed URL (11 characters of A-Z a-z 0-9 - _), or null. Only these
@@ -44,10 +54,11 @@ export const youtubeThumbnailUrl = (id: string): string => `https://i.ytimg.com/
 const hasLink = (url: string) => !!url.trim() && url.trim() !== '#';
 /** Alt text that says nothing about the video. */
 const WEAK_ALT = /^(image|img|picture|photo|thumbnail|thumb|video|movie|play|画像|写真|サムネイル|サムネ|動画|ビデオ|再生)$/i;
-const SAYS_VIDEO = /video|movie|watch|play|動画|ビデオ|ムービー|再生/i;
+const SAYS_VIDEO = /video|movie|watch|play|youtube|vimeo|clip|film|動画|ビデオ|ムービー|再生|映像|視聴|ユーチューブ/i;
 
 export function createVideoBlock(opts: VideoBlockOptions = {}): CustomBlockDefinition<VideoAttrs> {
   const ytHint = opts.youtubeThumbnails !== false;
+  const defaultText = (opts.buttonText ?? '').trim().slice(0, 60) || VIDEO_BUTTON_TEXT.en;
   return {
     type: 'mailcraft/video',
     title: { en: 'Video', ja: '動画' },
@@ -61,7 +72,7 @@ export function createVideoBlock(opts: VideoBlockOptions = {}): CustomBlockDefin
       title: { type: 'string', maxLength: 120 },
       duration: { type: 'string', maxLength: 12 },
       play: { type: 'enum', options: ['button', 'caption', 'none'], default: 'button' },
-      buttonText: { type: 'string', default: '▶ Watch the video', maxLength: 60 },
+      buttonText: { type: 'string', default: defaultText, maxLength: 60 },
       buttonColor: { type: 'color', default: '#cc0000' },
       buttonTextColor: { type: 'color', default: '#ffffff' },
       radius: { type: 'number', min: 0, max: 40, default: 6 },
@@ -71,7 +82,7 @@ export function createVideoBlock(opts: VideoBlockOptions = {}): CustomBlockDefin
     panel: [
       { id: 'video', title: { en: 'Video', ja: '動画' }, fields: [
         { kind: 'url', key: 'url', label: { en: 'Video link', ja: '動画のリンク' }, placeholder: { en: 'https://www.youtube.com/watch?v=…', ja: 'https://www.youtube.com/watch?v=…' } },
-        { kind: 'url', key: 'thumbnail', label: { en: 'Thumbnail image URL', ja: 'サムネイル画像の URL' }, placeholder: { en: 'https://', ja: 'https://' } },
+        { kind: 'url', key: 'thumbnail', label: { en: 'Thumbnail image URL', ja: 'サムネイル画像の URL' }, placeholder: { en: 'https://', ja: 'https://' }, image: true },
         { kind: 'hint', text: ytHint
           ? { en: 'Email cannot play video: the thumbnail links to it. For YouTube, the thumbnail is https://i.ytimg.com/vi/<video id>/hqdefault.jpg (the checks show the exact URL); recipients then load it from YouTube. You can also upload your own and paste its URL.', ja: 'メールでは動画を再生できないため、サムネイルから動画へリンクします。YouTube のサムネイルは https://i.ytimg.com/vi/<動画 ID>/hqdefault.jpg です(送信前チェックに実際の URL が出ます)。その場合、受信者は YouTube の画像サーバーから読み込みます。自前の画像の URL を貼っても構いません。' }
           : { en: 'Email cannot play video: the thumbnail links to it.', ja: 'メールでは動画を再生できないため、サムネイルから動画へリンクします。' } },
@@ -89,9 +100,9 @@ export function createVideoBlock(opts: VideoBlockOptions = {}): CustomBlockDefin
         { kind: 'number', key: 'radius', label: { en: 'Button corner radius (px)', ja: 'ボタンの角丸(px)' } },
       ] },
     ],
-    render: (a, ctx) => renderVideo(a, ctx),
+    render: (a, ctx) => renderVideo(a, ctx, defaultText),
     plainText(a, ctx) {
-      const label = [a.title.trim(), promptText(a)].filter(Boolean).join(': ');
+      const label = [a.title.trim(), promptText(a, defaultText)].filter(Boolean).join(': ');
       return ctx.line(hasLink(a.url) ? `${label} ${ctx.link(a.url.trim())}` : label);
     },
     audit: (a, ctx) => { auditVideo(a, ctx, ytHint); },
@@ -103,12 +114,12 @@ export function createVideoBlock(opts: VideoBlockOptions = {}): CustomBlockDefin
 /** The default block (with the YouTube thumbnail hint). */
 export const videoBlock: CustomBlockDefinition<VideoAttrs> = createVideoBlock();
 
-const promptText = (a: VideoAttrs) => {
-  const t = a.buttonText.trim() || '▶ Watch the video';
+const promptText = (a: VideoAttrs, fallback: string) => {
+  const t = a.buttonText.trim() || fallback;
   return a.duration.trim() ? `${t} (${a.duration.trim()})` : t;
 };
 
-function renderVideo(a: VideoAttrs, ctx: CustomRenderCtx): SafeHtml {
+function renderVideo(a: VideoAttrs, ctx: CustomRenderCtx, defaultText: string): SafeHtml {
   const html: CustomRenderCtx['html'] = (strings, ...values) => ctx.html(strings, ...values);
   const align = (['left', 'center', 'right'].includes(a.align) ? a.align : 'center') as 'left' | 'center' | 'right';
   const href = hasLink(a.url) ? a.url.trim() : '#';
@@ -121,9 +132,9 @@ function renderVideo(a: VideoAttrs, ctx: CustomRenderCtx): SafeHtml {
   const title = a.title.trim() ? html`<p style="margin:12px 0 0;text-align:${align};font-size:16px;font-weight:700;line-height:1.4;">${a.title.trim()}</p>` : null;
   let prompt: SafeHtml | null = null;
   if (a.play === 'button') {
-    prompt = html`<div style="padding-top:12px;">${ctx.button({ text: promptText(a), href, backgroundColor: ctx.color(a.buttonColor, '#cc0000'), color: ctx.color(a.buttonTextColor, '#ffffff'), borderRadius: Math.round(a.radius), align, fontSize: 15 })}</div>`;
+    prompt = html`<div style="padding-top:12px;">${ctx.button({ text: promptText(a, defaultText), href, backgroundColor: ctx.color(a.buttonColor, '#cc0000'), color: ctx.color(a.buttonTextColor, '#ffffff'), borderRadius: Math.round(a.radius), align, fontSize: 15 })}</div>`;
   } else if (a.play === 'caption') {
-    prompt = html`<p style="margin:10px 0 0;text-align:${align};font-size:15px;line-height:1.5;"><a href="${ctx.url(href)}" style="font-weight:700;">${promptText(a)}</a></p>`;
+    prompt = html`<p style="margin:10px 0 0;text-align:${align};font-size:15px;line-height:1.5;"><a href="${ctx.url(href)}" style="font-weight:700;">${promptText(a, defaultText)}</a></p>`;
   } else if (a.duration.trim()) {
     prompt = html`<p style="margin:8px 0 0;text-align:${align};font-size:13px;">${a.duration.trim()}</p>`;
   }
@@ -140,9 +151,14 @@ function auditVideo(a: VideoAttrs, ctx: CustomAuditCtx, ytHint: boolean): void {
       ctx.report('warning', { en: `No thumbnail, so nothing is shown. For this YouTube video, paste ${u} into "Thumbnail image URL" (recipients load it from YouTube), or use your own image.`, ja: `サムネイルが無いため、何も表示されません。この YouTube の動画なら「サムネイル画像の URL」に ${u} を貼ってください(受信者は YouTube から読み込みます)。自前の画像でも構いません。` });
     } else ctx.report('warning', { en: 'No thumbnail, so nothing is shown. Add a thumbnail image URL.', ja: 'サムネイルが無いため、何も表示されません。サムネイル画像の URL を入れてください。' });
   }
+  const pageId = a.thumbnail.trim() ? youtubeVideoId(a.thumbnail) : null;
+  if (pageId) {
+    // the video page pasted as the image (an easy mistake here): the panel says it cannot be loaded; say which image to use
+    ctx.report('warning', { en: `The thumbnail is the YouTube page, not an image. Use ${youtubeThumbnailUrl(pageId)} (recipients load it from YouTube), or your own image.`, ja: `サムネイルが YouTube のページで、画像ではありません。${youtubeThumbnailUrl(pageId)} を使ってください(受信者は YouTube から読み込みます)。自前の画像でも構いません。` });
+  }
   const alt = a.alt.trim();
   if (!alt && !a.title.trim()) ctx.report('warning', { en: 'Add alt text that says what the video is (it is also the link\'s name).', ja: '何の動画かを表す代替テキストを入れてください(リンクの名前にもなります)。' });
-  else if (alt && WEAK_ALT.test(alt)) ctx.report('warning', { en: `The alt text "${alt}" does not say what the video is.`, ja: `代替テキスト「${alt}」では、何の動画かが伝わりません。` });
+  else if (alt && (WEAK_ALT.test(alt) || altLooksUnhelpful(alt, a.thumbnail))) ctx.report('warning', { en: `The alt text "${alt}" does not say what the video is.`, ja: `代替テキスト「${alt}」では、何の動画かが伝わりません。` });
   if (a.play === 'none' && !SAYS_VIDEO.test(`${alt} ${a.title}`)) ctx.report('info', { en: 'Without a play prompt, say in the alt text or title that this opens a video.', ja: '再生の案内が無いときは、代替テキストか見出しで動画が開くことを伝えてください。' });
   if (a.play !== 'none' && !a.buttonText.trim()) ctx.report('warning', { en: 'The play prompt has no text.', ja: '再生の案内の文言が空です。' });
 }

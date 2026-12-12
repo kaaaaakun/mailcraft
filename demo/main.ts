@@ -1,7 +1,7 @@
 import { createEditor, defineBlocks, type LayoutMode, type MergeTag, type SendTestOptions, type SpecialLink, type DisplayCondition, createSampleDesign, normalizeColor } from '../src';
 import { starterStyleVariations } from '../src/templates/style-variations';
 import { productCard } from '../examples/plugins/acme-product-card';
-import { createSocialBlock, menuBlock, videoBlock } from '../src/blocks';
+import { createSocialBlock, createVideoBlock, menuBlock, VIDEO_BUTTON_TEXT } from '../src/blocks';
 import { TEMPLATE_MERGE_TAGS } from '../src/templates/merge-tags';
 import { createIndexedDbMediaAdapter } from './media-idb';
 import { createLocalStorageSectionsAdapter } from './sections-local';
@@ -53,7 +53,7 @@ let boxWidth = pw >= 320 ? Math.round(pw) : 0;
 // blocks then show the "missing plugin" placeholder and are left out of the export).
 // Social links: text buttons; `?socialicons=https://…` uses icons served there (the host's own, licensed files)
 const social = createSocialBlock({ iconBaseUrl: params.get('socialicons') ?? undefined });
-const blocks = params.get('plugins') === '0' ? undefined : defineBlocks([productCard, menuBlock, social, videoBlock]);
+const blocks = params.get('plugins') === '0' ? undefined : defineBlocks([productCard, menuBlock, social, createVideoBlock({ buttonText: VIDEO_BUTTON_TEXT[lang] })]);
 /** The starter templates' merge tags, grouped, as the editor's merge tag list (sample = the documented example). */
 function demoMergeTags(l: 'en' | 'ja'): MergeTag[] {
   const GROUPS: [string, string, RegExp][] = [

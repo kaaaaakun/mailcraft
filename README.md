@@ -558,9 +558,11 @@ const blocks = defineBlocks([menuBlock, socialBlock, videoBlock]);   // createEd
     - For a YouTube link with no thumbnail, the pre-send checks show the exact thumbnail URL to paste, `https://i.ytimg.com/vi/<id>/hqdefault.jpg`. The panel hint describes the same pattern.
     - Once pasted, recipients load the image from YouTube's image server (i.ytimg.com). You can rehost it, or use your own image instead.
     - `createVideoBlock({ youtubeThumbnails: false })` turns the YouTube hint off.
+  - **The thumbnail field is an image URL field** (`image: true`). Under the field it says when the URL is a web page or cannot be loaded, and it fixes full-width characters and a missing `https://`. When the YouTube page itself is pasted as the thumbnail, the checks name the image URL to use instead.
+  - **Prompt text per language:** `createVideoBlock({ buttonText: VIDEO_BUTTON_TEXT.ja })` gives new blocks "▶ 動画を見る" (default "▶ Watch the video"). The text is stored in the block, so the export does not depend on the editor language.
   - **The audit warns about:**
     - a missing link or thumbnail;
-    - missing or meaningless alt text ("image", "thumbnail" ...);
+    - missing or meaningless alt text ("image", "thumbnail", a file name such as `IMG_1234.jpg`, the same check as the image block);
     - an empty prompt.
 
     With no prompt, it also gives a hint when neither the alt text nor the title says the link opens a video.

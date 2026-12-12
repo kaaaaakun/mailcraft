@@ -42,7 +42,7 @@ export default defineConfig(({ mode }) => ({
       : mode === 'lib-blocks'
       ? {
           // CJS `require('mailcraft/blocks')`: first-party blocks (plain definition objects; they import only types from
-          // the core, so this file holds no core code).
+          // the core, plus the import-free alt-text check, so this file holds no other core code).
           lib: { entry: 'src/blocks/index.ts', fileName: () => 'blocks.cjs', formats: ['cjs'] },
           emptyOutDir: false,
         }

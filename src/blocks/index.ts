@@ -5,4 +5,4 @@
  */
 export { menuBlock, menuItems, MENU_ITEMS, type MenuAttrs, type MenuLink } from './menu.js';
 export { socialBlock, createSocialBlock, socialItems, socialIconBaseUrl, SOCIAL_SERVICES, SOCIAL_ITEMS, type SocialAttrs, type SocialLink, type SocialService, type SocialBlockOptions } from './social.js';
-export { videoBlock, createVideoBlock, youtubeVideoId, youtubeThumbnailUrl, type VideoAttrs, type VideoBlockOptions } from './video.js';
+export { videoBlock, createVideoBlock, VIDEO_BUTTON_TEXT, youtubeVideoId, youtubeThumbnailUrl, type VideoAttrs, type VideoBlockOptions } from './video.js';
