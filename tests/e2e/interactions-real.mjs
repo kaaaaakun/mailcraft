@@ -12,6 +12,9 @@ const b = await chromium.launch({ executablePath: exe });
 let fails = 0;
 const check = (name, ok, info = '') => { console.log(ok ? 'PASS' : 'FAIL', name, info === '' ? '' : JSON.stringify(info)); if (!ok) fails++; };
 
+/** The top bar's Preview button. (`.mc-tb-text` alone also matches the "Send test" button since #99; Preview comes first.) */
+const previewBtn = (p) => p.locator('.mc-toolbar .mc-tb-text').first();
+
 async function fresh(q = '', vp = { width: 1400, height: 1000 }, locale = 'en-US') {
   const ctx = await b.newContext({ locale, viewport: vp });
   const p = await ctx.newPage(); p.setDefaultTimeout(5000);
@@ -197,7 +200,7 @@ const order2 = (p) => p.evaluate(() => Array.from(document.querySelectorAll('.mc
 for (const mode of ['edit', 'preview']) {
   const { p, ctx } = await fresh();
   // preview (1-5): links inside the sandboxed preview iframe (the canvas is covered by the dialog then)
-  if (mode === 'preview') { await p.locator('.mc-tb-text').click(); await p.waitForSelector('.mc-pv iframe'); await tickle(p); }
+  if (mode === 'preview') { await previewBtn(p).click(); await p.waitForSelector('.mc-pv iframe'); await tickle(p); }
   let popups = 0, navs = 0;
   ctx.on('page', () => popups++);
   p.on('framenavigated', () => navs++);
@@ -315,7 +318,7 @@ for (const mode of ['light', 'dark']) {
 // (1-5: Preview now opens a dialog, so there is no pressed "Exit preview" state; the check runs on the dialog's pressed device button)
 {
   const { p, ctx } = await fresh();
-  await p.locator('.mc-tb-text').click(); await p.waitForSelector('.mc-pv'); await tickle(p);
+  await previewBtn(p).click(); await p.waitForSelector('.mc-pv'); await tickle(p);
   const btn = p.locator('.mc-pv [data-device][aria-pressed="true"]');
   await p.mouse.move(0, 0);
   await shot(p, 'b4-exit-preview-normal');

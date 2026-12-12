@@ -7,34 +7,53 @@
  *   const blocks = defineBlocks([menuBlock]);
  *   createEditor(el, { blocks });   renderHtml(design, { blocks });
  *
- * Up to six items (an empty label hides the item; v1 has fixed slots, the custom panel has no repeatable list yet).
+ * A list of links (up to MENU_ITEMS; an empty label hides the item), edited as a repeatable list in the panel: add,
+ * remove, reorder by buttons / keyboard / drag. v1 stored six fixed slots (`label1`..`label6`, `url1`..`url6`); `migrate`
+ * turns them into `links` (v2).
  * The links wrap as whole items on narrow screens (separator and label never split), which works in every client
  * without media queries. Link and separator colors are optional: empty = the email's default colors, which the export
  * keeps readable in dark mode.
  */
 import type { CustomBlockDefinition, CustomRenderCtx, SafeHtml } from '../index.js';
 
-/** Number of item slots. */
-export const MENU_ITEMS = 6;
-const SLOTS = [1, 2, 3, 4, 5, 6] as const;
+/** Most links in one menu. */
+export const MENU_ITEMS = 12;
+/** v1 slots (migrate). */
+const V1_SLOTS = [1, 2, 3, 4, 5, 6] as const;
 
 // a type, not an interface: `CustomBlockDefinition<A extends Attrs>` needs the implicit index signature of a type alias
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions
+export type MenuLink = { label: string; url: string };
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions
 export type MenuAttrs = {
-  label1: string; url1: string; label2: string; url2: string; label3: string; url3: string;
-  label4: string; url4: string; label5: string; url5: string; label6: string; url6: string;
+  links: MenuLink[];
   separator: string; align: string; fontSize: number; spacing: number; bold: boolean; uppercase: boolean; underline: boolean;
   linkColor: string; separatorColor: string;
 };
 
 const SEPARATORS: Record<string, string> = { bar: '|', dot: '·', slash: '/', none: '' };
 
-/** The visible items: a label (trimmed) and its URL as stored. */
+/** The visible items in order: a label (trimmed) and its URL as stored; `n` = position in the list (1-based). */
 export function menuItems(a: MenuAttrs): { n: number; label: string; url: string }[] {
-  return SLOTS.map((n) => ({ n, label: a[`label${n}`].trim(), url: a[`url${n}`].trim() })).filter((i) => i.label);
+  return a.links.map((l, i) => ({ n: i + 1, label: l.label.trim(), url: l.url.trim() })).filter((i) => i.label);
 }
 
-const label = (n: number) => ({ en: `Item ${n}`, ja: `項目 ${n}` });
+/** v1 (six fixed slots) -> v2 (`links`): the slots with a label, in order; the slot keys are dropped. */
+function migrateV1(attrs: Record<string, unknown>): Record<string, unknown> {
+  const { links: _old, ...rest } = attrs;
+  const links: MenuLink[] = [];
+  const slotKeys = new Set<string>();
+  // v1 defaults: a slot that was never edited is absent from the stored attrs and showed its default
+  const v1Default = (n: number): MenuLink => (n <= 4 ? { label: ['Shop', 'New in', 'Sale', 'About'][n - 1], url: '#' } : { label: '', url: '' });
+  for (const n of V1_SLOTS) {
+    slotKeys.add(`label${n}`); slotKeys.add(`url${n}`);
+    const d = v1Default(n);
+    const label = typeof attrs[`label${n}`] === 'string' ? (attrs[`label${n}`] as string) : d.label;
+    const url = typeof attrs[`url${n}`] === 'string' ? (attrs[`url${n}`] as string) : d.url;
+    if (label.trim()) links.push({ label, url });
+  }
+  return { ...Object.fromEntries(Object.entries(rest).filter(([k]) => !slotKeys.has(k))), links };
+}
 
 export const menuBlock: CustomBlockDefinition<MenuAttrs> = {
   type: 'mailcraft/menu',
@@ -42,13 +61,14 @@ export const menuBlock: CustomBlockDefinition<MenuAttrs> = {
   description: { en: 'A row of navigation links', ja: '横に並んだナビゲーションのリンク' },
   keywords: ['menu', 'nav', 'navigation', 'links', 'header', 'メニュー', 'ナビ', 'リンク', 'ヘッダー'],
   icon: '<rect x="3" y="8.5" width="18" height="7" rx="1.5"/><path d="M6.5 12h2.5M10.75 12h2.5M15 12h2.5"/>',
+  version: 2,
+  migrate: (attrs, from) => (from < 2 ? migrateV1(attrs) : attrs),
   attributes: {
-    label1: { type: 'string', default: 'Shop', maxLength: 40 }, url1: { type: 'url', default: '#' },
-    label2: { type: 'string', default: 'New in', maxLength: 40 }, url2: { type: 'url', default: '#' },
-    label3: { type: 'string', default: 'Sale', maxLength: 40 }, url3: { type: 'url', default: '#' },
-    label4: { type: 'string', default: 'About', maxLength: 40 }, url4: { type: 'url', default: '#' },
-    label5: { type: 'string', default: '', maxLength: 40 }, url5: { type: 'url', default: '' },
-    label6: { type: 'string', default: '', maxLength: 40 }, url6: { type: 'url', default: '' },
+    links: {
+      type: 'list', max: MENU_ITEMS,
+      item: { label: { type: 'string', maxLength: 40 }, url: { type: 'url', default: '#' } },
+      default: [{ label: 'Shop', url: '#' }, { label: 'New in', url: '#' }, { label: 'Sale', url: '#' }, { label: 'About', url: '#' }],
+    },
     separator: { type: 'enum', options: ['bar', 'dot', 'slash', 'none'], default: 'bar' },
     align: { type: 'enum', options: ['left', 'center', 'right'], default: 'center' },
     fontSize: { type: 'number', min: 10, max: 28, default: 14 },
@@ -61,11 +81,11 @@ export const menuBlock: CustomBlockDefinition<MenuAttrs> = {
   },
   panel: [
     { id: 'items', title: { en: 'Links', ja: 'リンク' }, fields: [
-      { kind: 'hint', text: { en: 'Up to six links. Leave a label empty to hide that item.', ja: 'リンクは 6 個まで。文言を空にするとその項目は表示されません。' } },
-      ...SLOTS.flatMap((n) => [
-        { kind: 'text' as const, key: `label${n}`, label: label(n) },
-        { kind: 'url' as const, key: `url${n}`, label: { en: `Item ${n} link`, ja: `項目 ${n} のリンク` }, placeholder: { en: 'https://', ja: 'https://' } },
-      ]),
+      { kind: 'list', key: 'links', label: { en: 'Links', ja: 'リンク' }, itemLabel: { en: 'Link', ja: 'リンク' }, titleKey: 'label', fields: [
+        { kind: 'text', key: 'label', label: { en: 'Text', ja: '文言' } },
+        { kind: 'url', key: 'url', label: { en: 'Link', ja: 'リンク先' }, placeholder: { en: 'https://', ja: 'https://' } },
+      ] },
+      { kind: 'hint', text: { en: `Up to ${MENU_ITEMS} links. A link with empty text is not shown.`, ja: `リンクは ${MENU_ITEMS} 個まで。文言が空のリンクは表示されません。` } },
     ] },
     { id: 'style', title: { en: 'Style', ja: 'スタイル' }, fields: [
       { kind: 'align', key: 'align' },
@@ -121,7 +141,8 @@ export const menuBlock: CustomBlockDefinition<MenuAttrs> = {
       if (!hasLink(it.url)) ctx.report('warning', { en: `"${it.label}" has no link yet.`, ja: `「${it.label}」にリンクがまだありません。` });
     }
     // custom colors stay as they are in dark mode: check them on the dark background (the defaults adapt by themselves)
-    const low = (c: string, min: number) => { const r = c ? ctx.darkContrast(c) : null; return r !== null && r < min ? r : null; };
+    // compared unrounded (4.495 fails 4.5); shown rounded down, so the message never shows "4.5" for a failing value
+    const low = (c: string, min: number) => { const r = c ? ctx.darkContrast(c) : null; return r !== null && r < min ? (Math.floor(r * 100) / 100).toFixed(2) : null; };
     const lr = low(a.linkColor, 4.5);
     if (lr !== null) ctx.report('warning', { en: `The link color ${a.linkColor} is hard to read in dark mode (contrast ${lr}:1, needs 4.5:1). Pick a lighter color or leave it empty (default).`, ja: `リンクの色 ${a.linkColor} はダークモードで読みにくくなります(コントラスト ${lr}:1、4.5:1 必要)。明るい色にするか空(既定)にしてください。` });
     const sr = low(a.separatorColor, 3);
