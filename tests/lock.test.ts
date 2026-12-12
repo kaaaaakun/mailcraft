@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectLinear } from './helpers/perf';
 import { createBlock } from '../src/core/defaults';
 import { dropNewLocks, lockGuard, lockViolations, normalizeLock, violations } from '../src/core/lock';
 import { cloneWithNewIds, duplicateBlock, duplicateRow, insertBlock, insertRow, moveBlock, moveRow, removeBlock, removeRow, setRowLayout, shiftBlock, shiftRow } from '../src/core/ops';
@@ -188,5 +189,21 @@ describe('content locking (ROADMAP 4-6)', () => {
     const plain = JSON.parse(JSON.stringify(locked).replace(/,?"lock":\{[^}]*\}/g, '')) as Design;
     expect(JSON.stringify(plain)).not.toContain('"lock"');
     expect(renderHtml(locked)).toBe(renderHtml(plain));
+  });
+
+  describe('the check is linear (PR #137 review M1: it runs on every keystroke and on host saves)', () => {
+    const allMoveRows = (n: number): Design => normalizeDesign({ version: 1, body: {}, rows: Array.from({ length: n }, (_, i) => row(`r${i}`, [[text(`t${i}`, '<p>x</p>')]], { move: true })) });
+    const oneColumn = (n: number): Design => normalizeDesign({ version: 1, body: {}, rows: [row('r', [Array.from({ length: n }, (_, i) => text(`b${i}`, '<p>x</p>', { move: true }))])] });
+    const pair = (d: Design) => [d, structuredClone(d)] as const;
+    it('2000 rows locked in place', () => { expectLinear((n) => pair(allMoveRows(n)), ([a, b]) => { violations(a, b); }, 2000); });
+    it('4000 blocks locked in place in one column', () => { expectLinear((n) => pair(oneColumn(n)), ([a, b]) => { violations(a, b); }, 4000); });
+    it('lockViolations (normalizes both) on 2000 locked rows', () => { expectLinear((n) => pair(allMoveRows(n)), ([a, b]) => { lockViolations(a, b); }, 2000); });
+    it('…and still finds a move among them', () => {
+      const a = oneColumn(2000);
+      const b = structuredClone(a);
+      const [x] = b.rows[0].columns[0].blocks.splice(1000, 1);
+      b.rows[0].columns[0].blocks.splice(10, 0, x);
+      expect(violations(a, b).filter((v) => v.rule === 'move').length).toBeGreaterThan(0);
+    });
   });
 });

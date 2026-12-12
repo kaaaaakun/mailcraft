@@ -96,18 +96,27 @@ export function effectiveEdit(block: Pick<Block, 'lock'>, row?: Pick<Row, 'lock'
   return r === 'none' || b === 'none' ? 'none' : r === 'content' || b === 'content' ? 'content' : undefined;
 }
 
-interface BlockAt { block: Block; row: Row; column: string; index: number }
+interface BlockAt { block: Block; row: Row; column: string; index: number; /** the ids of its column, in order (shared) */ siblings: readonly string[] }
 function blocksById(d: Design): Map<string, BlockAt> {
   const m = new Map<string, BlockAt>();
-  for (const row of d.rows) for (const col of row.columns) col.blocks.forEach((block, index) => m.set(block.id, { block, row, column: col.id, index }));
+  for (const row of d.rows) for (const col of row.columns) {
+    const siblings = col.blocks.map((x) => x.id);
+    col.blocks.forEach((block, index) => m.set(block.id, { block, row, column: col.id, index, siblings }));
+  }
   return m;
 }
 
-/** How many of `ids` (the old siblings that are still there) come before `id` in `order`. */
-function rank(order: readonly string[], id: string, keep: Set<string>): number {
-  let n = 0;
-  for (const x of order) { if (x === id) return n; if (keep.has(x)) n++; }
-  return -1;
+/**
+ * The position of each kept id among the kept ids, before (`orderA`) and after (`orderB`): an item keeps its place when
+ * both are equal. One pass over each list (PR #137 review: O(n), not a scan per locked item).
+ */
+function ranks(orderA: readonly string[], orderB: readonly string[], kept: (id: string) => boolean): [Map<string, number>, Map<string, number>] {
+  const index = (order: readonly string[]) => {
+    const m = new Map<string, number>();
+    for (const id of order) if (kept(id)) m.set(id, m.size);
+    return m;
+  };
+  return [index(orderA), index(orderB)];
 }
 
 /**
@@ -127,9 +136,15 @@ export function violations(a: Design, b: Design, opts: { newLocks?: boolean } = 
   const rowsA = new Map(a.rows.map((r) => [r.id, r]));
   const blocksA = blocksById(a);
   const blocksB = blocksById(b);
-  const keptRows = new Set(a.rows.filter((r) => rowsB.has(r.id)).map((r) => r.id));
-  const orderA = a.rows.map((r) => r.id);
-  const orderB = b.rows.map((r) => r.id);
+  const [rowRankA, rowRankB] = ranks(a.rows.map((r) => r.id), b.rows.map((r) => r.id), (id) => rowsA.has(id) && rowsB.has(id));
+  // block ranks per column of `a`, built once for each column that holds a move-locked block
+  const colsB = new Map(b.rows.flatMap((r) => r.columns.map((c) => [c.id, c.blocks.map((x) => x.id)] as const)));
+  const colRanks = new Map<string, [Map<string, number>, Map<string, number>]>();
+  const blockRanks = (col: string, idsA: readonly string[]) => {
+    let r = colRanks.get(col);
+    if (!r) colRanks.set(col, r = ranks(idsA, colsB.get(col) ?? [], (x) => blocksA.get(x)?.column === col && blocksB.get(x)?.column === col));
+    return r;
+  };
 
   for (const ra of a.rows) {
     const lock = ra.lock;
@@ -137,7 +152,7 @@ export function violations(a: Design, b: Design, opts: { newLocks?: boolean } = 
     if (!rb) { if (lock?.remove) add('remove', 'row', ra.id); continue; }
     if (stable(ra.lock) !== stable(rb.lock)) add('lock', 'row', ra.id);
     if (!lock) continue;
-    if (lock.move && rank(orderA, ra.id, keptRows) !== rank(orderB, ra.id, keptRows)) add('move', 'row', ra.id);
+    if (lock.move && rowRankA.get(ra.id) !== rowRankB.get(ra.id)) add('move', 'row', ra.id);
     if (lock.edit === 'none' && stable(ra) !== stable(rb)) add('edit', 'row', ra.id);
     else if (lock.edit === 'content') {
       const shape = (r: Row) => stable({ ...without(r, ['columns', 'lock']), columns: r.columns.map((c) => ({ ...c, blocks: c.blocks.map((x) => x.id) })) });
@@ -151,10 +166,11 @@ export function violations(a: Design, b: Design, opts: { newLocks?: boolean } = 
     if (!bt) { if (lock?.remove) add('remove', 'block', id); continue; }
     if (stable(lock) !== stable(bt.block.lock)) add('lock', 'block', id);
     if (lock?.move) {
-      const colA = a.rows.flatMap((r) => r.columns).find((c) => c.id === at.column);
-      const colB = b.rows.flatMap((r) => r.columns).find((c) => c.id === bt.column);
-      const kept = new Set((colA?.blocks ?? []).filter((x) => blocksB.get(x.id)?.column === at.column).map((x) => x.id));
-      if (bt.column !== at.column || rank(colA?.blocks.map((x) => x.id) ?? [], id, kept) !== rank(colB?.blocks.map((x) => x.id) ?? [], id, kept)) add('move', 'block', id);
+      if (bt.column !== at.column) add('move', 'block', id);
+      else {
+        const [ra, rb] = blockRanks(at.column, at.siblings);
+        if (ra.get(id) !== rb.get(id)) add('move', 'block', id);
+      }
     }
     if (rowEdit === 'none') continue; // (the whole row is compared above)
     const edit = effectiveEdit(at.block, at.row);

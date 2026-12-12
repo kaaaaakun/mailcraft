@@ -463,7 +463,7 @@ function stylesSection(ctx: PanelContext): HTMLElement {
     disabled: !(st.text ?? st.heading ?? st.button),
     'on:click': () => {
       let res = { changed: 0, kept: 0 };
-      store.change((d) => { res = restyleDesign(d); }, { label: { key: 'histApplyStyles' } });
+      if (!store.change((d) => { res = restyleDesign(d); }, { label: { key: 'histApplyStyles' } })) return; // refused by a lock (told)
       ctx.announce?.(!res.changed ? t('stylesAppliedNone') : res.kept ? t('stylesAppliedKept', { n: res.changed, kept: res.kept }) : t('stylesApplied', { n: res.changed }));
     },
   }, t('stylesApplyAll'));
@@ -636,6 +636,8 @@ function uploadField(ctx: PanelContext, id: string, key: string, set: (id: strin
   input.addEventListener('change', async () => {
     const f = input.files?.[0];
     if (!f) return;
+    // a lock that keeps this field: refuse before uploading (no orphan file on the host; the store tells why)
+    if (!ctx.store.allows((d) => { const loc = findBlock(d, id); if (loc) (loc.block as unknown as Record<string, unknown>)[key] = ['(an upload)']; })) { input.value = ''; return; }
     holder.replaceChildren();
     input.removeAttribute('aria-invalid');
     input.disabled = true;

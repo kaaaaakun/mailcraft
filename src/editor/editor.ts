@@ -369,7 +369,9 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
         renderPanelEl();
       }
       else if (scope === 'canvas') cv.render();
+      else if (scope === 'revert') { cv.render(); renderPanelEl(); } // a refused change was put back: nothing changed for hosts
     });
+    if (scope === 'revert') return;
     // Outside withFocus: both keep focus on their own node / crumb across re-renders (any scope: text edits update names).
     sb.renderList(scope);
     if (options.statusBar !== false) status.render();

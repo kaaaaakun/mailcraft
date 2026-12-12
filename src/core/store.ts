@@ -1,8 +1,11 @@
 import type { Design } from './types.js';
 
 export type Selection = { kind: 'body' } | { kind: 'row'; id: string } | { kind: 'block'; id: string };
-/** What the UI should refresh after a change. */
-export type RenderScope = 'all' | 'canvas' | 'none';
+/**
+ * What the UI should refresh after a change. `'revert'`: a refused change was put back (ChangeGuard) — the design is as it
+ * was, only the canvas / panel are redrawn (they may show what was typed or dropped); not a change for hosts or autosave.
+ */
+export type RenderScope = 'all' | 'canvas' | 'none' | 'revert';
 
 /**
  * What an undo step did. A plain string is shown as is (host-supplied labels); `{ key, name }` is a message key of the editor's
@@ -105,8 +108,10 @@ export class EditorStore {
       const prev = watched && before !== null ? JSON.parse(before) as Design : null;
       const reasons = guard.check(prev, this.design, opts);
       if (reasons.length && prev) {
-        this.design = prev;
-        this.emit('all'); // (the canvas may show what was typed / dropped: put it back)
+        // put back in place: `store.design` keeps its identity (image-edit.ts compares it to detect a loadDesign)
+        for (const k of Object.keys(this.design)) Reflect.deleteProperty(this.design, k);
+        Object.assign(this.design, prev);
+        this.emit('revert'); // (the canvas may show what was typed / dropped: redraw it)
         for (const fn of this.refusedListeners) fn(reasons);
         return false;
       }
@@ -130,6 +135,20 @@ export class EditorStore {
     this.emit(opts.render ?? 'all');
     if (entry || hadFuture) this.emitHistory();
     return true;
+  }
+
+  /**
+   * Would the guard accept `mutator` now? A dry run on copies (the design is not touched). When it would not, the refused
+   * listeners are told why, as for a real change, so a caller can stop before a side effect (an upload) and return.
+   */
+  allows(mutator: (d: Design) => void, opts: ChangeOptions = {}): boolean {
+    const guard = this.guard;
+    if (!guard?.watch(this.design)) return true;
+    const after = structuredClone(this.design);
+    mutator(after);
+    const reasons = guard.check(structuredClone(this.design), after, opts);
+    if (reasons.length) for (const fn of this.refusedListeners) fn(reasons);
+    return !reasons.length;
   }
 
   select(sel: Selection): void {

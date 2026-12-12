@@ -1052,14 +1052,17 @@ block.lock = { remove: true, edit: 'none' };                // cannot be deleted
 | --- | --- |
 | `move: true` | The item keeps its place: same parent (a block: same column) and the same position among the items that were there before. New items may go around it; nothing may be moved across it. |
 | `remove: true` | The item cannot be deleted (a cut counts as a delete; so does deleting the row that holds the block). |
-| `edit: 'content'` | Only the content changes: text / heading text, image `src` / `alt` / `href`, button text / `href`, Custom HTML, a plugin block's `attrs`. On a row it also fixes the row's own settings, its columns and the blocks in them (none added, removed or moved), and makes every block in it content-only. |
+| `edit: 'content'` | Only the content changes: text / heading text, image `src` / `alt` / `href` / `assetId`, button text / `href`, Custom HTML, a plugin block's `attrs`. Choosing, uploading or editing another image keeps the block's width. On a row it also fixes the row's own settings, its columns and the blocks in them (none added, removed or moved), and makes every block in it content-only. |
 | `edit: 'none'` | Nothing changes (on a row: nothing in it either). |
 
 - **`createEditor(el, { locking })`**: `'enforce'` (default) refuses a change that would break a lock — from the canvas,
   keyboard, clipboard, drag and drop, the template gallery or a restored version — puts the design back, records no undo
   step and says why. `'author'` is the template author's editor: nothing is refused. Only this option (also
   `createMailcraft({ locking })` and the React `locking` prop) selects `'author'`; a design never does, and any other
-  value means `'enforce'`.
+  value means `'enforce'`. A refused change is not a change for the host: no `onChange`, no autosave, no "added" /
+  "pasted" / "moved" announcement, and an upload into a kept field is refused before any file is sent.
+- **`move` alone does not stop a copy**: duplicating an item, deleting the original and keeping the copy is allowed
+  unless the item also has `remove: true` (Gutenberg behaves the same). Use both to keep an item where it is.
 - **New content never brings locks in** (`'enforce'`): a pasted copy, a pattern or a saved section arrives without locks.
   Templates from the gallery and restored versions keep theirs (they come from the host).
 - **Undo / redo are never refused**: they only move through states that were accepted or loaded.
@@ -1073,8 +1076,13 @@ block.lock = { remove: true, edit: 'none' };                // cannot be deleted
   if (broken.length) reject(broken); // [{ rule: 'remove' | 'move' | 'edit' | 'lock', target: 'row' | 'block', id }]
   ```
 
-  `lockViolations` is render-free (no DOM), normalizes both designs first (any JSON may be passed), and also reports a
-  lock that was removed or changed, and a new item that carries one.
+  `lockViolations` is render-free (no DOM), linear in the size of the designs, normalizes both designs first (any JSON
+  may be passed), and also reports a lock that was removed or changed, and a new item that carries one. Because it
+  compares the normalized designs, **store `normalizeDesign(submittedDesign)`, not the raw JSON**: what normalization
+  drops (unknown keys, plugin `attrs` nested too deep) is not seen by the check.
+- **Known limits (until the editor UI for locks lands)**: a frozen (`edit: 'none'`) text or heading block is not editable
+  in place, but its panel fields and the toolbar buttons of locked items still show as usable; a change made through
+  them is refused and explained. The canvas does not yet mark locked items.
 - The demo shows it with `?locks=1` (header content-only, footer frozen); add `&locking=author` for the author's view.
 
 ## Merge tags

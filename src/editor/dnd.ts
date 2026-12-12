@@ -80,14 +80,15 @@ export function createDnd(ctx: EditorCtx, deps: {
     if (target.type === 'col' && (p.kind === 'new-block' || p.kind === 'move-block')) {
       if (p.kind === 'new-block') {
         const blocks = newBlocks(p.type, files);
-        store.change((d) => { blocks.forEach((b, i) => insertBlock(d, target.colId, target.index + i, b)); }, { label: itemLabel('histAdd', 'block', blocks[0].type) });
+        // refused by a lock (a content-locked row): nothing selected / announced, the files are not uploaded
+        if (!store.change((d) => { blocks.forEach((b, i) => insertBlock(d, target.colId, target.index + i, b)); }, { label: itemLabel('histAdd', 'block', blocks[0].type) })) return;
         selectBlock(blocks[blocks.length - 1]);
         announce(t('annAdded', { name: ctx.blocks.name(blocks[0].type) }));
         upload.uploadInto(blocks, files);
       } else {
         const name = itemName('block', p.id);
         // explicit: for a swap of neighbours the difference alone cannot tell which block was dragged
-        store.change((d) => { moveBlock(d, p.id, target.colId, target.index); }, { label: itemLabel('histMove', 'block', findBlock(store.design, p.id)?.block.type) });
+        if (!store.change((d) => { moveBlock(d, p.id, target.colId, target.index); }, { label: itemLabel('histMove', 'block', findBlock(store.design, p.id)?.block.type) })) return;
         store.select({ kind: 'block', id: p.id });
         announce(t('annMoved', { name, ...positionOf(p.id) }));
       }
@@ -96,30 +97,30 @@ export function createDnd(ctx: EditorCtx, deps: {
       if (p.kind === 'new-block') {
         const blocks = newBlocks(p.type, files);
         row.columns[0].blocks.push(...blocks);
-        store.change((d) => insertRow(d, target.index, row), { label: itemLabel('histAdd', 'block', blocks[0].type) });
+        if (!store.change((d) => insertRow(d, target.index, row), { label: itemLabel('histAdd', 'block', blocks[0].type) })) return;
         selectBlock(blocks[blocks.length - 1]);
         announce(t('annAdded', { name: ctx.blocks.name(blocks[0].type) }));
         upload.uploadInto(blocks, files);
       } else {
         const name = itemName('block', p.id);
         const label = itemLabel('histMove', 'block', findBlock(store.design, p.id)?.block.type);
-        store.change((d) => {
+        if (!store.change((d) => {
           const moved = removeBlock(d, p.id);
           if (!moved) return;
           row.columns[0].blocks.push(moved);
           insertRow(d, target.index, row);
-        }, { label });
+        }, { label })) return;
         store.select({ kind: 'block', id: p.id });
         announce(t('annMoved', { name, ...positionOf(p.id) }));
       }
     } else if (target.type === 'row' && (p.kind === 'new-row' || p.kind === 'move-row')) {
       if (p.kind === 'new-row') {
         const row = createRow(p.ratios);
-        store.change((d) => insertRow(d, target.index, row), { label: itemLabel('histAdd', 'row') });
+        if (!store.change((d) => insertRow(d, target.index, row), { label: itemLabel('histAdd', 'row') })) return;
         store.select({ kind: 'row', id: row.id });
         announce(t('annAdded', { name: t('rowName') }));
       } else {
-        store.change((d) => moveRow(d, p.id, target.index), { label: itemLabel('histMove', 'row') });
+        if (!store.change((d) => moveRow(d, p.id, target.index), { label: itemLabel('histMove', 'row') })) return;
         store.select({ kind: 'row', id: p.id });
         announce(t('annMoved', { name: t('rowName'), n: store.design.rows.findIndex((r) => r.id === p.id) + 1, total: store.design.rows.length }));
       }

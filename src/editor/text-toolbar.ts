@@ -355,7 +355,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     const id = activeId;
     const el = editable();
     if (!id || !el) return;
-    store.change((d) => { const loc = findBlock(d, id); if (loc && (loc.block.type === 'text' || loc.block.type === 'heading')) loc.block.align = a; }, { render: 'none', coalesceKey: `align:${id}` });
+    if (!store.change((d) => { const loc = findBlock(d, id); if (loc && (loc.block.type === 'text' || loc.block.type === 'heading')) loc.block.align = a; }, { render: 'none', coalesceKey: `align:${id}` })) return; // a lock refused it (told)
     el.style.textAlign = a; // the content element carries the block's text-align (same markup as the export)
     deps.syncHistory();
     deps.refreshPanel();
@@ -369,7 +369,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     if (!id || !el) return;
     if (activeType === 'heading') {
       if (!color) return;
-      store.change((d) => { const loc = findBlock(d, id); if (loc && loc.block.type === 'heading') loc.block.color = color; }, { render: 'none', coalesceKey: `hcolor:${id}` });
+      if (!store.change((d) => { const loc = findBlock(d, id); if (loc && loc.block.type === 'heading') loc.block.color = color; }, { render: 'none', coalesceKey: `hcolor:${id}` })) return; // a lock refused it (told)
       el.style.color = color;
       deps.syncHistory();
       deps.refreshPanel();
