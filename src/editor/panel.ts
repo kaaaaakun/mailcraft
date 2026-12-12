@@ -673,12 +673,13 @@ function imageUrlField(ctx: PanelContext, id: string, label: string, value: stri
   // or the stored URL changed meanwhile: it never overwrites a later change (PR #140 review).
   let timer: ReturnType<typeof setTimeout> | undefined;
   let base: unknown;
+  const alive = fieldAlive(ctx);
   const storedSrc = (): unknown => { const b = findBlock(ctx.store.design, id)?.block; return b && 'src' in b ? b.src : undefined; };
   const flush = () => {
     if (timer === undefined) return;
     clearTimeout(timer);
     timer = undefined;
-    if (input.isConnected && storedSrc() === base) set(input.value);
+    if (alive() && storedSrc() === base) set(input.value);
   };
   input.addEventListener('input', () => { if (timer === undefined) base = storedSrc(); clearTimeout(timer); timer = setTimeout(flush, 500); });
   input.addEventListener('change', flush);
@@ -699,6 +700,7 @@ let imgUrlUid = 0;
  */
 function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unknown) => unknown, msgId = `mc-imgurl-u${++imgUrlUid}`, uploaded = false): HTMLElement {
   const t = (k: MessageKey) => ctx.i18n.t(k);
+  const alive = fieldAlive(ctx);
   const msg = h('div', { class: 'mc-imgurl-msg', id: msgId });
   input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), msg.id].filter(Boolean).join(' '));
   let token = 0;
@@ -716,7 +718,7 @@ function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unk
     if (issue) lines.push([t(ISSUE_TEXT[issue]), issue === 'mergeTag' ? 'info' : issue === 'webPage' ? 'warn' : 'error']);
     let said = !announce;
     const say = () => {
-      if (said || my !== token || !msg.isConnected) return;
+      if (said || my !== token || !alive()) return;
       said = true;
       const text = lines.map(([x]) => x).join(' ');
       if (text && text !== spoken) { spoken = text; ctx.announce?.(text); }
@@ -746,7 +748,7 @@ function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unk
   const commit = () => {
     // a change refused by a lock (#137) was put back and its reason told by the store; the panel was rendered again,
     // so this (old) field says nothing more: the lock reason, not an image error
-    if (!input.isConnected) return;
+    if (!alive()) return;
     const typed = input.value;
     if (uploaded && !typed.trim()) return; // nothing typed over the uploaded image
     const { value: fixed, fixes } = fixImageUrl(typed);
@@ -773,9 +775,10 @@ function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unk
  * leaving the field; `onCheck` gets it (null: kept). Used under fields with and without `image: true`.
  */
 function trackDropped(ctx: PanelContext, input: HTMLInputElement, blockId: string, key: string, stored: () => unknown, onCheck?: (bad: string | null) => void): () => string | null {
+  const alive = fieldAlive(ctx);
   let last: string | null = typedDroppedOf(ctx.store, blockId, key);
   const check = () => {
-    if (!input.isConnected) return; // refused by a lock: put back and told by the store (#137)
+    if (!alive()) return; // refused by a lock (put back and told by the store, #137) / the panel was rendered again
     const typed = input.value.trim();
     const bad = typed && stored() !== typed ? typed : null;
     rememberDropped(ctx.store, blockId, key, bad);
@@ -806,6 +809,20 @@ function droppedUrlNote(ctx: PanelContext, input: HTMLInputElement, blockId: str
   const shown = last ?? (typeof raw === 'string' && raw.trim() && stored() !== raw.trim() ? raw : null);
   if (shown) { input.value = shown; paint(shown, false); }
   return msg;
+}
+
+/**
+ * The panel's render generation per store. The editor bumps it right BEFORE it replaces the panel (`panelRendering`):
+ * a field of an older panel then does nothing more. In Chrome, removing the focused input fires change / blur on it
+ * while it is still connected (a lock revert, loadDesign, undo re-render the panel), so `isConnected` is not enough
+ * (PR #140 review).
+ */
+const panelGens = new WeakMap<object, number>();
+export function panelRendering(store: object): void { panelGens.set(store, (panelGens.get(store) ?? 0) + 1); }
+/** True while the panel this field was built in is still the current one. */
+function fieldAlive(ctx: PanelContext): () => boolean {
+  const gen = panelGens.get(ctx.store) ?? 0;
+  return () => (panelGens.get(ctx.store) ?? 0) === gen;
 }
 
 const ISSUE_TEXT: Record<ImageUrlIssue, MessageKey> = { scheme: 'imgUrlScheme', invalid: 'imgUrlInvalid', webPage: 'imgUrlWebPage', mergeTag: 'imgUrlMergeTag' };

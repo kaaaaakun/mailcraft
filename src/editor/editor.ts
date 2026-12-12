@@ -9,7 +9,7 @@ import { normalizeDesign } from '../core/validate.js';
 import type { Design } from '../core/types.js';
 import { h } from './dom.js';
 import { createI18n, type Messages } from '../i18n/index.js';
-import { renderPanel } from './panel.js';
+import { panelRendering, renderPanel } from './panel.js';
 import type { MailcraftLayout, MailcraftLayoutInput, ResolvedLayout } from './layout.js';
 import { applyTheme, mergeThemeInput, resolveTheme, type BrandPalette, type MailcraftTheme, type ResolvedTheme } from './theme.js';
 import type { EditorCtx } from './context.js';
@@ -367,6 +367,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
+    panelRendering(store); // before the old fields go (their late change / blur events then do nothing)
     panel.replaceChildren(h('div', { class: 'mc-panel-scroll' }, renderPanel(pctx, view)));
     sheet.decorate(); // bottom-sheet handle (hidden unless the sheet is active)
   }
