@@ -10,12 +10,14 @@ import type { IconName } from './icons.js';
 
 /** One control in the properties panel. `key` is the block field it edits. */
 export type PanelField =
-  | { kind: 'text'; key: string; label: MessageKey; multiline?: boolean; /** offer the merge tag `{ }` button */ mergeTags?: boolean; /** attribute set to the block id */ idAttr?: string; /** value shown in the input */ display?: (value: string, t: (k: MessageKey) => string) => string }
+  | { kind: 'text'; key: string; label: MessageKey; multiline?: boolean; /** offer the merge tag `{ }` button */ mergeTags?: boolean; /** attribute set to the block id */ idAttr?: string }
   | { kind: 'number'; key: string; label: MessageKey; min: number; max: number; step?: number }
   | { kind: 'color'; key: string; label: MessageKey }
   | { kind: 'align'; key: string }
   | { kind: 'select'; key: string; label: MessageKey; options: [string, string][]; /** store Number(value) */ numeric?: boolean }
   | { kind: 'upload'; key: string }
+  /** The image URL (`src`): fixed on commit, and why it cannot be shown under the field (image-url.ts) */
+  | { kind: 'imageUrl'; key: 'src'; label: MessageKey }
   | { kind: 'hint'; className: string; icon: IconName; text: MessageKey };
 
 /** A collapsible panel section. `id` also keys the user's collapsed state, so keep ids stable across types. */
@@ -50,7 +52,7 @@ export const BLOCK_PANELS: Record<BlockType, PanelSection[]> = {
 ],
   image: [
   { id: 'image', title: 'secImage', fields: [
-    { kind: 'text', key: 'src', label: 'fImageUrl', display: (v, t) => (v.startsWith('data:') ? t('uploadedImage') : v) },
+    { kind: 'imageUrl', key: 'src', label: 'fImageUrl' },
     { kind: 'upload', key: 'src' },
     { kind: 'text', key: 'alt', label: 'fAltText', mergeTags: true },
     { kind: 'text', key: 'href', label: 'fLinkUrl', mergeTags: true },

@@ -83,6 +83,11 @@ describe('renderPlainText', () => {
     expect(fn).not.toContain('javascript');
   });
 
+  it('sms: links keep their scheme in the URL shown; a link whose text is the number is not repeated', () => {
+    const d = withBlocks(text('<p><a href="sms:+1555?&amp;body=Hi">Text us</a> or <a href="sms:+1555">+1555</a></p>'));
+    expect(renderPlainText(d, { width: 0 })).toContain('Text us (sms:+1555?&body=Hi) or +1555');
+  });
+
   it('buttons "[Label] url", images "[alt]" (+ link), headings styles', () => {
     const btn = { ...(createBlock('button') as Extract<Block, { type: 'button' }>), text: 'Buy now', href: '{{cta_url}}' };
     const img = { ...(createBlock('image') as Extract<Block, { type: 'image' }>), src: 'https://x.test/a.png', alt: 'Red shoes', href: 'https://shop.test/shoes' };

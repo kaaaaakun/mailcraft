@@ -37,7 +37,7 @@ export const productCard: CustomBlockDefinition<ProductCard> = {
   },
   panel: [
     { id: 'content', title: { en: 'Product', ja: '商品' }, fields: [
-      { kind: 'url', key: 'image', label: { en: 'Image URL', ja: '画像 URL' }, mergeTags: false }, // (like the built-in image source)
+      { kind: 'url', key: 'image', label: { en: 'Image URL', ja: '画像 URL' }, mergeTags: false, image: true }, // (like the built-in image source)
       { kind: 'text', key: 'name', label: { en: 'Name', ja: '商品名' } },
       { kind: 'text', key: 'price', label: { en: 'Price', ja: '価格' } },
       { kind: 'text', key: 'oldPrice', label: { en: 'Old price (struck through)', ja: '元の価格(取り消し線)' } },

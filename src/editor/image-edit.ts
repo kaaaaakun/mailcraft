@@ -19,6 +19,7 @@
  * 'from-image'})`, so EXIF orientation is applied before anything else. A server that does not allow CORS cannot be
  * read (the canvas would be tainted): the dialog says so instead of failing silently.
  */
+import { keepsField } from './locks.js';
 import { findBlock } from '../core/ops.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
@@ -609,6 +610,13 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
       done(t('ieEncodeFailed'));
       return;
     }
+    // a lock that keeps this image: refuse before uploading (no orphan file on the host); the store tells why
+    const keepWidth = keepsField(ctx, blockId, 'widthPercent');
+    if (!store.allows((d) => { const l = findBlock(d, blockId); if (l?.block.type === 'image') l.block.src = `${l.block.src}#edited`; }, { label: { key: 'histEditImage' } })) {
+      done();
+      close();
+      return;
+    }
     const type = blob.type || outType; // a browser without WebP encoding falls back to PNG: name it accordingly
     const file = new File([blob], editedName(srcUrl, type, srcName), { type });
     // `media.upload` gets the signal; an `imageUploader` cannot be aborted, so stop waiting for it on cancel
@@ -628,18 +636,18 @@ export function createImageEditor(ctx: EditorCtx, deps: ImageEditDeps) {
     }
     const shown = Math.min(out.displayWidth, Math.round(out.width * scale));
     const columnNow = columnWidthOf(store.design, blockId);
-    store.change((d) => {
+    const ok = store.change((d) => {
       const l = findBlock(d, blockId);
       if (l?.block.type !== 'image') return;
       l.block.src = res.src;
       const aid = cleanAssetId(res.asset?.id);
       if (aid) l.block.assetId = aid; else delete l.block.assetId;
-      l.block.widthPercent = fitWidthPercent(shown, columnNow);
+      if (!keepWidth) l.block.widthPercent = fitWidthPercent(shown, columnNow);
     }, { label: { key: 'histEditImage' } });
     saveAc = null;
     busy = false;
     close();
-    deps.announce(t('ieDone'));
+    if (ok) deps.announce(t('ieDone'));
   }
 
   /** `quiet`: no "cancelled" announcement (destroy). */

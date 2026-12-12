@@ -12,7 +12,11 @@ export { renderHtml, renderHtmlWithReport, GMAIL_CLIP_BYTES } from './core/rende
 export type { RenderOptions, RenderReport, RenderWarning } from './core/render.js';
 export { renderPlainText } from './core/render/plaintext.js';
 export type { PlainTextOptions } from './core/render/plaintext.js';
+export { conditionsById, conditionProblems } from './core/conditions.js';
+export type { DisplayCondition, RowCondition } from './core/conditions.js';
 export { validateDesign, normalizeDesign } from './core/validate.js';
+export { lockViolations } from './core/lock.js';
+export type { Lock, LockMode, LockViolation } from './core/lock.js';
 export type { ValidationError, ValidationResult } from './core/validate.js';
 export { sanitizeHtml } from './core/sanitize-html.js';
 export type { SanitizeProfile } from './core/sanitize-html.js';
@@ -40,6 +44,10 @@ export type * from './embed/index.js';
 /** Pre-send checklist (roadmap 2-4). */
 export { resolveMergeTags, mergeTagPattern, applyMergeTagSamples } from './core/merge-tags.js';
 export type { MergeTag, MergeTagsInput, MergeTagSyntax, ResolvedMergeTag } from './core/merge-tags.js';
+export { normalizeSpecialLinks, SPECIAL_LINK_LIMITS } from './core/special-links.js';
+export type { SpecialLink } from './core/special-links.js';
+export { normalizeStyleVariations, applyStyleVariation, STYLE_VARIATION_LIMITS } from './core/style-variations.js';
+export type { StyleVariation } from './core/style-variations.js';
 export { auditDesign, countAuditIssues, AUDIT_CODES, AUDIT_LIMITS } from './core/audit.js';
 export type { AuditIssue, AuditOptions, AuditSeverity, AuditCode } from './core/audit.js';
 export type { EditorAuditOptions } from './editor/checks.js';

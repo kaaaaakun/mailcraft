@@ -1,8 +1,13 @@
 import { renderBlockContent, paddingCss } from '../core/render.js';
+import { safeImgSrc } from '../core/safe.js';
+import { tagSpans } from '../core/merge-tag-scan.js';
+import { effectiveEdit } from '../core/lock.js';
 import type { RenderOptions } from '../core/render/shared.js';
-import type { Block, Row } from '../core/types.js';
+import type { Block, CustomBlock, Row } from '../core/types.js';
+import { blockDroppedUrls } from './image-url.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
+import { conditionsById, type DisplayCondition } from '../core/conditions.js';
 import type { Actions } from './actions.js';
 import type { Chrome } from './chrome.js';
 import type { Dnd } from './dnd.js';
@@ -29,6 +34,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
   /** The editor's merge-tag syntax (a plugin attribute over its maxLength is cut keeping custom-delimiter tags whole, #127). */
   mergeTagSyntax?: () => RenderOptions['mergeTagSyntax'];
   renderToolbar(): void;
+  /** An image of the design failed to load (or loaded after failing): the checks re-run. */
+  imagesChanged?: () => void;
 }) {
   const { store, state, t } = ctx;
   const { root, canvas, canvasWrap, page } = ctx.dom;
@@ -81,7 +88,43 @@ export function createCanvas(ctx: EditorCtx, deps: {
     return btn;
   };
 
-  function renderBlock(b: Block, colId: string, index: number): HTMLElement {
+  /**
+   * The note shown on the canvas instead of an image that cannot be shown (en / ja; details in the properties panel).
+   * `role="note"`, not an alert: the canvas re-renders on every edit, and the panel already announces the reason once.
+   */
+  function imageNote(src: string, why: 'bad' | 'load' | 'merge' | 'url'): HTMLElement {
+    const text = t(why === 'bad' ? 'imgBadUrl' : why === 'load' ? 'imgLoadError' : why === 'url' ? 'urlBadNote' : 'imgMergeTagPreview');
+    return h('div', { class: `mc-img-ph mc-img-note mc-img-${why}`, role: 'note', 'data-img-note': why },
+      icon(why === 'merge' ? 'braces' : 'warn', 28), h('span', { class: 'mc-img-note-text' }, text), h('span', { class: 'mc-img-note-url' }, src.length > 120 ? `${src.slice(0, 117)}...` : src));
+  }
+  /**
+   * Images of a block (image block, plugin blocks' `ctx.image`, custom HTML) that cannot be shown:
+   * - a src `ctx.image` rejected (canvas-only marker `data-mc-img-bad`): the "bad URL" note;
+   * - an image that fails to load (404, a web page, blocked, nothing to show): the "could not load" note, remembered for
+   *   the checks (`image-not-loaded`). A URL already known to fail gets the note right away (no flash of an empty block
+   *   on every re-render) while it is tried again in the background; one that loads is shown and forgotten.
+   */
+  function watchImages(content: HTMLElement) {
+    for (const m of Array.from(content.querySelectorAll<HTMLElement>('[data-mc-img-bad]'))) m.replaceWith(imageNote(m.dataset.mcImgBad ?? '', 'bad'));
+    for (const img of Array.from(content.querySelectorAll('img'))) {
+      const key = safeImgSrc(img.getAttribute('src') ?? '');
+      if (!key || /^data:/i.test(key)) continue;
+      let note: HTMLElement | null = null;
+      const failed = () => {
+        if (!note) { if (!img.isConnected) return; note = imageNote(key, 'load'); img.replaceWith(note); }
+        if (!state.unloadedImages.has(key)) { state.unloadedImages.add(key); deps.imagesChanged?.(); }
+      };
+      if (state.unloadedImages.has(key)) { note = imageNote(key, 'load'); img.replaceWith(note); }
+      img.addEventListener('error', failed, { once: true });
+      img.addEventListener('load', () => {
+        if (img.naturalWidth === 0) { failed(); return; }
+        if (note?.isConnected) note.replaceWith(img);
+        if (state.unloadedImages.delete(key)) deps.imagesChanged?.();
+      }, { once: true });
+    }
+  }
+
+  function renderBlock(b: Block, colId: string, index: number, row: Row): HTMLElement {
     const selected = store.selection.kind === 'block' && store.selection.id === b.id;
     const content = h('div', { class: 'mc-block-content' });
     if (b.type === 'image' && !b.src) {
@@ -93,12 +136,21 @@ export function createCanvas(ctx: EditorCtx, deps: {
     } else if (b.type.includes('/') && !ctx.blocks.custom(b.type)) {
       // a plugin block whose plugin is not loaded: kept in the design, shown as a placeholder, never exported
       content.append(h('div', { class: 'mc-cb-missing', role: 'note' }, h('strong', {}, icon('warn', 16), t('cbMissing', { type: b.type })), h('span', {}, t('cbMissingHint'))));
+    } else if (b.type === 'image' && (!safeImgSrc(b.src) || (tagSpans(b.src).length && !/^data:/i.test(b.src)))) {
+      // a URL the export drops, or one the sending system fills in: say so instead of an empty block (never silent)
+      content.append(imageNote(b.src, safeImgSrc(b.src) ? 'merge' : 'bad'));
     } else content.innerHTML = renderBlockContent(b, { blocks: ctx.blocks.registry, mergeTagSyntax: deps.mergeTagSyntax?.() }); // coerces fields + sanitizes text/html / plugin output (same code as the export)
+    watchImages(content);
+    // a plugin `url` attribute the definition drops: the block renders without it, so say so (PR #140 review M3)
+    const cdef = b.type.includes('/') ? ctx.blocks.custom(b.type) : undefined;
+    if (cdef) for (const raw of Object.values(blockDroppedUrls(store, cdef, b as CustomBlock))) content.append(imageNote(raw, 'url'));
     // Links never navigate and never take part in keyboard navigation inside the canvas.
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
     if (b.type === 'button') deps.decorateStatic?.(content);
 
-    attachEditable(b, content.firstElementChild as HTMLElement | null, selected && !state.preview); // text / heading (text-edit.ts)
+    // a frozen block (content locking, edit: 'none') is not edited in place: every keystroke would be refused
+    const frozen = ctx.options.locking !== 'author' && effectiveEdit(b, row) === 'none';
+    attachEditable(b, content.firstElementChild as HTMLElement | null, selected && !state.preview && !frozen); // text / heading (text-edit.ts)
     const el: HTMLElement = h('div', {
       class: 'mc-block' + (selected ? ' selected' : ''), 'data-id': b.id, style: `padding:${paddingCss(b.padding)}`,
       tabindex: '-1', role: 'group', 'aria-label': ctx.blocks.name(b.type), ...(selected ? { 'aria-current': 'true' } : {}),
@@ -116,6 +168,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
     return el;
   }
 
+  /** The host's display conditions by id (refreshed at each render). */
+  let conds = new Map<string, DisplayCondition>();
   function renderRowEl(row: Row, index: number): HTMLElement {
     const selected = store.selection.kind === 'row' && store.selection.id === row.id;
     // keyboard reach: the `+` controls of a row are tab stops while the row or one of its blocks is selected
@@ -125,17 +179,21 @@ export function createCanvas(ctx: EditorCtx, deps: {
         ? h('div', { class: 'mc-empty-col' }, h('span', {}, t('dropBlockHere')))
         : insButton('mc-empty-col', t('insAddToColumn'), { kind: 'col', colId: col.id, index: 0 }, 'blocks', near, `col|${col.id}`, icon('plus', 16), h('span', {}, t('insAddToColumn')));
       const colEl = h('div', { class: 'mc-col', 'data-col': col.id, style: `flex:${row.ratios[i]} 1 0` },
-        ...(col.blocks.length ? col.blocks.map((b, j) => renderBlock(b, col.id, j)) : [empty]));
+        ...(col.blocks.length ? col.blocks.map((b, j) => renderBlock(b, col.id, j, row)) : [empty]));
       return colEl;
     });
+    // display condition (ROADMAP 6-3): a badge on the row, and in the row's name for screen readers
+    const cond = row.condition ? { id: row.condition.id, label: conds.get(row.condition.id)?.label ?? row.condition.label ?? row.condition.id, unknown: !conds.has(row.condition.id) } : null;
+    const condText = cond ? t(cond.unknown ? 'condBadgeUnavailable' : 'condBadge', { label: cond.label }) : '';
     const el: HTMLElement = h('div', {
-      class: 'mc-row' + (selected ? ' selected' : ''), 'data-id': row.id, tabindex: '-1', role: 'group', 'aria-label': `${t('rowName')} ${index + 1}`, ...(selected ? { 'aria-current': 'true' } : {}),
+      class: 'mc-row' + (selected ? ' selected' : '') + (cond ? ' mc-row-cond' : ''), 'data-id': row.id, tabindex: '-1', role: 'group', 'aria-label': `${t('rowName')} ${index + 1}${cond ? ` (${condText})` : ''}`, ...(selected ? { 'aria-current': 'true' } : {}),
       'on:click': () => { if (!state.preview) store.select({ kind: 'row', id: row.id }); },
     },
       // A strip in the left margin selects the row even when its columns are filled edge to edge (row padding 0).
       state.preview ? null : h('div', { class: 'mc-row-gutter', title: t('selectRow'), 'aria-hidden': 'true' }),
       state.preview ? null : h('div', { class: 'mc-chrome mc-chrome-row' }, handle({ kind: 'move-row', id: row.id }, () => el), h('span', { class: 'mc-tag' }, t('rowName')),
         ...actionBtns('row', row.id), selected ? chromeIns(t('insAddRowAfter', { n: index + 1 }), { kind: 'row', index: index + 1 }, 'rows', row.id) : null),
+      cond ? h('span', { class: 'mc-cond-badge' + (cond.unknown ? ' mc-cond-unknown' : ''), 'data-cond': cond.id, title: condText, 'aria-hidden': 'true' }, icon(cond.unknown ? 'warn' : 'target', 12), h('span', {}, cond.label)) : null,
       h('div', { class: 'mc-row-inner' + (row.stackOnMobile ? ' stack' : ''), style: `background:${row.backgroundColor || 'transparent'};padding:${paddingCss(row.padding)}` }, ...cols),
       state.preview || index > 0 ? null : rowIns('before', row, index, near),
       state.preview ? null : rowIns('after', row, index, near));
@@ -152,6 +210,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
 
   function render() {
     const d = store.design;
+    conds = conditionsById(ctx.options.displayConditions);
     page.style.background = d.body.backgroundColor;
     canvas.className = 'mc-canvas' + (state.device === 'mobile' ? ' mc-mobile' : '') + (state.preview ? ' mc-preview' : '');
     canvas.style.cssText = `width:${state.device === 'mobile' ? 375 : d.body.contentWidth}px;background:${d.body.contentBackgroundColor};font-family:${d.body.fontFamily}`;

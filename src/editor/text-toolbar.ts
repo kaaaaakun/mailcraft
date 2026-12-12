@@ -5,6 +5,8 @@ import type { MessageKey } from '../i18n/index.js';
 import { h } from './dom.js';
 import { icon, type IconName } from './icons.js';
 import { normalizeLinkInput, stripColor } from './richtext.js';
+import { specialLinkChips } from './special-links.js';
+import type { SpecialLink } from '../core/special-links.js';
 import { editableId, LIVE_EDITABLE_SEL } from './text-edit.js';
 import type { EditorCtx } from './context.js';
 import { isMacLike, matchShortcut, shortcutText } from './shortcuts.js';
@@ -55,6 +57,8 @@ export interface TextToolbarDeps {
   refreshPanel(): void;
   /** Refresh the undo / redo buttons after a `render:'none'` change. */
   syncHistory(): void;
+  /** The host's special links (`EditorOptions.specialLinks`), offered under the URL box. */
+  specialLinks?: readonly SpecialLink[];
 }
 
 type Mode = 'bar' | 'link' | 'color';
@@ -355,7 +359,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     const id = activeId;
     const el = editable();
     if (!id || !el) return;
-    store.change((d) => { const loc = findBlock(d, id); if (loc && (loc.block.type === 'text' || loc.block.type === 'heading')) loc.block.align = a; }, { render: 'none', coalesceKey: `align:${id}` });
+    if (!store.change((d) => { const loc = findBlock(d, id); if (loc && (loc.block.type === 'text' || loc.block.type === 'heading')) loc.block.align = a; }, { render: 'none', coalesceKey: `align:${id}` })) return; // a lock refused it (told)
     el.style.textAlign = a; // the content element carries the block's text-align (same markup as the export)
     deps.syncHistory();
     deps.refreshPanel();
@@ -369,7 +373,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     if (!id || !el) return;
     if (activeType === 'heading') {
       if (!color) return;
-      store.change((d) => { const loc = findBlock(d, id); if (loc && loc.block.type === 'heading') loc.block.color = color; }, { render: 'none', coalesceKey: `hcolor:${id}` });
+      if (!store.change((d) => { const loc = findBlock(d, id); if (loc && loc.block.type === 'heading') loc.block.color = color; }, { render: 'none', coalesceKey: `hcolor:${id}` })) return; // a lock refused it (told)
       el.style.color = color;
       deps.syncHistory();
       deps.refreshPanel();
@@ -438,6 +442,9 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
       h('div', { class: 'mc-tt-row mc-tt-row-sub' },
         h('label', { class: 'mc-tt-check' }, newTab, h('span', {}, t('linkNewTab'))),
         editingLink ? h('button', { type: 'button', class: 'mc-tt-unlink', 'on:click': unlink }, ttIcon('unlink', 14), h('span', {}, t('linkRemove'))) : null),
+      // the host's special links (unsubscribe, view in browser, ...), after the new-tab / remove row (Tab order: URL, Apply,
+      // new tab, remove, then the suggestions): one click links the selection (or inserts the label)
+      specialLinkChips(ctx.i18n, deps.specialLinks ?? [], input.value, (l, label) => { input.value = l.url; applyLink(l.url, newTab.checked, label); }) ?? '',
     );
     linkPop.onkeydown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return;
@@ -454,7 +461,7 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
     close(true);
   }
 
-  function applyLink(url: string, newTab: boolean) {
+  function applyLink(url: string, newTab: boolean, text?: string) {
     const el = restoreSelection();
     const id = activeId;
     if (!el || !id) return;
@@ -474,11 +481,11 @@ export function createTextToolbar(ctx: EditorCtx, deps: TextToolbarDeps) {
       }
       el.querySelectorAll('a').forEach((a) => { if (a.getAttribute('href') === url && (!sel?.rangeCount || sel.getRangeAt(0).intersectsNode(a))) setTarget(a); });
     } else {
-      // Nothing selected: insert the address itself as the link text.
+      // Nothing selected: insert the address itself (or the special link's label) as the link text.
       const a = document.createElement('a');
       a.setAttribute('href', url);
       setTarget(a);
-      a.textContent = url.replace(/^mailto:/i, '');
+      a.textContent = text ?? url.replace(/^mailto:/i, '');
       const r = saved && el.contains(saved.commonAncestorContainer) ? saved : (() => { const x = document.createRange(); x.selectNodeContents(el); x.collapse(false); return x; })();
       r.insertNode(a);
       r.setStartAfter(a); r.collapse(true);

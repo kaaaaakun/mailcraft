@@ -19,7 +19,9 @@ import { decodeAttrEntities, sanitizeHtml } from './sanitize-html.js';
 import type { Block, CustomBlock, Design, Row } from './types.js';
 import type { BlockRegistry } from './blocks/custom-types.js';
 import { pickText } from './localize.js';
+import { normalizeSpecialLinks, specialLinkKey, specialLinkLabel, type SpecialLink } from './special-links.js';
 import { normalizeDesign } from './validate.js';
+import { conditionsById } from './conditions.js';
 
 export type { AuditCode } from './audit-messages.js';
 export { AUDIT_CODES } from './audit-messages.js';
@@ -70,6 +72,11 @@ export interface AuditOptions {
   renderOptions?: RenderOptions;
   /** Turn individual checks off, e.g. `{ 'unsubscribe-missing': true }` for transactional email. */
   disable?: Partial<Record<AuditCode, boolean>>;
+  /**
+   * Image URLs the editor's browser could not load (404, a web page instead of an image, blocked): reported as
+   * `image-not-loaded`. The editor fills this in; `auditDesign` itself never fetches anything.
+   */
+  unloadedImages?: readonly string[];
   /** Extra placeholder texts to report as `default-text` (e.g. your own template's sample copy). Case-insensitive. */
   placeholders?: readonly string[];
   /**
@@ -82,6 +89,11 @@ export interface AuditOptions {
   mergeTagSyntax?: MergeTagSyntax;
   /** Custom blocks (`defineBlocks`): their `audit` hooks run, and plugin blocks without a definition are reported. */
   blocks?: BlockRegistry;
+  /**
+   * The host's special links (`EditorOptions.specialLinks`): a `required` one that no link in the email points to is reported
+   * as `link-required-missing`; a link to an `unsubscribe` one counts as the unsubscribe link.
+   */
+  specialLinks?: readonly SpecialLink[];
 }
 
 /** Thresholds used by the checks (exported for documentation / UI). */
@@ -107,6 +119,7 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'size-gmail-clip': 'error',
   'size-near-clip': 'warning',
   'unsubscribe-missing': 'warning',
+  'link-required-missing': 'warning',
   'all-images': 'warning',
   'image-src-missing': 'error',
   'image-alt-missing': 'info', // alt="" is correct for decorative images; the schema cannot tell them apart
@@ -114,6 +127,7 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'image-data-url': 'warning',
   'image-too-large': 'warning',
   'image-insecure': 'warning',
+  'image-not-loaded': 'warning',
   'link-empty': 'warning',
   'link-unsupported': 'warning',
   'link-placeholder': 'warning',
@@ -131,6 +145,7 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'merge-tag-unbalanced': 'warning',
   'block-custom': 'warning', // the plugin's severity is used
   'block-unknown': 'warning',
+  'condition-unknown': 'warning',
 };
 
 /**
@@ -231,6 +246,14 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const d = normalizeDesign(input);
   const lang: 'en' | 'ja' = typeof opts.locale === 'string' && opts.locale.toLowerCase().startsWith('ja') ? 'ja' : 'en';
   const ro = opts.renderOptions ?? {};
+  const unloaded = new Set((Array.isArray(opts.unloadedImages) ? opts.unloadedImages : []).filter((s): s is string => typeof s === 'string').map((s) => safeImgSrc(s)));
+  /** `image-not-loaded` for the images in a block's HTML (plugin / custom HTML blocks) that the editor could not load. */
+  const notLoaded = (html: string, path: string, ids: Record<string, string>) => {
+    for (const m of html.matchAll(/<img\b[^>]*?\ssrc="([^"]*)"/gi)) {
+      const src = safeImgSrc(m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
+      if (src && unloaded.has(src)) add('image-not-loaded', path, { src: src.length > 80 ? `${src.slice(0, 77)}...` : src }, ids);
+    }
+  };
   const issues: AuditIssue[] = [];
   const add = (code: AuditCode, path: string, params: Record<string, string | number> = {}, ids: Partial<Pick<AuditIssue, 'rowId' | 'columnId' | 'blockId'>> = {}, severity: AuditSeverity = SEVERITY[code], fix?: AuditFix) => {
     if (opts.disable?.[code]) return;
@@ -296,21 +319,57 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   let visibleText = 0;
   let images = 0;
   let unsubscribe = false;
+  const hrefs = new Set<string>(); // every link target (`specialLinkKey`), for the special links
+  const href = (u: string) => hrefs.add(specialLinkKey(u));
   for (const b of blocks) {
     const c = clean.get(b);
-    if (c) {
+    if (b.type.includes('/')) {
+      // plugin block: only its `url` attributes (also inside list items) are links, and only when the plugin is registered
+      // here (an unregistered block is not exported). Free text such as a label '{{prefs}}' is not a link.
+      const def = opts.blocks?.get(b.type);
+      if (!def) continue;
+      const attrs = def.attrs(b as CustomBlock);
+      const url = (v: unknown) => {
+        if (typeof v !== 'string' || v.length > 2000) return;
+        href(v);
+        if (UNSUB_HREF.test(v)) unsubscribe = true;
+      };
+      for (const [k, spec] of Object.entries(def.attributes)) {
+        const v = attrs[k];
+        if (spec.type === 'url') url(v);
+        else if (spec.type === 'list' && Array.isArray(v)) {
+          const keys = Object.entries(spec.item).filter(([, s]) => s.type === 'url').map(([ik]) => ik);
+          for (const it of v.slice(0, 100)) for (const ik of keys) url((it as Record<string, unknown>)[ik]); // (normalized: items are objects)
+        }
+      }
+    } else if (c) {
       visibleText += c.text.length;
-      for (const a of c.links) if (UNSUB_HREF.test(a.rawHref ?? '') || UNSUB_TEXT.test(a.text)) unsubscribe = true;
+      for (const a of c.links) {
+        href(a.rawHref ?? '');
+        if (UNSUB_HREF.test(a.rawHref ?? '') || UNSUB_TEXT.test(a.text)) unsubscribe = true;
+      }
     } else if (b.type === 'heading') visibleText += b.text.trim().length;
     else if (b.type === 'button') {
       visibleText += b.text.trim().length;
+      href(b.href);
       if (UNSUB_HREF.test(b.href) || UNSUB_TEXT.test(b.text)) unsubscribe = true;
     } else if (b.type === 'image' && safeImgSrc(b.src)) {
       images++;
+      href(b.href);
       if (UNSUB_HREF.test(b.href) || UNSUB_TEXT.test(b.alt)) unsubscribe = true;
     }
   }
+  const special = normalizeSpecialLinks(opts.specialLinks);
+  // a plugin may write a special link in its own markup (a footer block with a fixed {{unsubscribe_url}}): when one is
+  // still missing and the design has loaded plugin blocks, look at the links of their rendered output too
+  const unmatched = () => special.some((l) => (l.required === true || (l.unsubscribe === true && !unsubscribe)) && !hrefs.has(specialLinkKey(l.url)));
+  if (opts.blocks && unmatched() && blocks.some((b) => b.type.includes('/') && opts.blocks?.get(b.type))) {
+    const html = renderHtmlWithReport({ ...d, rows: d.rows.filter((r) => r.columns.some((c) => c.blocks.some((b) => b.type.includes('/')))) }, { ...ro, blocks: opts.blocks }).html;
+    for (const m of html.matchAll(/\shref="([^"]*)"/gi)) href(decodeAttrEntities(m[1]));
+  }
+  if (special.some((l) => l.unsubscribe && hrefs.has(specialLinkKey(l.url)))) unsubscribe = true;
   if (blocks.length && !unsubscribe) add('unsubscribe-missing', '');
+  if (blocks.length) for (const l of special) if (l.required && !hrefs.has(specialLinkKey(l.url))) add('link-required-missing', '', { label: specialLinkLabel(l, lang), url: l.url });
   if (images > 0 && visibleText < AUDIT_LIMITS.minTextWithImages) add('all-images', '', { images, characters: visibleText });
 
   // ---- dark mode ------------------------------------------------------------------------------------------------
@@ -356,7 +415,10 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
     const n = normText(text);
     return ph[kind].has(n) || (kind === 'text' && LOREM.test(n)) || (linkUnset && (WEAK_PLACEHOLDERS[kind] ?? []).some((w) => normText(w) === n));
   };
+  const conds = conditionsById(ro.displayConditions);
   d.rows.forEach((row, ri) => {
+    // a condition the host does not offer (renderOptions.displayConditions): the export leaves it out, so everyone gets the row
+    if (row.condition && !conds.has(row.condition.id)) add('condition-unknown', `rows[${ri}]`, { id: row.condition.id, label: row.condition.label ?? row.condition.id }, { rowId: row.id });
     row.columns.forEach((c, ci) => {
       c.blocks.forEach((b, bi) => {
         const path = `rows[${ri}].columns[${ci}].blocks[${bi}]`;
@@ -364,7 +426,10 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
         if (b.type.includes('/')) { // plugin block (Phase 3): its own hook, or "not loaded"
           const def = opts.blocks?.get(b.type);
           if (!def) add('block-unknown', path, { type: b.type }, ids);
-          else for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c) => customDarkContrast(row, c) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+          else {
+            for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c) => customDarkContrast(row, c) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+            if (unloaded.size) notLoaded(def.html(b as CustomBlock, undefined), path, ids);
+          }
           return;
         }
         const bgL = rowBg(row, false);
@@ -455,6 +520,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
               const bytes = Math.floor(((src.length - src.indexOf(',') - 1) * 3) / 4);
               if (bytes > AUDIT_LIMITS.dataImageBytes) add('image-too-large', path, { kb: Math.ceil(bytes / 1024), bytes }, ids);
             } else if (/^http:/i.test(src)) add('image-insecure', path, { src }, ids);
+            if (unloaded.has(src)) add('image-not-loaded', path, { src: src.length > 80 ? `${src.slice(0, 77)}...` : src }, ids);
             if (b.href.trim() === '#') add('link-empty', path, { href: '#', text: b.alt }, ids);
             else if (!href && unsupportedLink(b.href.trim())) add('link-unsupported', path, { href: b.href.trim(), text: b.alt.trim() || blockName('image'), ...why(b.href) }, ids);
             else if (linked && PLACEHOLDER_HOST.test(href)) add('link-placeholder', path, { href, text: b.alt }, ids);
@@ -463,6 +529,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
           }
           case 'html': {
             const { html, text, links } = clean.get(b)!;
+            if (unloaded.size) notLoaded(html, path, ids);
             if (isPlaceholder('html', text)) add('default-text', path, { block: blockName('html'), text }, ids);
             linkChecks(links);
             // Uncolored text inherits the dark-mode default of its row / content area (darkDefaults, as renderHtml).

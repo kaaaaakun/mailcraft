@@ -38,7 +38,7 @@ export type ScalarAttributeSpec =
   | { type: 'number'; default?: number; min?: number; max?: number; /** Round to an integer (default true). */ integer?: boolean }
   | { type: 'boolean'; default?: boolean }
   | { type: 'color'; default?: string; /** Allow '' (no color). */ allowEmpty?: boolean }
-  /** A link / image URL: http(s), mailto, tel, #, /path or {{merge_tag}}; anything else becomes the default. */
+  /** A link / image URL: http(s), mailto, tel, sms, #, /path or {{merge_tag}}; anything else becomes the default. */
   | { type: 'url'; default?: string }
   | { type: 'enum'; options: readonly string[]; default?: string };
 
@@ -69,6 +69,11 @@ export type CustomScalarField =
     kind: 'text' | 'url' | 'textarea'; key: string; label: LocalizedText; placeholder?: LocalizedText;
     /** The merge-tag `{ }` button next to the input when the editor has merge tags (default true; `false` hides it). */
     mergeTags?: boolean;
+    /**
+     * An image URL (`text` / `url`): like the image block's field, the panel says why the image cannot be shown (not
+     * a usable URL, a web page, could not be loaded, merge tag) and fixes a missing https:// / full-width / spaces.
+     */
+    image?: boolean;
   }
   | { kind: 'number'; key: string; label: LocalizedText; min?: number; max?: number; step?: number }
   | { kind: 'color'; key: string; label: LocalizedText }
@@ -131,7 +136,7 @@ export interface CustomRenderCtx {
   html(strings: TemplateStringsArray, ...values: unknown[]): SafeHtml;
   /** Escape for text or a quoted attribute. */
   esc(v: unknown): string;
-  /** A safe link URL (http(s), mailto, tel, #, /path, {{merge_tag}}) or `fallback` (default '#'). Interpolate it with `html`. */
+  /** A safe link URL (http(s), mailto, tel, sms, #, /path, {{merge_tag}}) or `fallback` (default '#'). Interpolate it with `html`. */
   url(v: unknown, fallback?: string): string;
   /** A safe image source (http(s), /path, {{merge_tag}}, raster data URL) or ''. */
   imageSrc(v: unknown): string;
@@ -465,6 +470,8 @@ function renderCtx(bd: Builder, x: ExportCtx | undefined, width: number): Custom
       return bd.island(buttonBlock.render(b, x, false));
     },
     image: (o) => {
+      // canvas only: a src the export drops leaves a marker the editor turns into a visible reason (never an empty block)
+      if (!x && typeof o.src === 'string' && o.src.trim() && !safeImgSrc(o.src)) return bd.island(`<div data-mc-img-bad="${esc(o.src.slice(0, 2000))}"></div>`);
       const def = imageBlock.create('i', {});
       const b = imageBlock.normalize(fieldReaderOf(newCtx(), { src: o.src, alt: o.alt, href: o.href ?? '', widthPercent: o.widthPercent, align: o.align }), { id: 'i', type: 'image', padding: def.padding }, def);
       return bd.island(imageBlock.render(b, x, false));
@@ -542,8 +549,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
       if (out === undefined) throw new TypeError('render must return ctx.html`...` (or a ctx helper result)');
       bd.checkConditionals(out);
     } catch (e) {
-      // a plugin bug is reported to the developer, the block renders empty
-      // eslint-disable-next-line no-console
+      // eslint-disable-next-line no-console -- a plugin bug is reported to the developer; the block renders empty
       if (typeof console !== 'undefined') console.error(`mailcraft: render of "${type}" failed`, e);
       return '';
     }
@@ -598,8 +604,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
  * `renderPlainText(d, { blocks })` and `auditDesign(d, { blocks })`. Throws a TypeError for an invalid definition or a
  * duplicate type (a developer error: better at startup than a silently missing block).
  */
-// `any`: each definition has its own attrs type (a heterogeneous list); the definitions are validated at runtime
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each definition has its own attrs type (a heterogeneous list); validated at runtime
 export function defineBlocks(defs: readonly CustomBlockDefinition<any>[], opts: DefineBlocksOptions = {}): BlockRegistry {
   if (!Array.isArray(defs)) throw new TypeError('mailcraft defineBlocks: expected an array of block definitions');
   const trusted = new Set(Array.isArray(opts.trustedBlocks) ? opts.trustedBlocks : []);

@@ -3,7 +3,10 @@
  * The instance API is the same for `isolation: 'none'` (editor mounted in the host page) and `isolation: 'iframe'`
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
+import type { SpecialLink } from '../core/special-links.js';
+import type { StyleVariation } from '../core/style-variations.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
+import type { DisplayCondition } from '../core/conditions.js';
 import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
 import type { SelectImageHook } from '../editor/select-image.js';
@@ -42,14 +45,28 @@ export interface MailcraftSerializableOptions {
   maxImageBytes?: number;
   /** Image editing lite (crop / rotate / focal point / width). Default on; `false` hides it; `{ webp: true }` adds WebP output. */
   imageEditor?: boolean | { webp?: boolean };
+  /** Special links offered in the link popover and link fields (same as `createEditor({ specialLinks })`). */
+  specialLinks?: SpecialLink[];
   /** Hosts web fonts (Styles section) may be loaded from, https only (same as `createEditor({ fontHosts })`). Default `['fonts.googleapis.com']`. */
   fontHosts?: string[];
+  /** Style variations at the top of the Styles section (same as `createEditor({ styleVariations })`; plain data). */
+  styleVariations?: StyleVariation[];
+  /**
+   * Content locking (same as `createEditor({ locking })`): `'enforce'` (default) keeps the design's locks; `'author'` lets the
+   * template author set and clear them. Only this option selects `'author'`; a design never does.
+   */
+  locking?: 'enforce' | 'author';
   /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */
   mergeTags?: MergeTagsInput;
   /** `'curly'` `{{x}}` (default), `'mailchimp'` `*|X|*`, `'percent'` `%%x%%` or `{ open, close }`. */
   mergeTagSyntax?: MergeTagSyntax;
+  /**
+   * Display conditions for rows (same as `createEditor({ displayConditions })`, ROADMAP 6-3): `{ id, label, before, after,
+   * description? }`. `exportHtml` puts a conditioned row between `before` / `after`; `setOptions` changes the list in place.
+   */
+  displayConditions?: DisplayCondition[];
   /**
    * Templates for the template gallery ("Start from a template" on an empty canvas, `openTemplateGallery()`), e.g.
    * `starterTemplates` from `mailcraft/templates` or your own. Before crossing to the editor each one is reduced to plain
@@ -69,7 +86,7 @@ export interface MailcraftSerializableOptions {
  * Creation options that `setOptions` changes in place (the design, selection and undo history stay). Absent keys are
  * left alone; a key set to `undefined` restores the default.
  */
-export type MailcraftLiveOptions = Partial<Pick<MailcraftSerializableOptions, 'statusBar' | 'messages' | 'maxImageBytes' | 'updateDebounceMs'>>;
+export type MailcraftLiveOptions = Partial<Pick<MailcraftSerializableOptions, 'statusBar' | 'messages' | 'maxImageBytes' | 'updateDebounceMs' | 'displayConditions'>>;
 
 export interface MailcraftInitOptionsBase extends MailcraftSerializableOptions {
   /** Unlayer's `displayMode`. Only `'email'` is supported; anything else throws. */

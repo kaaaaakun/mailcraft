@@ -10,6 +10,9 @@ export interface DarkColors {
   color?: string;
 }
 
+import type { Lock } from './lock.js';
+export type { Lock } from './lock.js';
+
 export interface Padding {
   top: number;
   right: number;
@@ -20,6 +23,8 @@ export interface Padding {
 interface BlockBase {
   id: string;
   padding: Padding;
+  /** Content locking (ROADMAP 4-6, core/lock.ts): editor guidance only, never rendered. */
+  lock?: Lock;
 }
 
 export interface TextBlock extends BlockBase {
@@ -94,7 +99,7 @@ export interface HtmlBlock extends BlockBase {
   /**
    * Custom HTML. Sanitized on export and on the canvas with the `html` allow-list profile (tables, basic tags, safe inline
    * styles, `{{merge_tags}}`). Removed: comments incl. MSO conditional comments, `<style>` / `<script>` / `<svg>` ...,
-   * `class` / `id` / event handlers, and URLs other than http(s) / mailto / tel / # / `/path` / `{{...}}` (e.g. `cid:`,
+   * `class` / `id` / event handlers, and URLs other than http(s) / mailto / tel / sms / # / `/path` / `{{...}}` (e.g. `cid:`,
    * relative `images/a.png`, `*|UNSUB|*`). `renderHtml(d, { trustedHtml: true })` emits it verbatim (trusted authors only).
    */
   html: string;
@@ -130,6 +135,8 @@ export interface Column {
 
 export interface Row {
   id: string;
+  /** Content locking (ROADMAP 4-6, core/lock.ts): editor guidance only, never rendered. */
+  lock?: Lock;
   /** Relative column widths, e.g. [1,2] => 33% / 67%. columns.length === ratios.length */
   ratios: number[];
   columns: Column[];
@@ -138,7 +145,15 @@ export interface Row {
   stackOnMobile: boolean;
   /** Optional background used in dark mode. */
   dark?: { backgroundColor?: string };
+  /**
+   * Display condition (ROADMAP 6-3): the row is sent only when the host's condition with this id is true. Only the id
+   * (and the label shown in the editor) is stored; the template code comes from `displayConditions` at render time.
+   */
+  condition?: RowCondition;
 }
+
+export type { RowCondition } from './conditions.js';
+import type { RowCondition } from './conditions.js';
 
 /* ---------- global styles (ROADMAP 4-1; validated in core/styles.ts) ---------- */
 
