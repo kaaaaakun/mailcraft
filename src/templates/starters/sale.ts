@@ -77,7 +77,7 @@ export function saleCoupon(lang: Lang, brand = '{{company_name}}'): Design {
     row([1, 1, 1], t.picks.map(([name, price, url]) => [
       heading(name, { level: 3, fontSize: 17, align: 'center', padding: pad(8, 12, 2, 12) }),
       text(price, { fontSize: 15, align: 'center', padding: pad(0, 12, 4, 12) }),
-      button(lang === 'ja' ? `${name}を見る` : `View ${name.toLowerCase()}`, url, a, { fontSize: 14, innerPaddingY: 10, innerPaddingX: 16, borderRadius: 6, backgroundColor: a.tint, color: a.text, dark: { backgroundColor: a.darkTint, color: a.darkText }, padding: pad(4, 12, 12, 12) }),
+      button(lang === 'ja' ? `${name}を見る` : `View ${name.toLowerCase()}`, url, a, { fontSize: 14, innerPaddingY: 12, innerPaddingX: 16, borderRadius: 6, backgroundColor: a.tint, color: a.text, dark: { backgroundColor: a.darkTint, color: a.darkText }, padding: pad(4, 12, 12, 12) }),
     ]), { padding: pad(0, 8, 8, 8) }),
     row([1], [[text(t.terms, { fontSize: 14, align: 'center', color: C.muted, dark: { color: C.dark.muted }, padding: pad(8, 32, 0, 32) })]]),
     footer(t),

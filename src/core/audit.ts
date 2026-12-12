@@ -9,6 +9,7 @@
  */
 import { AUDIT_BLOCK_NAMES, AUDIT_MESSAGES, LINK_REJECTIONS, type AuditCode } from './audit-messages.js';
 import { contrastRatio, over, parseColorAlpha, toHex, type RGBA } from './color.js';
+import { buttonHeight } from './blocks/button.js';
 import { createBlock } from './defaults.js';
 import { autoDarkText, backdrops, darkDefaults, rowBackdrop } from './render/dark.js';
 import { renderHtmlWithReport, GMAIL_CLIP_BYTES } from './render/report.js';
@@ -98,6 +99,12 @@ export const AUDIT_LIMITS = {
   nearClipBytes: 80 * 1024,
   dataImageBytes: 50 * 1024,
   minFontWarning: 12,
+  /**
+   * Buttons below this height (px) get `tap-target-small`. 44 px is the recommendation (Apple HIG 44pt, WCAG 2.5.5 AAA);
+   * the check starts a little lower so the default button (16px label, 12px padding: 43px) is not reported.
+   */
+  minTapTarget: 40,
+  recommendedTapTarget: 44,
   minFontInfo: 14,
   /** Visible characters below which an email with images counts as "all images". */
   minTextWithImages: 50,
@@ -119,6 +126,7 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'image-src-missing': 'error',
   'image-alt-missing': 'info', // alt="" is correct for decorative images; the schema cannot tell them apart
   'image-link-alt-missing': 'error',
+  'image-alt-filename': 'warning',
   'image-data-url': 'warning',
   'image-too-large': 'warning',
   'image-insecure': 'warning',
@@ -132,8 +140,11 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'default-text': 'warning',
   'contrast-low': 'warning',
   'font-small': 'info',
+  'heading-skip': 'info',
+  'tap-target-small': 'info',
   'dark-contrast-low': 'warning',
   'dark-html-uncolored': 'warning',
+  'dark-html-own-bg': 'warning',
   'dark-ignored': 'info',
   'merge-tag-unknown': 'warning',
   'merge-tag-unbalanced': 'warning',
@@ -175,7 +186,9 @@ const HAS_MERGE_TAG = /\{\{|\*\|[^|]*\|\*|%%[^%]+%%/;
 const unsupportedLink = (raw: string) => FOREIGN_MERGE_TAG.test(raw) || HAS_MERGE_TAG.test(raw);
 const MAX_PARAM = 200;
 const cut = (v: string | number) => (typeof v === 'string' && v.length > MAX_PARAM ? `${v.slice(0, MAX_PARAM - 1)}…` : v);
-const GENERIC_LINK_TEXT = /^(?:click here|click|here|read more|more|learn more|link|this link|go|こちら|ここ|こちらをクリック|ここをクリック|詳しくはこちら|詳細はこちら|こちらから)$/i;
+const GENERIC_LINK_TEXT_RE = /^(?:click here|click|here|read more|more|learn more|link|this link|go|こちら|ここ|こちらをクリック|ここをクリック|詳しくはこちら|詳細はこちら|こちらから|詳しくは|詳しくはこちらから|詳細|詳細を見る|詳細はこちらから|もっと見る|続きを読む|続きはこちら|こちらをご覧ください|こちらをご確認ください|クリック|リンク|ここから)$/i;
+/** Link text that does not say where it goes; trailing punctuation / arrows ("こちら。", "Read more →") are ignored. */
+const GENERIC_LINK_TEXT = { test: (t: string) => GENERIC_LINK_TEXT_RE.test(t.trim().replace(/(?:[\s。．.、,!！:：>＞›»→▸]|▶\uFE0F?)+$/u, '').replace(/^(?:[\s>＞›»→▸]|▶\uFE0F?)+/u, '')) };
 
 const stripTags = (html: string) => decodeAttrEntities(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
@@ -202,6 +215,30 @@ function anchors(raw: string, sanitized: string): Anchor[] {
     const original = rawHrefs.length === list.length ? rawHrefs[i] : href;
     out.push({ href: href === null ? '' : safeUrl(href), rawHref: original ?? href, text: stripTags(m[2]) });
   });
+  return out;
+}
+
+/**
+ * Alt text that does not describe the image: a generic word, a file name (`IMG_1234.jpg`, `hero.png`), a camera /
+ * screenshot name, or the image's own file name (with or without the extension, at least 3 characters).
+ */
+const ALT_GENERIC = /^(?:image|img|picture|pic|photo|photograph|graphic|icon|banner|spacer|untitled|alt|alt text|画像|写真|イメージ|図|アイコン|バナー)$/i;
+const ALT_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg|bmp|tiff?|heic)$/i;
+const ALT_CAMERA = /^(?:img|dsc|dscn|dcim|pxl|mvimg|screenshot|screen shot|スクリーンショット)[\s_-]?\d/i;
+export function altLooksUnhelpful(alt: string, src: string): boolean {
+  const a = alt.trim().toLowerCase();
+  if (!a) return false;
+  if (ALT_GENERIC.test(a) || ALT_FILE.test(a) || ALT_CAMERA.test(a)) return true;
+  if (/^data:/i.test(src)) return false;
+  const file = (src.split(/[?#]/)[0].split('/').pop() ?? '').toLowerCase();
+  const stem = file.replace(/\.[a-z0-9]{1,5}$/, '');
+  return stem.length >= 3 && (a === file || a === stem); // a one- or two-letter name (a.png) matches too much by chance
+}
+/** Background colors Custom HTML paints itself (`bgcolor="…"`, `background(-color): …`). */
+function paintedColors(html: string): string[] {
+  const out: string[] = [];
+  for (const m of html.matchAll(/\bbgcolor\s*=\s*["']?([^"'\s>]{1,64})/gi)) out.push(m[1]);
+  for (const m of html.matchAll(/background(?:-color)?\s*:\s*([^;"'}]{1,200})/gi)) out.push(...m[1].trim().split(/\s+(?![^(]*\))/));
   return out;
 }
 
@@ -402,6 +439,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
     return ph[kind].has(n) || (kind === 'text' && LOREM.test(n)) || (linkUnset && (WEAK_PLACEHOLDERS[kind] ?? []).some((w) => normText(w) === n));
   };
   const conds = conditionsById(ro.displayConditions);
+  let lastHeading = 0; // level of the previous heading block in reading order (heading-skip)
   d.rows.forEach((row, ri) => {
     // a condition the host does not offer (renderOptions.displayConditions): the export leaves it out, so everyone gets the row
     if (row.condition && !conds.has(row.condition.id)) add('condition-unknown', `rows[${ri}]`, { id: row.condition.id, label: row.condition.label ?? row.condition.id }, { rowId: row.id });
@@ -460,6 +498,9 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
             const text = b.text.trim();
             if (!text) add('text-empty', path, { block: blockName('heading') }, ids);
             else if (isPlaceholder('heading', text)) add('default-text', path, { block: blockName('heading'), text }, ids);
+            // a level may go down by any amount but up by one at a time (H2 → H4 skips H3); the first heading may be any level
+            if (text && lastHeading && b.level > lastHeading + 1) add('heading-skip', path, { from: lastHeading, to: b.level, next: lastHeading + 1 }, ids);
+            if (text) lastHeading = b.level;
             small(b.fontSize);
             const large = b.fontSize >= 19; // bold >= 14pt (18.66px) counts as large text (WCAG)
             checkContrast('contrast-low', col(b.color), bgL, large, path, ids);
@@ -479,6 +520,8 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
             else if (PLACEHOLDER_HOST.test(href)) add('link-placeholder', path, { href, text }, ids);
             else if (/^http:/i.test(href)) add('link-insecure', path, { href }, ids);
             small(b.fontSize);
+            const height = buttonHeight(b);
+            if (text && height < AUDIT_LIMITS.minTapTarget) add('tap-target-small', path, { height, min: AUDIT_LIMITS.recommendedTapTarget }, ids);
             const btnBgL = over(col(b.backgroundColor) ?? WHITE, bgL);
             // buttons are exported at font-weight:600, which WCAG does not count as bold: large text = 24px (18pt)
             const large = b.fontSize >= 24;
@@ -498,6 +541,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
             const href = safeUrl(b.href);
             const linked = !!href && href !== '#';
             if (!b.alt.trim()) add(linked ? 'image-link-alt-missing' : 'image-alt-missing', path, {}, ids);
+            else if (altLooksUnhelpful(b.alt, b.src)) add('image-alt-filename', path, { alt: b.alt.trim() }, ids);
             if (/^data:/i.test(src)) {
               add('image-data-url', path, {}, ids);
               const bytes = Math.floor(((src.length - src.indexOf(',') - 1) * 3) / 4);
@@ -518,6 +562,16 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
               const fg = over(col(darkDefaults(d.body, bgD).text)!, bgD);
               const ratio = contrastRatio(fg, bgD);
               if (ratio < 4.5) add('dark-html-uncolored', path, { fg: toHex(fg), bg: toHex(bgD), ratio: round2(ratio) }, ids);
+              // the same text on a background the HTML paints itself (a light card in a dark email): the worst one
+              let worst: { bg: RGBA; ratio: number } | undefined;
+              for (const c of paintedColors(html)) {
+                const painted = col(c);
+                if (!painted || painted.a === 0) continue;
+                const pbg = over(painted, bgD);
+                const r = contrastRatio(fg, pbg);
+                if (r < 4.5 && (!worst || r < worst.ratio)) worst = { bg: pbg, ratio: r };
+              }
+              if (worst) add('dark-html-own-bg', path, { fg: toHex(fg), bg: toHex(worst.bg), ratio: round2(worst.ratio) }, ids);
             }
             break;
           }
