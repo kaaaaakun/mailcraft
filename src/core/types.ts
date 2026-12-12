@@ -4,7 +4,9 @@ export type Align = 'left' | 'center' | 'right';
 
 /**
  * Optional colors applied when the reader's mail client is in dark mode (`@media (prefers-color-scheme: dark)`,
- * Outlook.com `[data-ogsc]` / `[data-ogsb]`). Omitted = the client decides (it may keep or auto-invert the light color).
+ * Outlook.com `[data-ogsc]` / `[data-ogsb]`). Omitted = the client decides (it may keep or auto-invert the light color),
+ * except text / heading colors that would be hard to read on the dark background: the export then picks the dark text
+ * default (`autoDarkText`, render/dark.ts).
  */
 export interface DarkColors {
   color?: string;
