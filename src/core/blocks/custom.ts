@@ -542,8 +542,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
       if (out === undefined) throw new TypeError('render must return ctx.html`...` (or a ctx helper result)');
       bd.checkConditionals(out);
     } catch (e) {
-      // a plugin bug is reported to the developer, the block renders empty
-      // eslint-disable-next-line no-console
+      // eslint-disable-next-line no-console -- a plugin bug is reported to the developer; the block renders empty
       if (typeof console !== 'undefined') console.error(`mailcraft: render of "${type}" failed`, e);
       return '';
     }
@@ -598,8 +597,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
  * `renderPlainText(d, { blocks })` and `auditDesign(d, { blocks })`. Throws a TypeError for an invalid definition or a
  * duplicate type (a developer error: better at startup than a silently missing block).
  */
-// `any`: each definition has its own attrs type (a heterogeneous list); the definitions are validated at runtime
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each definition has its own attrs type (a heterogeneous list); validated at runtime
 export function defineBlocks(defs: readonly CustomBlockDefinition<any>[], opts: DefineBlocksOptions = {}): BlockRegistry {
   if (!Array.isArray(defs)) throw new TypeError('mailcraft defineBlocks: expected an array of block definitions');
   const trusted = new Set(Array.isArray(opts.trustedBlocks) ? opts.trustedBlocks : []);

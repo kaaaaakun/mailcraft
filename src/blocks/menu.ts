@@ -38,6 +38,9 @@ export function menuItems(a: MenuAttrs): { n: number; label: string; url: string
   return a.links.map((l, i) => ({ n: i + 1, label: l.label.trim(), url: l.url.trim() })).filter((i) => i.label);
 }
 
+/** How v1 read a string attribute (core fStr): numbers / booleans as text, anything else unset (the default). */
+const v1Str = (v: unknown, d: string): string => (typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : d);
+
 /** v1 (six fixed slots) -> v2 (`links`): the slots with a label, in order; the slot keys are dropped. */
 function migrateV1(attrs: Record<string, unknown>): Record<string, unknown> {
   const { links: _old, ...rest } = attrs;
@@ -48,8 +51,8 @@ function migrateV1(attrs: Record<string, unknown>): Record<string, unknown> {
   for (const n of V1_SLOTS) {
     slotKeys.add(`label${n}`); slotKeys.add(`url${n}`);
     const d = v1Default(n);
-    const label = typeof attrs[`label${n}`] === 'string' ? (attrs[`label${n}`] as string) : d.label;
-    const url = typeof attrs[`url${n}`] === 'string' ? (attrs[`url${n}`] as string) : d.url;
+    const label = v1Str(attrs[`label${n}`], d.label);
+    const url = v1Str(attrs[`url${n}`], d.url);
     if (label.trim()) links.push({ label, url });
   }
   return { ...Object.fromEntries(Object.entries(rest).filter(([k]) => !slotKeys.has(k))), links };
