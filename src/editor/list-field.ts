@@ -163,6 +163,21 @@ export function listField(o: ListFieldOptions): HTMLElement {
       e.preventDefault();
       move(i, e.key === 'ArrowUp' ? i - 1 : i + 1, 'grip');
     });
+    // the item's name can change while typing (titleKey field): keep the header and the button names current
+    const rename = () => {
+      const t = o.title(i);
+      const m = { item: t.name };
+      const head = item.querySelector('.mc-list-title');
+      if (head) head.textContent = t.label;
+      item.querySelector('.mc-list-body')?.setAttribute('aria-label', t.label);
+      for (const [act, key] of [['grip', 'listGrip'], ['up', 'listMoveUp'], ['down', 'listMoveDown'], ['remove', 'listRemove']] as const) {
+        const el = item.querySelector(`[data-list-act="${act}"]`);
+        el?.setAttribute('aria-label', tt(key, m));
+        el?.setAttribute('title', tt(key, m));
+      }
+    };
+    item.addEventListener('input', rename);
+    item.addEventListener('change', rename);
     return item;
   };
   // Escape cancels a drag (the card snaps back)
