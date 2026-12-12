@@ -101,6 +101,16 @@ describe('mailcraft/social: audit', () => {
     expect(issues(d, icons).some((m) => m.includes('Black icons are hard to see in dark mode'))).toBe(true);
     expect(issues(d, text).some((m) => m.includes('Black icons'))).toBe(false);
   });
+  it('white icons on a light background: warned; on a dark row background: not (icons only; #144 m1)', () => {
+    const d = withSocial({ links: [L('x', 'https://x.com/a')], color: 'white' });
+    expect(issues(d, icons).some((m) => m.includes('White icons are hard to see on this background (contrast 1.00:1'))).toBe(true);
+    expect(issues(d, text).some((m) => m.includes('White icons'))).toBe(false);
+    d.rows[0].backgroundColor = '#1e3a5f';
+    expect(issues(d, icons).some((m) => m.includes('White icons'))).toBe(false);
+  });
+  it('the size is at least 24px (target size)', () => {
+    expect(notMso(renderHtml(withSocial({ links: [L('x', 'https://x.com/a')], size: 10 }), { blocks: icons }))).toContain('width="24" height="24"');
+  });
   it('a required special link in a social item counts (url field of a list item, #125)', () => {
     const d = withSocial({ links: [L('website', '{{prefs_url}}')] });
     const req = (blocks?: typeof text) => auditDesign(d, { specialLinks: [{ label: 'Prefs', url: '{{prefs_url}}', required: true }], ...(blocks ? { blocks } : {}) }).filter((i) => i.code === 'link-required-missing');

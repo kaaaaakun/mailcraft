@@ -35,7 +35,7 @@ export interface CompiledBlock {
   html(b: CustomBlock, x: ExportCtx | undefined, canvasWidth?: number, delims?: Delims): string;
   plainText(b: CustomBlock, env: PlainTextEnv): string[];
   /** `env.darkContrast`: the block's dark-mode backdrop check (audit.ts), see `CustomAuditCtx.darkContrast`. */
-  audit(b: CustomBlock, locale: string, env?: { darkContrast?(color: string): number | null }): CustomAuditFinding[];
+  audit(b: CustomBlock, locale: string, env?: { darkContrast?(color: string): number | null; lightContrast?(color: string): number | null }): CustomAuditFinding[];
   /** Inherited colors the output relies on (dark-mode defaults); `{ text: true, link: true }` unless the plugin says otherwise. */
   inheritsColor(b: CustomBlock): { text: boolean; link: boolean };
 }

@@ -524,7 +524,7 @@ const blocks = defineBlocks([menuBlock, socialBlock]);   // createEditor(el, { b
 - **`mailcraft/social`**: links to social profiles (up to 12): X, Facebook, Instagram, LinkedIn, YouTube, TikTok, LINE, Pinterest, Threads, Email, Website.
   - **Default: text buttons.** Each item is a colored pill with the service name, or the item's own text (for example "LINE 公式"), so it works in every client and screen readers read the name.
     - Outlook gets table cells, with no VML. Other clients get inline blocks that wrap as whole items on narrow screens.
-    - The brand fills have AA contrast with their white text. There are also black and white variants, three shapes (round, rounded, square), a height, and spacing.
+    - The brand fills have AA contrast with their white text. There are also black and white variants, three shapes (round, rounded, square), a height (24–48px), and spacing.
   - **Icons, only from the host.** mailcraft ships **no logos**. To show icons, serve image files you are licensed to use and pass their folder:
 
     ```ts
@@ -542,7 +542,8 @@ const blocks = defineBlocks([menuBlock, socialBlock]);   // createEditor(el, { b
     - items without a link;
     - an Email item whose link does not start with `mailto:` (a merge tag alone is allowed);
     - an empty block;
-    - black icons on a dark-mode background.
+    - black icons on a dark-mode background;
+    - white icons on a light row / content background (3:1).
 
     Item URLs count for required [special links](#special-links).
 

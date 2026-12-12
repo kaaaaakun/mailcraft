@@ -93,7 +93,7 @@ export function createSocialBlock(opts: SocialBlockOptions = {}): CustomBlockDef
         default: [{ service: 'x', url: '', label: '' }, { service: 'instagram', url: '', label: '' }, { service: 'facebook', url: '', label: '' }],
       },
       align: { type: 'enum', options: ['left', 'center', 'right'], default: 'center' },
-      size: { type: 'number', min: 20, max: 48, default: 32 },
+      size: { type: 'number', min: 24, max: 48, default: 32 }, // (24px: the WCAG 2.2 target size)
       spacing: { type: 'number', min: 0, max: 32, default: 8 },
       shape: { type: 'enum', options: ['circle', 'rounded', 'square'], default: 'circle' },
       color: { type: 'enum', options: ['brand', 'black', 'white'], default: 'brand' },
@@ -175,6 +175,11 @@ function auditSocial(a: SocialAttrs, ctx: CustomAuditCtx, base: string): void {
     // (the core puts the block title in front: "Social links: ...")
     if (!hasLink(it.url)) ctx.report('warning', { en: `"${it.name}" has no link yet.`, ja: `「${it.name}」にリンクがまだありません。` });
     else if (it.service === 'email' && !/^mailto:/i.test(it.url) && !isMergeTagOnly(it.url)) ctx.report('warning', { en: `"${it.name}" is an email link but does not start with mailto: (${it.url}).`, ja: `「${it.name}」はメールのリンクですが mailto: で始まっていません(${it.url})。` });
+  }
+  // white icons have no backdrop of their own: check them on the light background (text buttons carry their fill)
+  if (base && a.color === 'white' && items.length) {
+    const r = ctx.lightContrast?.('#ffffff') ?? null;
+    if (r !== null && r < 3) ctx.report('warning', { en: `White icons are hard to see on this background (contrast ${(Math.floor(r * 100) / 100).toFixed(2)}:1, needs 3:1). Use brand colors or black icons, or a darker row background.`, ja: `白のアイコンはこの背景では見えにくくなります(コントラスト ${(Math.floor(r * 100) / 100).toFixed(2)}:1、3:1 必要)。ブランドカラーか黒にするか、行の背景を暗くしてください。` });
   }
   // black icons have no backdrop of their own: check them on the dark-mode background (text buttons carry their fill)
   if (base && a.color === 'black' && items.length) {

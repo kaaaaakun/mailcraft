@@ -183,6 +183,12 @@ export interface CustomAuditCtx {
    * tests needs it too (e.g. `darkContrast: () => null`).
    */
   darkContrast(color: string): number | null;
+  /**
+   * Contrast ratio (unrounded) of a color on the light (normal) background of the block's row (the row's background
+   * over the content's); null for an unusable color. For marks without a backdrop of their own (e.g. white icons).
+   * Optional, so a mock ctx in a plugin's tests may leave it out: call it as `ctx.lightContrast?.(color)`.
+   */
+  lightContrast?(color: string): number | null;
 }
 
 export interface CustomBlockDefinition<A extends Attrs = Attrs> {
@@ -584,6 +590,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
         def.audit(attrsOf(b), {
           locale,
           darkContrast: (color) => (typeof color === 'string' && env?.darkContrast ? env.darkContrast(color) : null),
+          lightContrast: (color) => (typeof color === 'string' && env?.lightContrast ? env.lightContrast(color) : null),
           report: (severity, message) => { if (['error', 'warning', 'info'].includes(severity)) out.push({ severity, message: pickText(message, locale).slice(0, 500) }); },
         });
       } catch { /* a failing audit hook never breaks the checks */ }
