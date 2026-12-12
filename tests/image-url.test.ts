@@ -154,3 +154,34 @@ describe('editor: image URL field and canvas', () => {
     expect(i.hasAttribute('aria-invalid')).toBe(false);
   });
 });
+
+describe('plugin image URL fields (`image: true`)', () => {
+  afterEach(() => { destroyLiveEditors(); document.body.replaceChildren(); });
+  it('the same inline reason as the image block field; other url fields unchanged', async () => {
+    const { defineBlocks } = await import('../src');
+    const card = defineBlocks([{
+      type: 'acme/card', title: 'Card',
+      attributes: { image: { type: 'url', default: '' }, href: { type: 'url', default: '' } },
+      panel: [{ id: 's', title: 'S', fields: [{ kind: 'url', key: 'image', label: 'Image URL', image: true }, { kind: 'url', key: 'href', label: 'Link' }] }],
+      render: (a, c) => c.html`<p>${a.image}</p>`,
+    }]);
+    const d = createDesign();
+    const r = createRow([1]);
+    r.columns[0].blocks.push({ id: 'c1', type: 'acme/card', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: {} } as never);
+    d.rows.push(r);
+    const el = document.createElement('div');
+    document.body.append(el);
+    const e = createEditor(el, { design: d, blocks: card, locale: 'ja' });
+    el.querySelector<HTMLElement>('.mc-block')!.click();
+    const img = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="image"]')!;
+    img.value = 'www.example.com/a.png'; img.dispatchEvent(new Event('input', { bubbles: true })); img.dispatchEvent(new Event('change', { bubbles: true }));
+    expect((e.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: { image: string } }).attrs.image).toBe('https://www.example.com/a.png');
+    const box = el.querySelector('.mc-panel .mc-imgurl-msg')!;
+    expect(img.getAttribute('aria-describedby')).toContain(box.id);
+    expect(box.textContent).toContain('https://');
+    img.value = 'javascript:alert(1)'; img.dispatchEvent(new Event('input', { bubbles: true })); img.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(box.querySelector('[data-kind="error"]')).not.toBeNull();
+    expect(img.getAttribute('aria-invalid')).toBe('true');
+    expect(el.querySelectorAll('.mc-panel .mc-imgurl-msg')).toHaveLength(1); // not on the plain link field
+  });
+});

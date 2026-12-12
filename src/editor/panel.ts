@@ -569,6 +569,9 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field
         const el = textField(txt(f.label), String(v), setter(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
         if (max) limitText(el, max, { t, delims: () => ctx.mergeDelims?.(), announce: ctx.announce });
+        // an image URL (`image: true`): the same inline reasons as the image block's field
+        const input = f.kind !== 'textarea' && f.image === true ? el.querySelector('input') : null;
+        if (input) (input.closest('.mc-input-tag') ?? input).after(imageUrlChecks(ctx, input, setter(f.key)));
         return el;
       }
       case 'number': {
@@ -628,19 +631,31 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
 
 /**
  * The image URL field (image block `src`). Typing updates the canvas as before; on Enter / leaving the field the URL is
- * fixed where that is safe (`fixImageUrl`: full-width, spaces, missing https://), and
- * whatever still keeps the image from showing is said under the field (en / ja, announced once):
- * rejected by the export (`imageUrlIssue`: unsupported scheme / not a URL), most likely a web page, a merge tag (no
- * preview), or the browser could not load it (`probeImage`: 404, a page instead of an image, blocked, ~10 s timeout).
- * The typed text always stays in the field. An uploaded image (data URL) is not shown as text: the field is empty with
- * a placeholder, so typing replaces it instead of being appended to a label (the old "(uploaded image)https://…").
+ * fixed where that is safe and whatever still keeps the image from showing is said under the field (`imageUrlChecks`).
+ * An uploaded image (data URL) is not shown as text: the field is empty with a placeholder, so typing replaces it
+ * instead of being appended to a label (the old "(uploaded image)https://…").
  */
 function imageUrlField(ctx: PanelContext, id: string, label: string, value: string, set: (v: unknown) => void): HTMLElement {
-  const t = (k: MessageKey) => ctx.i18n.t(k);
   const uploaded = /^data:/i.test(value);
-  const msgId = `mc-imgurl-${id}`;
-  const input = h('input', { type: 'text', value: uploaded ? '' : value, inputmode: 'url', spellcheck: 'false', autocomplete: 'off', 'data-image-url': id, 'aria-describedby': msgId, ...(uploaded ? { placeholder: t('fImageUrlUploaded') } : {}) });
+  const input = h('input', { type: 'text', value: uploaded ? '' : value, inputmode: 'url', spellcheck: 'false', autocomplete: 'off', 'data-image-url': id, ...(uploaded ? { placeholder: ctx.i18n.t('fImageUrlUploaded') } : {}) });
+  input.addEventListener('input', () => set(input.value));
+  return field(label, h('div', { class: 'mc-imgurl' }, input, imageUrlChecks(ctx, input, set, `mc-imgurl-${id}`, uploaded)));
+}
+
+let imgUrlUid = 0;
+/**
+ * The checks of an image URL input (the image block's field, and plugin fields declared with `image: true`), returned
+ * as the message element to put after the input. On Enter / leaving the field the URL is fixed where that is safe
+ * (`fixImageUrl`: full-width, spaces, missing https://; `set` stores it), and whatever still keeps the image from
+ * showing is said under the field (en / ja, announced once): rejected by the export (`imageUrlIssue`: unsupported
+ * scheme / not a URL), most likely a web page, a merge tag (no preview), or the browser could not load it
+ * (`probeImage`: 404, a page instead of an image, blocked, ~10 s timeout). The typed text always stays in the field;
+ * typing clears the message until the next commit.
+ */
+function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unknown) => void, msgId = `mc-imgurl-u${++imgUrlUid}`, uploaded = false): HTMLElement {
+  const t = (k: MessageKey) => ctx.i18n.t(k);
   const msg = h('div', { class: 'mc-imgurl-msg', id: msgId });
+  input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), msg.id].filter(Boolean).join(' '));
   let token = 0;
   let spoken = '';
   /** Show the notes (fixed: info) and the problem (error / warning) for `v`; `announce`: say it once (aria-live). */
@@ -658,7 +673,7 @@ function imageUrlField(ctx: PanelContext, id: string, label: string, value: stri
     };
     paint();
     // can the browser load it? (only a URL the export keeps; merge tags are filled in later)
-    if (v && !uploaded && (!issue || issue === 'webPage') && !/^data:/i.test(v)) {
+    if (v.trim() && (!issue || issue === 'webPage') && !/^data:/i.test(v.trim())) {
       void probeImage(v.trim()).then((r) => {
         if (my !== token || r !== 'error') return;
         // a page / not found / blocked: the more specific "web page" note is replaced by the load error
@@ -676,11 +691,11 @@ function imageUrlField(ctx: PanelContext, id: string, label: string, value: stri
     if (fixed !== typed) { input.value = fixed; set(fixed); }
     show(fixed, fixes.map((f) => t(FIX_TEXT[f])), true);
   };
-  input.addEventListener('input', () => { set(input.value); msg.replaceChildren(); input.removeAttribute('aria-invalid'); token++; });
+  input.addEventListener('input', () => { msg.replaceChildren(); input.removeAttribute('aria-invalid'); token++; });
   input.addEventListener('change', commit);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); commit(); } });
-  if (!uploaded) show(value, [], false);
-  return field(label, h('div', { class: 'mc-imgurl' }, input, msg));
+  if (!uploaded) show(input.value, [], false);
+  return msg;
 }
 
 const ISSUE_TEXT: Record<ImageUrlIssue, MessageKey> = { scheme: 'imgUrlScheme', invalid: 'imgUrlInvalid', webPage: 'imgUrlWebPage', mergeTag: 'imgUrlMergeTag' };

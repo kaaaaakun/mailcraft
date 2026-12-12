@@ -273,6 +273,7 @@ or small kana) and URLs / merge tags are never split.
 | `headings` | `'underline'` | `'underline'`, `'uppercase'` or `'plain'` |
 | `includePreheader` | `false` | put the preheader at the top |
 | `newline` | `'\n'` | or `'\r\n'` (a bare CR in the content is normalized either way) |
+| `mergeTagSyntax` | — | as in `renderHtml`: with custom delimiters (`{ open, close }`), a plugin text cut to its `maxLength` keeps those tags whole (the editor passes its own) |
 
 Content hidden in the HTML version (`display:none`, `opacity:0`, `max-height:0`, e.g. preheader padding or
 "mobile only" duplicates) and invisible filler characters (`&zwnj;`, `&#847;`, soft hyphens) are left out. List items

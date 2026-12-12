@@ -1,6 +1,7 @@
 import { renderBlockContent, paddingCss } from '../core/render.js';
 import { safeImgSrc } from '../core/safe.js';
 import { tagSpans } from '../core/merge-tag-scan.js';
+import type { RenderOptions } from '../core/render/shared.js';
 import type { Block, Row } from '../core/types.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
@@ -27,6 +28,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
   openMedia?: (blockId: string) => void;
   /** Merge tag chips for blocks that are not edited in place (the button label); text / heading go through `attachEditable`. */
   decorateStatic?: (content: HTMLElement) => void;
+  /** The editor's merge-tag syntax (a plugin attribute over its maxLength is cut keeping custom-delimiter tags whole, #127). */
+  mergeTagSyntax?: () => RenderOptions['mergeTagSyntax'];
   renderToolbar(): void;
   /** An image of the design failed to load (or loaded after failing): the checks re-run. */
   imagesChanged?: () => void;
@@ -125,7 +128,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
     } else if (b.type === 'image' && (!safeImgSrc(b.src) || (tagSpans(b.src).length && !/^data:/i.test(b.src)))) {
       // a URL the export drops, or one the sending system fills in: say so instead of an empty block (never silent)
       content.append(imageNote(b.src, safeImgSrc(b.src) ? 'merge' : 'bad'));
-    } else content.innerHTML = renderBlockContent(b, { blocks: ctx.blocks.registry }); // coerces fields + sanitizes text/html / plugin output (same code as the export)
+    } else content.innerHTML = renderBlockContent(b, { blocks: ctx.blocks.registry, mergeTagSyntax: deps.mergeTagSyntax?.() }); // coerces fields + sanitizes text/html / plugin output (same code as the export)
     watchImages(content);
     // Links never navigate and never take part in keyboard navigation inside the canvas.
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
