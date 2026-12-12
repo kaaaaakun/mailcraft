@@ -65,7 +65,7 @@ export function createChecks(ctx: EditorCtx, deps: {
     const fromEditor = !mt ? {} : mt.values.length ? { mergeTags: mt.values, mergeTagSyntax: mt.syntax } : { mergeTagSyntax: mt.syntax };
     // the editor's display conditions (a row naming another one is reported: the export sends it to everyone)
     const renderOptions = options.displayConditions ? { ...rest.renderOptions, displayConditions: options.displayConditions } : rest.renderOptions;
-    return auditDesign(store.design, { ...fromEditor, ...rest, ...(renderOptions ? { renderOptions } : {}), locale: ctx.i18n.locale, subject: subjectOf(cfg), blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, ...given });
+    return auditDesign(store.design, { ...fromEditor, ...rest, ...(renderOptions ? { renderOptions } : {}), locale: ctx.i18n.locale, subject: subjectOf(cfg), blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, specialLinks: options.specialLinks, ...given });
   }
 
   const badge = h('button', { type: 'button', class: 'mc-ck-badge', 'data-checks-badge': '', 'on:click': () => deps.openPreview('checks') });
@@ -236,8 +236,9 @@ export function createChecks(ctx: EditorCtx, deps: {
       return false;
     }
     const next = v.slice(0, f.at) + f.replace + v.slice(f.at + f.find.length);
-    store.change(() => { target[f.field] = next; });
+    const ok = store.change(() => { target[f.field] = next; });
     run();
+    if (!ok) return false; // a lock refused it (the store told why)
     deps.announce?.(ctx.t('ckApplied', { to: f.replace }));
     return true;
   }

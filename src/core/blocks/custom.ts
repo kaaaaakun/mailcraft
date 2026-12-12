@@ -14,6 +14,7 @@
  * Everything here is DOM-free (runs in Node). The render path only needs the `BlockRegistry` interface (custom-types.ts),
  * so renderHtml-only bundles do not include this file.
  */
+import type { Delims } from '../render/wrap.js';
 import { pad } from '../ids.js';
 import { classAttr } from '../render/dark.js';
 import { paddingCss, type ExportCtx } from '../render/shared.js';
@@ -37,7 +38,7 @@ export type ScalarAttributeSpec =
   | { type: 'number'; default?: number; min?: number; max?: number; /** Round to an integer (default true). */ integer?: boolean }
   | { type: 'boolean'; default?: boolean }
   | { type: 'color'; default?: string; /** Allow '' (no color). */ allowEmpty?: boolean }
-  /** A link / image URL: http(s), mailto, tel, #, /path or {{merge_tag}}; anything else becomes the default. */
+  /** A link / image URL: http(s), mailto, tel, sms, #, /path or {{merge_tag}}; anything else becomes the default. */
   | { type: 'url'; default?: string }
   | { type: 'enum'; options: readonly string[]; default?: string };
 
@@ -130,7 +131,7 @@ export interface CustomRenderCtx {
   html(strings: TemplateStringsArray, ...values: unknown[]): SafeHtml;
   /** Escape for text or a quoted attribute. */
   esc(v: unknown): string;
-  /** A safe link URL (http(s), mailto, tel, #, /path, {{merge_tag}}) or `fallback` (default '#'). Interpolate it with `html`. */
+  /** A safe link URL (http(s), mailto, tel, sms, #, /path, {{merge_tag}}) or `fallback` (default '#'). Interpolate it with `html`. */
   url(v: unknown, fallback?: string): string;
   /** A safe image source (http(s), /path, {{merge_tag}}, raster data URL) or ''. */
   imageSrc(v: unknown): string;
@@ -175,9 +176,11 @@ export interface CustomAuditCtx {
   /** Audit language ("en", "ja"). */
   readonly locale: string;
   /**
-   * Contrast ratio of a color (e.g. a custom text / link color, which the export keeps as it is in dark mode) on the
-   * block's dark-mode background; null when the export has no dark mode or dark mode does not change that background.
-   * Report below 4.5 (3 for large text) like the built-in `dark-contrast-low` check.
+   * Contrast ratio (unrounded) of a color (e.g. a custom text / link color, which the export keeps as it is in dark mode)
+   * on the dark-mode background of the block's row (the row's dark background over the content's); null when the export
+   * has no dark mode or dark mode does not change that background. Report below 4.5 (3 for large text) like the
+   * built-in `dark-contrast-low` check; round only for the message. A required member: a mock ctx in a plugin's own
+   * tests needs it too (e.g. `darkContrast: () => null`).
    */
   darkContrast(color: string): number | null;
 }
@@ -528,17 +531,18 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
     try { return norm(raw); } catch { err(c, `${path}.attrs`, 'invalid attrs; defaults used'); return norm({}); }
   };
 
-  const html = (b: CustomBlock, x: ExportCtx | undefined, canvasWidth = 600): string => {
+  /** Attributes with an over-long string cut keeping merge tags in the custom delimiters whole (the preset ones always are). */
+  const attrsWith = (b: CustomBlock, delims: Delims | undefined) => attrsOf(b, delims ? { ...newCtx(), mergeDelims: delims } : undefined);
+  const html = (b: CustomBlock, x: ExportCtx | undefined, canvasWidth = 600, delims?: Delims): string => {
     const bd = new Builder();
     let out: string | undefined;
     try {
-      const r: unknown = def.render(attrsOf(b, x?.delims ? { ...newCtx(), mergeDelims: x.delims } : undefined), renderCtx(bd, x, x?.width ?? canvasWidth));
+      const r: unknown = def.render(attrsWith(b, x?.delims ?? delims), renderCtx(bd, x, x?.width ?? canvasWidth));
       out = typeof r === 'object' && r ? bd.made.get(r) : undefined;
       if (out === undefined) throw new TypeError('render must return ctx.html`...` (or a ctx helper result)');
       bd.checkConditionals(out);
     } catch (e) {
-      // a plugin bug is reported to the developer, the block renders empty
-      // eslint-disable-next-line no-console
+      // eslint-disable-next-line no-console -- a plugin bug is reported to the developer; the block renders empty
       if (typeof console !== 'undefined') console.error(`mailcraft: render of "${type}" failed`, e);
       return '';
     }
@@ -557,7 +561,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
     plainText(b, env) {
       if (typeof def.plainText !== 'function') return [];
       try {
-        const r = def.plainText(attrsOf(b), {
+        const r = def.plainText(attrsWith(b, env.delims), {
           width: env.width, line: (t) => env.line(t), link: (u) => env.link(u),
           heading: (t, level = 2) => env.heading(t, level),
           paragraphs: (h) => env.paras(h, 'rich'),
@@ -593,8 +597,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
  * `renderPlainText(d, { blocks })` and `auditDesign(d, { blocks })`. Throws a TypeError for an invalid definition or a
  * duplicate type (a developer error: better at startup than a silently missing block).
  */
-// `any`: each definition has its own attrs type (a heterogeneous list); the definitions are validated at runtime
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each definition has its own attrs type (a heterogeneous list); validated at runtime
 export function defineBlocks(defs: readonly CustomBlockDefinition<any>[], opts: DefineBlocksOptions = {}): BlockRegistry {
   if (!Array.isArray(defs)) throw new TypeError('mailcraft defineBlocks: expected an array of block definitions');
   const trusted = new Set(Array.isArray(opts.trustedBlocks) ? opts.trustedBlocks : []);

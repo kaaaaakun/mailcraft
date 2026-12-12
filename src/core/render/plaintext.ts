@@ -20,6 +20,8 @@
  * huge or hostile design costs about as much as rendering its HTML; there is no separate size cap.
  */
 import { conditionOf, conditionsById, type DisplayCondition } from '../conditions.js';
+import { customDelims, type Delims } from './wrap.js';
+import type { RenderOptions } from './shared.js';
 import { getBlockDef } from '../blocks/registry.js';
 import type { PlainTextEnv } from '../blocks/types.js';
 import { safeUrl } from '../safe.js';
@@ -43,6 +45,11 @@ export interface PlainTextOptions {
   blocks?: BlockRegistry;
   /** The host's display conditions (`RenderOptions.displayConditions`): a conditioned row's text is put between its code. */
   displayConditions?: readonly DisplayCondition[];
+  /**
+   * The design's merge-tag syntax, as in `RenderOptions.mergeTagSyntax`: with custom delimiters (`{ open, close }`), a plugin
+   * attribute cut to its `maxLength` keeps such tags whole (the preset syntaxes always are).
+   */
+  mergeTagSyntax?: RenderOptions['mergeTagSyntax'];
 }
 
 /** One logical paragraph: hard lines (from `<br>`), a prefix for the first line and one for the following lines. */
@@ -204,7 +211,7 @@ const attr = (attrs: string, name: string): string | undefined => {
 /** Display form of a link target: `mailto:a@b` → `a@b`, `tel:+1` → `+1`. */
 const showUrl = (href: string) => href.replace(/^(?:mailto|tel):/i, '');
 const sameText = (text: string, href: string) => {
-  const n = (s: string) => s.trim().replace(/^(?:mailto:|tel:|https?:\/\/)/i, '').replace(/\/$/, '').toLowerCase();
+  const n = (s: string) => s.trim().replace(/^(?:mailto:|tel:|sms:|https?:\/\/)/i, '').replace(/\/$/, '').toLowerCase();
   return n(text) === n(href);
 };
 
@@ -435,7 +442,7 @@ function headingLines(text: string, level: number, style: PlainTextOptions['head
   return [...lines, (level === 1 ? '=' : '-').repeat(width > 0 ? Math.min(w, width) : w)];
 }
 
-function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'blocks' | 'displayConditions'>>, links: LinkSink, reg?: BlockRegistry): string[] {
+function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'blocks' | 'displayConditions' | 'mergeTagSyntax'>>, links: LinkSink, reg?: BlockRegistry, delims?: Delims): string[] {
   const paras = (ps: Para[]) => {
     const out: string[] = [];
     ps.forEach((p, i) => {
@@ -452,6 +459,7 @@ function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'bl
     line: (text) => formatPara({ text, first: '', rest: '' }, o.width),
     link: (href) => links.ref(href),
     showUrl,
+    ...(delims ? { delims } : {}),
   };
   return getBlockDef(b.type as string)?.plainText(b, env) ?? reg?.get(b.type)?.plainText(b as CustomBlock, env) ?? [];
 }
@@ -484,6 +492,7 @@ export function renderPlainText(input: Design, opts: PlainTextOptions = {}): str
   const chunks: string[][] = [];
   if (o.includePreheader && d.body.preheader.trim()) chunks.push(formatPara({ text: d.body.preheader.trim(), first: '', rest: '' }, o.width));
   const conds = conditionsById(opts.displayConditions);
+  const delims = customDelims(opts.mergeTagSyntax);
   // a conditioned row's links stay inline even with footnotes: the footnote list is outside every condition, so a
   // VIP-only URL there would reach every recipient (PR #130 review)
   const inline: LinkSink = { ref: (url) => `(${showUrl(url)})` };
@@ -491,7 +500,7 @@ export function renderPlainText(input: Design, opts: PlainTextOptions = {}): str
     const rowChunks: string[][] = [];
     const c = conditionOf(row, conds);
     for (const col of row.columns) for (const b of col.blocks) {
-      const lines = blockLines(b, o, c ? inline : links, opts.blocks);
+      const lines = blockLines(b, o, c ? inline : links, opts.blocks, delims);
       if (lines.some((l) => l.trim())) rowChunks.push(lines);
     }
     // a conditioned row: its code on a line of its own before / after the row's text (one chunk, so no blank line

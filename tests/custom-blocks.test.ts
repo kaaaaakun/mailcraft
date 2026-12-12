@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { auditDesign, createDesign, createRow, defineBlocks, normalizeDesign, renderHtml, renderPlainText, validateDesign, type CustomBlock, type CustomBlockDefinition, type Design } from '../src';
+import { auditDesign, createDesign, createRow, defineBlocks, normalizeCustomBlock, normalizeDesign, renderHtml, renderPlainText, validateDesign, type CustomBlock, type CustomBlockDefinition, type Design } from '../src';
 import { productCard } from '../examples/plugins/acme-product-card';
 import { parseIcon } from '../src/core/blocks/custom';
 import { renderBlockContent } from '../src/core/render';
+import { contrastRatio } from '../src/core/color';
 
 const blocks = defineBlocks([productCard]);
 function withBlock(b: Partial<CustomBlock> & { type: string }): Design {
@@ -294,5 +295,83 @@ describe('custom blocks: audit ignores preserved top-level keys (re-review nit)'
     const d = withBlock({ type: 'acme/product-card', attrs: { name: 'Hat' }, dark: { color: '#ffffff' } } as never);
     const codes = auditDesign(d, { blocks: defineBlocks([productCard]) }).map((i) => i.code);
     expect(codes).not.toContain('dark-ignored');
+  });
+});
+
+// CustomAuditCtx.darkContrast (PR #121 / re-review nits): the row's dark background, unrounded
+describe('custom blocks: audit ctx.darkContrast', () => {
+  const seen: (number | null)[] = [];
+  const probe: CustomBlockDefinition<{ c: string }> = {
+    type: 'test/dark-probe', title: 'Probe', attributes: { c: { type: 'string', default: '#737373' } },
+    render: (_a, ctx) => ctx.html`<p>x</p>`,
+    audit: (a, ctx) => { seen.push(ctx.darkContrast(a.c)); },
+  };
+  const reg = defineBlocks([probe]);
+  const design = (body: Partial<Design['body']>, rowDark?: string) => {
+    const d = createDesign();
+    Object.assign(d.body, body);
+    const r = createRow([1]);
+    if (rowDark) r.dark = { backgroundColor: rowDark };
+    r.columns[0].blocks.push({ id: 'p1', type: 'test/dark-probe', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: {} });
+    d.rows.push(r);
+    return d;
+  };
+  it('is the exact ratio on the row\'s dark background, null without dark mode', () => {
+    seen.length = 0;
+    auditDesign(design({ dark: { backgroundColor: '#000000', contentBackgroundColor: '#000000' } }), { blocks: reg });
+    expect(seen[0]).toBe(contrastRatio('#737373', '#000000')); // not rounded to 2 decimals
+    expect(String(seen[0]).split('.')[1]?.length ?? 0).toBeGreaterThan(2);
+    seen.length = 0;
+    auditDesign(design({ dark: { backgroundColor: '#000000', contentBackgroundColor: '#000000' } }, '#333333'), { blocks: reg });
+    expect(seen[0]).toBe(contrastRatio('#737373', '#333333')); // the row's own dark background
+    seen.length = 0;
+    auditDesign(design({}), { blocks: reg });
+    expect(seen[0]).toBeNull();
+  });
+});
+
+describe('custom blocks: ESP merge-tag URLs (#123)', () => {
+  // A footer-like plugin block: a `url` attribute linked through ctx.url, as menus / footers do (#121).
+  const footer: CustomBlockDefinition = {
+    type: 'acme/footer-link', title: 'Footer link',
+    attributes: { href: { type: 'url', default: '' } },
+    render: (a, c) => c.html`<p><a href="${c.url(a.href)}">Link</a></p>`,
+  };
+  const reg = defineBlocks([footer]);
+  const block = (href: string) => withBlock({ type: 'acme/footer-link', attrs: { href } }).rows[0].columns[0].blocks[0] as CustomBlock;
+  /** The href of the exported link, as a browser reads it (entities decoded). */
+  const exportedHref = (href: string) => {
+    const html = renderHtml(normalizeDesign(withBlock({ type: 'acme/footer-link', attrs: { href } })), { blocks: reg });
+    const a = new DOMParser().parseFromString(html, 'text/html').querySelector('a');
+    return a?.getAttribute('href');
+  };
+  /** What the block's `url` attribute normalizes to (the registry's attrs(), as stored by the editor and used by render). */
+  const stored = (href: string) => normalizeCustomBlock(block(href), reg).attrs.href;
+
+  it.each(['*|ARCHIVE|*', '*|UNSUB|*', '%%view_email_url%%', '%%=RedirectTo(@u)=%%', 'https://a.test/?e=*|EMAIL|*', '{{unsubscribe_url}}'])('%s: kept by the url attribute, ctx.url and the export href', (href) => {
+    const urls: string[] = [];
+    const probe = defineBlocks([{ ...footer, type: 'acme/probe', render: (a, c) => { urls.push(c.url(a.href)); return c.html`<p>x</p>`; } }]);
+    renderHtml(normalizeDesign(withBlock({ type: 'acme/probe', attrs: { href } })), { blocks: probe });
+    expect(urls).toEqual([href]);
+    expect(stored(href)).toBe(href);
+    expect(exportedHref(href)).toBe(href);
+  });
+
+  it.each([
+    '*|X|*javascript:alert(1)', '*|X|*JAVASCRIPT:alert(1)', '*|X|*JaVaScRiPt:alert(1)', '%%x%%javascript:alert(1)', '{{x}}javascript:alert(1)',
+    '*|X|* javascript:alert(1)', '*|X|*\tjavascript:alert(1)', '*|X|*\njavascript:alert(1)', '*|X|*\u0000javascript:alert(1)', '*|X|*java\tscript:alert(1)',
+    '%%=RedirectTo("javascript:alert(1)")=%%', '*|X|*vbscript:msgbox(1)', '*|X|*data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==', '*|X|*data:text/html,x',
+    '*|X|*%6aavascript:alert(1)', '*|X|*//evil.test/', 'javascript:alert(1)', ' javascript:alert(1)', '&#106;avascript:alert(1)', '//evil.test/',
+  ])('%j: rejected (the attribute falls back to its default, ctx.url to "#")', (href) => {
+    expect(stored(href)).toBe('');
+    expect(exportedHref(href)).toBe('#');
+  });
+
+  // A character reference after a tag is not decoded by safeUrl: "&", "#" and ";" cannot be part of a scheme name, so the
+  // value is a relative URL; the export escapes the "&", so a browser (or the ESP after replacing the tag) reads the
+  // literal text ("…javascript&#58;…"), never a javascript: scheme.
+  it.each(['*|X|*javascript&#58;alert(1)', '%%x%%&#x6a;avascript:alert(1)'])('%j: kept as literal text (the "&" is escaped on export)', (href) => {
+    expect(exportedHref(href)).toBe(href);
+    expect(renderHtml(normalizeDesign(withBlock({ type: 'acme/footer-link', attrs: { href } })), { blocks: reg })).toContain(href.replace('&', '&amp;'));
   });
 });

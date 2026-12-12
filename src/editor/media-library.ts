@@ -15,6 +15,7 @@
  * names are rendered with textContent only (`h()` never parses strings as HTML); uploads use the editor's one validated
  * upload path (type / size checks before the adapter runs).
  */
+import { keepsField } from './locks.js';
 import { findBlock } from '../core/ops.js';
 import type { Design } from '../core/types.js';
 import { h } from './dom.js';
@@ -249,15 +250,17 @@ export function createMediaLibrary(ctx: EditorCtx, deps: MediaLibraryDeps) {
     const target = blockId;
     if (!findBlock(store.design, target)) { close(); return; }
     const width = fitWidthPercent(a.width, columnWidthOf(store.design, target));
-    store.change((d) => {
+    const keepWidth = keepsField(ctx, target, 'widthPercent'); // a content lock keeps the layout
+    const ok = store.change((d) => {
       const loc = findBlock(d, target);
       if (!loc || loc.block.type !== 'image') return;
       loc.block.src = a.url;
       loc.block.alt = alt;
       const aid = cleanAssetId(a.id);
       if (aid) loc.block.assetId = aid; else delete loc.block.assetId;
-      if (a.width) loc.block.widthPercent = width;
+      if (a.width && !keepWidth) loc.block.widthPercent = width;
     }, { label: { key: 'histChooseImage' } });
+    if (!ok) { close(); return; } // a lock refused it (the store told why): no alt written to the host, no "inserted"
     const up = adapter()?.update;
     if (up && alt !== (a.alt ?? '')) { a.alt = alt; up.call(adapter(), a.id, { alt }).catch(() => { /* best effort: the block already has the alt */ }); }
     deps.announce(t('mediaInserted', { name: a.name }));

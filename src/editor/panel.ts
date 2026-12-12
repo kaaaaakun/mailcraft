@@ -1,4 +1,6 @@
 import { cleanAssetId, type MediaAsset } from './media.js';
+import type { StyleVariation } from '../core/style-variations.js';
+import { styleVariationsPicker } from './style-variations.js';
 import { canEditSrc } from './image-edit.js';
 import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
@@ -10,10 +12,12 @@ import type { ChangeOptions, EditorStore } from '../core/store.js';
 import type { Align, BlockType, BuiltinBlock, CustomBlock, Design, Padding, Row } from '../core/types.js';
 import { conditionsById, type DisplayCondition } from '../core/conditions.js';
 import { pickText } from '../core/localize.js';
+import type { SpecialLink } from '../core/special-links.js';
+import { specialLinkChips } from './special-links.js';
 import { newCtx } from '../core/blocks/fields.js';
 import type { Delims } from '../core/merge-tag-scan.js';
 import { cutText } from '../core/text-cut.js';
-import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField } from '../core/blocks/custom.js';
+import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField, ListItem } from '../core/blocks/custom.js';
 import { listBounds } from '../core/blocks/list-bounds.js';
 import { listField } from './list-field.js';
 import { createEditorBlocks, type EditorBlocks } from './blocks.js';
@@ -24,6 +28,8 @@ import { icon, type IconName } from './icons.js';
 import type { UploadResult } from './upload.js';
 
 export interface PanelContext {
+  /** Style variations offered at the top of the Styles section (`EditorOptions.styleVariations`, 4-5). */
+  styleVariations?: readonly StyleVariation[];
   store: EditorStore;
   i18n: I18n;
   /** Validates (type / size), uploads and reports a localized error instead of throwing. */
@@ -40,6 +46,8 @@ export interface PanelContext {
   displayConditions?: () => readonly DisplayCondition[] | undefined;
   /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
   mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
+  /** The host's special links, offered under link fields (`href`, custom `url` fields). */
+  specialLinks?: readonly SpecialLink[];
   /** Hosts web fonts may come from (`EditorOptions.fontHosts`); default fonts.googleapis.com. */
   fontHosts?: readonly string[];
   /** Opens the Media Library for an image block (only when the host passed `media`). */
@@ -90,6 +98,14 @@ function textField(label: string, value: string, onInput: (v: string) => void, m
     : h('input', { type: 'text', value, ...attrs, 'on:input': (e: Event) => onInput((e.target as HTMLInputElement).value) });
   const btn = tagButton?.(el);
   return field(label, btn ? h('span', { class: 'mc-input-tag' }, el, btn) : el);
+}
+
+/** A link field (`textField`) with the host's special links under it: a click puts the URL into the box and the design. */
+function withSpecialLinks(ctx: PanelContext, el: HTMLElement, value: string, onInput: (v: string) => void): HTMLElement {
+  const input = el.querySelector<HTMLInputElement>('input, textarea');
+  const chips = input && specialLinkChips(ctx.i18n, ctx.specialLinks ?? [], value, (l) => { input.value = l.url; onInput(l.url); });
+  if (chips) el.append(chips);
+  return el;
 }
 
 /**
@@ -507,12 +523,13 @@ function stylesSection(ctx: PanelContext): HTMLElement {
     disabled: !(st.text ?? st.heading ?? st.button),
     'on:click': () => {
       let res = { changed: 0, kept: 0 };
-      store.change((d) => { res = restyleDesign(d); }, { label: { key: 'histApplyStyles' } });
+      if (!store.change((d) => { res = restyleDesign(d); }, { label: { key: 'histApplyStyles' } })) return; // refused by a lock (told)
       ctx.announce?.(!res.changed ? t('stylesAppliedNone') : res.kept ? t('stylesAppliedKept', { n: res.changed, kept: res.kept }) : t('stylesApplied', { n: res.changed }));
     },
   }, t('stylesApplyAll'));
 
   return section(ctx, 'styles', t('secStyles'),
+    styleVariationsPicker({ store, i18n: ctx.i18n, list: ctx.styleVariations ?? [], announce: ctx.announce }), // (4-5)
     h('p', { class: 'mc-hint' }, t('stylesHint')),
     field(t('fPalette'), h('div', { class: 'mc-pal' }, h('ul', { class: 'mc-pal-list' }, ...rows), add)),
     colorField(ctx, t('fStyleText'), st.text?.color ?? '', (v) => setIn('text', 'color', v), true, true, 'styleDefault'),
@@ -547,7 +564,8 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
   switch (f.kind) {
     case 'text': {
       const v = String(values[f.key] ?? '');
-      return textField(t(f.label), f.display ? f.display(v, t) : v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
+      const el = textField(t(f.label), f.display ? f.display(v, t) : v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
+      return f.key === 'href' ? withSpecialLinks(ctx, el, v, s(f.key)) : el;
     }
     case 'number':
       return numberField(t(f.label), values[f.key] as number, f.min, f.max, s(f.key), f.step);
@@ -606,10 +624,10 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         // the field's own spec (an attribute, or a list item's value: #128)
         const spec = specs[f.key] as AttributeSpec | undefined;
         const max = spec?.type === 'string' ? spec.maxLength ?? 5000 : undefined;
-        // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field
+        // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field; special links under url fields
         const el = textField(txt(f.label), String(v), setter(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
         if (max) limitText(el, max, { t, delims: () => ctx.mergeDelims?.(), announce: ctx.announce });
-        return el;
+        return f.kind === 'url' ? withSpecialLinks(ctx, el, String(v), setter(f.key)) : el;
       }
       case 'number': {
         const spec = specs[f.key];
@@ -630,9 +648,15 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     const items = values[f.key];
     if (spec?.type !== 'list' || !Array.isArray(items)) return null; // not a declared list attribute: ignored
     const kind = f.itemLabel ? txt(f.itemLabel) : t('listItem');
+    // read from the current design (not this render's snapshot): typing in the title field changes names (PR #128 review)
+    const current = (): ListItem[] => {
+      const blk = findBlock(ctx.store.design, b.id)?.block;
+      const l = blk && 'attrs' in blk ? def.attrs(blk)[f.key] : undefined;
+      return Array.isArray(l) ? l : items;
+    };
     const title = (i: number) => {
       const num = `${kind} ${i + 1}`;
-      const v = f.titleKey ? items[i]?.[f.titleKey] : undefined;
+      const v = f.titleKey ? current()[i]?.[f.titleKey] : undefined;
       const name = typeof v === 'string' ? v.trim().slice(0, 40) : '';
       return { label: name ? `${num} · ${name}` : num, name: name || num };
     };
@@ -674,6 +698,8 @@ function uploadField(ctx: PanelContext, id: string, key: string, set: (id: strin
   input.addEventListener('change', async () => {
     const f = input.files?.[0];
     if (!f) return;
+    // a lock that keeps this field: refuse before uploading (no orphan file on the host; the store tells why)
+    if (!ctx.store.allows((d) => { const loc = findBlock(d, id); if (loc) (loc.block as unknown as Record<string, unknown>)[key] = ['(an upload)']; })) { input.value = ''; return; }
     holder.replaceChildren();
     input.removeAttribute('aria-invalid');
     input.disabled = true;

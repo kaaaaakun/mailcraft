@@ -1,20 +1,26 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditDesign, createDesign, createEditor, createRow, defineBlocks, renderHtml, renderPlainText, type Design, type EditorInstance } from '../src';
-import { menuBlock, menuItems, MENU_ITEMS, type MenuAttrs } from '../src/blocks';
+import { menuBlock, menuItems, MENU_ITEMS, type MenuAttrs, type MenuLink } from '../src/blocks';
 import { renderBlockContent } from '../src/core/render';
 
 const blocks = defineBlocks([menuBlock]);
-function withMenu(attrs: Partial<MenuAttrs> = {}, extra: Partial<Design['body']> = {}): Design {
+/**
+ * A design with one menu. Attrs with `links` are stored as v2; others (the v1 slots `label1` / `url1` ... and / or style
+ * values) as v1, so they go through `migrate` like a menu saved before the list (most render tests use that shape).
+ */
+type AnyMenuAttrs = Partial<MenuAttrs> | Record<string, unknown>;
+function withMenu(attrs: AnyMenuAttrs = {}, extra: Partial<Design['body']> = {}): Design {
   const d = createDesign();
   Object.assign(d.body, extra);
   const r = createRow([1]);
-  r.columns[0].blocks.push({ id: 'm1', type: 'mailcraft/menu', padding: { top: 10, right: 20, bottom: 10, left: 20 }, attrs });
+  const v = 'links' in attrs ? { v: 2 } : {};
+  r.columns[0].blocks.push({ id: 'm1', type: 'mailcraft/menu', padding: { top: 10, right: 20, bottom: 10, left: 20 }, ...v, attrs: attrs as never });
   d.rows.push(r);
   return d;
 }
 /** The menu block's own markup in the export (between the cell's start and end). */
-const menuHtml = (attrs: Partial<MenuAttrs> = {}) => {
+const menuHtml = (attrs: AnyMenuAttrs = {}) => {
   const html = renderHtml(withMenu(attrs), { blocks });
   const m = /<p style="margin:0;text-align:[^"]*;font-size:\d+px;line-height:1\.8">[\s\S]*?<\/p>/.exec(html);
   return m ? m[0] : '';
@@ -110,11 +116,15 @@ describe('mailcraft/menu: render', () => {
     expect(menuBlock.inheritsColor!({ ...defaults(), separator: 'none' })).toEqual({ text: false, link: true });
   });
 
-  it('every slot is editable and attribute keys match the panel', () => {
-    expect(MENU_ITEMS).toBe(6);
-    const keys = menuBlock.panel!.flatMap((s) => s.fields).flatMap((f) => ('key' in f ? [f.key] : []));
+  it('the links are one list field (label + url per item, up to MENU_ITEMS); attribute keys match the panel', () => {
+    expect(MENU_ITEMS).toBe(12);
+    const fields = menuBlock.panel!.flatMap((s) => s.fields);
+    const keys = fields.flatMap((f) => ('key' in f ? [f.key] : []));
     for (const k of keys) expect(Object.keys(menuBlock.attributes)).toContain(k);
-    for (let n = 1; n <= 6; n++) expect(keys).toEqual(expect.arrayContaining([`label${n}`, `url${n}`]));
+    const list = fields.find((f) => f.kind === 'list');
+    expect(list?.fields.map((f) => ('key' in f ? f.key : ''))).toEqual(['label', 'url']);
+    const spec = menuBlock.attributes.links;
+    expect(spec.type === 'list' && spec.max).toBe(MENU_ITEMS);
   });
 });
 
@@ -165,8 +175,41 @@ describe('mailcraft/menu: plain text and audit', () => {
     expect(msgs({ linkColor: '#1f2937' }, {})).toEqual([]); // no dark mode
   });
 
-  it('menuItems: visible items in slot order', () => {
-    expect(menuItems({ ...defaults(), label2: '', label6: 'Last', url6: '/x' }).map((i) => [i.n, i.label])).toEqual([[1, 'Shop'], [3, 'Sale'], [4, 'About'], [6, 'Last']]);
+  // v1 (six fixed slots) -> v2 (links)
+  it('migrate: v1 slots become the list (labelled slots in order, v1 defaults for slots never stored)', () => {
+    const def = blocks.get('mailcraft/menu')!;
+    const at = (attrs: Record<string, unknown>) => def.attrs({ id: 'm', type: 'mailcraft/menu', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs } as never);
+    expect(at({}).links).toEqual([{ label: 'Shop', url: '#' }, { label: 'New in', url: '#' }, { label: 'Sale', url: '#' }, { label: 'About', url: '#' }]);
+    const a = at({ label1: 'Home', url1: 'https://a.test/', label2: '', label5: 'Help', url5: '/help', label6: '  ', fontSize: 16, linkColor: '#123456' });
+    expect(a.links).toEqual([{ label: 'Home', url: 'https://a.test/' }, { label: 'Sale', url: '#' }, { label: 'About', url: '#' }, { label: 'Help', url: '/help' }]);
+    expect(a.fontSize).toBe(16);
+    expect(a.linkColor).toBe('#123456');
+    expect(Object.keys(a)).not.toContain('label1');
+    // like v1 read them (core fStr): numbers / booleans as text, other values unset (PR #133 review)
+    expect((at({ label1: 123, url1: 'https://a.test/', label2: true, label3: { x: 1 }, label4: null }).links as MenuLink[]).map((l) => l.label)).toEqual(['123', 'true', 'Sale', 'About']);
+    // a v2 block is not migrated again
+    const v2 = def.attrs({ id: 'm', type: 'mailcraft/menu', v: 2, padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { links: [{ label: 'X', url: '#' }], label1: 'Old' } } as never);
+    expect(v2.links).toEqual([{ label: 'X', url: '#' }]);
+  });
+
+  it('a v2 list renders like the v1 slots did (same markup)', () => {
+    expect(menuHtml({ links: [{ label: 'Shop', url: '#' }, { label: 'New in', url: '#' }, { label: 'Sale', url: '#' }, { label: 'About', url: '#' }] })).toBe(menuHtml({}));
+  });
+
+  // ab8f550's darkContrast nit: compared unrounded, so a ratio just under 4.5 is reported
+  it('audit: a link color just under 4.5:1 in dark mode is reported (no rounding up)', () => {
+    const dark = { dark: { backgroundColor: '#000000', contentBackgroundColor: '#000000' } };
+    const links = [{ label: 'A', url: 'https://a.test' }];
+    // #757575 on #000: 4.6:1; #737373: 4.40:1 (both near the line)
+    const msgs = (linkColor: string) => auditDesign(withMenu({ links, linkColor }, dark), { blocks, locale: 'en' }).filter((i) => i.code === 'block-custom').map((i) => i.message);
+    expect(msgs('#757575')).toEqual([]);
+    expect(msgs('#737373')[0]).toMatch(/contrast 4\.\d\d:1, needs 4\.5:1/);
+    expect(msgs('#737373')[0]).not.toContain('contrast 4.50');
+  });
+
+  it('menuItems: visible items in list order (empty text hidden)', () => {
+    const links: MenuLink[] = [{ label: 'Shop', url: '#' }, { label: ' ', url: '#' }, { label: 'Sale', url: '#' }, { label: 'Last', url: '/x' }];
+    expect(menuItems({ ...defaults(), links }).map((i) => [i.n, i.label])).toEqual([[1, 'Shop'], [3, 'Sale'], [4, 'Last']]);
   });
 });
 
@@ -180,7 +223,7 @@ describe('mailcraft/menu: in the editor', () => {
     ed = createEditor(el, { locale: 'en', design: withMenu(), blocks });
     expect(el.querySelector('.mc-palette [data-block-type="mailcraft/menu"]')?.textContent).toContain('Menu');
     el.querySelector<HTMLElement>('.mc-block[data-id="m1"]')!.click();
-    const input = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="label2"]')!;
+    const input = el.querySelector<HTMLInputElement>('.mc-panel .mc-list-item[data-index="1"] input[data-attr="label"]')!;
     input.value = 'Journal';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     expect(el.querySelector('.mc-block[data-id="m1"]')!.textContent).toContain('Journal');
@@ -195,6 +238,63 @@ describe('mailcraft/menu: in the editor', () => {
     ed = createEditor(el, { locale: 'ja', design: withMenu(), blocks });
     expect(el.querySelector('.mc-palette [data-block-type="mailcraft/menu"]')?.textContent).toContain('メニュー');
     el.querySelector<HTMLElement>('.mc-block[data-id="m1"]')!.click();
-    expect(el.querySelector('.mc-panel')!.textContent).toContain('項目 1');
+    expect(el.querySelector('.mc-panel .mc-list-item .mc-list-title')!.textContent).toBe('リンク 1 · Shop');
+    expect(el.querySelector('.mc-panel .mc-list-add')!.textContent).toBe('リンクを追加');
+  });
+
+  it('links as a list: add / reorder / remove are one undo step each; the block is written as v2', () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    ed = createEditor(el, { locale: 'en', design: withMenu(), blocks });
+    el.querySelector<HTMLElement>('.mc-block[data-id="m1"]')!.click();
+    // (normalized: undoing back to the start restores the stored v1 block, which has no `links` yet)
+    const labels = () => (blocks.get('mailcraft/menu')!.attrs(ed!.getDesign().rows[0].columns[0].blocks[0] as never).links as MenuLink[]).map((l) => l.label);
+    el.querySelector<HTMLButtonElement>('.mc-panel .mc-list-item[data-index="3"] [data-list-act="up"]')!.click();
+    expect(labels()).toEqual(['Shop', 'New in', 'About', 'Sale']);
+    expect((ed.getDesign().rows[0].columns[0].blocks[0] as unknown as { v: number }).v).toBe(2);
+    expect(ed.exportHtml().indexOf('>About</a>')).toBeLessThan(ed.exportHtml().indexOf('>Sale</a>'));
+    el.querySelector<HTMLButtonElement>('.mc-panel .mc-list-add')!.click();
+    const label = el.querySelector<HTMLInputElement>('.mc-panel .mc-list-item[data-index="4"] input[data-attr="label"]')!;
+    label.value = 'Help';
+    label.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(labels()).toEqual(['Shop', 'New in', 'About', 'Sale', 'Help']);
+    el.querySelector<HTMLButtonElement>('.mc-panel .mc-list-item[data-index="0"] [data-list-act="remove"]')!.click();
+    expect(labels()).toEqual(['New in', 'About', 'Sale', 'Help']);
+    ed.undo(); ed.undo(); ed.undo(); // remove, typing, add
+    expect(labels()).toEqual(['Shop', 'New in', 'About', 'Sale']);
+    ed.undo(); // the move
+    expect(labels()).toEqual(['Shop', 'New in', 'Sale', 'About']);
+  });
+
+  // #118 + #128: a list item's text field gets its own declared limit (label maxLength 40) while typing
+  it('a link text is kept within its maxLength (40) while typing in the list card', () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    ed = createEditor(el, { locale: 'en', design: withMenu(), blocks });
+    el.querySelector<HTMLElement>('.mc-block[data-id="m1"]')!.click();
+    const input = el.querySelector<HTMLInputElement>('.mc-panel .mc-list-item[data-index="0"] input[data-attr="label"]')!;
+    input.value = 'x'.repeat(55);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(input.value).toHaveLength(40);
+    const links = blocks.get('mailcraft/menu')!.attrs(ed.getDesign().rows[0].columns[0].blocks[0] as never).links as MenuLink[];
+    expect(links[0].label).toHaveLength(40);
+  });
+
+  // PR #128 review m1: the item name follows the text while typing (card title, button names, announcements)
+  it('typing the link text renames its card, its buttons and the move announcement right away', () => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    ed = createEditor(el, { locale: 'en', design: withMenu(), blocks });
+    el.querySelector<HTMLElement>('.mc-block[data-id="m1"]')!.click();
+    const card = () => el.querySelector<HTMLElement>('.mc-panel .mc-list-item[data-index="0"]')!;
+    const input = card().querySelector<HTMLInputElement>('input[data-attr="label"]')!;
+    input.value = 'Members';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(card().querySelector('.mc-list-title')!.textContent).toBe('Link 1 · Members');
+    expect(card().querySelector('[data-list-act="down"]')!.getAttribute('aria-label')).toBe('Move Members down');
+    expect(card().querySelector('[data-list-act="grip"]')!.getAttribute('aria-label')).toMatch(/^Reorder Members:/);
+    expect(card().querySelector('[data-list-act="remove"]')!.getAttribute('title')).toBe('Remove Members');
+    card().querySelector<HTMLButtonElement>('[data-list-act="down"]')!.click();
+    expect((el.querySelector('.mc-live')?.textContent ?? '').replace(/\u200b/g, '')).toBe('Members moved to position 2 of 4.');
   });
 });

@@ -66,6 +66,14 @@ describe('renderHtml', () => {
     expect(safeUrl('  JavaScript:1')).toBe('');
   });
 
+  it('safeUrl allows sms: (with a body) like tel:, and rejects lookalikes', () => {
+    for (const u of ['sms:+81312345678', 'SMS:+1555', 'sms:+1555?&body=Hi%20there', 'sms:+1555;+1666?body=x', 'sms:{{phone}}', 'sms:%%phone%%'])
+      expect(safeUrl(u), u).toBe(u);
+    for (const u of ['smsto:+1', 'sms+javascript:alert(1)', 'xsms:+1', '{{x}}sms:+1']) expect(safeUrl(u), u).toBe('');
+    // the sanitizer keeps it on rich-text links; the plain text does not repeat a number that is already the link text
+    expect(renderHtml({ rows: [{ id: 'r', ratios: [1], columns: [{ id: 'c', blocks: [{ id: 't', type: 'text', html: '<p><a href="sms:+1555?&amp;body=Hi">Text us</a></p>' }] }] }] } as never)).toContain('href="sms:+1555?&amp;body=Hi"');
+  });
+
   it('safeUrl / safeImgSrc accept root-relative paths but not protocol-relative or backslash forms', () => {
     expect(safeUrl('/path?a=1')).toBe('/path?a=1');
     expect(safeImgSrc('/img/a.png')).toBe('/img/a.png');
