@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEditor, createMailcraft, createSampleDesign, lockViolations, normalizeDesign, type EditorInstance } from '../src';
 import { clipboardMemory } from '../src/editor/clipboard';
+import { applyStyleVariation } from '../src/core/style-variations';
+import { restyleDesign } from '../src/core/restyle';
+import { starterStyleVariations } from '../src/templates';
 import type { Design } from '../src/core/types';
 
 const key = (target: EventTarget, k: string, init: KeyboardEventInit = {}) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }));
@@ -290,6 +293,66 @@ describe('content locking in the editor', () => {
         });
       }
       expect(bad).toEqual([]);
+    });
+  });
+
+  describe('style variations and "Apply to existing blocks" keep locked blocks as they are (#141 follow-up)', () => {
+    /** The product-launch sample with its first row content-only: its text / heading / button blocks keep their styles. */
+    const withLockedRow = () => {
+      const d = createSampleDesign();
+      const i = d.rows.findIndex((r) => r.columns.some((c) => c.blocks.some((b) => b.type === 'heading' || b.type === 'button' || b.type === 'text')));
+      d.rows[i].lock = { edit: 'content' };
+      return { d, i };
+    };
+    const navy = starterStyleVariations.find((v) => v.id === 'navy')!;
+
+    it('core: keepLocked leaves blocks with a content lock (theirs or their row\'s) untouched, restyles the rest, counts them', () => {
+      const { d, i } = withLockedRow();
+      const before = structuredClone(d);
+      const res = applyStyleVariation(d, navy, { keepLocked: true });
+      expect(res.locked).toBeGreaterThan(0);
+      expect(res.changed).toBeGreaterThan(0);
+      expect(d.rows[i]).toEqual(before.rows[i]); // locked row: every block as it was
+      expect(lockViolations(before, d)).toEqual([]); // so the store guard accepts it
+      // without keepLocked (the API default / 'author'): the locked row is restyled too, which the guard would refuse
+      const plain = structuredClone(before);
+      expect(applyStyleVariation(plain, navy).locked).toBeUndefined();
+      expect(lockViolations(before, plain).length).toBeGreaterThan(0);
+      // a block's own lock counts as well
+      const own = structuredClone(before);
+      delete own.rows[i].lock;
+      const b = own.rows[i].columns.flatMap((c) => c.blocks).find((x) => x.type === 'heading' || x.type === 'button' || x.type === 'text')!;
+      b.lock = { edit: 'none' };
+      const ownBefore = structuredClone(own);
+      expect(restyleDesign(own, { keepLocked: true }).locked).toBe(0); // (no styles yet: nothing to apply)
+      own.body.styles = structuredClone(navy.styles);
+      const r2 = restyleDesign(own, { keepLocked: true });
+      expect(r2.locked).toBe(1);
+      expect(lockViolations(ownBefore, own)).toEqual([]);
+    });
+
+    it('editor (enforce): a style variation switches in one undo step, locked blocks keep their styles, and says how many', () => {
+      const { d, i } = withLockedRow();
+      ed = createEditor(host, { locale: 'en', design: d, styleVariations: starterStyleVariations });
+      const before = ed.getDesign();
+      const steps = ed.getHistory().entries.length;
+      q<HTMLButtonElement>('.mc-panel .mc-sv[data-style-variation="navy"]').click();
+      const after = ed.getDesign();
+      expect(after.body.styles).toEqual(navy.styles);
+      expect(after.rows[i]).toEqual(before.rows[i]);
+      expect(after.rows).not.toEqual(before.rows);
+      expect(ed.getHistory().entries.length).toBe(steps + 1);
+      expect(q('.mc-live').textContent).toMatch(/"Navy" applied: \d+ blocks restyled.*\d+ locked blocks were left as they are\./);
+      expect(host.querySelector('.mc-notice')?.textContent ?? '').not.toContain('locked'); // nothing was refused
+    });
+
+    it('editor (author): the locked row is restyled like any other', () => {
+      const { d, i } = withLockedRow();
+      ed = createEditor(host, { locale: 'en', design: d, styleVariations: starterStyleVariations, locking: 'author' });
+      const before = ed.getDesign();
+      q<HTMLButtonElement>('.mc-panel .mc-sv[data-style-variation="navy"]').click();
+      expect(ed.getDesign().rows[i]).not.toEqual(before.rows[i]);
+      expect(q('.mc-live').textContent).not.toMatch(/locked/);
     });
   });
 });

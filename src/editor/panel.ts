@@ -5,7 +5,7 @@ import { styleVariationsPicker } from './style-variations.js';
 import { canEditSrc } from './image-edit.js';
 import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
-import { restyleDesign } from '../core/restyle.js';
+import { restyleDesign, type RestyleResult } from '../core/restyle.js';
 import { isSafeFontName, STYLE_LIMITS, stylesOf, webFontUrl } from '../core/styles.js';
 import type { DesignStyles } from '../core/types.js';
 import { findBlock, findRow, setRowLayout } from '../core/ops.js';
@@ -533,14 +533,15 @@ function stylesSection(ctx: PanelContext): HTMLElement {
     type: 'button', class: 'mc-mini mc-styles-apply', 'data-styles-apply': '',
     disabled: !(st.text ?? st.heading ?? st.button),
     'on:click': () => {
-      let res = { changed: 0, kept: 0 };
-      if (!store.change((d) => { res = restyleDesign(d); }, { label: { key: 'histApplyStyles' } })) return; // refused by a lock (told)
-      ctx.announce?.(!res.changed ? t('stylesAppliedNone') : res.kept ? t('stylesAppliedKept', { n: res.changed, kept: res.kept }) : t('stylesApplied', { n: res.changed }));
+      let res: RestyleResult = { changed: 0, kept: 0 };
+      // 'enforce': blocks with a content lock keep their styles (their styles are not content), the rest are restyled
+      if (!store.change((d) => { res = restyleDesign(d, { keepLocked: ctx.locking !== 'author' }); }, { label: { key: 'histApplyStyles' } })) return; // refused by a lock (told)
+      ctx.announce?.((!res.changed ? t('stylesAppliedNone') : res.kept ? t('stylesAppliedKept', { n: res.changed, kept: res.kept }) : t('stylesApplied', { n: res.changed })) + (res.locked ? ` ${t('stylesLockedKept', { n: res.locked })}` : ''));
     },
   }, t('stylesApplyAll'));
 
   return section(ctx, 'styles', t('secStyles'),
-    styleVariationsPicker({ store, i18n: ctx.i18n, list: ctx.styleVariations ?? [], announce: ctx.announce }), // (4-5)
+    styleVariationsPicker({ store, i18n: ctx.i18n, list: ctx.styleVariations ?? [], announce: ctx.announce, locking: ctx.locking }), // (4-5)
     h('p', { class: 'mc-hint' }, t('stylesHint')),
     field(t('fPalette'), h('div', { class: 'mc-pal' }, h('ul', { class: 'mc-pal-list' }, ...rows), add)),
     colorField(ctx, t('fStyleText'), st.text?.color ?? '', (v) => setIn('text', 'color', v), true, true, 'styleDefault'),

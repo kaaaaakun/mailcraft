@@ -5,7 +5,13 @@
  */
 import { auditDesign } from './audit.js';
 import { applyStyles } from './styles.js';
+import { effectiveEdit } from './lock.js';
 import type { Block, Design } from './types.js';
+
+/** `keepLocked`: leave blocks with a content lock (`edit: 'content' | 'none'`, theirs or their row's) as they are — their
+ * styles are not content — and count them as `locked` (the editor's 'enforce' mode; content locking, ROADMAP 4-6). */
+export interface RestyleOptions { resetDark?: boolean; keepLocked?: boolean }
+export interface RestyleResult { changed: number; kept: number; /** with `keepLocked`: locked blocks the styles would have changed */ locked?: number }
 
 const CONTRAST_CODES = new Set(['contrast-low', 'dark-contrast-low']);
 
@@ -48,8 +54,9 @@ function restyled(b: Block, d: Design, colors: boolean, dropDark: boolean, reset
  * 3. only the non-color defaults (sizes, radius); 4. the block as it was.
  * So a white heading on a dark hero stays white. `resetDark`: see `restyled` (style variations). Returns how many blocks changed and how many kept their colors.
  */
-export function restyleDesign(d: Design, opts: { resetDark?: boolean } = {}): { changed: number; kept: number } {
-  if (!d.body.styles) return { changed: 0, kept: 0 };
+export function restyleDesign(d: Design, opts: RestyleOptions = {}): RestyleResult {
+  if (!d.body.styles) return { changed: 0, kept: 0, ...(opts.keepLocked ? { locked: 0 } : {}) };
+  let locked = 0;
   const before = contrastFindings(d);
   const steps: ((b: Block) => Block)[] = [(b) => restyled(b, d, true, true, opts.resetDark), (b) => restyled(b, d, true, false), (b) => restyled(b, d, false, false), (b) => b];
   const original = new Map<string, Block>();
@@ -60,6 +67,7 @@ export function restyleDesign(d: Design, opts: { resetDark?: boolean } = {}): { 
   for (const row of d.rows) for (const col of row.columns) col.blocks = col.blocks.map((b) => {
     const next = steps[0](b);
     if (JSON.stringify(next) === JSON.stringify(b)) return b;
+    if (opts.keepLocked && effectiveEdit(b, row)) { locked++; return b; }
     original.set(b.id, b); step.set(b.id, 0);
     return next;
   });
@@ -74,5 +82,5 @@ export function restyleDesign(d: Design, opts: { resetDark?: boolean } = {}): { 
   let changed = 0;
   let kept = 0;
   each((b, o) => { if (JSON.stringify(b) !== JSON.stringify(o)) changed++; if ((step.get(b.id) ?? 0) >= 2) kept++; return b; });
-  return { changed, kept };
+  return { changed, kept, ...(opts.keepLocked ? { locked } : {}) };
 }

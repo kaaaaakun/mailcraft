@@ -389,6 +389,7 @@ export const en = {
   stylesApplied: 'Styles applied to {n} blocks.',
   stylesAppliedKept: 'Styles applied to {n} blocks; {kept} kept their color for contrast.',
   stylesAppliedNone: 'Every block already uses these styles.',
+  stylesLockedKept: '{n} locked blocks were left as they are.',
   histApplyStyles: 'Apply styles',
   svTitle: 'Style variations',
   svHint: 'Switches the palette, block defaults and web font, and restyles the email (one undo step).',

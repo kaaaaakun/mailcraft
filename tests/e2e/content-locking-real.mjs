@@ -185,6 +185,26 @@ section = 'ui';
   await ctx.close();
 }
 
+// ---------------------------------------------------------------- 1c. style variations keep locked rows (#141 follow-up)
+section = 'styles';
+{
+  const { p, ctx, errors } = await fresh('?lang=en&autosave=0&locks=1');
+  const d0 = await design(p);
+  const n0 = await steps(p);
+  const clicked = await p.evaluate(() => { const b = document.querySelector('.mc-panel .mc-sv[data-style-variation="navy"]'); b?.click(); return !!b; });
+  await p.waitForTimeout(200);
+  const d1 = await design(p);
+  const live = await p.evaluate(() => document.querySelector('.mc-live')?.textContent ?? '');
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  check('the Navy variation is applied (body styles), one undo step', clicked && d1.body.styles?.heading?.color && (await steps(p)) === n0 + 1, { n0 });
+  check('locked header / footer rows are as they were', same(d1.rows[0], d0.rows[0]) && same(d1.rows.at(-1), d0.rows.at(-1)));
+  check('other rows were restyled', !same(d1.rows.slice(1, -1), d0.rows.slice(1, -1)));
+  check('the announcement says how many locked blocks were left', /locked blocks were left as they are/.test(live), live);
+  check('nothing was refused (no notice)', !/locked/i.test(await notice(p)));
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
 // ---------------------------------------------------------------- 2. author: nothing refused; export byte-identical
 section = 'author';
 {

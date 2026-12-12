@@ -58,7 +58,7 @@ Design
 | `src/core/validate.ts` | `validateDesign` / `normalizeDesign`。部分的・不正な JSON を既定値補完・clamp・allow-list で正規化する(throw しない)。`renderHtml` / `createEditor({design})` / `loadDesign` が通す |
 | `src/core/schema.ts` | `designJsonSchema`(JSON Schema draft 2020-12。範囲は `validate.ts` の `LIMITS` と共通) |
 | `src/core/styles.ts` | グローバルスタイル(4-1、`body.styles`。型は `types.ts` の `BodySettings.styles` / `DesignStyles`): パレット・新規ブロックの既定値・Web フォントの型と正規化(`normalizeStyles`。不正値は捨てて報告)、新規ブロックへの適用(`applyStyles`)、既存ブロックへの一括適用(`restyleDesign`。WCAG AA を下回る色は元のまま)、Web フォントの `<link>`(`webFontLinks`: https・許可ホストのみ、`<!--[if !mso]>` の中、`@import` / `url()` は使わない)と Outlook 用フォントスタックからの除外(`withoutWebFonts`)。書き出し(`renderHtml`)は `validate.ts` の `normalizeForExport` 経由で `exportStyles`(Web フォントだけを同じ規則で検証)を使い、パレットや既定値の検証コードはサーバー側レンダラーに入れない(既定値はブロック挿入時にブロックへ書き込む) |
-| `src/core/style-variations.ts` | スタイルバリエーション(4-5): `StyleVariation`(`{ id, title, styles }`)の検証(`normalizeStyleVariations`: id の形式と重複、タイトル、`normalizeStyles` を通した styles、12 件まで)と適用(`applyStyleVariation`: `body.styles` を置き換えて `restyleDesign`)。UI は `src/editor/style-variations.ts`(「スタイル」セクションの先頭のボタン列。1 回の undo)、組み込み 6 種は `src/templates/style-variations.ts`(`starterStyleVariations`)。`renderHtml` からは読まない |
+| `src/core/style-variations.ts` | スタイルバリエーション(4-5): `StyleVariation`(`{ id, title, styles }`)の検証(`normalizeStyleVariations`: id の形式と重複、タイトル、`normalizeStyles` を通した styles、12 件まで)と適用(`applyStyleVariation`: `body.styles` を置き換えて `restyleDesign`。`keepLocked` ではコンテンツロック(`edit` が content / none)のブロックを飛ばして `locked` に数える。エディタは 'enforce' のとき指定し、ロックされた見出しがあっても切り替え全体が拒否されない)。UI は `src/editor/style-variations.ts`(「スタイル」セクションの先頭のボタン列。1 回の undo)、組み込み 6 種は `src/templates/style-variations.ts`(`starterStyleVariations`)。`renderHtml` からは読まない |
 | `src/editor/editor.ts` | `createEditor` と公開型(`EditorOptions` / `EditorInstance`)。DOM の骨組みを作り、下記モジュールを組み立てるだけ(右パネルの差し替えもここ)。詳細は「エディタのモジュール構成」 |
 | `src/editor/context.ts` | モジュール共有の型: `EditorCtx`(store / options / DOM / 共有状態 / `t`)、`Payload`、`DropTarget` |
 | `src/editor/canvas.ts` | キャンバス描画(行・列・ブロック)、ロービングタブストップ、リンクを遷移させないガード |
@@ -752,6 +752,7 @@ row.lock / block.lock = { move?: true, remove?: true, edit?: 'content' | 'none' 
   - キャンバス(canvas.ts): ロックバッジ(行はページ余白、ブロックは右上、どちらも `pointer-events:none`)、名前に「(locked)」、固定位置の項目はハンドルが鍵アイコン(ドラッグ不可)、内容のみ・凍結の行には中に `+` を出さない、凍結ブロックはその場編集しない。
   - ツールバー(chrome.ts): 禁止される操作のボタンを disabled にし、title に理由。タッチの長押しドラッグ(dnd.ts)とリスト表示のドラッグも固定位置なら始めない。
   - パネル(panel.ts): 冒頭に「ロック中: …」(role=note)。固定される欄は `<fieldset disabled aria-describedby=注記>` で囲む(内容のみなら `CONTENT_KEYS` 以外の欄だけ)。author モードでは行・ブロックに「ロック」節(位置を固定・削除を禁止・編集: すべて可 / 内容だけ / 不可)。
+  - スタイルの一括適用(「既存のブロックに適用」・スタイルバリエーション): 'enforce' では `restyleDesign(d, { keepLocked: true })` がコンテンツロックのブロックを飛ばし(スタイルは content ではない)、残りだけを 1 回の undo で変える。飛ばした数は読み上げに足す。飛ばさないとガードが切り替え全体を拒否してしまう。
 - **判定の中身**: 変更前後の 2 つのデザインを比べる(`violations`)。キーの順は無視する(`stable` で並べ替えて比較)。`move` は「元からあった兄弟の中での順位」と親(ブロックは列)で見る。新しい項目を周りに入れるのは可、ロックされた項目をまたいで動かすのは不可。
 - **計算量は O(n)**: 順位は行の並びと列ごとのブロックの並びを 1 回ずつ走査して `Map<id, 順位>` にする(列ごとに 1 度だけ作る)。打鍵のたびに走るので、項目ごとに並びを走査する形(O(n²))にしない。`tests/lock.test.ts` で増え方の指数を測る(`tests/helpers/perf.ts`、#126 と同じ方式)。
 - **拒否は「変更なし」**: 拒否した変更は `emit('revert')` で知らせる。エディタは再描画だけ行い、`onChange`・チェック・プレビュー・自動保存(revisions.ts)は動かさない。`store.design` は同じオブジェクトのまま中身を戻す(image-edit.ts は同一性で `loadDesign` を検出する)。

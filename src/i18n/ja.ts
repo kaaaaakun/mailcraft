@@ -381,6 +381,7 @@ export const ja: Messages = {
   stylesApplied: '{n} 個のブロックにスタイルを適用しました。',
   stylesAppliedKept: '{n} 個のブロックにスタイルを適用しました({kept} 個はコントラストのため色をそのままにしました)。',
   stylesAppliedNone: 'すべてのブロックがすでにこのスタイルです。',
+  stylesLockedKept: 'ロックされた {n} 個のブロックはそのままにしました。',
   histApplyStyles: 'スタイルを適用',
   svTitle: 'スタイルバリエーション',
   svHint: 'パレット・ブロックの既定値・Web フォントを切り替え、メール全体に適用します(1 回の操作で元に戻せます)。',
