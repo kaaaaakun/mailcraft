@@ -319,10 +319,11 @@ export function createGallery(ctx: EditorCtx, deps: {
     const next = structuredClone(d);
     next.rows = next.rows.map((r) => cloneWithNewIds(r));
     store.selection = { kind: 'body' }; // the selected item is about to disappear
-    store.change((cur) => {
+    // trusted: a host template keeps its locks (content locking); refused when it would remove a locked row (already told)
+    if (!store.change((cur) => {
       for (const k of Object.keys(cur)) delete (cur as unknown as Record<string, unknown>)[k];
       Object.assign(cur, next);
-    }, { label: t('histApplyTemplate', { name }) });
+    }, { label: t('histApplyTemplate', { name }), trusted: true })) { close(false); return; }
     close(false);
     root.focus({ preventScroll: true });
     deps.announce(t('glApplied', { name, undo: isMacLike() ? '⌘Z' : 'Ctrl+Z' }));

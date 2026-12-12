@@ -63,10 +63,18 @@ import { createSendTestUi } from './send-test-ui.js';
 import type { SendTestOptions } from './send-test.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import { createGallery, type EditorTemplatesOption } from './gallery.js';
+import { effectiveEdit, lockGuard, type LockMode, type LockViolation } from '../core/lock.js';
 import './styles/index.css';
 
 export interface EditorOptions {
   design?: Design;
+  /**
+   * Content locking (ROADMAP 4-6, core/lock.ts). `'enforce'` (default): the design's locks are kept — a change that breaks one
+   * is refused and the reason announced, and new content (paste, patterns, sections) never brings locks in. `'author'`: the
+   * template author's editor, nothing is refused. Only this option selects `'author'`; a loaded design never does.
+   * A lock guides people; it is not a security boundary (check `lockViolations` where designs are saved).
+   */
+  locking?: LockMode;
   /** Called after every change with the latest design JSON. */
   onChange?: (design: Design) => void;
   /** Return a hosted URL for an uploaded image. Default: embed as a base64 data URL. Errors/rejections are caught and shown inline. */
@@ -249,6 +257,8 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const options: EditorOptions = { ...input }; // own copy: setOptions changes it
   const blockRegistry = toRegistry(options.blocks);
   const store = new EditorStore(options.design ? normalizeDesign(options.design) : createDesign());
+  const lockMode: LockMode = options.locking === 'author' ? 'author' : 'enforce';
+  if (lockMode === 'enforce') store.guard = lockGuard();
   let userTheme: Partial<MailcraftTheme> = mergeThemeInput({}, options.theme);
   const collapsed = new Set<string>(); // panel sections the user collapsed (kept across panel re-renders)
   const specialLinks = normalizeSpecialLinks(options.specialLinks); // (6-2: validated once; unusable entries dropped)
@@ -281,6 +291,15 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   // ---------- modules (cross-module calls are late-bound arrows, so construction order only matters for listeners) ----------
   const notice = createNotices(ctx);
+  // a change that breaks a lock (enforce mode) was put back: say why (one message: the first broken lock)
+  const unsubscribeRefused = store.subscribeRefused((reasons) => {
+    const v = reasons[0] as LockViolation | undefined;
+    if (!v) return;
+    const key = v.rule === 'lock' ? 'lockLock' : v.target === 'row' ? ({ move: 'lockRowMove', remove: 'lockRowRemove', edit: 'lockRowEdit' } as const)[v.rule]
+      : v.rule === 'edit' && store.design.rows.some((r) => r.columns.some((c) => c.blocks.some((b) => b.id === v.id && effectiveEdit(b, r) === 'none'))) ? 'lockBlockFrozen'
+        : ({ move: 'lockBlockMove', remove: 'lockBlockRemove', edit: 'lockBlockEdit' } as const)[v.rule];
+    notice.showNotice([ctx.i18n.t(key)], 'info');
+  });
   const sheet = createBottomSheet(ctx, { announce: notice.announce });
   const layout = createLayoutController(ctx, { onResize: () => { chrome.schedulePlace(); sheet.refresh(); }, onSheet: (on) => sheet.setActive(on) });
   const mergeTags = createMergeTags(ctx, { getEditable: (id) => text.getEditable(id), announce: (m) => notice.announce(m) });
@@ -369,7 +388,9 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
         renderPanelEl();
       }
       else if (scope === 'canvas') cv.render();
+      else if (scope === 'revert') { cv.render(); renderPanelEl(); } // a refused change was put back: nothing changed for hosts
     });
+    if (scope === 'revert') return;
     // Outside withFocus: both keep focus on their own node / crumb across re-renders (any scope: text edits update names).
     sb.renderList(scope);
     if (options.statusBar !== false) status.render();
@@ -463,7 +484,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
     openRevisions: () => rvUi.open(),
     saveNow: () => autosave.saveNow(),
     getSaveState: () => { const id = autosave.pendingId(); return id ? { ...autosave.state(), id } : autosave.state(); },
-    destroy: () => { autosave.destroy(); rvUi.destroy(); sendTest.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); picker.destroy(); imageEditor.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
+    destroy: () => { unsubscribeRefused(); autosave.destroy(); rvUi.destroy(); sendTest.destroy(); palette.destroy(); sections.destroy(); gallery.destroy(); unsubscribe(); unsubscribeHistory(); history.destroy(); tb.destroy(); checks.destroy(); preview.destroy(); media.destroy(); picker.destroy(); imageEditor.destroy(); upload.destroy(); textToolbar.destroy(); mergeTags.destroy(); listView.destroy(); slash.destroy(); inserter.destroy(); notice.destroy(); chrome.destroy(); keyboard.destroy(); layout.destroy(); sheet.destroy(); dnd.destroy(); container.replaceChildren(); },
   };
   return api;
 }

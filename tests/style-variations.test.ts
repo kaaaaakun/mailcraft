@@ -94,7 +94,7 @@ describe('style variations: applying', () => {
     expect(renderPanel({ ...ctx, styleVariations: [] }, 'body').querySelector('.mc-sv-list')).toBeNull();
     // a refused change (e.g. a content lock puts the design back): no announcement
     const n = said.length;
-    const refuse = Object.assign(Object.create(Object.getPrototypeOf(store) as object) as EditorStore, store, { change: () => {} });
+    const refuse = Object.assign(Object.create(Object.getPrototypeOf(store) as object) as EditorStore, store, { change: () => false });
     renderPanel({ ...ctx, store: refuse }, 'body').querySelector<HTMLButtonElement>('.mc-sv[data-style-variation="navy"]')!.click();
     expect(said.length).toBe(n);
   });

@@ -27,7 +27,13 @@ const padding = {
   type: 'object',
   properties: { top: range(LIMITS.padding), right: range(LIMITS.padding), bottom: range(LIMITS.padding), left: range(LIMITS.padding) },
 };
-const blockBase = { id: { type: 'string', pattern: '^[A-Za-z0-9_:.-]{1,64}$', description: 'Unique within the design; generated when missing.' }, padding };
+const lock = {
+  type: 'object',
+  additionalProperties: false,
+  description: "Content locking (editor guidance, not a security boundary; never rendered): move = keeps its place, remove = cannot be deleted, edit 'content' = only its content (text / image / link) changes, 'none' = does not change. A row's 'content' also fixes its columns and blocks.",
+  properties: { move: { const: true }, remove: { const: true }, edit: { enum: ['content', 'none'] } },
+};
+const blockBase = { id: { type: 'string', pattern: '^[A-Za-z0-9_:.-]{1,64}$', description: 'Unique within the design; generated when missing.' }, padding, lock };
 const block = (type: string, props: Record<string, unknown>, description: string) => ({
   type: 'object',
   description,
@@ -87,6 +93,7 @@ export const designJsonSchema = {
       description: 'A horizontal band with 1-12 columns. columns.length must equal ratios.length.',
       properties: {
         id: blockBase.id,
+        lock,
         ratios: { type: 'array', minItems: LIMITS.columns[0], maxItems: LIMITS.columns[1], items: range(LIMITS.ratio, false) },
         columns: { type: 'array', minItems: LIMITS.columns[0], maxItems: LIMITS.columns[1], items: { $ref: '#/$defs/column' } },
         backgroundColor: { type: 'string', pattern: `^$|${COLOR_PATTERN}`, description: "'' means transparent." },

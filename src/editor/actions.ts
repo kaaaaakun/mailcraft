@@ -106,18 +106,18 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     el.classList.add('mc-just-added');
   }
 
-  /** Insert a new block at `at`, select it, scroll it into view and announce its position. */
-  function insertBlockAt(type: string, at: InsertAt, opts: InsertOptions = {}): Block {
+  /** Insert a new block at `at`, select it, scroll it into view and announce its position. Null when a lock refused it. */
+  function insertBlockAt(type: string, at: InsertAt, opts: InsertOptions = {}): Block | null {
     // (global styles: new blocks match the email)
     const block = applyStyles(ctx.blocks.create(type, labels()) ?? createBlock('text', labels()), stylesOf(store.design));
     // explicit: a second default block next to an identical one would otherwise be inferred as "Duplicate"
-    store.change((d) => {
+    if (!store.change((d) => {
       const where = resolveAt(d, at);
       if (where.kind === 'col' && insertBlock(d, where.colId, where.index, block)) return;
       const row = createRow([1]);
       row.columns[0].blocks.push(block);
       insertRow(d, where.kind === 'row' ? where.index : d.rows.length, row);
-    }, { label: opts.label ?? itemLabel('histAdd', 'block', type) });
+    }, { label: opts.label ?? itemLabel('histAdd', 'block', type) })) return null; // (the store told why)
     if (opts.focus) state.focusOverride = itemKey(block.id); // consumed by the re-render that the selection below triggers
     selectBlock(block);
     reveal(block.id);
@@ -126,15 +126,15 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
   }
 
   /** Insert a new row with `ratios` (after the column's row for a `col` target), select it, scroll it into view and announce it. */
-  function insertRowAt(ratios: number[], at: InsertAt, opts: InsertOptions = {}) {
+  function insertRowAt(ratios: number[], at: InsertAt, opts: InsertOptions = {}): Row | null {
     const row = createRow(ratios);
-    store.change((d) => {
+    if (!store.change((d) => {
       const where = resolveAt(d, at);
       let index = d.rows.length;
       if (where.kind === 'row') index = where.index;
       else { const c = findColumn(d, where.colId); if (c) index = d.rows.indexOf(c.row) + 1; }
       insertRow(d, index, row);
-    }, { label: opts.label ?? itemLabel('histAdd', 'row') });
+    }, { label: opts.label ?? itemLabel('histAdd', 'row') })) return null;
     if (opts.focus) state.focusOverride = itemKey(row.id); // consumed by the re-render that the selection below triggers
     store.select({ kind: 'row', id: row.id });
     reveal(row.id);
@@ -149,13 +149,13 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
    */
   function insertRowsAt(rows: Row[], at: InsertAt, opts: InsertOptions & { name: string }) {
     if (!rows.length) return null;
-    store.change((d) => {
+    if (!store.change((d) => {
       const where = resolveAt(d, at);
       let index = d.rows.length;
       if (where.kind === 'row') index = where.index;
       else { const c = findColumn(d, where.colId); if (c) index = d.rows.indexOf(c.row) + 1; }
       rows.forEach((r, i) => insertRow(d, index + i, r));
-    }, { label: opts.label ?? itemLabel('histAdd', 'row') });
+    }, { label: opts.label ?? itemLabel('histAdd', 'row') })) return null;
     const first = rows[0];
     if (opts.focus) state.focusOverride = itemKey(first.id);
     store.select({ kind: 'row', id: first.id });
@@ -184,18 +184,22 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
   const opLabel = (key: Parameters<typeof itemLabel>[0], kind: ItemKind, id: string) => itemLabel(key, kind, kind === 'block' ? findBlock(store.design, id)?.block.type : undefined);
 
   /** `label`: e.g. "Cut button" from the clipboard (default "Delete {type}"). */
-  function deleteItem(kind: ItemKind, id: string, opts: { label?: HistoryLabel } = {}) {
+  /** False when a lock refused it (the store told why; the item stays selected). */
+  function deleteItem(kind: ItemKind, id: string, opts: { label?: HistoryLabel } = {}): boolean {
     const name = itemName(kind, id);
     const label = opts.label ?? opLabel('histDelete', kind, id);
     state.focusOverride = deps.neighborFocusKey(id);
-    if (kind === 'block') store.change((d) => { removeBlock(d, id); }, { label });
-    else store.change((d) => removeRow(d, id), { label });
+    const ok = kind === 'block' ? store.change((d) => { removeBlock(d, id); }, { label }) : store.change((d) => removeRow(d, id), { label });
+    // a lock refused it (the store told why and redrew, keeping focus): the item stays selected — no select() here, which
+    // would notify the host (onChange) of a change that did not happen
+    if (!ok) return false;
     store.select({ kind: 'body' });
     announce(t('annDeleted', { name }));
+    return true;
   }
   function duplicateItem(kind: ItemKind, id: string) {
     const name = itemName(kind, id);
-    store.change((d) => { if (kind === 'block') duplicateBlock(d, id); else duplicateRow(d, id); }, { label: opLabel('histDuplicate', kind, id) });
+    if (!store.change((d) => { if (kind === 'block') duplicateBlock(d, id); else duplicateRow(d, id); }, { label: opLabel('histDuplicate', kind, id) })) return;
     announce(t('annAdded', { name }));
   }
   function moveItem(kind: ItemKind, id: string, delta: -1 | 1) {
@@ -205,7 +209,7 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     const at = kind === 'block' ? (from ? from.index : -1) : store.design.rows.findIndex((r) => r.id === id);
     const count = kind === 'block' ? (from ? from.column.blocks.length : 0) : store.design.rows.length;
     if (at >= 0 && at + delta >= 0 && at + delta < count) {
-      store.change((d) => { if (kind === 'block') shiftBlock(d, id, delta); else shiftRow(d, id, delta); }, { label: opLabel('histMove', kind, id) });
+      if (!store.change((d) => { if (kind === 'block') shiftBlock(d, id, delta); else shiftRow(d, id, delta); }, { label: opLabel('histMove', kind, id) })) return;
     }
     const loc = kind === 'block' ? findBlock(store.design, id) : null;
     const n = kind === 'block' ? (loc ? loc.index + 1 : 0) : store.design.rows.findIndex((r) => r.id === id) + 1;

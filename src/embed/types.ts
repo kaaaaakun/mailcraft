@@ -50,6 +50,11 @@ export interface MailcraftSerializableOptions {
   fontHosts?: string[];
   /** Style variations at the top of the Styles section (same as `createEditor({ styleVariations })`; plain data). */
   styleVariations?: StyleVariation[];
+  /**
+   * Content locking (same as `createEditor({ locking })`): `'enforce'` (default) keeps the design's locks; `'author'` lets the
+   * template author set and clear them. Only this option selects `'author'`; a design never does.
+   */
+  locking?: 'enforce' | 'author';
   /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */
