@@ -250,7 +250,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const ctx: EditorCtx = {
     store, options,
     dom: { root, toolbar, sidebar, panel, canvasWrap, page, canvas, indicator, notices, live },
-    state: { device: 'desktop', preview: false, focusTextId: null, focusOverride: null },
+    state: { device: 'desktop', preview: false, focusTextId: null, focusOverride: null, unloadedImages: new Set<string>() },
     i18n: createI18n(options.locale, options.messages),
     t: (k, p) => ctx.i18n.t(k, p),
     blocks: createEditorBlocks(blockRegistry, () => ctx.i18n),
@@ -311,7 +311,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
   const rvUi = createRevisionsUi(ctx, { autosave, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   revisionsUi = rvUi;
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, decorateStatic: (el) => mergeTags.decorate(el), renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const cv = createCanvas(ctx, { imagesChanged: () => { checks.schedule(); }, actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, decorateStatic: (el) => mergeTags.decorate(el), renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory() });
   textToolbar.addItem(mergeTags.toolbarItem);
 

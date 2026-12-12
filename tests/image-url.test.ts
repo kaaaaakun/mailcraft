@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+// The image URL that "does nothing" (owner report: a Wikipedia article URL was pasted as the image URL): the reason is
+// now shown under the field and on the canvas, a few typing slips are fixed, and the checks report images that did
+// not load. Root cause of the silence: the canvas rendered an image the export drops as an empty block, and the panel
+// showed an uploaded image as the text "(uploaded image)", which typing then turned into "(uploaded image)https://…".
+import { afterEach, describe, expect, it } from 'vitest';
+import { destroyLiveEditors } from './setup/editor-registry';
+import { auditDesign, createBlock, createDesign, createEditor, createRow, type Design, type EditorInstance, type ImageBlock } from '../src';
+import { fixImageUrl, imageUrlIssue } from '../src/core/image-url';
+import { safeImgSrc } from '../src/core/safe';
+
+const WIKI = 'https://ja.wikipedia.org/wiki/%E3%83%9A%E3%83%B3%E3%82%AE%E3%83%B3#/media/%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB:African_Penguin_at_Boulders_Beach_1.jpg';
+
+describe('fixImageUrl', () => {
+  it.each([
+    ['https://picsum.photos/600/300', 'https://picsum.photos/600/300', []],
+    ['  https://a.test/x.png \n', 'https://a.test/x.png', []],
+    ['www.example.com/a.png', 'https://www.example.com/a.png', ['scheme']],
+    ['picsum.photos/600/300', 'https://picsum.photos/600/300', ['scheme']],
+    ['//cdn.example.com/a.png', 'https://cdn.example.com/a.png', ['scheme']],
+    ['ｈｔｔｐｓ：／／ｅｘａｍｐｌｅ．ｃｏｍ/ａ.png', 'https://example.com/ａ.png', ['width']], // the path is kept as typed
+    ['https://a.test/my photo.png', 'https://a.test/my%20photo.png', ['space']],
+    ['{{hero_url}}', '{{hero_url}}', []],
+    ['https://a.test/{{id}}.png', 'https://a.test/{{id}}.png', []],
+    ['/img/a.png', '/img/a.png', []],
+    ['javascript:alert(1)', 'javascript:alert(1)', []], // not made usable: kept as typed, the reason is shown
+    ['not a url', 'not a url', []],
+  ])('%j -> %j %j', (raw, value, fixes) => {
+    expect(fixImageUrl(raw)).toEqual({ value, fixes });
+  });
+  it('every fixed value passes safeImgSrc', () => {
+    for (const raw of ['www.example.com/a.png', '//cdn.example.com/a.png', 'ｈｔｔｐｓ：／／example.com/a.png', 'https://a.test/a b.png']) {
+      const { value } = fixImageUrl(raw);
+      expect(safeImgSrc(value)).toBe(value);
+    }
+  });
+  it('does not touch a data URL', () => {
+    const d = 'data:image/png;base64,iVBORw0KGgo=';
+    expect(fixImageUrl(d)).toEqual({ value: d, fixes: [] });
+  });
+});
+
+describe('imageUrlIssue', () => {
+  it.each([
+    ['', null],
+    ['https://picsum.photos/600/300', null],
+    ['https://upload.wikimedia.org/wikipedia/commons/b/b1/African_Penguin_at_Boulders_Beach_1.jpg', null],
+    ['https://ja.wikipedia.org/wiki/Special:FilePath/A.jpg', null],
+    [WIKI, 'webPage'],
+    ['https://en.wikipedia.org/wiki/Penguin', 'webPage'],
+    ['https://example.com/gallery/photo.html', 'webPage'],
+    ['https://www.google.com/search?q=penguin', 'webPage'],
+    ['javascript:alert(1)', 'scheme'],
+    ['ftp://a.test/a.png', 'scheme'],
+    ['www.example.com/a.png', 'invalid'],
+    ['(uploaded image)https://a.test/a.png', 'invalid'],
+    ['{{hero_url}}', 'mergeTag'],
+    ['*|IMG|*', 'mergeTag'],
+  ])('%j -> %j', (src, issue) => {
+    expect(imageUrlIssue(src)).toBe(issue);
+  });
+});
+
+describe('auditDesign: image-not-loaded', () => {
+  const design = (src: string): Design => {
+    const d = createDesign();
+    const r = createRow([1]);
+    const b = createBlock('image') as ImageBlock;
+    b.src = src; b.alt = 'x';
+    r.columns[0].blocks.push(b);
+    d.rows.push(r);
+    return d;
+  };
+  it('a warning for an image the editor could not load, nothing otherwise', () => {
+    const codes = (d: Design, unloadedImages?: string[]) => auditDesign(d, { unloadedImages }).filter((i) => i.code === 'image-not-loaded');
+    expect(codes(design(WIKI))).toEqual([]);
+    const got = codes(design(WIKI), [WIKI]);
+    expect(got).toHaveLength(1);
+    expect(got[0].severity).toBe('warning');
+    expect(codes(design('https://a.test/ok.png'), [WIKI])).toEqual([]);
+    expect(auditDesign(design(WIKI), { unloadedImages: [WIKI], locale: 'ja' }).find((i) => i.code === 'image-not-loaded')!.message).toContain('読み込めませんでした');
+  });
+});
+
+describe('editor: image URL field and canvas', () => {
+  let ed: EditorInstance | null = null;
+  afterEach(() => { ed = null; destroyLiveEditors(); document.body.replaceChildren(); });
+  const open = (src: string, locale = 'en') => {
+    const d = createDesign();
+    const r = createRow([1]);
+    const b = createBlock('image') as ImageBlock;
+    b.src = src;
+    r.columns[0].blocks.push(b);
+    d.rows.push(r);
+    const el = document.createElement('div');
+    document.body.append(el);
+    ed = createEditor(el, { design: d, locale });
+    el.querySelector<HTMLElement>('.mc-block')!.click();
+    return { el, id: b.id, src: () => (ed!.getDesign().rows[0].columns[0].blocks[0] as { src: string }).src };
+  };
+  const input = (el: HTMLElement) => el.querySelector<HTMLInputElement>('.mc-panel input[data-image-url]')!;
+  const msgs = (el: HTMLElement) => Array.from(el.querySelectorAll('.mc-panel .mc-imgurl-msg p')).map((p) => [(p as HTMLElement).dataset.kind, p.textContent]);
+  const type = (i: HTMLInputElement, v: string) => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
+  const commit = (i: HTMLInputElement) => i.dispatchEvent(new Event('change', { bubbles: true }));
+
+  it('an uploaded image: the field is empty (placeholder), typing replaces the image instead of appending to a label', () => {
+    const { el, src } = open('data:image/png;base64,iVBORw0KGgo=');
+    const i = input(el);
+    expect(i.value).toBe('');
+    expect(i.placeholder).toMatch(/uploaded image/);
+    type(i, 'https://picsum.photos/600/300'); commit(i);
+    expect(src()).toBe('https://picsum.photos/600/300');
+  });
+  it('a web page: kept as typed, a warning under the field, aria-describedby', () => {
+    const { el, src } = open('', 'ja');
+    const i = input(el);
+    type(i, WIKI); commit(i);
+    expect(src()).toBe(WIKI);
+    expect(i.value).toBe(WIKI);
+    expect(msgs(el)).toEqual([['warn', expect.stringContaining('Web ページのようです')]]);
+    expect(i.getAttribute('aria-describedby')).toBe(el.querySelector('.mc-panel .mc-imgurl-msg')!.id);
+  });
+  it('a URL the export drops: an error under the field and a note on the canvas (not an empty block)', () => {
+    const { el, src } = open('');
+    const i = input(el);
+    type(i, 'javascript:alert(1)'); commit(i);
+    expect(src()).toBe('javascript:alert(1)');
+    expect(msgs(el)).toEqual([['error', expect.stringContaining('https://')]]);
+    expect(i.getAttribute('aria-invalid')).toBe('true');
+    const note = el.querySelector('.mc-block .mc-img-note');
+    expect(note?.getAttribute('data-img-note')).toBe('bad');
+    expect(note?.textContent).toContain('javascript:alert(1)');
+  });
+  it('a missing https:// is added on commit (Enter), with an info line', () => {
+    const { el, src } = open('');
+    const i = input(el);
+    type(i, 'www.example.com/a.png');
+    i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(src()).toBe('https://www.example.com/a.png');
+    expect(i.value).toBe('https://www.example.com/a.png');
+    expect(msgs(el)).toEqual([['info', expect.stringContaining('https://')]]);
+  });
+  it('a merge tag: an info note in the panel and on the canvas', () => {
+    const { el } = open('{{hero_url}}');
+    expect(msgs(el)).toEqual([['info', expect.stringContaining('merge tag')]]);
+    expect(el.querySelector('.mc-block .mc-img-note')?.getAttribute('data-img-note')).toBe('merge');
+  });
+  it('typing clears the message until the next commit', () => {
+    const { el } = open('javascript:x');
+    const i = input(el);
+    expect(msgs(el)).toHaveLength(1);
+    type(i, 'https://a.test/a.png');
+    expect(msgs(el)).toHaveLength(0);
+    expect(i.hasAttribute('aria-invalid')).toBe(false);
+  });
+});

@@ -15,6 +15,8 @@ import { cutText } from '../core/text-cut.js';
 import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField, ListItem } from '../core/blocks/custom.js';
 import { listBounds } from '../core/blocks/list-bounds.js';
 import { listField } from './list-field.js';
+import { fixImageUrl, imageUrlIssue, type ImageUrlFix, type ImageUrlIssue } from '../core/image-url.js';
+import { probeImage } from './image-url.js';
 import { createEditorBlocks, type EditorBlocks } from './blocks.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
 import { BLOCK_PANELS, type PanelField } from './block-panels.js';
@@ -503,7 +505,7 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
   switch (f.kind) {
     case 'text': {
       const v = String(values[f.key] ?? '');
-      return textField(t(f.label), f.display ? f.display(v, t) : v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
+      return textField(t(f.label), v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
     }
     case 'number':
       return numberField(t(f.label), values[f.key] as number, f.min, f.max, s(f.key), f.step);
@@ -515,6 +517,8 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
       return selectField(t(f.label), f.options, String(values[f.key]), (v) => set(id, f.key, f.numeric ? Number(v) : v));
     case 'upload':
       return uploadField(ctx, id, f.key, set);
+    case 'imageUrl':
+      return imageUrlField(ctx, id, t(f.label), typeof values[f.key] === 'string' ? values[f.key] as string : '', s(f.key));
     case 'hint':
       return h('p', { class: f.className }, icon(f.icon, 14), h('span', {}, t(f.text)));
   }
@@ -621,6 +625,66 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const fieldOf = (f: CustomPanelField): Node | null => (f.kind === 'list' ? list(f) : control(f, values, def.attributes, set));
   return def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(fieldOf)));
 }
+
+/**
+ * The image URL field (image block `src`). Typing updates the canvas as before; on Enter / leaving the field the URL is
+ * fixed where that is safe (`fixImageUrl`: full-width, spaces, missing https://), and
+ * whatever still keeps the image from showing is said under the field (en / ja, announced once):
+ * rejected by the export (`imageUrlIssue`: unsupported scheme / not a URL), most likely a web page, a merge tag (no
+ * preview), or the browser could not load it (`probeImage`: 404, a page instead of an image, blocked, ~10 s timeout).
+ * The typed text always stays in the field. An uploaded image (data URL) is not shown as text: the field is empty with
+ * a placeholder, so typing replaces it instead of being appended to a label (the old "(uploaded image)https://…").
+ */
+function imageUrlField(ctx: PanelContext, id: string, label: string, value: string, set: (v: unknown) => void): HTMLElement {
+  const t = (k: MessageKey) => ctx.i18n.t(k);
+  const uploaded = /^data:/i.test(value);
+  const msgId = `mc-imgurl-${id}`;
+  const input = h('input', { type: 'text', value: uploaded ? '' : value, inputmode: 'url', spellcheck: 'false', autocomplete: 'off', 'data-image-url': id, 'aria-describedby': msgId, ...(uploaded ? { placeholder: t('fImageUrlUploaded') } : {}) });
+  const msg = h('div', { class: 'mc-imgurl-msg', id: msgId });
+  let token = 0;
+  let spoken = '';
+  /** Show the notes (fixed: info) and the problem (error / warning) for `v`; `announce`: say it once (aria-live). */
+  const show = (v: string, notes: string[], announce: boolean) => {
+    const my = ++token;
+    const issue = imageUrlIssue(v);
+    const lines: [string, 'info' | 'warn' | 'error'][] = notes.map((n) => [n, 'info']);
+    if (issue) lines.push([t(ISSUE_TEXT[issue]), issue === 'mergeTag' ? 'info' : issue === 'webPage' ? 'warn' : 'error']);
+    const paint = () => {
+      msg.replaceChildren(...lines.map(([text, kind]) => h('p', { class: `mc-imgurl-${kind}` + (kind === 'error' ? ' mc-upload-error' : ''), 'data-kind': kind }, icon(kind === 'info' ? 'check' : 'warn', 14), h('span', {}, text))));
+      const bad = lines.some(([, k]) => k === 'error');
+      if (bad) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+      const say = lines.map(([text]) => text).join(' ');
+      if (announce && say && say !== spoken) { spoken = say; ctx.announce?.(say); }
+    };
+    paint();
+    // can the browser load it? (only a URL the export keeps; merge tags are filled in later)
+    if (v && !uploaded && (!issue || issue === 'webPage') && !/^data:/i.test(v)) {
+      void probeImage(v.trim()).then((r) => {
+        if (my !== token || r !== 'error') return;
+        // a page / not found / blocked: the more specific "web page" note is replaced by the load error
+        const i = lines.findIndex(([, k]) => k === 'warn');
+        if (i >= 0) lines.splice(i, 1);
+        lines.push([t('imgUrlLoadError'), 'error']);
+        paint();
+      });
+    }
+  };
+  const commit = () => {
+    const typed = input.value;
+    if (uploaded && !typed.trim()) return; // nothing typed over the uploaded image
+    const { value: fixed, fixes } = fixImageUrl(typed);
+    if (fixed !== typed) { input.value = fixed; set(fixed); }
+    show(fixed, fixes.map((f) => t(FIX_TEXT[f])), true);
+  };
+  input.addEventListener('input', () => { set(input.value); msg.replaceChildren(); input.removeAttribute('aria-invalid'); token++; });
+  input.addEventListener('change', commit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); commit(); } });
+  if (!uploaded) show(value, [], false);
+  return field(label, h('div', { class: 'mc-imgurl' }, input, msg));
+}
+
+const ISSUE_TEXT: Record<ImageUrlIssue, MessageKey> = { scheme: 'imgUrlScheme', invalid: 'imgUrlInvalid', webPage: 'imgUrlWebPage', mergeTag: 'imgUrlMergeTag' };
+const FIX_TEXT: Record<ImageUrlFix, MessageKey> = { width: 'imgUrlFixWidth', space: 'imgUrlFixSpace', scheme: 'imgUrlFixScheme' };
 
 /** File picker with validation feedback: a pending state while uploading and an inline error on failure. */
 function uploadField(ctx: PanelContext, id: string, key: string, set: (id: string, key: string, v: unknown) => void): HTMLElement {

@@ -64,3 +64,8 @@
 .mc-cb-missing > strong > svg{flex:none}
 p.mc-cb-missing{flex-direction:row;gap:8px;margin:0 0 14px}
 p.mc-cb-missing > svg{flex:none;margin-top:2px}
+/* an image that cannot be shown: the reason instead of an empty block (canvas.ts imageNote) */
+.mc-img-note{border:1px dashed #d1d5db;line-height:1.5;white-space:normal;box-sizing:border-box;width:100%;max-width:100%;text-align:center}
+.mc-img-bad,.mc-img-load{background:#fef2f2;color:#991b1b;border-color:#fca5a5}
+.mc-img-note-text{font-weight:600}
+.mc-img-note-url{display:block;max-width:100%;overflow-wrap:anywhere;word-break:break-all;font-size:11px;opacity:.8}

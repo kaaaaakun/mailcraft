@@ -1,4 +1,6 @@
 import { renderBlockContent, paddingCss } from '../core/render.js';
+import { safeImgSrc } from '../core/safe.js';
+import { tagSpans } from '../core/merge-tag-scan.js';
 import type { Block, Row } from '../core/types.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
@@ -26,6 +28,8 @@ export function createCanvas(ctx: EditorCtx, deps: {
   /** Merge tag chips for blocks that are not edited in place (the button label); text / heading go through `attachEditable`. */
   decorateStatic?: (content: HTMLElement) => void;
   renderToolbar(): void;
+  /** An image of the design failed to load (or loaded after failing): the checks re-run. */
+  imagesChanged?: () => void;
 }) {
   const { store, state, t } = ctx;
   const { root, canvas, canvasWrap, page } = ctx.dom;
@@ -78,6 +82,34 @@ export function createCanvas(ctx: EditorCtx, deps: {
     return btn;
   };
 
+  /** The note shown on the canvas instead of an image that cannot be shown (en / ja; details in the properties panel). */
+  function imageNote(src: string, why: 'bad' | 'load' | 'merge'): HTMLElement {
+    const text = t(why === 'bad' ? 'imgBadUrl' : why === 'load' ? 'imgLoadError' : 'imgMergeTagPreview');
+    return h('div', { class: `mc-img-ph mc-img-note mc-img-${why}`, role: why === 'merge' ? 'note' : 'alert', 'data-img-note': why },
+      icon(why === 'merge' ? 'braces' : 'warn', 28), h('span', { class: 'mc-img-note-text' }, text), h('span', { class: 'mc-img-note-url' }, src.length > 120 ? `${src.slice(0, 117)}...` : src));
+  }
+  /**
+   * Images of a block (image block, plugin blocks' `ctx.image`, custom HTML) that fail to load (404, a web page, blocked,
+   * or nothing to show): replaced by the note, and remembered for the checks (`image-not-loaded`). A URL that loads
+   * again is forgotten.
+   */
+  function watchImages(content: HTMLElement) {
+    for (const img of Array.from(content.querySelectorAll('img'))) {
+      const key = safeImgSrc(img.getAttribute('src') ?? '');
+      if (!key || /^data:/i.test(key)) continue;
+      const failed = () => {
+        if (!img.isConnected) return;
+        img.replaceWith(imageNote(key, 'load'));
+        if (!state.unloadedImages.has(key)) { state.unloadedImages.add(key); deps.imagesChanged?.(); }
+      };
+      img.addEventListener('error', failed, { once: true });
+      img.addEventListener('load', () => {
+        if (img.naturalWidth === 0) { failed(); return; }
+        if (state.unloadedImages.delete(key)) deps.imagesChanged?.();
+      }, { once: true });
+    }
+  }
+
   function renderBlock(b: Block, colId: string, index: number): HTMLElement {
     const selected = store.selection.kind === 'block' && store.selection.id === b.id;
     const content = h('div', { class: 'mc-block-content' });
@@ -90,7 +122,11 @@ export function createCanvas(ctx: EditorCtx, deps: {
     } else if (b.type.includes('/') && !ctx.blocks.custom(b.type)) {
       // a plugin block whose plugin is not loaded: kept in the design, shown as a placeholder, never exported
       content.append(h('div', { class: 'mc-cb-missing', role: 'note' }, h('strong', {}, icon('warn', 16), t('cbMissing', { type: b.type })), h('span', {}, t('cbMissingHint'))));
+    } else if (b.type === 'image' && (!safeImgSrc(b.src) || (tagSpans(b.src).length && !/^data:/i.test(b.src)))) {
+      // a URL the export drops, or one the sending system fills in: say so instead of an empty block (never silent)
+      content.append(imageNote(b.src, safeImgSrc(b.src) ? 'merge' : 'bad'));
     } else content.innerHTML = renderBlockContent(b, { blocks: ctx.blocks.registry }); // coerces fields + sanitizes text/html / plugin output (same code as the export)
+    watchImages(content);
     // Links never navigate and never take part in keyboard navigation inside the canvas.
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
     if (b.type === 'button') deps.decorateStatic?.(content);
