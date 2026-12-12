@@ -206,6 +206,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     ...(options.mergeTagSyntax !== undefined ? { mergeTagSyntax: options.mergeTagSyntax } : {}),
     ...(Array.isArray(options.specialLinks) ? { specialLinks: normalizeSpecialLinks(options.specialLinks) } : {}), // (over postMessage: re-validated)
     ...fontHostsOf(options),
+    ...(options.locking === 'author' ? { locking: 'author' as const } : {}), // anything else: 'enforce'
     ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
     ...(Array.isArray(options.patterns) ? { patterns: sanitizePatterns(options.patterns) } : {}),
     imageUploader: (file) => hooks.uploadImage(file),

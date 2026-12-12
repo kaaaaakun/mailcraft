@@ -234,8 +234,9 @@ export function createChecks(ctx: EditorCtx, deps: {
       return false;
     }
     const next = v.slice(0, f.at) + f.replace + v.slice(f.at + f.find.length);
-    store.change(() => { target[f.field] = next; });
+    const ok = store.change(() => { target[f.field] = next; });
     run();
+    if (!ok) return false; // a lock refused it (the store told why)
     deps.announce?.(ctx.t('ckApplied', { to: f.replace }));
     return true;
   }

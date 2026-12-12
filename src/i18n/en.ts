@@ -650,6 +650,15 @@ export const en = {
   stErrRate: 'Too many tests. Try again in a moment.',
   stErrNetwork: 'Network problem. Try again.',
   stErrFailed: 'The test email could not be sent.',
+  // content locking (ROADMAP 4-6)
+  lockRowMove: 'This row is locked in place.',
+  lockRowRemove: 'This row is locked and cannot be deleted.',
+  lockRowEdit: 'This row is locked: its layout and blocks cannot be changed.',
+  lockBlockMove: 'This block is locked in place.',
+  lockBlockRemove: 'This block is locked and cannot be deleted.',
+  lockBlockEdit: 'This block is locked: only its text, image and link can change.',
+  lockBlockFrozen: 'This block is locked and cannot be changed.',
+  lockLock: 'Locks can only be changed by the template author.',
 } as const;
 
 export type MessageKey = keyof typeof en;

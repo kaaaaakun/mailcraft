@@ -639,4 +639,12 @@ export const ja: Messages = {
   stErrRate: '送信が多すぎます。少し待ってからやり直してください。',
   stErrNetwork: '通信に失敗しました。やり直してください。',
   stErrFailed: 'テストメールを送れませんでした。',
+  lockRowMove: 'この行は位置が固定されています。',
+  lockRowRemove: 'この行はロックされていて削除できません。',
+  lockRowEdit: 'この行はロックされていて、レイアウトとブロックは変更できません。',
+  lockBlockMove: 'このブロックは位置が固定されています。',
+  lockBlockRemove: 'このブロックはロックされていて削除できません。',
+  lockBlockEdit: 'このブロックはロックされていて、変更できるのは文章・画像・リンクだけです。',
+  lockBlockFrozen: 'このブロックはロックされていて変更できません。',
+  lockLock: 'ロックを変更できるのはテンプレートの作成者だけです。',
 };

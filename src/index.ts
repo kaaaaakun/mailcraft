@@ -13,6 +13,8 @@ export type { RenderOptions, RenderReport, RenderWarning } from './core/render.j
 export { renderPlainText } from './core/render/plaintext.js';
 export type { PlainTextOptions } from './core/render/plaintext.js';
 export { validateDesign, normalizeDesign } from './core/validate.js';
+export { lockViolations } from './core/lock.js';
+export type { Lock, LockMode, LockViolation } from './core/lock.js';
 export type { ValidationError, ValidationResult } from './core/validate.js';
 export { sanitizeHtml } from './core/sanitize-html.js';
 export type { SanitizeProfile } from './core/sanitize-html.js';
