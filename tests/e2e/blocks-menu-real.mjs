@@ -63,15 +63,33 @@ let exported = '';
   const el = p.locator(`.mc-canvas .mc-block[data-id="${id}"]`);
   const links = await el.locator('a').allTextContents();
   check('canvas: four default links', JSON.stringify(links) === JSON.stringify(['Shop', 'New in', 'Sale', 'About']), links);
-  check('panel title "Menu" and the Links section', (await p.locator('.mc-panel .mc-panel-title').first().textContent()).includes('Menu') && (await p.locator('.mc-panel input[data-attr="label1"]').count()) === 1);
-  await p.locator('.mc-panel input[data-attr="label2"]').fill('Journal');
-  await p.locator('.mc-panel input[data-attr="url2"]').fill('https://shop.test/journal');
-  await p.locator('.mc-panel input[data-attr="label5"]').fill('Help');
-  await p.locator('.mc-panel input[data-attr="url5"]').fill('https://shop.test/help');
-  for (const [n, u] of [[1, 'https://shop.test/'], [3, 'https://shop.test/sale'], [4, 'https://shop.test/about']]) await p.locator(`.mc-panel input[data-attr="url${n}"]`).fill(u);
+  const item = (i) => p.locator(`.mc-panel .mc-list-item[data-index="${i}"]`);
+  check('panel title "Menu" and the links as a list (4 cards)', (await p.locator('.mc-panel .mc-panel-title').first().textContent()).includes('Menu') && (await p.locator('.mc-panel .mc-list-item').count()) === 4);
+  await item(1).locator('input[data-attr="label"]').fill('Journal');
+  await item(1).locator('input[data-attr="url"]').fill('https://shop.test/journal');
+  check('the card title follows the text while typing', (await item(1).locator('.mc-list-title').textContent()) === 'Link 2 · Journal');
+  await p.locator('.mc-panel .mc-list-add').click();
+  await item(4).locator('input[data-attr="label"]').fill('Help');
+  await item(4).locator('input[data-attr="url"]').fill('https://shop.test/help');
+  for (const [i, u] of [[0, 'https://shop.test/'], [2, 'https://shop.test/sale'], [3, 'https://shop.test/about']]) await item(i).locator('input[data-attr="url"]').fill(u);
   await p.waitForTimeout(300);
   const links2 = await el.locator('a').allTextContents();
-  check('panel edits reach the canvas (label, new 5th item)', JSON.stringify(links2) === JSON.stringify(['Shop', 'Journal', 'Sale', 'About', 'Help']), links2);
+  check('panel edits reach the canvas (label, added 5th link)', JSON.stringify(links2) === JSON.stringify(['Shop', 'Journal', 'Sale', 'About', 'Help']), links2);
+  // reorder by dragging the grip of "Help" above "Shop"
+  const g = await item(4).locator('[data-list-act="grip"]').boundingBox();
+  const first = await item(0).boundingBox();
+  await p.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(g.x + g.width / 2, g.y - 20, { steps: 4 });
+  await p.mouse.move(g.x + g.width / 2, first.y + first.height * 0.25, { steps: 10 });
+  await p.mouse.up();
+  await p.waitForTimeout(200);
+  const links3 = await el.locator('a').allTextContents();
+  check('drag reorders the links on the canvas', JSON.stringify(links3) === JSON.stringify(['Help', 'Shop', 'Journal', 'Sale', 'About']), links3);
+  await p.keyboard.press('Control+z');
+  await p.waitForTimeout(200);
+  check('one undo step puts the dragged link back', JSON.stringify(await el.locator('a').allTextContents()) === JSON.stringify(['Shop', 'Journal', 'Sale', 'About', 'Help']));
+  check('saved as v2 with a links list', (await p.evaluate((id) => { const b = window.mailcraftEditor.getDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).find((x) => x.id === id); return b.v === 2 && Array.isArray(b.attrs.links) && !('label1' in b.attrs); }, id)));
   await el.scrollIntoViewIfNeeded();
   await shot(p, '1-menu-panel', 'menu-panel');
   exported = await exportHtml(p);
@@ -79,7 +97,7 @@ let exported = '';
   const lint = lintEmail(exported);
   check('export passes the email linter (0 errors)', lint.errors === 0, lint.findings.filter((f) => f.severity === 'error'));
   const issues = await p.evaluate(() => window.mailcraftEditor.audit?.() ?? null);
-  if (issues) check('no "no link yet" warning once every item has a URL', !issues.some((i) => i.code === 'block-custom' && /Menu item/.test(i.message)), issues.filter((i) => i.code === 'block-custom'));
+  if (issues) check('no "no link yet" warning once every item has a URL', !issues.some((i) => i.code === 'block-custom' && /has no link/.test(i.message)), issues.filter((i) => i.code === 'block-custom'));
   check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }
@@ -115,6 +133,31 @@ let exported = '';
   await ctx.close();
 }
 
+// 1b. a menu saved before the list (v1: six fixed slots) loads as a list
+{
+  section = '1b v1 migration';
+  const { p, ctx, errors } = await fresh();
+  await p.evaluate(() => {
+    const d = window.mailcraftEditor.getDesign();
+    d.rows[0].columns[0].blocks.unshift({ id: 'oldmenu', type: 'mailcraft/menu', padding: { top: 10, right: 20, bottom: 10, left: 20 },
+      attrs: { label1: 'Home', url1: 'https://shop.test/', label2: '', label3: 'Sale', url3: 'https://shop.test/sale', label5: 'Help', url5: 'https://shop.test/help', separator: 'dot' } });
+    window.mailcraftEditor.loadDesign(d);
+  });
+  await p.waitForTimeout(300);
+  const el = p.locator('.mc-canvas .mc-block[data-id="oldmenu"]');
+  const v1Links = await el.locator('a').allTextContents();
+  // v1 defaults for slots that were never stored: slot 4 "About"; the emptied slot 2 stays hidden
+  check('v1 slots render in order', JSON.stringify(v1Links) === JSON.stringify(['Home', 'Sale', 'About', 'Help']), v1Links);
+  await el.click({ position: { x: 4, y: 4 } });
+  await p.waitForTimeout(200);
+  const titles = await p.locator('.mc-panel .mc-list-item .mc-list-title').allTextContents();
+  check('the panel shows them as list cards', JSON.stringify(titles) === JSON.stringify(['Link 1 · Home', 'Link 2 · Sale', 'Link 3 · About', 'Link 4 · Help']), titles);
+  const ex = await exportHtml(p);
+  check('export keeps the v1 menu (dot separator, URLs)', ex.includes('href="https://shop.test/help"') && ex.includes('·'));
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+
 // 2b. long labels: the export at 320px must wrap between items
 let longExport = '';
 {
@@ -123,7 +166,10 @@ let longExport = '';
   await p.locator(`.mc-palette [data-block-type="${TYPE}"]`).click();
   await p.waitForTimeout(300);
   const labels = ['Women’s collection', 'Men’s collection', 'Gift cards', 'Store locator', 'Journal'];
-  for (const [i, l] of labels.entries()) await p.locator(`.mc-panel input[data-attr="label${i + 1}"]`).fill(l);
+  for (const [i, l] of labels.entries()) {
+    if (!(await p.locator(`.mc-panel .mc-list-item[data-index="${i}"]`).count())) await p.locator('.mc-panel .mc-list-add').click();
+    await p.locator(`.mc-panel .mc-list-item[data-index="${i}"] input[data-attr="label"]`).fill(l);
+  }
   await p.waitForTimeout(300);
   longExport = await exportHtml(p);
   check('long labels exported', labels.every((l) => longExport.includes(l.replace('’', '’'))));
