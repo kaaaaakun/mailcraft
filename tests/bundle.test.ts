@@ -91,7 +91,11 @@ describe('bundle size: starter templates tree-shake', () => {
   // Re-baselined in the display-conditions PR (ROADMAP 6-3): renderHtml reads `row.condition` (validate.ts) and wraps a
   // conditioned row in the host's code (core/conditions.ts: id lookup + the comment-safety rules). Measured on main f4d3989
   // + this PR: 45,076 B minified / 17,004 B gzip (main alone: 16,606 B gzip, so +398 B gzip).
-  const RENDER_ONLY_GZIP_BASELINE = 17_004;
+  //
+  // Re-baselined in the accessibility-checks PR: the VML button height moved into an exported `buttonHeight()`
+  // (blocks/button.ts) so `auditDesign`'s `tap-target-small` uses the same formula. Measured on main a4fde01 + this PR:
+  // 45,087 B minified / 17,012 B gzip (main alone: 45,076 B / 17,004 B, so +8 B gzip).
+  const RENDER_ONLY_GZIP_BASELINE = 17_012;
   const TOLERANCE = 1.03;
   it(`renderHtml only: gzip(minified) at most baseline + 3% (${Math.floor(RENDER_ONLY_GZIP_BASELINE * TOLERANCE)} B), no editor-only data`, async () => {
     const code = (await bundle('render-only')).replace(/^\/\/ .*\n/gm, '');
