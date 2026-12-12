@@ -231,7 +231,7 @@ function anchors(raw: string, sanitized: string): Anchor[] {
 const ALT_GENERIC = /^(?:image|img|picture|pic|photo|photograph|graphic|icon|banner|spacer|untitled|alt|alt text|画像|写真|イメージ|図|アイコン|バナー)$/i;
 const ALT_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg|bmp|tiff?|heic)$/i;
 /** A camera / screenshot name as the whole alt (`IMG_1234`, `PXL_20231012_123456`, `Screenshot 2024-01-02 at 10.11.12 (2)`), not "Img 2 of our store". */
-const ALT_CAMERA = /^(?:(?:img|dsc|dscn|dcim|pxl|mvimg)[\s_-]?\d[\d_-]*|(?:screenshot|screen shot|スクリーンショット)(?:[\s_-]*\d[\d\s_.:-]*(?:at[\s\d_.:-]+)?)?)(?:\s*\(\d+\))?$/i;
+const ALT_CAMERA = /^(?:(?:img|dsc|dscn|dcim|pxl|mvimg)[\s_-]?\d[\d_-]*|(?:screenshot|screen shot|スクリーンショット)(?:[\s_-]*\d[\d\s_.:-]*(?:at[\s\d_.:-]+(?:[ap]\.?m\.?)?)?)?)(?:\s*\(\d+\))?$/i;
 export function altLooksUnhelpful(alt: string, src: string): boolean {
   const a = alt.trim().toLowerCase();
   if (!a) return false;
@@ -255,7 +255,8 @@ function paintedColors(html: string): string[] {
   const stack: { tag: string; colors: string[]; textAt: number }[] = [];
   let text = 0;
   let last = 0;
-  const countText = (chunk: string) => { text += decodeAttrEntities(chunk).replace(/\s+/g, '').length; };
+  // zero-width characters (ZWSP / ZWNJ / ZWJ / word joiner / BOM) are not visible text
+  const countText = (chunk: string) => { text += decodeAttrEntities(chunk).replace(/[\s\u200B-\u200D\u2060\uFEFF]+/g, '').length; };
   const close = (i: number) => {
     for (const e of stack.splice(i)) if (e.colors.length && text > e.textAt) out.push(...e.colors);
   };
@@ -280,7 +281,8 @@ function paintedColors(html: string): string[] {
     const style = st ? decodeAttrEntities(st) : '';
     for (const c of style.matchAll(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]{1,200})/gi)) colors.push(...c[1].trim().split(/\s+(?![^(]*\))/));
     const h = attr('height');
-    const height = h ? parseFloat(h) : parseFloat(/(?:^|;)\s*(?:height|max-height)\s*:\s*([\d.]+)px/i.exec(style)?.[1] ?? 'NaN');
+    // only px or unitless heights mark a divider: "1%" / "1em" / "auto" are not a few px
+    const height = parseFloat((h ? /^\s*([\d.]+)\s*(?:px)?\s*$/i.exec(h)?.[1] : /(?:^|;)\s*(?:height|max-height)\s*:\s*([\d.]+)(?:px)?\s*(?:!important\s*)?(?:;|$)/i.exec(style)?.[1]) ?? 'NaN');
     stack.push({ tag, colors: height <= MAX_DECORATIVE_HEIGHT ? [] : colors, textAt: text });
   }
   countText(html.slice(last));
