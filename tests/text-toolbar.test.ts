@@ -66,6 +66,7 @@ describe('richtext helpers', () => {
     expect(n('www.example.co.jp')).toEqual({ ok: true, url: 'https://www.example.co.jp' });
     expect(n('hello@example.com')).toEqual({ ok: true, url: 'mailto:hello@example.com' });
     expect(n('tel:+81312345678')).toEqual({ ok: true, url: 'tel:+81312345678' });
+    expect(n('sms:+81312345678')).toEqual({ ok: true, url: 'sms:+81312345678' });
     expect(n('{{unsubscribe_url}}')).toEqual({ ok: true, url: '{{unsubscribe_url}}' });
     expect(n('#top')).toEqual({ ok: true, url: '#top' });
     for (const bad of ['javascript:alert(1)', ' JaVaScRiPt:alert(1)', 'java\nscript:alert(1)', 'data:text/html,<b>', 'vbscript:x', '//evil.com', 'cid:img1', 'just some words'])
