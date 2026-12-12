@@ -12,6 +12,7 @@ import type { MessageKey } from '../../i18n/index.js';
 import type { BlockLabels } from '../defaults.js';
 import type { Block, BlockType, Padding } from '../types.js';
 import type { ExportCtx } from '../render/shared.js';
+import type { Delims } from '../render/wrap.js';
 import type { FieldReader } from './fields.js';
 
 /** Schema fragments shared by every block (built in schema.ts with the normalizer's LIMITS). */
@@ -36,6 +37,8 @@ export interface PlainTextEnv {
   link(href: string): string;
   /** How a URL is shown when it is the whole content (button target). */
   showUrl(href: string): string;
+  /** Custom merge-tag delimiters (`PlainTextOptions.mergeTagSyntax` as an object), when set. */
+  delims?: Delims;
 }
 
 /** JSON Schema of a block type: its own properties and a one-line description (id / type / padding are common). */
