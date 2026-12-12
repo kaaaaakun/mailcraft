@@ -9,7 +9,7 @@ import { normalizeDesign } from '../core/validate.js';
 import type { Design } from '../core/types.js';
 import { h } from './dom.js';
 import { createI18n, type Messages } from '../i18n/index.js';
-import { renderPanel } from './panel.js';
+import { panelRendering, renderPanel } from './panel.js';
 import type { MailcraftLayout, MailcraftLayoutInput, ResolvedLayout } from './layout.js';
 import { applyTheme, mergeThemeInput, resolveTheme, type BrandPalette, type MailcraftTheme, type ResolvedTheme } from './theme.js';
 import type { EditorCtx } from './context.js';
@@ -287,7 +287,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const ctx: EditorCtx = {
     store, options,
     dom: { root, toolbar, sidebar, panel, canvasWrap, page, canvas, indicator, notices, live },
-    state: { device: 'desktop', preview: false, focusTextId: null, focusOverride: null },
+    state: { device: 'desktop', preview: false, focusTextId: null, focusOverride: null, unloadedImages: new Set<string>() },
     i18n: createI18n(options.locale, options.messages),
     t: (k, p) => ctx.i18n.t(k, p),
     blocks: createEditorBlocks(blockRegistry, () => ctx.i18n),
@@ -358,7 +358,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const gallery = createGallery(ctx, { sheetBreakpoint: () => layout.getLayout().breakpoints.sheet, announce: notice.announce });
   const rvUi = createRevisionsUi(ctx, { autosave, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   revisionsUi = rvUi;
-  const cv = createCanvas(ctx, { actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, decorateStatic: (el) => mergeTags.decorate(el), mergeTagSyntax: () => mergeSyntax, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
+  const cv = createCanvas(ctx, { imagesChanged: () => { checks.schedule(); }, actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, decorateStatic: (el) => mergeTags.decorate(el), mergeTagSyntax: () => mergeSyntax, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
   const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory(), specialLinks });
   textToolbar.addItem(mergeTags.toolbarItem);
 
@@ -372,10 +372,11 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), displayConditions: () => options.displayConditions, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, refreshCanvas: () => cv.render(), ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), displayConditions: () => options.displayConditions, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));
+    panelRendering(store); // before the old fields go (their late change / blur events then do nothing)
     panel.replaceChildren(h('div', { class: 'mc-panel-scroll' }, renderPanel(pctx, view)));
     sheet.decorate(); // bottom-sheet handle (hidden unless the sheet is active)
   }

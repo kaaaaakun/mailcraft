@@ -20,6 +20,8 @@ import { cutText } from '../core/text-cut.js';
 import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField, ListItem } from '../core/blocks/custom.js';
 import { listBounds } from '../core/blocks/list-bounds.js';
 import { listField } from './list-field.js';
+import { fixImageUrl, imageUrlIssue, type ImageUrlFix, type ImageUrlIssue } from '../core/image-url.js';
+import { probeImage, rememberDropped, typedDroppedOf } from './image-url.js';
 import { createEditorBlocks, type EditorBlocks } from './blocks.js';
 import type { I18n, MessageKey } from '../i18n/index.js';
 import { BLOCK_PANELS, type PanelField } from './block-panels.js';
@@ -42,6 +44,8 @@ export interface PanelContext {
   blocks?: EditorBlocks;
   /** The editor's custom merge-tag delimiters (`mergeTagSyntax: { open, close }`), so a length cut keeps those tags whole. */
   mergeDelims?: () => Delims | undefined;
+  /** Re-render the canvas only (a note that depends on what the panel saw, e.g. a dropped plugin URL). */
+  refreshCanvas?: () => void;
   /** The host's display conditions (`EditorOptions.displayConditions`): the row panel's picker (ROADMAP 6-3). */
   displayConditions?: () => readonly DisplayCondition[] | undefined;
   /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
@@ -550,7 +554,7 @@ function fontLabel(i18n: I18n, name: string): string {
 }
 
 /** Panel sections of a block, built from its declarative description (block-panels.ts). */
-function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: string, v: unknown) => void): Node[] {
+function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: string, v: unknown) => unknown): Node[] {
   const sections = BLOCK_PANELS[b.type];
   if (!sections) return [];
   const { t } = ctx.i18n;
@@ -558,13 +562,13 @@ function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: 
   return sections.map((sec) => section(ctx, sec.id, t(sec.title), ...sec.fields.map((f) => panelControl(ctx, b.id, values, f, set))));
 }
 
-function panelControl(ctx: PanelContext, id: string, values: Record<string, unknown>, f: PanelField, set: (id: string, key: string, v: unknown) => void): Node {
+function panelControl(ctx: PanelContext, id: string, values: Record<string, unknown>, f: PanelField, set: (id: string, key: string, v: unknown) => unknown): Node {
   const { t } = ctx.i18n;
   const s = (key: string) => (v: unknown) => set(id, key, v);
   switch (f.kind) {
     case 'text': {
       const v = String(values[f.key] ?? '');
-      const el = textField(t(f.label), f.display ? f.display(v, t) : v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
+      const el = textField(t(f.label), v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
       return f.key === 'href' ? withSpecialLinks(ctx, el, v, s(f.key)) : el;
     }
     case 'number':
@@ -577,6 +581,8 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
       return selectField(t(f.label), f.options, String(values[f.key]), (v) => set(id, f.key, f.numeric ? Number(v) : v));
     case 'upload':
       return uploadField(ctx, id, f.key, set);
+    case 'imageUrl':
+      return imageUrlField(ctx, id, t(f.label), typeof values[f.key] === 'string' ? values[f.key] as string : '', s(f.key));
     case 'hint':
       return h('p', { class: f.className }, icon(f.icon, 14), h('span', {}, t(f.text)));
   }
@@ -613,7 +619,8 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   }, opts);
   const set = (key: string) => (v: unknown) => write((a) => { a[key] = v as string; }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
   /** A control for one value: of the block (`specs` = the attributes) or of a list item (`specs` = the item's values). */
-  const control = (f: CustomScalarField, vals: Record<string, unknown>, specs: Readonly<Record<string, AttributeSpec>>, setter: (key: string) => (v: unknown) => void): Node | null => {
+  const storedOf = (key: string) => () => { const cur = findBlock(ctx.store.design, b.id)?.block; return cur && 'attrs' in cur ? norm(cur)[key] : undefined; };
+  const control = (f: CustomScalarField, vals: Record<string, unknown>, specs: Readonly<Record<string, AttributeSpec>>, setter: (key: string) => (v: unknown) => unknown): Node | null => {
     if (f.kind === 'hint') return h('p', { class: 'mc-hint' }, txt(f.text));
     if (!(f.key in vals)) return null; // a field for an undeclared attribute: ignored
     const v = vals[f.key];
@@ -627,6 +634,17 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field; special links under url fields
         const el = textField(txt(f.label), String(v), setter(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
         if (max) limitText(el, max, { t, delims: () => ctx.mergeDelims?.(), announce: ctx.announce });
+        // an image URL (`image: true`): the same inline reasons as the image block's field
+        const input = f.kind !== 'textarea' && f.image === true ? el.querySelector('input') : null;
+        if (input) {
+          (input.closest('.mc-input-tag') ?? input).after(imageUrlChecks(ctx, input, setter(f.key)));
+          if (f.kind === 'url' && specs === def.attributes) trackDropped(ctx, input, b.id, f.key, storedOf(f.key));
+        }
+        // any other url field of the block: say it when the definition drops what was typed (never silent, PR #140 review)
+        else if (f.kind === 'url' && specs === def.attributes && (specs[f.key] as { type: string } | undefined)?.type === 'url') {
+          const inp = el.querySelector('input');
+          if (inp) (inp.closest('.mc-input-tag') ?? inp).after(droppedUrlNote(ctx, inp, b.id, f.key, storedOf(f.key), b.attrs[f.key]));
+        }
         return f.kind === 'url' ? withSpecialLinks(ctx, el, String(v), setter(f.key)) : el;
       }
       case 'number': {
@@ -683,6 +701,176 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const fieldOf = (f: CustomPanelField): Node | null => (f.kind === 'list' ? list(f) : control(f, values, def.attributes, set));
   return def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(fieldOf)));
 }
+
+/**
+ * The image URL field (image block `src`). Typing updates the canvas as before; on Enter / leaving the field the URL is
+ * fixed where that is safe and whatever still keeps the image from showing is said under the field (`imageUrlChecks`).
+ * An uploaded image (data URL) is not shown as text: the field is empty with a placeholder, so typing replaces it
+ * instead of being appended to a label (the old "(uploaded image)https://…").
+ */
+function imageUrlField(ctx: PanelContext, id: string, label: string, value: string, set: (v: unknown) => unknown): HTMLElement {
+  const uploaded = /^data:/i.test(value);
+  const input = h('input', { type: 'text', value: uploaded ? '' : value, inputmode: 'url', spellcheck: 'false', autocomplete: 'off', 'data-image-url': id, ...(uploaded ? { placeholder: ctx.i18n.t('fImageUrlUploaded') } : {}) });
+  // stored a moment after typing stops, and right away on Enter / leaving the field: the canvas does not request every
+  // partial URL while it is typed (PR #140 review)
+  // A pending value is dropped when the field is gone (the panel was rendered again: undo, loadDesign, another block)
+  // or the stored URL changed meanwhile: it never overwrites a later change (PR #140 review).
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let base: unknown;
+  const alive = fieldAlive(ctx);
+  const storedSrc = (): unknown => { const b = findBlock(ctx.store.design, id)?.block; return b && 'src' in b ? b.src : undefined; };
+  const flush = () => {
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    timer = undefined;
+    if (alive() && storedSrc() === base) set(input.value);
+  };
+  input.addEventListener('input', () => { if (timer === undefined) base = storedSrc(); clearTimeout(timer); timer = setTimeout(flush, 500); });
+  input.addEventListener('change', flush);
+  input.addEventListener('blur', flush);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) flush(); });
+  return field(label, h('div', { class: 'mc-imgurl' }, input, imageUrlChecks(ctx, input, set, `mc-imgurl-${id}`, uploaded)));
+}
+
+let imgUrlUid = 0;
+/**
+ * The checks of an image URL input (the image block's field, and plugin fields declared with `image: true`), returned
+ * as the message element to put after the input. On Enter / leaving the field the URL is fixed where that is safe
+ * (`fixImageUrl`: full-width, spaces, missing https://; `set` stores it), and whatever still keeps the image from
+ * showing is said under the field (en / ja, announced once): rejected by the export (`imageUrlIssue`: unsupported
+ * scheme / not a URL), most likely a web page, a merge tag (no preview), or the browser could not load it
+ * (`probeImage`: 404, a page instead of an image, blocked, ~10 s timeout). The typed text always stays in the field;
+ * typing clears the message until the next commit.
+ */
+function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unknown) => unknown, msgId = `mc-imgurl-u${++imgUrlUid}`, uploaded = false): HTMLElement {
+  const t = (k: MessageKey) => ctx.i18n.t(k);
+  const alive = fieldAlive(ctx);
+  const msg = h('div', { class: 'mc-imgurl-msg', id: msgId });
+  input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), msg.id].filter(Boolean).join(' '));
+  let token = 0;
+  let spoken = '';
+  /**
+   * Show the notes (fixed: info) and the problem (error / warning) for `v`. `announce`: say the result once (aria-live).
+   * When the browser is still checking whether the image loads, the provisional lines are only shown; the announcement
+   * waits for the final reason (the load error), or for the check to pass / time out, at most ~1.5 s: one commit, one
+   * announcement (PR #140 review).
+   */
+  const show = (v: string, notes: string[], announce: boolean) => {
+    const my = ++token;
+    const issue = imageUrlIssue(v);
+    const lines: [string, 'info' | 'warn' | 'error'][] = notes.map((n) => [n, 'info']);
+    if (issue) lines.push([t(ISSUE_TEXT[issue]), issue === 'mergeTag' ? 'info' : issue === 'webPage' ? 'warn' : 'error']);
+    let said = !announce;
+    const say = () => {
+      if (said || my !== token || !alive()) return;
+      said = true;
+      const text = lines.map(([x]) => x).join(' ');
+      if (text && text !== spoken) { spoken = text; ctx.announce?.(text); }
+    };
+    const paint = () => {
+      msg.replaceChildren(...lines.map(([text, kind]) => h('p', { class: `mc-imgurl-${kind}` + (kind === 'error' ? ' mc-upload-error' : ''), 'data-kind': kind }, icon(kind === 'info' ? 'check' : 'warn', 14), h('span', {}, text))));
+      if (lines.some(([, k]) => k === 'error')) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+    };
+    paint();
+    // can the browser load it? (only a URL the export keeps; merge tags are filled in later)
+    if (v.trim() && (!issue || issue === 'webPage') && !/^data:/i.test(v.trim())) {
+      const cap = setTimeout(say, 1500);
+      void probeImage(v.trim()).then((r) => {
+        clearTimeout(cap);
+        if (my !== token) return;
+        if (r === 'error') {
+          // a page / not found / blocked: the more specific "web page" note is replaced by the load error
+          const i = lines.findIndex(([, k]) => k === 'warn');
+          if (i >= 0) lines.splice(i, 1);
+          lines.push([t('imgUrlLoadError'), 'error']);
+          paint();
+        }
+        say();
+      });
+    } else say();
+  };
+  const commit = () => {
+    // a change refused by a lock (#137) was put back and its reason told by the store; the panel was rendered again,
+    // so this (old) field says nothing more: the lock reason, not an image error
+    if (!alive()) return;
+    const typed = input.value;
+    if (uploaded && !typed.trim()) return; // nothing typed over the uploaded image
+    const { value: fixed, fixes } = fixImageUrl(typed);
+    if (fixed !== typed) {
+      if (set(fixed) === false) return;
+      input.value = fixed;
+    }
+    show(fixed, fixes.map((f) => t(FIX_TEXT[f])), true);
+  };
+  input.addEventListener('input', () => { msg.replaceChildren(); input.removeAttribute('aria-invalid'); token++; });
+  input.addEventListener('change', commit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); commit(); } });
+  if (!uploaded) show(input.value, [], false);
+  return msg;
+}
+
+/**
+ * Under a plugin `url` field (without `image: true`): an error when the definition drops what was typed (the store keeps
+ * only the default), checked on Enter / leaving the field and for a stored value the definition drops. Announced once;
+ * the canvas shows the same note (`rememberDropped`).
+ */
+/**
+ * Remembers (for the canvas note) a value typed into a plugin `url` field that the definition dropped, on Enter /
+ * leaving the field; `onCheck` gets it (null: kept). Used under fields with and without `image: true`.
+ */
+function trackDropped(ctx: PanelContext, input: HTMLInputElement, blockId: string, key: string, stored: () => unknown, onCheck?: (bad: string | null) => void): () => string | null {
+  const alive = fieldAlive(ctx);
+  let last: string | null = typedDroppedOf(ctx.store, blockId, key);
+  const check = () => {
+    if (!alive()) return; // refused by a lock (put back and told by the store, #137) / the panel was rendered again
+    const typed = input.value.trim();
+    const bad = typed && stored() !== typed ? typed : null;
+    rememberDropped(ctx.store, blockId, key, bad);
+    onCheck?.(bad);
+    if (bad !== last) { last = bad; ctx.refreshCanvas?.(); }
+  };
+  input.addEventListener('change', check);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) check(); });
+  return () => last;
+}
+
+function droppedUrlNote(ctx: PanelContext, input: HTMLInputElement, blockId: string, key: string, stored: () => unknown, raw: unknown): HTMLElement {
+  const msg = h('div', { class: 'mc-imgurl-msg', id: `mc-urlchk-${blockId}-${key}` });
+  input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), msg.id].filter(Boolean).join(' '));
+  const paint = (bad: string | null, announce: boolean) => {
+    const text = ctx.i18n.t('urlDropped');
+    msg.replaceChildren(...(bad ? [h('p', { class: 'mc-imgurl-error mc-upload-error', 'data-kind': 'error' }, icon('warn', 14), h('span', {}, text))] : []));
+    if (bad) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+    // once per commit: Enter and the change after it check the same value
+    if (bad && announce && bad !== spoken) ctx.announce?.(text);
+    spoken = bad;
+  };
+  let spoken: string | null = null;
+  const last = trackDropped(ctx, input, blockId, key, stored, (bad) => { paint(bad, true); })();
+  input.addEventListener('input', () => { msg.replaceChildren(); input.removeAttribute('aria-invalid'); spoken = null; });
+  // a value the definition drops: stored that way (e.g. from the design JSON) or typed before this panel was rendered
+  // again (the store only kept the default): shown with the reason when the panel opens, not announced again
+  const shown = last ?? (typeof raw === 'string' && raw.trim() && stored() !== raw.trim() ? raw : null);
+  if (shown) { input.value = shown; paint(shown, false); }
+  return msg;
+}
+
+/**
+ * The panel's render generation per store. The editor bumps it right BEFORE it replaces the panel (`panelRendering`):
+ * a field of an older panel then does nothing more. In Chrome, removing the focused input fires change / blur on it
+ * while it is still connected (a lock revert, loadDesign, undo re-render the panel), so `isConnected` is not enough
+ * (PR #140 review).
+ */
+const panelGens = new WeakMap<object, number>();
+export function panelRendering(store: object): void { panelGens.set(store, (panelGens.get(store) ?? 0) + 1); }
+/** True while the panel this field was built in is still the current one. */
+function fieldAlive(ctx: PanelContext): () => boolean {
+  const gen = panelGens.get(ctx.store) ?? 0;
+  return () => (panelGens.get(ctx.store) ?? 0) === gen;
+}
+
+const ISSUE_TEXT: Record<ImageUrlIssue, MessageKey> = { scheme: 'imgUrlScheme', invalid: 'imgUrlInvalid', webPage: 'imgUrlWebPage', mergeTag: 'imgUrlMergeTag' };
+const FIX_TEXT: Record<ImageUrlFix, MessageKey> = { width: 'imgUrlFixWidth', space: 'imgUrlFixSpace', scheme: 'imgUrlFixScheme' };
 
 /** File picker with validation feedback: a pending state while uploading and an inline error on failure. */
 function uploadField(ctx: PanelContext, id: string, key: string, set: (id: string, key: string, v: unknown) => void): HTMLElement {
