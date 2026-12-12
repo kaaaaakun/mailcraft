@@ -323,7 +323,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
         if (spec.type === 'url') url(v);
         else if (spec.type === 'list' && Array.isArray(v)) {
           const keys = Object.entries(spec.item).filter(([, s]) => s.type === 'url').map(([ik]) => ik);
-          for (const it of v.slice(0, 100)) if (it && typeof it === 'object') for (const ik of keys) url((it as Record<string, unknown>)[ik]);
+          for (const it of v.slice(0, 100)) for (const ik of keys) url((it as Record<string, unknown>)[ik]); // (normalized: items are objects)
         }
       }
     } else if (c) {

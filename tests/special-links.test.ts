@@ -108,6 +108,11 @@ describe('special links: #125 review (plugin blocks, other ESP syntaxes, spacing
     d.rows[0].columns[0].blocks.push({ id: 'm1', type: 'mailcraft/menu', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { label1: 'Bye', url1: '{{unsubscribe_url}}' } } as never);
     expect(missing(d, [UNSUB], defineBlocks([menuBlock]))).toEqual([]);
     expect(missing(d, [UNSUB])).toEqual(['unsubscribe-missing', 'link-required-missing']); // (m2: not loaded = not in the export)
+    // the v2 menu (#133): its `links` list
+    const d2 = design([text('<p>Hi</p>')]);
+    d2.rows[0].columns[0].blocks.push({ id: 'm2', type: 'mailcraft/menu', v: 2, padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { links: [{ label: 'Shop', url: '#' }, { label: 'Bye', url: '{{unsubscribe_url}}' }] } } as never);
+    expect(missing(d2, [UNSUB], defineBlocks([menuBlock]))).toEqual([]);
+    expect(missing(d2, [UNSUB])).toEqual(['unsubscribe-missing', 'link-required-missing']);
   });
   it('m1: only url-typed attributes are links: a string attribute holding the tag does not satisfy a required link', () => {
     const PREFS = { label: 'Prefs', url: '{{prefs}}', required: true };
