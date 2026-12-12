@@ -446,6 +446,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `image-alt-missing` / `image-link-alt-missing` | info / error | no `alt`: fine for a purely decorative image (`alt=""`), but a linked image then has no accessible name |
 | `image-data-url` / `image-too-large` | warning | base64 image (Gmail / Outlook.com do not show it) / embedded image > 50KB |
 | `image-insecure` / `link-insecure` | warning / info | `http://` image / link |
+| `image-not-loaded` | warning | the editor's browser could not load the image (404, a web page URL such as a Wikipedia article instead of the image file, not public). Only with `unloadedImages` (the editor passes the URLs its canvas failed to load); `auditDesign` never fetches anything |
 | `link-empty` / `button-link-missing` | warning / error | link or button without a destination (`''`, `#`, or a URL the sanitizer removed, e.g. `javascript:`; the original href is in `params.href`) |
 | `link-unsupported` | warning (error on buttons) | href is a merge tag the exporter does not keep (`[unsubscribe]`, `{% x %}`, `$x$`, or a tag followed by text that could form a scheme / host: `{{x}}javascript:`, `{{x}}//host`), removed on export: use a full URL or a `{{x}}` / `{{{x}}}` / `*\|X\|*` / `%%x%%`-led URL. Also any dropped href that contains a merge tag. `params.reason` (`scheme` / `host` / `chars` / `helpers-unbalanced` / `helpers-too-many` / `unsupported`) and the message say why |
 | `merge-tag-unknown` | warning | a simple tag in `mergeTagSyntax` (`{{frist_name}}`) that is not in `mergeTags` (only when a list is given; helpers / conditionals such as `{{#if x}}` are left alone). `fix` suggests the closest known tag |
@@ -461,7 +462,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 
 Options: `locale` (`'en'` / `'ja'`), `messages` (override templates by code, `{param}` placeholders), `subject`,
 `renderOptions` (the options you export with; size and dark-mode checks use them), `disable` (e.g.
-`{ 'unsubscribe-missing': true }` for transactional email), `placeholders` (your own sample texts), `mergeTags` /
+`{ 'unsubscribe-missing': true }` for transactional email), `placeholders` (your own sample texts), `unloadedImages` (image URLs that failed to load in your UI; the editor passes its own), `mergeTags` /
 `mergeTagSyntax` (the editor passes its own). Merge-tag issues carry `fix: { field, find, replace }`: the editor's Checks tab
 shows a "Change to {{first_name}}" button that applies it as one undo step. Issues are in
 document order, email-level issues first; `path` / `rowId` / `columnId` / `blockId` point at the element. Checks are
@@ -643,6 +644,14 @@ templates: [
 | ![gallery](docs/images/gallery/02-dialog-desktop.png) | ![sheet](docs/images/gallery/06-sheet-390.png) | ![confirm](docs/images/gallery/08-sheet-confirm.png) |
 
 ## Media Library
+
+**Image URL field.** An image URL that cannot be shown is never silently ignored. The properties panel says why, under the field (en / ja, read once by screen readers):
+- the export would drop the URL: an unsupported scheme, or not a URL at all;
+- it looks like a web page rather than an image, for example a Wikipedia article URL (*right-click the image → "Copy image address"*);
+- the browser could not load it: 404, a page instead of an image, not public, checked for about 10 s;
+- it contains a merge tag, so there is no preview.
+
+The canvas shows the same reason in place of the image, not an empty block, and the checks report `image-not-loaded`. What was typed stays in the field. On Enter or when leaving the field, a missing `https://` is added, full-width `ｈｔｔｐｓ：／／…` in the scheme or host is changed to half-width, and spaces are encoded. An uploaded image is not shown as text: typing a URL replaces it.
 
 Pass a `media` adapter and the editor gets a WordPress-style **Media Library**: a dialog with a thumbnail grid (lazy loading, paging with a cursor, search), upload by button or drag & drop with progress and cancel, alt text editing and delete. It opens from the image block's properties ("Choose from library") and from empty image placeholders; choosing an image sets `src`, `alt` and a width that never upscales, as one undo step. It is keyboard and screen-reader friendly (modal dialog, listbox grid with arrow keys, Enter to use, Esc to close, focus returned) and becomes a bottom sheet on narrow screens. Without `media` the plain upload field stays as before.
 

@@ -72,6 +72,11 @@ export interface AuditOptions {
   renderOptions?: RenderOptions;
   /** Turn individual checks off, e.g. `{ 'unsubscribe-missing': true }` for transactional email. */
   disable?: Partial<Record<AuditCode, boolean>>;
+  /**
+   * Image URLs the editor's browser could not load (404, a web page instead of an image, blocked): reported as
+   * `image-not-loaded`. The editor fills this in; `auditDesign` itself never fetches anything.
+   */
+  unloadedImages?: readonly string[];
   /** Extra placeholder texts to report as `default-text` (e.g. your own template's sample copy). Case-insensitive. */
   placeholders?: readonly string[];
   /**
@@ -122,6 +127,7 @@ const SEVERITY: Record<AuditCode, AuditSeverity> = {
   'image-data-url': 'warning',
   'image-too-large': 'warning',
   'image-insecure': 'warning',
+  'image-not-loaded': 'warning',
   'link-empty': 'warning',
   'link-unsupported': 'warning',
   'link-placeholder': 'warning',
@@ -240,6 +246,14 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const d = normalizeDesign(input);
   const lang: 'en' | 'ja' = typeof opts.locale === 'string' && opts.locale.toLowerCase().startsWith('ja') ? 'ja' : 'en';
   const ro = opts.renderOptions ?? {};
+  const unloaded = new Set((Array.isArray(opts.unloadedImages) ? opts.unloadedImages : []).filter((s): s is string => typeof s === 'string').map((s) => safeImgSrc(s)));
+  /** `image-not-loaded` for the images in a block's HTML (plugin / custom HTML blocks) that the editor could not load. */
+  const notLoaded = (html: string, path: string, ids: Record<string, string>) => {
+    for (const m of html.matchAll(/<img\b[^>]*?\ssrc="([^"]*)"/gi)) {
+      const src = safeImgSrc(m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
+      if (src && unloaded.has(src)) add('image-not-loaded', path, { src: src.length > 80 ? `${src.slice(0, 77)}...` : src }, ids);
+    }
+  };
   const issues: AuditIssue[] = [];
   const add = (code: AuditCode, path: string, params: Record<string, string | number> = {}, ids: Partial<Pick<AuditIssue, 'rowId' | 'columnId' | 'blockId'>> = {}, severity: AuditSeverity = SEVERITY[code], fix?: AuditFix) => {
     if (opts.disable?.[code]) return;
@@ -412,7 +426,10 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
         if (b.type.includes('/')) { // plugin block (Phase 3): its own hook, or "not loaded"
           const def = opts.blocks?.get(b.type);
           if (!def) add('block-unknown', path, { type: b.type }, ids);
-          else for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c) => customDarkContrast(row, c) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+          else {
+            for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c) => customDarkContrast(row, c) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+            if (unloaded.size) notLoaded(def.html(b as CustomBlock, undefined), path, ids);
+          }
           return;
         }
         const bgL = rowBg(row, false);
@@ -503,6 +520,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
               const bytes = Math.floor(((src.length - src.indexOf(',') - 1) * 3) / 4);
               if (bytes > AUDIT_LIMITS.dataImageBytes) add('image-too-large', path, { kb: Math.ceil(bytes / 1024), bytes }, ids);
             } else if (/^http:/i.test(src)) add('image-insecure', path, { src }, ids);
+            if (unloaded.has(src)) add('image-not-loaded', path, { src: src.length > 80 ? `${src.slice(0, 77)}...` : src }, ids);
             if (b.href.trim() === '#') add('link-empty', path, { href: '#', text: b.alt }, ids);
             else if (!href && unsupportedLink(b.href.trim())) add('link-unsupported', path, { href: b.href.trim(), text: b.alt.trim() || blockName('image'), ...why(b.href) }, ids);
             else if (linked && PLACEHOLDER_HOST.test(href)) add('link-placeholder', path, { href, text: b.alt }, ids);
@@ -511,6 +529,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
           }
           case 'html': {
             const { html, text, links } = clean.get(b)!;
+            if (unloaded.size) notLoaded(html, path, ids);
             if (isPlaceholder('html', text)) add('default-text', path, { block: blockName('html'), text }, ids);
             linkChecks(links);
             // Uncolored text inherits the dark-mode default of its row / content area (darkDefaults, as renderHtml).

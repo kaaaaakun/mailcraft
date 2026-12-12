@@ -69,6 +69,11 @@ export type CustomScalarField =
     kind: 'text' | 'url' | 'textarea'; key: string; label: LocalizedText; placeholder?: LocalizedText;
     /** The merge-tag `{ }` button next to the input when the editor has merge tags (default true; `false` hides it). */
     mergeTags?: boolean;
+    /**
+     * An image URL (`text` / `url`): like the image block's field, the panel says why the image cannot be shown (not
+     * a usable URL, a web page, could not be loaded, merge tag) and fixes a missing https:// / full-width / spaces.
+     */
+    image?: boolean;
   }
   | { kind: 'number'; key: string; label: LocalizedText; min?: number; max?: number; step?: number }
   | { kind: 'color'; key: string; label: LocalizedText }
@@ -465,6 +470,8 @@ function renderCtx(bd: Builder, x: ExportCtx | undefined, width: number): Custom
       return bd.island(buttonBlock.render(b, x, false));
     },
     image: (o) => {
+      // canvas only: a src the export drops leaves a marker the editor turns into a visible reason (never an empty block)
+      if (!x && typeof o.src === 'string' && o.src.trim() && !safeImgSrc(o.src)) return bd.island(`<div data-mc-img-bad="${esc(o.src.slice(0, 2000))}"></div>`);
       const def = imageBlock.create('i', {});
       const b = imageBlock.normalize(fieldReaderOf(newCtx(), { src: o.src, alt: o.alt, href: o.href ?? '', widthPercent: o.widthPercent, align: o.align }), { id: 'i', type: 'image', padding: def.padding }, def);
       return bd.island(imageBlock.render(b, x, false));

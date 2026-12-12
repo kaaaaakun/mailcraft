@@ -510,5 +510,20 @@ describe('content locking in the editor', () => {
       expect(host.querySelector<HTMLElement>(`.mc-lv-node[data-id="${d.rows[1].id}"]`)!.getAttribute('draggable')).toBe('true');
     });
   });
+
+  it("a frozen image's URL field is disabled and described by its own messages and the lock note (#140); content-only keeps it", () => {
+    const mk = (edit: 'none' | 'content') => normalizeDesign({ version: 1, body: {}, rows: [{ id: 'r', columns: [{ id: 'c', blocks: [{ id: 'img1', type: 'image', src: 'https://example.com/a.png', alt: 'a', lock: { edit } }] }] }] });
+    ed = createEditor(host, { locale: 'en', design: mk('none') });
+    q('.mc-block[data-id="img1"]').click();
+    const f = q<HTMLInputElement>('.mc-panel input[data-image-url]');
+    expect(f.matches(':disabled')).toBe(true);
+    const ids = f.getAttribute('aria-describedby')!.split(' ');
+    expect(ids).toContain('mc-imgurl-img1');
+    expect(ids).toContain(q('.mc-panel .mc-lock-note').id);
+    ed.destroy(); host.replaceChildren();
+    ed = createEditor(host, { locale: 'en', design: mk('content') });
+    q('.mc-block[data-id="img1"]').click();
+    expect(q<HTMLInputElement>('.mc-panel input[data-image-url]').matches(':disabled')).toBe(false);
+  });
 });
 
