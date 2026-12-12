@@ -222,3 +222,38 @@ export function lockGuard(): ChangeGuard {
     },
   };
 }
+
+/** What the editor UI may offer on a row / block (its own lock, plus what its row's `edit` lock implies for a block). */
+export interface ItemLock {
+  /** Locked in place (no drag, no move up / down). */
+  move: boolean;
+  /** Cannot be deleted (or cut). */
+  remove: boolean;
+  /** No new copy next to it (a duplicate / insert would change a content-locked row). */
+  duplicate: boolean;
+  /** `'content'` / `'none'` as in `Lock.edit` (a block: the stronger of its own and its row's). */
+  edit: Lock['edit'];
+  /** The item has a lock of its own (shown as a badge). */
+  own: boolean;
+}
+const NO_LOCK: ItemLock = { move: false, remove: false, duplicate: false, edit: undefined, own: false };
+
+export function itemLock(d: Design, kind: 'row' | 'block', id: string): ItemLock {
+  for (const row of d.rows) {
+    const rowEdit = row.lock?.edit;
+    if (kind === 'row') {
+      if (row.id !== id) continue;
+      const holdsRemoveLocked = row.columns.some((c) => c.blocks.some((b) => b.lock?.remove));
+      return { move: !!row.lock?.move, remove: !!row.lock?.remove || holdsRemoveLocked, duplicate: false, edit: rowEdit, own: !!row.lock };
+    }
+    for (const c of row.columns) for (const b of c.blocks) {
+      if (b.id !== id) continue;
+      const fixed = !!rowEdit; // a content-only / frozen row: its blocks are not added, removed or moved
+      return { move: !!b.lock?.move || fixed, remove: !!b.lock?.remove || fixed, duplicate: fixed, edit: effectiveEdit(b, row), own: !!b.lock };
+    }
+  }
+  return NO_LOCK;
+}
+
+/** True when blocks may be added to (or dropped into) the columns of row `rowId`. */
+export const rowTakesBlocks = (d: Design, rowId: string): boolean => !d.rows.find((r) => r.id === rowId)?.lock?.edit;

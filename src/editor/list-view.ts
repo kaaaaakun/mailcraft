@@ -1,4 +1,5 @@
 import { findBlock, moveBlock, moveRow } from '../core/ops.js';
+import { itemLock } from '../core/lock.js';
 import type { Block, Design } from '../core/types.js';
 import { h } from './dom.js';
 import { itemLabel } from './history.js';
@@ -157,11 +158,16 @@ export function createListView(ctx: EditorCtx, deps: {
     title.textContent = name.title;
     const detail = h('span', { class: 'mc-lv-detail' });
     detail.textContent = name.detail;
-    const line = h('div', { class: 'mc-lv-line', style: `--mc-lv-depth:${n.level - 1}`, title: name.label }, toggle, typeof name.icon === 'string' ? icon(name.icon, 16) : name.icon, h('span', { class: 'mc-lv-name' }, title, detail));
+    // content locking: a badge on a locked row / block; one locked in place is not draggable (enforce mode)
+    const lock = n.kind === 'column' ? null : itemLock(d, n.kind, n.id);
+    const label = lock?.own ? `${name.label} (${t('lockLocked')})` : name.label;
+    const line = h('div', { class: 'mc-lv-line', style: `--mc-lv-depth:${n.level - 1}`, title: label }, toggle, typeof name.icon === 'string' ? icon(name.icon, 16) : name.icon, h('span', { class: 'mc-lv-name' }, title, detail),
+      lock?.own ? h('span', { class: 'mc-lv-lock', 'aria-hidden': 'true' }, icon('lock', 12)) : null);
+    const fixedInPlace = !!lock?.move && ctx.options.locking !== 'author';
     const item: HTMLElement = h('li', {
       class: 'mc-lv-node' + (selected ? ' selected' : ''), role: 'treeitem', 'aria-level': String(n.level), 'aria-setsize': String(setsize), 'aria-posinset': String(posinset),
-      'aria-label': name.label, 'aria-selected': n.kind === 'column' ? null : String(selected), ...(parent ? { 'aria-expanded': String(open) } : {}),
-      tabindex: '-1', 'data-id': n.id, 'data-kind': n.kind, draggable: n.kind === 'column' ? null : 'true',
+      'aria-label': label, 'aria-selected': n.kind === 'column' ? null : String(selected), ...(parent ? { 'aria-expanded': String(open) } : {}),
+      tabindex: '-1', 'data-id': n.id, 'data-kind': n.kind, draggable: n.kind === 'column' || fixedInPlace ? null : 'true',
       'on:click': (e: Event) => { e.stopPropagation(); activate(n.id, n.kind); },
     }, line);
     if (parent) item.append(h('ul', { role: 'group', class: 'mc-lv-group' }, ...n.children.map((c, i) => renderNode(d, c, n.children.length, i + 1, sel))));

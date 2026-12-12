@@ -389,6 +389,7 @@ export const en = {
   stylesApplied: 'Styles applied to {n} blocks.',
   stylesAppliedKept: 'Styles applied to {n} blocks; {kept} kept their color for contrast.',
   stylesAppliedNone: 'Every block already uses these styles.',
+  stylesLockedKept: '{n} locked blocks were left as they are.',
   histApplyStyles: 'Apply styles',
   svTitle: 'Style variations',
   svHint: 'Switches the palette, block defaults and web font, and restyles the email (one undo step).',
@@ -664,6 +665,19 @@ export const en = {
   lockBlockEdit: 'This block is locked: only its text, image and link can change.',
   lockBlockFrozen: 'This block is locked and cannot be changed.',
   lockLock: 'Locks can only be changed by the template author.',
+  lockLocked: 'locked',
+  lockNoteContent: 'Locked: only the text, image and link can change.',
+  lockNoteNone: 'Locked: this block cannot be changed.',
+  lockNoteRow: "Locked: this row's layout, style and blocks cannot be changed.",
+  lockNoteRowNone: 'Locked: this row cannot be changed.',
+  secLock: 'Lock',
+  lockMove: 'Keep in place',
+  lockRemove: 'Prevent deleting',
+  lockEdit: 'Editing',
+  lockEditAny: 'Anything',
+  lockEditContent: 'Content only (text, image, link)',
+  lockEditNone: 'Nothing',
+  lockAuthorHint: 'People using this template (not in author mode) cannot undo these locks.',
 } as const;
 
 export type MessageKey = keyof typeof en;

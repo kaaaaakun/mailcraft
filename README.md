@@ -1030,7 +1030,7 @@ The email's brand colors and defaults, stored in the design as the optional `bod
   - Edit the palette, the defaults and one web font there.
   - The palette shows up as swatches under every color picker (36px on touch screens).
   - New text, heading and button blocks take the defaults. This covers the palette, `+`, `/`, drag and drop, and ⌘K.
-  - **Apply to existing blocks** restyles the whole email as one undo step. A block whose colors would read worse is kept as it was: a new contrast finding in light **or dark** mode (checked like the pre-send checks, after dropping the block's dark-mode override of a color that changes). The announcement says how many blocks kept theirs. For example, a white heading on a dark hero stays white.
+  - **Apply to existing blocks** restyles the whole email as one undo step. A block whose colors would read worse is kept as it was: a new contrast finding in light **or dark** mode (checked like the pre-send checks, after dropping the block's dark-mode override of a color that changes). The announcement says how many blocks kept theirs. For example, a white heading on a dark hero stays white. Blocks with a content lock (`edit: 'content' | 'none'`, see Content locking) keep their styles and are counted in the announcement (`'author'` mode restyles them too).
   - The web font appears in the Font menu as "Inter (web font)", in front of the sans-serif stack.
 - **Export**:
   - The palette and defaults only matter in the editor: they are written into the blocks when they are inserted (or by **Apply to existing blocks**), so the export depends only on the blocks and the web fonts. `renderHtml` reads only `styles.fonts` (validated like `validateDesign` does), which keeps server-side renderers small.
@@ -1056,7 +1056,7 @@ createEditor(el, {
 });
 ```
 
-- **What a click does**: the design's `body.styles` becomes a copy of the variation's styles, and the email is restyled like **Apply to existing blocks**, so a block whose colors would read worse in light or dark mode keeps them. It is one undo step (Ctrl+Z goes back), and the result is announced. The result does not depend on the variation applied before: a block's dark-mode override of a color the variation sets is reset even when the color already matches, so Classic → Navy → Classic gives the first Classic again. The current variation is marked (`aria-pressed`).
+- **What a click does**: the design's `body.styles` becomes a copy of the variation's styles, and the email is restyled like **Apply to existing blocks**, so a block whose colors would read worse in light or dark mode keeps them. It is one undo step (Ctrl+Z goes back), and the result is announced. The result does not depend on the variation applied before: a block's dark-mode override of a color the variation sets is reset even when the color already matches, so Classic → Navy → Classic gives the first Classic again. The current variation is marked (`aria-pressed`). Blocks with a content lock keep their styles (counted in the announcement) while the rest switch, so a locked header does not stop the switch; `applyStyleVariation(d, v, { keepLocked: true })` does the same outside the editor and returns the count as `locked`.
 - **Built-in set**: `starterStyleVariations` meets WCAG AA on a white content background: text 4.5:1, headings 3:1, button labels 4.5:1 on their fill. A test switches every starter template to every variation and checks that no new contrast finding appears.
 - **Validation**: entries go through `normalizeStyleVariations`. A valid entry has a unique `id` (letters, digits, `-` and `_`, at most 40), a title, and styles validated like `body.styles`. At most 12 entries are kept, from the first 50 looked at. Invalid entries are dropped.
 - **SDK and React**: also `mailcraft.init({ styleVariations })` (plain data, validated again in the frame) and the React `styleVariations` prop. Changing the prop recreates the editor; it is compared by value.
@@ -1087,6 +1087,12 @@ block.lock = { remove: true, edit: 'none' };                // cannot be deleted
   "pasted" / "moved" announcement, and an upload into a kept field is refused before any file is sent.
 - **`move` alone does not stop a copy**: duplicating an item, deleting the original and keeping the copy is allowed
   unless the item also has `remove: true` (Gutenberg behaves the same). Use both to keep an item where it is.
+- **What the editor shows** (`'enforce'`): a lock badge on locked rows / blocks (and "(locked)" in their accessible
+  names, also in the list view); the drag handle of an item locked in place becomes a lock, and move / duplicate / delete
+  buttons it forbids are disabled with the reason as tooltip; a content-only / frozen row has no `+` inside; the panel
+  starts with "Locked: …" and disables the fields the lock fixes (described by that note); a frozen text is not edited in
+  place. `'author'` adds a **Lock** section to the row and block panels (Keep in place, Prevent deleting, Editing:
+  anything / content only / nothing), one undo step per change.
 - **New content never brings locks in** (`'enforce'`): a pasted copy, a pattern or a saved section arrives without locks.
   Templates from the gallery and restored versions keep theirs (they come from the host).
 - **Undo / redo are never refused**: they only move through states that were accepted or loaded.
@@ -1104,9 +1110,6 @@ block.lock = { remove: true, edit: 'none' };                // cannot be deleted
   may be passed), and also reports a lock that was removed or changed, and a new item that carries one. Because it
   compares the normalized designs, **store `normalizeDesign(submittedDesign)`, not the raw JSON**: what normalization
   drops (unknown keys, plugin `attrs` nested too deep) is not seen by the check.
-- **Known limits (until the editor UI for locks lands)**: a frozen (`edit: 'none'`) text or heading block is not editable
-  in place, but its panel fields and the toolbar buttons of locked items still show as usable; a change made through
-  them is refused and explained. The canvas does not yet mark locked items.
 - The demo shows it with `?locks=1` (header content-only, footer frozen); add `&locking=author` for the author's view.
 
 ## Merge tags

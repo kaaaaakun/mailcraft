@@ -6,7 +6,7 @@
  */
 import { newCtx } from './blocks/fields.js';
 import { pickText, type LocalizedText } from './localize.js';
-import { restyleDesign } from './restyle.js';
+import { restyleDesign, type RestyleResult } from './restyle.js';
 import { normalizeStyles } from './styles.js';
 import type { Design, DesignStyles } from './types.js';
 
@@ -69,9 +69,9 @@ const stable = (x: unknown): string => JSON.stringify(x, (_k, val: unknown) => (
 /**
  * Switch `d` to the variation, in place: `body.styles` becomes a copy of its styles, then every text / heading / button
  * is restyled with them (`restyleDesign`: a block whose colors would read worse in light or dark mode keeps them).
- * Returns what `restyleDesign` returns.
+ * Returns what `restyleDesign` returns. `keepLocked`: blocks with a content lock keep their styles (counted as `locked`).
  */
-export function applyStyleVariation(d: Design, v: StyleVariation): { changed: number; kept: number } {
+export function applyStyleVariation(d: Design, v: StyleVariation, opts: { keepLocked?: boolean } = {}): RestyleResult {
   d.body.styles = structuredClone(v.styles);
-  return restyleDesign(d, { resetDark: true }); // (the result does not depend on the variation applied before)
+  return restyleDesign(d, { resetDark: true, keepLocked: opts.keepLocked }); // (the result does not depend on the variation applied before)
 }
