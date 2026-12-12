@@ -65,7 +65,7 @@ export function createChecks(ctx: EditorCtx, deps: {
     const fromEditor = !mt ? {} : mt.values.length ? { mergeTags: mt.values, mergeTagSyntax: mt.syntax } : { mergeTagSyntax: mt.syntax };
     // the editor's display conditions (a row naming another one is reported: the export sends it to everyone)
     const renderOptions = options.displayConditions ? { ...rest.renderOptions, displayConditions: options.displayConditions } : rest.renderOptions;
-    return auditDesign(store.design, { ...fromEditor, ...rest, ...(renderOptions ? { renderOptions } : {}), locale: ctx.i18n.locale, subject: subjectOf(cfg), blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, specialLinks: options.specialLinks, ...given });
+    return auditDesign(store.design, { ...fromEditor, ...rest, ...(renderOptions ? { renderOptions } : {}), locale: ctx.i18n.locale, subject: subjectOf(cfg), blocks: (ctx.blocks as EditorCtx['blocks'] | undefined)?.registry, specialLinks: options.specialLinks, unloadedImages: [...ctx.state.unloadedImages], ...given });
   }
 
   const badge = h('button', { type: 'button', class: 'mc-ck-badge', 'data-checks-badge': '', 'on:click': () => deps.openPreview('checks') });
@@ -121,7 +121,7 @@ export function createChecks(ctx: EditorCtx, deps: {
       schedule();
     }
   };
-  const keyOf = () => `${ctx.i18n.locale}|${subjectOf(cfg) ?? '\u0000'}|${JSON.stringify(store.design)}`;
+  const keyOf = () => `${ctx.i18n.locale}|${subjectOf(cfg) ?? '\u0000'}|${[...ctx.state.unloadedImages].join('\n')}|${JSON.stringify(store.design)}`;
 
   /**
    * Bring the editor's checks up to date: re-audits only when the design / locale / subject changed since the last run
