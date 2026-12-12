@@ -429,11 +429,11 @@ export function createListView(ctx: EditorCtx, deps: {
     const name = actions.itemName(d.kind, d.id);
     activeId = d.id;
     if (plan.kind === 'row') {
-      store.change((x) => moveRow(x, d.id, plan.to), { label: itemLabel('histMove', 'row') });
+      if (!store.change((x) => moveRow(x, d.id, plan.to), { label: itemLabel('histMove', 'row') })) { nodeEl(d.id)?.focus({ preventScroll: true }); return; }
       store.select({ kind: 'row', id: d.id });
       announce(t('annMoved', { name, n: store.design.rows.findIndex((r) => r.id === d.id) + 1, total: store.design.rows.length }));
     } else {
-      store.change((x) => { moveBlock(x, d.id, plan.colId, plan.index); }, { label: itemLabel('histMove', 'block', findBlock(store.design, d.id)?.block.type) });
+      if (!store.change((x) => { moveBlock(x, d.id, plan.colId, plan.index); }, { label: itemLabel('histMove', 'block', findBlock(store.design, d.id)?.block.type) })) { nodeEl(d.id)?.focus({ preventScroll: true }); return; }
       store.select({ kind: 'block', id: d.id });
       announce(t('annMoved', { name, ...actions.positionOf(d.id) }));
     }

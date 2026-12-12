@@ -216,7 +216,7 @@ export function createSlash(ctx: EditorCtx, deps: {
     const name = item.blockType ? ((BLOCK_LABEL as Record<string, string | undefined>)[item.blockType] ?? item.blockType) : 'rowName'; // a plugin type is resolved by formatLabel
     let newId = '';
     let newBlock: Block | null = null;
-    store.change((d) => {
+    const ok = store.change((d) => {
       const loc = findBlock(d, id);
       if (!loc) return;
       if (loc.block.type === 'text') loc.block.html = html;
@@ -239,7 +239,7 @@ export function createSlash(ctx: EditorCtx, deps: {
         rows.forEach((row, i) => insertRow(d, at + i, row));
       }
     }, { label: item.rows ? item.insertLabel ?? t('histInsertSection', { name: item.label }) : { key: 'histSlashInsert', name } });
-    if (!newId) return;
+    if (!ok || !newId) return; // (refused by a lock: the store told why and put the text back)
     if (newBlock) {
       const b = newBlock as Block;
       if (b.type !== 'text') state.focusOverride = itemKey(b.id); // a text block takes the caret instead (selectBlock)

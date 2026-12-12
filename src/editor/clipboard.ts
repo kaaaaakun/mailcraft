@@ -110,7 +110,8 @@ export function createClipboard(ctx: EditorCtx, deps: {
   announce(msg: string): void;
   showNotice(msgs: string[]): void;
   itemName(kind: ItemKind, id: string): string;
-  deleteItem(kind: ItemKind, id: string, opts?: { label?: HistoryLabel }): void;
+  /** False when a lock refused the delete. */
+  deleteItem(kind: ItemKind, id: string, opts?: { label?: HistoryLabel }): boolean;
 }) {
   const { store, state, t } = ctx;
 
@@ -136,7 +137,9 @@ export function createClipboard(ctx: EditorCtx, deps: {
         api.writeText(text).then(() => { if (memory?.text === text) memory.system = true; }, () => { /* denied: memory only */ });
       }
     }
-    if (cut) deps.deleteItem(kind, id, { label: itemLabel('histCut', kind, kind === 'block' ? findBlock(store.design, id)?.block.type : undefined) }); // (announces the deletion; the "cut" announcement below replaces it)
+    // (the delete announces itself; the "cut" announcement below replaces it). A lock that refuses the delete is told by
+    // the store: the text stays copied, but nothing is announced as cut
+    if (cut && !deps.deleteItem(kind, id, { label: itemLabel('histCut', kind, kind === 'block' ? findBlock(store.design, id)?.block.type : undefined) })) return true;
     deps.announce(t(cut ? 'annCut' : 'annCopied', { name }));
     return true;
   }
@@ -155,7 +158,8 @@ export function createClipboard(ctx: EditorCtx, deps: {
     }
     const clip = r.clip;
     const sel = store.selection;
-    store.change((d) => insertClip(d, sel, clip), { label: itemLabel('histPaste', clip.kind, clip.kind === 'block' ? clip.item.type : undefined) });
+    // refused by a lock (pasting into a content-locked row): the store told why; the selection / focus stay
+    if (!store.change((d) => insertClip(d, sel, clip), { label: itemLabel('histPaste', clip.kind, clip.kind === 'block' ? clip.item.type : undefined) })) return true;
     state.focusOverride = itemKey(clip.item.id); // focus the item itself (not a text editable) so Ctrl+V can be repeated
     store.select({ kind: clip.kind, id: clip.item.id });
     deps.announce(t('annPasted', { name: deps.itemName(clip.kind, clip.item.id) }));

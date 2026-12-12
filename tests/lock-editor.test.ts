@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createEditor, createMailcraft, createSampleDesign, lockViolations, type EditorInstance } from '../src';
+import { createEditor, createMailcraft, createSampleDesign, lockViolations, normalizeDesign, type EditorInstance } from '../src';
 import { clipboardMemory } from '../src/editor/clipboard';
 import type { Design } from '../src/core/types';
 
@@ -189,4 +189,108 @@ describe('content locking in the editor', () => {
       expect(host.querySelector('.mc-panel [data-field^="lock."]')).toBeNull();
     });
   });
+
+  describe('after a refusal (PR #137 review M2 / m1 / m2): no success, no side effect, the selection stays', () => {
+    /** The sample design with its second row content-only. */
+    const contentRow = (): Design => { const d = createSampleDesign(); d.rows[1].lock = { edit: 'content' }; return d; };
+    const live = () => q('.mc-live').textContent;
+
+    it('paste into a content-locked row: told, not announced as pasted, the block stays selected and focused', () => {
+      ed = createEditor(host, { locale: 'en', design: contentRow() });
+      const d = ed.getDesign();
+      const target = d.rows[1].columns[0].blocks[0].id;
+      const other = host.querySelector<HTMLElement>(`.mc-block[data-id="${d.rows[0].columns[0].blocks[0].id}"]`)!;
+      other.click();
+      const data = clip(q('.mc-block.selected'), 'copy');
+      host.querySelector<HTMLElement>(`.mc-block[data-id="${target}"]`)!.click();
+      const sel = q('.mc-block.selected');
+      sel.focus();
+      q('.mc-live').textContent = '';
+      clip(sel, 'paste', data);
+      expect(ed.getDesign()).toEqual(d);
+      expect(live()).not.toMatch(/pasted/i);
+      expect(q('.mc-notice').textContent).toContain('This row is locked');
+      expect(q('.mc-block.selected').dataset.id).toBe(target);
+    });
+
+    it('cut of a remove-locked row: the refusal is told, "cut" is not announced', () => {
+      ed = createEditor(host, { locale: 'en', design: locked() });
+      q('.mc-live').textContent = '';
+      clip(selectRow(0), 'cut');
+      expect(live()).not.toMatch(/\bcut\b/i);
+      expect(q('.mc-notice').textContent).toContain('This row is locked and cannot be deleted.');
+    });
+
+    it('a refused change calls no onChange and keeps the design object (in place); an accepted one still does', () => {
+      const changes: unknown[] = [];
+      ed = createEditor(host, { locale: 'en', design: locked(), onChange: (x) => changes.push(x) });
+      const store = (ed as unknown as { store?: { design: Design } }).store;
+      const before = store?.design;
+      const sel = selectRow(0);
+      const n = changes.length; // (a selection notifies too)
+      key(sel, 'Delete');
+      expect(changes).toHaveLength(n);
+      if (store) expect(store.design).toBe(before);
+      key(selectRow(1), 'Delete');
+      expect(changes.length).toBeGreaterThan(0);
+    });
+
+    it('choosing an image for a content-only block replaces it and keeps its width (picker, media library, image editor)', async () => {
+      const { applyImage } = await import('../src/editor/select-image');
+      const { keepsField } = await import('../src/editor/locks');
+      const { EditorStore } = await import('../src/core/store');
+      const { lockGuard } = await import('../src/core/lock');
+      const d = normalizeDesign({ version: 1, body: {}, rows: [{ id: 'r', lock: { edit: 'content' }, columns: [{ id: 'c', blocks: [{ id: 'img', type: 'image', src: 'https://example.com/old.png', alt: '', widthPercent: 40 }] }] }] });
+      const img = d.rows[0].columns[0].blocks[0];
+      const store = new EditorStore(d);
+      store.guard = lockGuard();
+      const ctx = { store, options: {} } as unknown as Parameters<typeof keepsField>[0];
+      expect(keepsField(ctx, img.id, 'widthPercent')).toBe(true);
+      expect(keepsField(ctx, img.id, 'src')).toBe(false);
+      expect(keepsField({ store, options: { locking: 'author' } } as unknown as Parameters<typeof keepsField>[0], img.id, 'widthPercent')).toBe(false);
+      const width = (img as { widthPercent?: number }).widthPercent;
+      // without keeping the width the whole change is refused (the review's repro) …
+      expect(applyImage(store, img.id, { src: 'https://example.com/a.png', alt: 'a', width: 123 })).toBe(false);
+      // … keeping it, the image is replaced
+      expect(applyImage(store, img.id, { src: 'https://example.com/a.png', alt: 'a', width: 123 }, true)).toBe(true);
+      const now = store.design.rows.flatMap((r) => r.columns).flatMap((c) => c.blocks).find((b) => b.id === img.id) as { src: string; widthPercent?: number };
+      expect(now.src).toBe('https://example.com/a.png');
+      expect(now.widthPercent).toBe(width);
+    });
+
+    it('store.allows is a dry run: it tells why and changes nothing (uploads are checked before they start)', async () => {
+      const { EditorStore } = await import('../src/core/store');
+      const { lockGuard } = await import('../src/core/lock');
+      const d = locked();
+      const store = new EditorStore(d);
+      store.guard = lockGuard();
+      const told: unknown[] = [];
+      store.subscribeRefused((r) => told.push(r));
+      const snapshot = structuredClone(store.design);
+      expect(store.allows((x) => { x.rows.splice(0, 1); })).toBe(false);
+      expect(told).toHaveLength(1);
+      expect(store.design).toEqual(snapshot);
+      expect(store.allows((x) => { x.rows.splice(1, 1); })).toBe(true);
+      expect(store.design).toEqual(snapshot);
+    });
+
+    it('every editor caller of store.change() reads its result, or is a field write that announces nothing', () => {
+      const sources = import.meta.glob<string>('../src/editor/*.ts', { eager: true, query: '?raw', import: 'default' });
+      // writes whose refusal needs nothing more than the redraw the store does: panel fields, typing, the upload's
+      // follow-up write (its insert was checked), the history doc comment
+      const exempt = new Set(['panel.ts', 'text-edit.ts', 'image-upload.ts', 'history.ts']);
+      const bad: string[] = [];
+      expect(Object.keys(sources).length).toBeGreaterThan(30);
+      for (const [path, src] of Object.entries(sources)) {
+        const f = path.slice(path.lastIndexOf('/') + 1);
+        src.split('\n').forEach((line, i) => {
+          if (!/\bstore\.change\(/.test(line) || exempt.has(f)) return;
+          if (/if \(!(ctx\.)?store\.change\(|(const|let) \w+ = (ctx\.)?store\.change\(|\bok = |return (ctx\.)?store\.change\(/.test(line)) return;
+          bad.push(`${f}:${i + 1}: ${line.trim()}`);
+        });
+      }
+      expect(bad).toEqual([]);
+    });
+  });
 });
+

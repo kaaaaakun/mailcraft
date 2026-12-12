@@ -122,7 +122,7 @@ export function fDark<K extends string>(c: Ctx, o: Obj, path: string, keys: read
 }
 
 
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- matching control characters is the point (they are refused)
 const CONTROL = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/;
 /** Optional id-like string: control and bidi-override characters are refused (see `ASSET_ID_PATTERN`). */
 export function fOptStr(c: Ctx, o: Obj, key: string, path: string, max: number): string | undefined {
