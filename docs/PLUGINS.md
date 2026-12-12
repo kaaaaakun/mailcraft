@@ -217,8 +217,8 @@ flowchart TB
 
 ```ts
 import { createEditor, defineBlocks, renderHtml } from 'mailcraft';
-import { menuBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([menuBlock]);
+import { menuBlock, socialBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock, socialBlock]);
 createEditor(el, { blocks });
 renderHtml(design, { blocks });
 ```
@@ -226,6 +226,7 @@ renderHtml(design, { blocks });
 | ブロック | type | 内容 |
 | --- | --- | --- |
 | メニュー | `mailcraft/menu` | 横に並んだナビゲーションのリンク(最大 12 個)。区切り(縦線 / 中黒 / スラッシュ / なし)・揃え・文字サイズ・間隔・太字・大文字・下線・リンクと区切りの色 |
+| SNS リンク | `mailcraft/social` | SNS アカウントへのリンク(最大 12 個。X / Facebook / Instagram / LinkedIn / YouTube / TikTok / LINE / Pinterest / Threads / メール / ウェブサイト)。既定は文字のボタン。アイコンはホストが URL を渡したときだけ。揃え・形・色(ブランド / 黒 / 白)・高さ・間隔 |
 
 - **メニュー**:
   - リンクは「繰り返しの一覧」(`list`)で編集します。追加・削除・並べ替え(ボタン / キーボード / ドラッグ)ができ、それぞれ取り消し 1 回分です。文言が空のリンクは表示されません。
@@ -239,6 +240,27 @@ renderHtml(design, { blocks });
   - 文言と URL には差し込みタグ(`{ }` ボタン)が使えます。
 
 ![メニューのブロックとプロパティパネル](images/blocks/menu-panel.png)
+
+- **SNS リンク**:
+  - **既定は文字のボタン**です。サービス名(または項目の表示名、例「LINE 公式」)を色付きの角丸ボタンで書き出すので、どのメールアプリでも表示され、スクリーンリーダーにも名前が伝わります。
+    - Outlook には表のセルで書き出します(VML は使いません)。それ以外のアプリには、項目単位で折り返すインライン要素で書き出します。
+    - ブランド色はどれも白い文字と 4.5:1 以上のコントラストがあります。
+  - **mailcraft はロゴ画像を同梱しません。** アイコンを使う場合は、ホストが **自分で使用許諾を得たアイコン** を https で配信し、そのフォルダを渡します:
+    `createSocialBlock({ iconBaseUrl: 'https://cdn.example.com/social' })`(`renderHtml` にも同じ定義を渡します)。
+    - ファイル名は固定です: `<service>.png`(ブランド色)、`<service>-black.png`、`<service>-white.png`。
+    - `<service>` は `x facebook instagram linkedin youtube tiktok line pinterest threads email website` のどれかです。
+    - 画像は正方形で、表示サイズの 2 倍を推奨します(既定 32px なら 64×64)。
+  - `iconBaseUrl` は、クエリ・フラグメント・認証情報・差し込みタグを含まない `https:` の URL に限ります。それ以外の値は無視され、文字のボタンになります。
+  - デザインの JSON はどちらの表示でも同じです。
+  - **監査が警告するもの:**
+    - リンクの無い項目;
+    - `mailto:` で始まらないメールの項目(差し込みタグだけの URL は可);
+    - 項目が 1 つも無いブロック;
+    - ダークモードの背景での黒いアイコン。
+
+    項目の URL は、必須の特殊リンクとしても数えられます。
+
+![SNS リンクのブロックとプロパティパネル](images/blocks-social/panel-en.png)
 
 ## まだ無いもの(第 2 段階以降)
 

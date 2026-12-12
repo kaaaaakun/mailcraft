@@ -512,8 +512,8 @@ Blocks built only with the public custom-block API, in a separate, side-effect-f
 globally, and the main / render-only bundles do not grow.
 
 ```ts
-import { menuBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([menuBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
+import { menuBlock, socialBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock, socialBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
 ```
 
 - **`mailcraft/menu`**: a row of navigation links (up to 12).
@@ -521,6 +521,30 @@ const blocks = defineBlocks([menuBlock]);   // createEditor(el, { blocks }) / re
   - It wraps between whole items on narrow screens, with no media queries.
   - The audit warns about items without a link.
   - The links are a repeatable list in the panel: add, remove, and reorder by buttons, keyboard or drag (one undo step each). A link with empty text is hidden. Menus saved with the earlier six fixed slots (v1) are migrated to the list when loaded.
+- **`mailcraft/social`**: links to social profiles (up to 12): X, Facebook, Instagram, LinkedIn, YouTube, TikTok, LINE, Pinterest, Threads, Email, Website.
+  - **Default: text buttons.** Each item is a colored pill with the service name, or the item's own text (for example "LINE 公式"), so it works in every client and screen readers read the name.
+    - Outlook gets table cells, with no VML. Other clients get inline blocks that wrap as whole items on narrow screens.
+    - The brand fills have AA contrast with their white text. There are also black and white variants, three shapes (round, rounded, square), a height, and spacing.
+  - **Icons, only from the host.** mailcraft ships **no logos**. To show icons, serve image files you are licensed to use and pass their folder:
+
+    ```ts
+    import { createSocialBlock } from 'mailcraft/blocks';
+    const blocks = defineBlocks([createSocialBlock({ iconBaseUrl: 'https://cdn.example.com/social' })]); // the same in renderHtml
+    ```
+
+    - The file names are fixed: `<service>.png` (brand colors), `<service>-black.png` and `<service>-white.png`, where `<service>` is one of `x facebook instagram linkedin youtube tiktok line pinterest threads email website`.
+    - Use square images at twice the display size (64×64 for the default 32px). Missing files show as broken images, so provide every service you offer.
+    - The URL must be plain `https:` (no query, fragment, credentials or merge tags). Otherwise the block falls back to text buttons.
+    - Only the fixed file names are appended, so nothing from the design reaches the image URL.
+    - Each icon has the service name (or the item's text) as its `alt`, and explicit `width` / `height`.
+  - **The design JSON is the same in both modes.** The host picks text or icons per editor and per render. Pass the same block definition to `renderHtml` on the server.
+  - **The audit warns about:**
+    - items without a link;
+    - an Email item whose link does not start with `mailto:` (a merge tag alone is allowed);
+    - an empty block;
+    - black icons on a dark-mode background.
+
+    Item URLs count for required [special links](#special-links).
 
 See [docs/PLUGINS.md](docs/PLUGINS.md).
 

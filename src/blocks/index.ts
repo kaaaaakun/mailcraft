@@ -4,3 +4,4 @@
  * others (each is a plain object; this entry has no side effects).
  */
 export { menuBlock, menuItems, MENU_ITEMS, type MenuAttrs, type MenuLink } from './menu.js';
+export { socialBlock, createSocialBlock, socialItems, socialIconBaseUrl, SOCIAL_SERVICES, SOCIAL_ITEMS, type SocialAttrs, type SocialLink, type SocialService, type SocialBlockOptions } from './social.js';

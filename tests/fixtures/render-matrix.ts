@@ -8,6 +8,7 @@ import { createDesign, createRow } from '../../src/core/defaults';
 import { defineBlocks } from '../../src/core/blocks/custom';
 import { starterTemplates, createFromTemplate as fromTemplate, starterPatterns, type StarterTemplateOptions } from '../../src/templates';
 import { productCard } from '../../examples/plugins/acme-product-card';
+import { createSocialBlock, socialBlock } from '../../src/blocks/social';
 import type { Block, Design, Padding, Row } from '../../src/core/types';
 
 function tpl(templateId: string, options?: StarterTemplateOptions): Design {
@@ -80,6 +81,22 @@ export function customBlockDesign(): Design {
   return d;
 }
 
+/** The social block (ROADMAP 3-5): every service, a custom label, a merge-tag link, in a full and a half column. */
+export function socialDesign(): Design {
+  const d = createDesign();
+  const links = [
+    { service: 'x', url: 'https://x.com/example', label: '' }, { service: 'facebook', url: 'https://facebook.com/example', label: '' },
+    { service: 'instagram', url: 'https://instagram.com/example', label: '' }, { service: 'linkedin', url: 'https://linkedin.com/company/example', label: '' },
+    { service: 'youtube', url: 'https://youtube.com/@example', label: '' }, { service: 'tiktok', url: 'https://tiktok.com/@example', label: '' },
+    { service: 'line', url: 'https://line.me/R/ti/p/@example', label: 'LINE 公式' }, { service: 'pinterest', url: 'https://pinterest.com/example', label: '' },
+    { service: 'threads', url: 'https://threads.net/@example', label: '' }, { service: 'email', url: 'mailto:hello@example.com', label: '' },
+    { service: 'website', url: '{{site_url}}', label: '' },
+  ];
+  d.rows = [row([1], [[{ id: id('s'), type: 'mailcraft/social', padding: pad(8, 0), attrs: { links } } as Block]]),
+    row([1, 1], [[{ id: id('s'), type: 'mailcraft/social', padding: pad(8, 0), attrs: { links: links.slice(0, 4), align: 'left', shape: 'rounded', color: 'black', size: 24 } } as Block], [text('<p>Next to the social block.</p>')]])];
+  return d;
+}
+
 /** Merge tags in every URL / label field, in the forms ESPs use (Liquid filters, Mailchimp, percent). */
 export function mergeTagDesign(): Design {
   const d = createDesign();
@@ -113,6 +130,8 @@ export interface MatrixCase {
 }
 
 const BLOCKS = defineBlocks([productCard]);
+const SOCIAL = defineBlocks([socialBlock]);
+const SOCIAL_ICONS = defineBlocks([createSocialBlock({ iconBaseUrl: 'https://cdn.example.com/social' })]);
 
 export function matrixCases(): MatrixCase[] {
   const out: MatrixCase[] = [];
@@ -136,6 +155,8 @@ export function matrixCases(): MatrixCase[] {
   out.push({ id: 'fixture/merge-tags', design: mergeTagDesign, options: { title: 'Merge tags' } });
   out.push({ id: 'fixture/hostile', design: hostileDesign, options: { title: 'Hostile input' } });
   out.push({ id: 'fixture/custom-block', design: customBlockDesign, options: { title: 'Custom block', blocks: BLOCKS } });
+  out.push({ id: 'fixture/social', design: socialDesign, options: { title: 'Social links', blocks: SOCIAL } });
+  out.push({ id: 'fixture/social/icons', design: socialDesign, options: { title: 'Social links (icons)', blocks: SOCIAL_ICONS } });
   return out;
 }
 
