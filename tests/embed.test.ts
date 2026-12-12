@@ -554,6 +554,15 @@ describe("isolation: 'iframe' (host side)", () => {
     return { win, sent, msg, deliver, answer, channel };
   };
 
+  it('styleVariations (4-5) go to the frame with the init options', async () => {
+    const list = [{ id: 'navy', title: { en: 'Navy' }, styles: { heading: { color: '#1e3a5f' } } }];
+    const s = setup({ styleVariations: list });
+    s.deliver(s.msg({ type: 'hello' }));
+    const init = await s.answer({ initial: { design: createSampleDesign(), warnings: [] } });
+    expect((init.params as { options: { styleVariations: unknown } }).options.styleVariations).toEqual(list);
+    await inst!.ready;
+  });
+
   it('destroy() before ready rejects ready and queued calls instead of hanging', async () => {
     setup();
     const pending = inst!.saveDesign();

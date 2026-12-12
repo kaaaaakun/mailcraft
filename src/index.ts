@@ -40,6 +40,8 @@ export type * from './embed/index.js';
 /** Pre-send checklist (roadmap 2-4). */
 export { resolveMergeTags, mergeTagPattern, applyMergeTagSamples } from './core/merge-tags.js';
 export type { MergeTag, MergeTagsInput, MergeTagSyntax, ResolvedMergeTag } from './core/merge-tags.js';
+export { normalizeStyleVariations, applyStyleVariation, STYLE_VARIATION_LIMITS } from './core/style-variations.js';
+export type { StyleVariation } from './core/style-variations.js';
 export { auditDesign, countAuditIssues, AUDIT_CODES, AUDIT_LIMITS } from './core/audit.js';
 export type { AuditIssue, AuditOptions, AuditSeverity, AuditCode } from './core/audit.js';
 export type { EditorAuditOptions } from './editor/checks.js';

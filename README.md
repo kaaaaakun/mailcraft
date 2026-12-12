@@ -1038,6 +1038,27 @@ The email's brand colors and defaults, stored in the design as the optional `bod
   - A font `family` must be a single name that passes the font-stack allow-list (no `,` `'` `"` `;` `{}` `()` `url` ...).
   - Invalid entries are dropped and reported by `validateDesign`.
 
+### Style variations
+
+Named `body.styles` presets, like WordPress style variations. They appear at the top of **Styles** as buttons with a strip of their colors:
+
+```ts
+import { starterStyleVariations } from 'mailcraft/templates'; // Classic, Navy, Forest, Sunset, Violet, Monochrome (en / ja)
+
+createEditor(el, {
+  styleVariations: [
+    ...starterStyleVariations,
+    { id: 'brand', title: { en: 'Our brand', ja: '自社ブランド' }, styles: { palette: [{ name: 'Teal', color: '#0f766e' }], heading: { color: '#134e4a' }, button: { backgroundColor: '#0f766e', color: '#ffffff', borderRadius: 12 } } },
+  ],
+});
+```
+
+- **What a click does**: the design's `body.styles` becomes a copy of the variation's styles, and the email is restyled like **Apply to existing blocks**, so a block whose colors would read worse in light or dark mode keeps them. It is one undo step (Ctrl+Z goes back), and the result is announced. The current variation is marked (`aria-pressed`).
+- **Built-in set**: `starterStyleVariations` meets WCAG AA on a white content background: text 4.5:1, headings 3:1, button labels 4.5:1 on their fill. A test switches every starter template to every variation and checks that no new contrast finding appears.
+- **Validation**: entries go through `normalizeStyleVariations`. A valid entry has a unique `id` (letters, digits, `-` and `_`, at most 40), a title, and styles validated like `body.styles`. At most 12 entries are kept, from the first 50 looked at. Invalid entries are dropped.
+- **SDK and React**: also `mailcraft.init({ styleVariations })` (plain data, validated again in the frame) and the React `styleVariations` prop. Changing the prop recreates the editor; it is compared by value.
+- **Export**: variations live only in the editor. The export depends on the blocks and `styles.fonts`, as before.
+
 ## Merge tags
 
 Personalization placeholders such as `{{first_name}}`. Give the editor the list your ESP supports; the design and the export keep the **plain tag text**, so any ESP syntax works and designs without tags export exactly as before.

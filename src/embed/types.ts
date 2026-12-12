@@ -3,6 +3,7 @@
  * The instance API is the same for `isolation: 'none'` (editor mounted in the host page) and `isolation: 'iframe'`
  * (editor in an iframe, driven over postMessage), so switching modes does not change host code.
  */
+import type { StyleVariation } from '../core/style-variations.js';
 import type { MergeTagsInput, MergeTagSyntax } from '../core/merge-tags.js';
 import type { MediaAdapter } from '../editor/media.js';
 import type { SectionsAdapter } from '../editor/sections.js';
@@ -44,6 +45,8 @@ export interface MailcraftSerializableOptions {
   imageEditor?: boolean | { webp?: boolean };
   /** Hosts web fonts (Styles section) may be loaded from, https only (same as `createEditor({ fontHosts })`). Default `['fonts.googleapis.com']`. */
   fontHosts?: string[];
+  /** Style variations at the top of the Styles section (same as `createEditor({ styleVariations })`; plain data). */
+  styleVariations?: StyleVariation[];
   /** Debounce for `design:updated`, in ms. Default 300, at most 10000. `0` emits on every change (still async). */
   updateDebounceMs?: number;
   /** Merge tags offered in the editor (same as `createEditor({ mergeTags })`; Unlayer's `mergeTags` object form works too). */
