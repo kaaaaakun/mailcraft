@@ -193,8 +193,8 @@ const unsupportedLink = (raw: string) => FOREIGN_MERGE_TAG.test(raw) || HAS_MERG
 const MAX_PARAM = 200;
 const cut = (v: string | number) => (typeof v === 'string' && v.length > MAX_PARAM ? `${v.slice(0, MAX_PARAM - 1)}…` : v);
 const GENERIC_LINK_TEXT_RE = /^(?:click here|click|here|read more|more|learn more|link|this link|go|こちら|ここ|こちらをクリック|ここをクリック|詳しくはこちら|詳細はこちら|こちらから|詳しくは|詳しくはこちらから|詳細|詳細を見る|詳細はこちらから|もっと見る|続きを読む|続きはこちら|こちらをご覧ください|こちらをご確認ください|クリック|リンク|ここから)$/i;
-/** Link text that does not say where it goes; trailing punctuation / arrows ("こちら。", "Read more →") are ignored. */
-const GENERIC_LINK_TEXT = { test: (t: string) => GENERIC_LINK_TEXT_RE.test(t.trim().replace(/(?:[\s。．.、,!！:：>＞›»→▸]|▶\uFE0F?)+$/u, '').replace(/^(?:[\s>＞›»→▸]|▶\uFE0F?)+/u, '')) };
+/** Link text that does not say where it goes; trailing punctuation / ellipses / arrows ("こちら。", "続きを読む…", "Read more →", "詳細 ▶︎") are ignored. */
+const GENERIC_LINK_TEXT = { test: (t: string) => GENERIC_LINK_TEXT_RE.test(t.trim().replace(/(?:[\s。．.、,!！:：>＞›»→▸…]|▶[\uFE0E\uFE0F]?)+$/u, '').replace(/^(?:[\s>＞›»→▸]|▶[\uFE0E\uFE0F]?)+/u, '')) };
 
 const stripTags = (html: string) => decodeAttrEntities(html.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
@@ -226,11 +226,12 @@ function anchors(raw: string, sanitized: string): Anchor[] {
 
 /**
  * Alt text that does not describe the image: a generic word, a file name (`IMG_1234.jpg`, `hero.png`), a camera /
- * screenshot name, or the image's own file name (with or without the extension, at least 3 characters).
+ * screenshot name as the whole text, or the image's own file name when it looks like one (has `-`, `_` or a digit).
  */
 const ALT_GENERIC = /^(?:image|img|picture|pic|photo|photograph|graphic|icon|banner|spacer|untitled|alt|alt text|画像|写真|イメージ|図|アイコン|バナー)$/i;
 const ALT_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg|bmp|tiff?|heic)$/i;
-const ALT_CAMERA = /^(?:img|dsc|dscn|dcim|pxl|mvimg|screenshot|screen shot|スクリーンショット)[\s_-]?\d/i;
+/** A camera / screenshot name as the whole alt (`IMG_1234`, `PXL_20231012_123456`, `Screenshot 2024-01-02 at 10.11.12 (2)`), not "Img 2 of our store". */
+const ALT_CAMERA = /^(?:(?:img|dsc|dscn|dcim|pxl|mvimg)[\s_-]?\d[\d_-]*|(?:screenshot|screen shot|スクリーンショット)(?:[\s_-]*\d[\d\s_.:-]*(?:at[\s\d_.:-]+)?)?)(?:\s*\(\d+\))?$/i;
 export function altLooksUnhelpful(alt: string, src: string): boolean {
   const a = alt.trim().toLowerCase();
   if (!a) return false;
@@ -238,13 +239,52 @@ export function altLooksUnhelpful(alt: string, src: string): boolean {
   if (/^data:/i.test(src)) return false;
   const file = (src.split(/[?#]/)[0].split('/').pop() ?? '').toLowerCase();
   const stem = file.replace(/\.[a-z0-9]{1,5}$/, '');
-  return stem.length >= 3 && (a === file || a === stem); // a one- or two-letter name (a.png) matches too much by chance
+  // the image's own file name, only when it looks like one (`banner-autumn`, `hero_2x`, `photo1`): "Map" on map.png is a fair alt
+  return a === stem && /[-_\d]/.test(stem) && stem.length >= 3;
 }
-/** Background colors Custom HTML paints itself (`bgcolor="…"`, `background(-color): …`). */
+const VOID_TAGS = new Set('area base br col embed hr img input link meta source track wbr'.split(' '));
+/** A `height` attribute / style of at most this many px marks a divider or spacer, not a text background. */
+const MAX_DECORATIVE_HEIGHT = 4;
+/**
+ * Background colors Custom HTML paints itself behind text: `bgcolor="…"` and `background(-color): …` in a `style`
+ * attribute, on elements that contain visible text and are taller than a divider (`<td bgcolor height="1"></td>` is skipped).
+ * One pass over the (sanitized) tags; text is counted, not sliced, so nesting stays linear.
+ */
 function paintedColors(html: string): string[] {
   const out: string[] = [];
-  for (const m of html.matchAll(/\bbgcolor\s*=\s*["']?([^"'\s>]{1,64})/gi)) out.push(m[1]);
-  for (const m of html.matchAll(/background(?:-color)?\s*:\s*([^;"'}]{1,200})/gi)) out.push(...m[1].trim().split(/\s+(?![^(]*\))/));
+  const stack: { tag: string; colors: string[]; textAt: number }[] = [];
+  let text = 0;
+  let last = 0;
+  const countText = (chunk: string) => { text += decodeAttrEntities(chunk).replace(/\s+/g, '').length; };
+  const close = (i: number) => {
+    for (const e of stack.splice(i)) if (e.colors.length && text > e.textAt) out.push(...e.colors);
+  };
+  for (const m of html.matchAll(/<(\/?)([a-z][a-z0-9]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi)) {
+    countText(html.slice(last, m.index));
+    last = m.index + m[0].length;
+    const tag = m[2].toLowerCase();
+    if (m[1]) {
+      let i = stack.length - 1;
+      while (i >= 0 && stack[i].tag !== tag) i--;
+      if (i >= 0) close(i);
+      continue;
+    }
+    if (VOID_TAGS.has(tag) || m[3].trimEnd().endsWith('/')) continue;
+    const attrs = m[3];
+    const colors: string[] = [];
+    /** An attribute's value (double-, single- or unquoted), or undefined. */
+    const attr = (name: string) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(attrs)?.slice(1).find((v) => !!v);
+    const bg = attr('bgcolor');
+    if (bg) colors.push(bg.trim());
+    const st = attr('style');
+    const style = st ? decodeAttrEntities(st) : '';
+    for (const c of style.matchAll(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]{1,200})/gi)) colors.push(...c[1].trim().split(/\s+(?![^(]*\))/));
+    const h = attr('height');
+    const height = h ? parseFloat(h) : parseFloat(/(?:^|;)\s*(?:height|max-height)\s*:\s*([\d.]+)px/i.exec(style)?.[1] ?? 'NaN');
+    stack.push({ tag, colors: height <= MAX_DECORATIVE_HEIGHT ? [] : colors, textAt: text });
+  }
+  countText(html.slice(last));
+  close(0);
   return out;
 }
 
