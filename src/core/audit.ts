@@ -238,7 +238,8 @@ function paintedColors(html: string): string[] {
   const stack: { tag: string; colors: string[]; textAt: number }[] = [];
   let text = 0;
   let last = 0;
-  const countText = (chunk: string) => { text += decodeAttrEntities(chunk).replace(/\s+/g, '').length; };
+  // zero-width characters (ZWSP / ZWNJ / ZWJ / word joiner / BOM) are not visible text
+  const countText = (chunk: string) => { text += decodeAttrEntities(chunk).replace(/[\s\u200B-\u200D\u2060\uFEFF]+/g, '').length; };
   const close = (i: number) => {
     for (const e of stack.splice(i)) if (e.colors.length && text > e.textAt) out.push(...e.colors);
   };
@@ -263,7 +264,8 @@ function paintedColors(html: string): string[] {
     const style = st ? decodeAttrEntities(st) : '';
     for (const c of style.matchAll(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]{1,200})/gi)) colors.push(...c[1].trim().split(/\s+(?![^(]*\))/));
     const h = attr('height');
-    const height = h ? parseFloat(h) : parseFloat(/(?:^|;)\s*(?:height|max-height)\s*:\s*([\d.]+)px/i.exec(style)?.[1] ?? 'NaN');
+    // only px or unitless heights mark a divider: "1%" / "1em" / "auto" are not a few px
+    const height = parseFloat((h ? /^\s*([\d.]+)\s*(?:px)?\s*$/i.exec(h)?.[1] : /(?:^|;)\s*(?:height|max-height)\s*:\s*([\d.]+)(?:px)?\s*(?:!important\s*)?(?:;|$)/i.exec(style)?.[1]) ?? 'NaN');
     stack.push({ tag, colors: height <= MAX_DECORATIVE_HEIGHT ? [] : colors, textAt: text });
   }
   countText(html.slice(last));

@@ -7,7 +7,7 @@
 const ALT_GENERIC = /^(?:image|img|picture|pic|photo|photograph|graphic|icon|banner|spacer|untitled|alt|alt text|画像|写真|イメージ|図|アイコン|バナー)$/i;
 const ALT_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg|bmp|tiff?|heic)$/i;
 /** A camera / screenshot name as the whole alt (`IMG_1234`, `PXL_20231012_123456`, `Screenshot 2024-01-02 at 10.11.12 (2)`), not "Img 2 of our store". */
-const ALT_CAMERA = /^(?:(?:img|dsc|dscn|dcim|pxl|mvimg)[\s_-]?\d[\d_-]*|(?:screenshot|screen shot|スクリーンショット)(?:[\s_-]*\d[\d\s_.:-]*(?:at[\s\d_.:-]+)?)?)(?:\s*\(\d+\))?$/i;
+const ALT_CAMERA = /^(?:(?:img|dsc|dscn|dcim|pxl|mvimg)[\s_-]?\d[\d_-]*|(?:screenshot|screen shot|スクリーンショット)(?:[\s_-]*\d[\d\s_.:-]*(?:at[\s\d_.:-]+(?:[ap]\.?m\.?)?)?)?)(?:\s*\(\d+\))?$/i;
 export function altLooksUnhelpful(alt: string, src: string): boolean {
   const a = alt.trim().toLowerCase();
   if (!a) return false;
