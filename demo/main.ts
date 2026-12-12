@@ -1,4 +1,4 @@
-import { createEditor, defineBlocks, type LayoutMode, type MergeTag, type SendTestOptions, createSampleDesign, normalizeColor } from '../src';
+import { createEditor, defineBlocks, type LayoutMode, type MergeTag, type SendTestOptions, type SpecialLink, createSampleDesign, normalizeColor } from '../src';
 import { productCard } from '../examples/plugins/acme-product-card';
 import { menuBlock } from '../src/blocks';
 import { TEMPLATE_MERGE_TAGS } from '../src/templates/merge-tags';
@@ -78,8 +78,17 @@ const demoSendTest: SendTestOptions = {
   subject: () => (lang === 'ja' ? '【テスト】今週のおすすめ' : '[Test] This week’s picks'),
 };
 
+// Special links (6-2) as an ESP would define them: merge tags offered in the link popover and the link fields.
+// `?requireunsub=1` makes the unsubscribe link required (pre-send checks: link-required-missing).
+const demoSpecialLinks: SpecialLink[] = [
+  { label: { en: 'Unsubscribe', ja: '配信停止' }, url: '{{unsubscribe_url}}', unsubscribe: true, required: params.get('requireunsub') === '1' },
+  { label: { en: 'Email preferences', ja: '配信設定' }, url: '{{preferences_url}}' },
+  { label: { en: 'Website', ja: 'Web サイト' }, url: '{{site_url}}' },
+];
+
 const editor = createEditor($('editor'), {
   mergeTags: demoMergeTags(lang),
+  specialLinks: demoSpecialLinks,
   design: saved ?? createSampleDesign(lang),
   blocks,
   locale: lang,

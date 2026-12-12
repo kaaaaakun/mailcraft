@@ -2,6 +2,7 @@
  * The editor side of the SDK: wraps `createEditor` in a table of request handlers. The same table is used directly
  * (isolation 'none') and behind postMessage (isolation 'iframe', see frame.ts), so both modes behave identically.
  */
+import { normalizeSpecialLinks } from '../core/special-links.js';
 import type { BlockRegistry } from '../core/blocks/custom-types.js';
 import { fontHostsOf } from '../core/styles.js';
 import { createEditor, type EditorInstance } from '../editor/editor.js';
@@ -203,6 +204,7 @@ export function createBackend(container: HTMLElement, options: MailcraftSerializ
     ...(options.imageEditor === false ? { imageEditor: false } : typeof options.imageEditor === 'object' ? { imageEditor: { webp: options.imageEditor.webp === true } } : {}),
     ...(options.mergeTags !== undefined ? { mergeTags: options.mergeTags } : {}),
     ...(options.mergeTagSyntax !== undefined ? { mergeTagSyntax: options.mergeTagSyntax } : {}),
+    ...(Array.isArray(options.specialLinks) ? { specialLinks: normalizeSpecialLinks(options.specialLinks) } : {}), // (over postMessage: re-validated)
     ...fontHostsOf(options),
     ...(Array.isArray(options.templates) ? { templates: sanitizeTemplates(options.templates) } : {}),
     ...(Array.isArray(options.patterns) ? { patterns: sanitizePatterns(options.patterns) } : {}),

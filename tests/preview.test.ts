@@ -106,6 +106,18 @@ describe('preview dialog (editor)', () => {
   beforeEach(() => { localStorage.clear(); el = document.createElement('div'); document.body.append(el); });
   afterEach(() => { ed?.destroy(); el.remove(); });
 
+  it('the preview loads web fonts from EditorOptions.fontHosts (#93 follow-up)', () => {
+    const design = createSampleDesign();
+    design.body.styles = { fonts: [{ family: 'Proxima Nova', url: 'https://use.typekit.net/abc1234.css' }] };
+    ed = createEditor(el, { locale: 'en', design, fontHosts: ['use.typekit.net'] });
+    openBtn().click();
+    expect(frame().srcdoc).toContain('href="https://use.typekit.net/abc1234.css"');
+    ed.destroy();
+    ed = createEditor(el, { locale: 'en', design });
+    openBtn().click();
+    expect(frame().srcdoc).not.toContain('use.typekit.net');
+  });
+
   it('opens a modal dialog with the exported HTML in a fully sandboxed iframe', () => {
     mount();
     expect(openBtn().getAttribute('aria-haspopup')).toBe('dialog');

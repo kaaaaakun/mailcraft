@@ -9,6 +9,8 @@ import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { ChangeOptions, EditorStore } from '../core/store.js';
 import type { Align, BlockType, BuiltinBlock, CustomBlock, Design, Padding, Row } from '../core/types.js';
 import { pickText } from '../core/localize.js';
+import type { SpecialLink } from '../core/special-links.js';
+import { specialLinkChips } from './special-links.js';
 import { newCtx } from '../core/blocks/fields.js';
 import type { Delims } from '../core/merge-tag-scan.js';
 import { cutText } from '../core/text-cut.js';
@@ -37,6 +39,8 @@ export interface PanelContext {
   mergeDelims?: () => Delims | undefined;
   /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
   mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
+  /** The host's special links, offered under link fields (`href`, custom `url` fields). */
+  specialLinks?: readonly SpecialLink[];
   /** Hosts web fonts may come from (`EditorOptions.fontHosts`); default fonts.googleapis.com. */
   fontHosts?: readonly string[];
   /** Opens the Media Library for an image block (only when the host passed `media`). */
@@ -87,6 +91,14 @@ function textField(label: string, value: string, onInput: (v: string) => void, m
     : h('input', { type: 'text', value, ...attrs, 'on:input': (e: Event) => onInput((e.target as HTMLInputElement).value) });
   const btn = tagButton?.(el);
   return field(label, btn ? h('span', { class: 'mc-input-tag' }, el, btn) : el);
+}
+
+/** A link field (`textField`) with the host's special links under it: a click puts the URL into the box and the design. */
+function withSpecialLinks(ctx: PanelContext, el: HTMLElement, value: string, onInput: (v: string) => void): HTMLElement {
+  const input = el.querySelector<HTMLInputElement>('input, textarea');
+  const chips = input && specialLinkChips(ctx.i18n, ctx.specialLinks ?? [], value, (l) => { input.value = l.url; onInput(l.url); });
+  if (chips) el.append(chips);
+  return el;
 }
 
 /**
@@ -503,7 +515,8 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
   switch (f.kind) {
     case 'text': {
       const v = String(values[f.key] ?? '');
-      return textField(t(f.label), f.display ? f.display(v, t) : v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
+      const el = textField(t(f.label), f.display ? f.display(v, t) : v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
+      return f.key === 'href' ? withSpecialLinks(ctx, el, v, s(f.key)) : el;
     }
     case 'number':
       return numberField(t(f.label), values[f.key] as number, f.min, f.max, s(f.key), f.step);
@@ -562,10 +575,10 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         // the field's own spec (an attribute, or a list item's value: #128)
         const spec = specs[f.key] as AttributeSpec | undefined;
         const max = spec?.type === 'string' ? spec.maxLength ?? 5000 : undefined;
-        // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field
+        // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field; special links under url fields
         const el = textField(txt(f.label), String(v), setter(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
         if (max) limitText(el, max, { t, delims: () => ctx.mergeDelims?.(), announce: ctx.announce });
-        return el;
+        return f.kind === 'url' ? withSpecialLinks(ctx, el, String(v), setter(f.key)) : el;
       }
       case 'number': {
         const spec = specs[f.key];
