@@ -14,8 +14,8 @@ import { lintEmail, GMAIL_CLIP } from '../scripts/email-lint.mjs';
 type Known = Record<string, { findings: Record<string, number>; why: string }>;
 
 const ALL_BLOCKS = {
-  findings: { 'link-href/warn': 1, 'img-src/warn': 1 },
-  why: 'bug: sms: links are dropped by the sanitizer (<a> without href). accepted: the 1×1 data: PNG (img-src).',
+  findings: { 'img-src/warn': 1 },
+  why: 'accepted: the 1×1 data: PNG (img-src). (sms: links were dropped by the sanitizer until safeUrl allowed sms:.)',
 };
 
 export const KNOWN: Known = {

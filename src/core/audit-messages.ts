@@ -44,20 +44,20 @@ export type AuditCode = (typeof AUDIT_CODES)[number];
 /** Why a link is dropped (`link-unsupported` `{why}`), per `urlRejection` reason. */
 export const LINK_REJECTIONS: Record<'en' | 'ja', Record<UrlRejection, string>> = {
   en: {
-    scheme: 'one of the ways it can render (a block-helper branch, or a tag followed by ":") makes a scheme other than http(s), mailto or tel. Keep ":" after the first / ? # and give every branch a full URL.',
+    scheme: 'one of the ways it can render (a block-helper branch, or a tag followed by ":") makes a scheme other than http(s), mailto, tel or sms. Keep ":" after the first / ? # and give every branch a full URL.',
     host: 'it can render as a protocol-relative "//host" address ("//" or "/\\" right after the tags, or a path that starts with "/" and becomes "//" when a tag is empty). Start with a full URL or a tag, and keep "//" out of what follows.',
     chars: 'it has a backslash, a space or a control character after the merge tags. Remove them or encode them (%20).',
     'helpers-unbalanced': 'its block helpers are not balanced (an {{#if}} without {{/if}}, an {{else}} outside a block, *|IF:|* without *|END:IF|*). Close every block.',
     'helpers-too-many': 'it has more than 4 block helpers (each branch is checked on its own). Simplify the conditions or move them around the whole link.',
-    unsupported: 'links keep http(s), mailto, tel, # and /path URLs, and URLs led by a {{x}}, {{{x}}}, *|X|* or %%x%% merge tag. Use one of those forms or a full URL.',
+    unsupported: 'links keep http(s), mailto, tel, sms, # and /path URLs, and URLs led by a {{x}}, {{{x}}}, *|X|* or %%x%% merge tag. Use one of those forms or a full URL.',
   },
   ja: {
-    scheme: '描画のされ方(ブロックヘルパーの分岐や、タグの後ろの「:」)によっては、http(s)・mailto・tel 以外のスキームになります。「:」は最初の / ? # より後ろに置き、各分岐には完全な URL を書いてください。',
+    scheme: '描画のされ方(ブロックヘルパーの分岐や、タグの後ろの「:」)によっては、http(s)・mailto・tel・sms 以外のスキームになります。「:」は最初の / ? # より後ろに置き、各分岐には完全な URL を書いてください。',
     host: '「//host」形式(別ホスト)の URL になり得ます(タグの直後の「//」「/\\」、またはタグが空のとき「//」になる「/」始まりのパス)。完全な URL かタグで始め、後ろに「//」を入れないでください。',
     chars: 'マージタグの後ろにバックスラッシュ・空白・制御文字があります。削除するかエンコード(%20)してください。',
     'helpers-unbalanced': 'ブロックヘルパーが閉じていません({{/if}} のない {{#if}}、ブロック外の {{else}}、*|END:IF|* のない *|IF:|* など)。すべてのブロックを閉じてください。',
     'helpers-too-many': 'ブロックヘルパーが 4 つを超えています(分岐ごとに検査するため)。条件を減らすか、リンク全体を条件で囲んでください。',
-    unsupported: 'リンクに残るのは http(s)・mailto・tel・#・/path の URL と、{{x}}・{{{x}}}・*|X|*・%%x%% 形式のマージタグで始まる URL です。これらの形式か完全な URL を使ってください。',
+    unsupported: 'リンクに残るのは http(s)・mailto・tel・sms・#・/path の URL と、{{x}}・{{{x}}}・*|X|*・%%x%% 形式のマージタグで始まる URL です。これらの形式か完全な URL を使ってください。',
   },
 };
 

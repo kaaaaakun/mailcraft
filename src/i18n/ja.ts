@@ -436,7 +436,7 @@ export const ja: Messages = {
   linkApply: '適用',
   linkRemove: 'リンクを解除',
   linkErrEmpty: 'URL を入力してください。',
-  linkErrUnsafe: 'このリンクは使えません。https://…、mailto:、tel:、#、{{merge_tag}} のいずれかを使ってください。',
+  linkErrUnsafe: 'このリンクは使えません。https://…、mailto:、tel:、sms:、#、{{merge_tag}} のいずれかを使ってください。',
   phText: 'テキストを入力…',
   phHeading: '見出し',
   formatHint: 'キャンバス上で文字を選択すると書式を設定できます。ショートカット: Ctrl/⌘+B・I・U・K(リンク)、Alt+F10(ツールバー)。',

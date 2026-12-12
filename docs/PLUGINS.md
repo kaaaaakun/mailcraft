@@ -164,7 +164,7 @@ flowchart TB
   トークンは差し戻さず、その組ごと捨てます(島のマークアップが属性値に入ることはありません)。
 - **素通しはホストが決めます**: `defineBlocks(defs, { trustedBlocks: ['acme/legacy'] })`。ブロック自身が「信頼して」と宣言する手段は
   ありません。信頼された type では `mso` / `notMso` の中身もサニタイズしません(コメント記号の検査だけは残ります)。
-- 属性は render の前に必ず正規化します。`url` は `http(s)` / `mailto` / `tel` / `#` / `/path` / `{{merge_tag}}` 以外なら既定値に、
+- 属性は render の前に必ず正規化します。`url` は `http(s)` / `mailto` / `tel` / `sms` / `#` / `/path` / `{{merge_tag}}` 以外なら既定値に、
   `color` は検証済みの色だけ、`enum` は選択肢だけになります。`migrate` の結果が壊れていても(例外を投げる getter など)既定値になります。
 - `render` / `plainText` / `audit` / `migrate` が例外を投げても、エディタや書き出しは止まりません(そのブロックが空になる / 指摘なし)。
 - **render の約束**: 同期で、速く、副作用なし。キャンバスでは編集のたびに呼ばれます。無限ループは防げません。
