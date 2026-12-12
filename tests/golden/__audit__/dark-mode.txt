@@ -1,4 +1,5 @@
 warning unsubscribe-missing    (email)  No unsubscribe link found. Marketing emails need one (and Gmail / Yahoo bulk-sender rules require it).
 warning link-placeholder       rows[0].columns[0].blocks[2]  The link still points to the placeholder address https://example.com/.
+info    heading-skip           rows[1].columns[0].blocks[0]  The heading level jumps from H1 to H3. Screen-reader users move through the email by headings; use H2 here, or change the size instead of the level.
 info    font-small             rows[2].columns[0].blocks[1]  Font size 12px is hard to read on phones (use at least 14px).
 warning contrast-low           rows[2].columns[0].blocks[1]  Low contrast between text #9ca3af and background #ffffff (2.53:1, needs 4.5:1).

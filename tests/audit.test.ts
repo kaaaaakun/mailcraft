@@ -394,3 +394,99 @@ describe('contrast helpers', () => {
     expect(contrastRatio('#777777', '#ffffff')).toBeCloseTo(4.48, 2);
   });
 });
+
+describe('auditDesign: accessibility checks (alt text, heading order, generic link text, tap targets, dark Custom HTML backgrounds)', () => {
+  const heading = (level: 1 | 2 | 3, text = 'Section') => ({ ...(createBlock('heading') as Extract<Block, { type: 'heading' }>), level, text });
+  it('image-alt-filename: file names, camera names, generic words and the image\'s own file name', () => {
+    for (const alt of ['IMG_1234.JPG', 'hero.png', 'DSC01234', 'Screenshot 2024-01-02', 'image', '画像', ' Photo ', 'banner-autumn', 'banner-autumn.png']) {
+      const d = clean();
+      const path = push(d, img({ src: 'https://shop.test/img/banner-autumn.png?v=2', alt }));
+      expect(auditDesign(d).filter((i) => i.code === 'image-alt-filename').map((i) => [i.path, i.severity, i.params.alt]), alt).toEqual([[path, 'warning', alt.trim()]]);
+    }
+    for (const alt of ['Autumn sale: 20% off coats', '秋のセール', 'Logo of Shop', 'imagery of the coast', 'A']) {
+      const d = clean();
+      push(d, img({ alt }));
+      expect(codes(d), alt).toEqual([]);
+    }
+    const d = clean();
+    push(d, img({ src: 'data:image/png;base64,AAAA', alt: 'Our new store' }));
+    expect(codes(d)).not.toContain('image-alt-filename');
+  });
+
+  it('heading-skip: a level may go up by one at a time; down by any amount; empty headings are ignored', () => {
+    const d = clean();
+    block<'heading'>(d, 0).level = 1;
+    const p3 = push(d, heading(3));
+    expect(auditDesign(d).filter((i) => i.code === 'heading-skip').map((i) => [i.path, i.severity, i.params])).toEqual([[p3, 'info', { from: 1, to: 3, next: 2 }]]);
+    block<'heading'>(d, 3).level = 2;
+    push(d, heading(3));
+    push(d, heading(1)); // going back up a level is fine
+    push(d, heading(2));
+    expect(codes(d)).toEqual([]);
+    block<'heading'>(d, 0).level = 1;
+    push(d, heading(3, ''));
+    expect(codes(d).filter((c) => c === 'heading-skip')).toEqual([]);
+    // across rows, in reading order; the first heading may be any level
+    const e = clean();
+    block<'heading'>(e, 0).level = 1;
+    const r = createRow([1]);
+    r.columns[0].blocks.push(heading(3));
+    e.rows.push(r);
+    expect(auditDesign(e).filter((i) => i.code === 'heading-skip').map((i) => [i.path, i.params])).toEqual([['rows[1].columns[0].blocks[0]', { from: 1, to: 3, next: 2 }]]);
+  });
+
+  it('link-text-generic: Japanese phrases and trailing punctuation / arrows', () => {
+    for (const t of ['こちら。', '詳しくは', '詳細', 'もっと見る', '続きを読む →', 'Read more »', '> こちらをご覧ください', 'クリック']) {
+      const d = clean();
+      push(d, text(`<p>Our autumn range is in. <a href="https://shop.test/a">${t}</a></p>`));
+      expect(codes(d), t).toEqual(['link-text-generic']);
+    }
+    for (const t of ['秋の新作を見る', '詳しい使い方', 'こちらの商品', 'Read more about coats']) {
+      const d = clean();
+      push(d, text(`<p>Our autumn range is in. <a href="https://shop.test/a">${t}</a></p>`));
+      expect(codes(d), t).toEqual([]);
+    }
+    const d = clean();
+    block<'button'>(d, 2).text = '詳しくはこちら ›';
+    expect(codes(d)).toEqual(['link-text-generic']);
+  });
+
+  it('tap-target-small: the exported button height (label line + padding); the default button passes', () => {
+    const d = clean();
+    expect(codes(d)).toEqual([]); // 16px × 1.2 + 2 × 12 = 43px
+    block<'button'>(d, 2).innerPaddingY = 6; // 19 + 12 = 31
+    expect(auditDesign(d).filter((i) => i.code === 'tap-target-small').map((i) => [i.severity, i.params])).toEqual([['info', { height: 31, min: 44 }]]);
+    block<'button'>(d, 2).innerPaddingY = 11; // 19 + 22 = 41
+    expect(codes(d)).toEqual([]);
+    block<'button'>(d, 2).innerPaddingY = 10; // 39
+    expect(codes(d)).toEqual(['tap-target-small']);
+    block<'button'>(d, 2).text = '';
+    expect(codes(d)).not.toContain('tap-target-small'); // an empty button is reported as text-empty only
+  });
+
+  it('dark-html-own-bg: uncolored text in Custom HTML that paints its own light background', () => {
+    const d = clean();
+    d.body.dark = { contentBackgroundColor: '#111111' };
+    const html = (h: string) => ({ ...(createBlock('html') as Extract<Block, { type: 'html' }>), html: h });
+    const path = push(d, html('<table><tr><td bgcolor="#ffffff" style="padding:12px">Light card</td></tr></table>'));
+    // the text turns #ffffff in dark mode (fine on #111111) but the card stays white
+    expect(auditDesign(d).filter((i) => i.code.startsWith('dark-html')).map((i) => [i.code, i.path, i.params])).toEqual([['dark-html-own-bg', path, { fg: '#ffffff', bg: '#ffffff', ratio: 1 }]]);
+    block<'html'>(d, 3).html = '<div style="background-color: #fef3c7; padding: 8px">Note</div>';
+    expect(auditDesign(d).find((i) => i.code === 'dark-html-own-bg')?.params.bg).toBe('#fef3c7');
+    block<'html'>(d, 3).html = '<div style="background: #f5f5f5; padding: 8px">Note</div>';
+    expect(codes(d)).toEqual(['dark-html-own-bg']);
+    block<'html'>(d, 3).html = '<div style="background: url(x.png) no-repeat #f5f5f5">Note</div>'; // the sanitizer drops it: not exported
+    expect(codes(d)).toEqual([]);
+    for (const ok of [
+      '<div style="background:#1f2937">Dark card</div>', // dark background: readable with the white text
+      '<div style="background:#ffffff;color:#111111">Own color</div>', // colored text is the author's choice
+      '<div style="background:transparent">Clear</div>',
+      '<div bgcolor="#fff"></div>', // no text
+    ]) {
+      block<'html'>(d, 3).html = ok;
+      expect(codes(d), ok).toEqual([]);
+    }
+    block<'html'>(d, 3).html = '<div style="background:#ffffff">Light card</div>';
+    expect(codes(d, { renderOptions: { colorScheme: 'light' } })).not.toContain('dark-html-own-bg'); // no dark mode
+  });
+});
