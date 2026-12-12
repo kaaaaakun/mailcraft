@@ -1,5 +1,7 @@
 import { cleanAssetId, type MediaAsset } from './media.js';
 import { CONTENT_KEYS, effectiveEdit, type Lock, type LockMode } from '../core/lock.js';
+import type { StyleVariation } from '../core/style-variations.js';
+import { styleVariationsPicker } from './style-variations.js';
 import { canEditSrc } from './image-edit.js';
 import { blockDefs } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
@@ -26,6 +28,8 @@ import { icon, type IconName } from './icons.js';
 import type { UploadResult } from './upload.js';
 
 export interface PanelContext {
+  /** Style variations offered at the top of the Styles section (`EditorOptions.styleVariations`, 4-5). */
+  styleVariations?: readonly StyleVariation[];
   store: EditorStore;
   i18n: I18n;
   /** Validates (type / size), uploads and reports a localized error instead of throwing. */
@@ -536,6 +540,7 @@ function stylesSection(ctx: PanelContext): HTMLElement {
   }, t('stylesApplyAll'));
 
   return section(ctx, 'styles', t('secStyles'),
+    styleVariationsPicker({ store, i18n: ctx.i18n, list: ctx.styleVariations ?? [], announce: ctx.announce }), // (4-5)
     h('p', { class: 'mc-hint' }, t('stylesHint')),
     field(t('fPalette'), h('div', { class: 'mc-pal' }, h('ul', { class: 'mc-pal-list' }, ...rows), add)),
     colorField(ctx, t('fStyleText'), st.text?.color ?? '', (v) => setIn('text', 'color', v), true, true, 'styleDefault'),

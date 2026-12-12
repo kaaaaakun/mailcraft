@@ -19,16 +19,21 @@ function contrastFindings(d: Design): Map<string, number> {
 /**
  * `b` with the defaults applied (`colors: false`: only the non-color ones). `dropDark`: a dark-mode override of a color
  * that changes is dropped (it was chosen for the old color); otherwise it stays and the audit judges the pair it makes.
+ * `resetDark` (style variations): also when the defaults set that color to the value it already has, so the result
+ * does not depend on the colors the block had before (Classic → Navy → Classic gives the first Classic again).
  */
-function restyled(b: Block, d: Design, colors: boolean, dropDark: boolean): Block {
+function restyled(b: Block, d: Design, colors: boolean, dropDark: boolean, resetDark = false): Block {
   const styles = d.body.styles;
   const next = applyStyles(structuredClone(b), colors ? styles : styles && { ...styles, text: styles.text && { ...styles.text, color: undefined }, heading: undefined, button: styles.button && { borderRadius: styles.button.borderRadius } });
   const was = b as unknown as Record<string, unknown>;
   const now = next as unknown as Record<string, unknown>;
   const dark = now.dark as { color?: unknown; backgroundColor?: unknown } | undefined;
   if (dark && dropDark) {
-    if (now.color !== was.color) delete dark.color;
-    if (now.backgroundColor !== was.backgroundColor) delete dark.backgroundColor;
+    // (a probe with sentinel colors tells which colors the defaults set on this block)
+    const set = resetDark ? applyStyles({ ...structuredClone(b), color: '\0', backgroundColor: '\0' } as Block, d.body.styles) as unknown as Record<string, unknown> : null;
+    const reset = (k: 'color' | 'backgroundColor') => now[k] !== was[k] || (!!set && k in was && set[k] !== '\0');
+    if (reset('color')) delete dark.color;
+    if (reset('backgroundColor')) delete dark.backgroundColor;
     if (!Object.keys(dark).length) delete now.dark;
   }
   return next;
@@ -41,12 +46,12 @@ function restyled(b: Block, d: Design, colors: boolean, dropDark: boolean): Bloc
  * 1. the defaults, with its dark-mode overrides of changed colors dropped (the dark pair follows the new colors);
  * 2. the defaults, keeping its dark-mode overrides (a navy heading keeps its light dark-mode color on a dark background);
  * 3. only the non-color defaults (sizes, radius); 4. the block as it was.
- * So a white heading on a dark hero stays white. Returns how many blocks changed and how many kept their colors.
+ * So a white heading on a dark hero stays white. `resetDark`: see `restyled` (style variations). Returns how many blocks changed and how many kept their colors.
  */
-export function restyleDesign(d: Design): { changed: number; kept: number } {
+export function restyleDesign(d: Design, opts: { resetDark?: boolean } = {}): { changed: number; kept: number } {
   if (!d.body.styles) return { changed: 0, kept: 0 };
   const before = contrastFindings(d);
-  const steps: ((b: Block) => Block)[] = [(b) => restyled(b, d, true, true), (b) => restyled(b, d, true, false), (b) => restyled(b, d, false, false), (b) => b];
+  const steps: ((b: Block) => Block)[] = [(b) => restyled(b, d, true, true, opts.resetDark), (b) => restyled(b, d, true, false), (b) => restyled(b, d, false, false), (b) => b];
   const original = new Map<string, Block>();
   const step = new Map<string, number>();
   const each = (fn: (b: Block, o: Block) => Block) => {
