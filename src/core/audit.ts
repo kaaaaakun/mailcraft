@@ -305,23 +305,26 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   let unsubscribe = false;
   const hrefs = new Set<string>(); // every link target (`specialLinkKey`), for the special links
   const href = (u: string) => hrefs.add(specialLinkKey(u));
-  let attrStrings = 0;
-  /** Strings in a plugin block's attrs (bounded walk): a menu / footer plugin's link fields, also inside list items. */
-  const attrLinks = (v: unknown, depth: number): void => {
-    if (attrStrings > 500 || depth > 4) return;
-    if (typeof v === 'string') { attrStrings++; if (v.length <= 2000) href(v); }
-    else if (Array.isArray(v)) for (const x of v.slice(0, 100)) attrLinks(x, depth + 1);
-    else if (v && typeof v === 'object') for (const x of Object.values(v).slice(0, 100)) attrLinks(x, depth + 1);
-  };
   for (const b of blocks) {
     const c = clean.get(b);
-    if (b.type.includes('/')) { // plugin block: its url attributes are links (also when the plugin is not loaded here)
-      const cb = b as CustomBlock;
-      attrLinks(cb.attrs, 0);
+    if (b.type.includes('/')) {
+      // plugin block: only its `url` attributes (also inside list items) are links, and only when the plugin is registered
+      // here (an unregistered block is not exported). Free text such as a label '{{prefs}}' is not a link.
       const def = opts.blocks?.get(b.type);
-      if (def) for (const [k, spec] of Object.entries(def.attributes)) {
-        const v = cb.attrs[k];
-        if (spec.type === 'url' && typeof v === 'string' && UNSUB_HREF.test(v)) unsubscribe = true;
+      if (!def) continue;
+      const attrs = def.attrs(b as CustomBlock);
+      const url = (v: unknown) => {
+        if (typeof v !== 'string' || v.length > 2000) return;
+        href(v);
+        if (UNSUB_HREF.test(v)) unsubscribe = true;
+      };
+      for (const [k, spec] of Object.entries(def.attributes)) {
+        const v = attrs[k];
+        if (spec.type === 'url') url(v);
+        else if (spec.type === 'list' && Array.isArray(v)) {
+          const keys = Object.entries(spec.item).filter(([, s]) => s.type === 'url').map(([ik]) => ik);
+          for (const it of v.slice(0, 100)) if (it && typeof it === 'object') for (const ik of keys) url((it as Record<string, unknown>)[ik]);
+        }
       }
     } else if (c) {
       visibleText += c.text.length;

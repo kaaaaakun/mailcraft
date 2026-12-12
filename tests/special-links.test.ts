@@ -103,11 +103,28 @@ describe('special links: panel and editor', () => {
 describe('special links: #125 review (plugin blocks, other ESP syntaxes, spacing in tags, hostile input)', () => {
   const missing = (d: Design, links: unknown[], blocks?: ReturnType<typeof defineBlocks>) =>
     auditDesign(d, { specialLinks: links as never, ...(blocks ? { blocks } : {}) }).filter((i) => i.code === 'link-required-missing' || i.code === 'unsubscribe-missing').map((i) => i.code);
-  it('M1: a plugin block\'s url attribute counts (menu item), also when the plugin is not loaded here', () => {
+  it('M1: a registered plugin block\'s url attribute counts (menu item); an unregistered one does not (not exported)', () => {
     const d = design([text('<p>Hi</p>')]);
     d.rows[0].columns[0].blocks.push({ id: 'm1', type: 'mailcraft/menu', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { label1: 'Bye', url1: '{{unsubscribe_url}}' } } as never);
     expect(missing(d, [UNSUB], defineBlocks([menuBlock]))).toEqual([]);
-    expect(missing(d, [UNSUB])).toEqual([]); // (not loaded: the attrs still say where it links)
+    expect(missing(d, [UNSUB])).toEqual(['unsubscribe-missing', 'link-required-missing']); // (m2: not loaded = not in the export)
+  });
+  it('m1: only url-typed attributes are links: a string attribute holding the tag does not satisfy a required link', () => {
+    const PREFS = { label: 'Prefs', url: '{{prefs}}', required: true };
+    const req = (d: Design, blocks?: ReturnType<typeof defineBlocks>) => missing(d, [PREFS], blocks).filter((c) => c === 'link-required-missing');
+    const reg = defineBlocks([{ type: 'acme/note', title: 'Note', attributes: { label: { type: 'string', default: '' } },
+      render: (a: { label: string }, c: { html: (s: TemplateStringsArray, ...v: unknown[]) => never }) => c.html`<p>${a.label}</p>` }] as never);
+    const d = design([text('<p>Hi</p>')]);
+    d.rows[0].columns[0].blocks.push({ id: 'n1', type: 'acme/note', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { label: '{{prefs}}' } } as never);
+    expect(req(d, reg)).toEqual(['link-required-missing']);
+    expect(req(d)).toEqual(['link-required-missing']);
+    // a url field inside list items counts
+    const list = defineBlocks([{ type: 'acme/links', title: 'Links', attributes: { items: { type: 'list', item: { label: { type: 'string', default: '' }, url: { type: 'url', default: '' } }, default: [] } },
+      render: (_a: unknown, c: { html: (s: TemplateStringsArray, ...v: unknown[]) => never }) => c.html`<p>x</p>` }] as never);
+    const d2 = design([text('<p>Hi</p>')]);
+    d2.rows[0].columns[0].blocks.push({ id: 'l1', type: 'acme/links', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { items: [{ label: '{{other}}', url: '#' }, { label: 'P', url: '{{prefs}}' }] } } as never);
+    expect(req(d2, list)).toEqual([]);
+    expect(req(d2)).toEqual(['link-required-missing']); // (m2)
   });
   it('M1: a link a plugin writes in its own markup counts', () => {
     const footer = defineBlocks([{ type: 'acme/footer', title: 'Footer', attributes: { note: { type: 'string', default: '' } },
