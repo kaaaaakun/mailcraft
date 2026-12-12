@@ -22,8 +22,8 @@
 import { createElement, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ForwardedRef, ReactElement, RefAttributes } from 'react';
 import { createMailcraft, MailcraftError, renderHtml } from 'mailcraft';
-import type { SpecialLink, StyleVariation,
-  AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
+import type {
+  SpecialLink, StyleVariation, AuditCallOptions, AuditResult, Design, DesignUpdateType, EditorHistory, EditorPattern, EditorTemplate, ExportHtmlOptions, ExportHtmlResult, LoadDesignResult,
   BlockRegistry, MailcraftAppearance, MailcraftCallbackMap, MailcraftCallbackName, MailcraftInitOptions, MailcraftInstance, MailcraftLayout, MailcraftLiveOptions,
   MailcraftLayoutInput, MailcraftTheme, MediaAdapter, MergeTagsInput, MergeTagSyntax, Messages, SectionsAdapter, SelectImageHook, AutosaveOptions, RevisionsAdapter, SendTestOptions, PreviewDevice, RenderOptions, ResolvedLayout,
 } from 'mailcraft';

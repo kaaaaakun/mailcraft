@@ -73,5 +73,5 @@ const stable = (x: unknown): string => JSON.stringify(x, (_k, val: unknown) => (
  */
 export function applyStyleVariation(d: Design, v: StyleVariation): { changed: number; kept: number } {
   d.body.styles = structuredClone(v.styles);
-  return restyleDesign(d);
+  return restyleDesign(d, { resetDark: true }); // (the result does not depend on the variation applied before)
 }
