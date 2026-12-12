@@ -26,6 +26,22 @@ export interface ChangeOptions {
   coalesceKey?: string;
   /** What this step does, for undo / redo tooltips and the history list. Default: `labeler` (if set), else none. */
   label?: HistoryLabel;
+  /**
+   * The new content comes from the host, not from the person editing (a template from the gallery): the guard keeps what
+   * it would drop from other content (content locking: the template's locks).
+   */
+  trusted?: boolean;
+}
+
+/**
+ * Checks every change (content locking, core/lock.ts). `watch(design)` is asked before the change: when false, `check`
+ * gets `before: null` (nothing to protect; it may still adjust `after`). `check` returns why the change is refused
+ * (non-empty: the design is put back, no undo step, `subscribeRefused` listeners are told) and may adjust `after`.
+ * Undo / redo / goTo / replace are never checked: they only move through states that were accepted or loaded.
+ */
+export interface ChangeGuard {
+  watch(design: Design): boolean;
+  check(before: Design | null, after: Design, opts: ChangeOptions): readonly unknown[];
 }
 
 const COALESCE_MS = 800;
@@ -39,6 +55,9 @@ export class EditorStore {
    * coalesced ones). The editor sets this to infer labels centrally from the difference (editor/history.ts).
    */
   labeler: ((before: Design, after: Design) => HistoryLabel | null) | null = null;
+  /** See `ChangeGuard` (set by the editor for content locking). */
+  guard: ChangeGuard | null = null;
+  private refusedListeners = new Set<(reasons: readonly unknown[]) => void>();
   private past: HistoryEntry[] = [];
   private future: HistoryEntry[] = [];
   private lastKey = '';
@@ -61,6 +80,12 @@ export class EditorStore {
     return () => this.historyListeners.delete(fn);
   }
 
+  /** Called when the guard refused a change, with its reasons. */
+  subscribeRefused(fn: (reasons: readonly unknown[]) => void): () => void {
+    this.refusedListeners.add(fn);
+    return () => this.refusedListeners.delete(fn);
+  }
+
   private emit(scope: RenderScope) {
     for (const fn of this.listeners) fn(scope);
   }
@@ -68,16 +93,29 @@ export class EditorStore {
     for (const fn of this.historyListeners) fn();
   }
 
-  change(mutator: (d: Design) => void, opts: ChangeOptions = {}): void {
+  /** Apply `mutator` to the design as one undo step. False when the guard refused it (the design is unchanged). */
+  change(mutator: (d: Design) => void, opts: ChangeOptions = {}): boolean {
     const now = Date.now();
     const coalesce = !!opts.coalesceKey && opts.coalesceKey === this.lastKey && now - this.lastTime < COALESCE_MS && this.past.length > 0;
-    const before = coalesce ? null : JSON.stringify(this.design);
+    const guard = this.guard;
+    const watched = !!guard?.watch(this.design);
+    const before = coalesce && !watched ? null : JSON.stringify(this.design);
     mutator(this.design);
+    if (guard) {
+      const prev = watched && before !== null ? JSON.parse(before) as Design : null;
+      const reasons = guard.check(prev, this.design, opts);
+      if (reasons.length && prev) {
+        this.design = prev;
+        this.emit('all'); // (the canvas may show what was typed / dropped: put it back)
+        for (const fn of this.refusedListeners) fn(reasons);
+        return false;
+      }
+    }
     // A change that changes nothing (Alt+Up on the first block, a drop back in place, ...) records no empty undo step,
     // keeps the redo steps and notifies nobody. (A coalesced change always continues its step.)
-    if (before !== null && JSON.stringify(this.design) === before) return;
+    if (!coalesce && JSON.stringify(this.design) === before) return true;
     let entry: HistoryEntry | null = null;
-    if (before !== null) {
+    if (!coalesce && before !== null) {
       entry = { snap: before, label: opts.label ?? null, time: now };
       this.past.push(entry);
       if (this.past.length > HISTORY_LIMIT) this.past.shift();
@@ -91,6 +129,7 @@ export class EditorStore {
     }
     this.emit(opts.render ?? 'all');
     if (entry || hadFuture) this.emitHistory();
+    return true;
   }
 
   select(sel: Selection): void {

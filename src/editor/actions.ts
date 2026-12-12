@@ -188,14 +188,14 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     const name = itemName(kind, id);
     const label = opts.label ?? opLabel('histDelete', kind, id);
     state.focusOverride = deps.neighborFocusKey(id);
-    if (kind === 'block') store.change((d) => { removeBlock(d, id); }, { label });
-    else store.change((d) => removeRow(d, id), { label });
+    const ok = kind === 'block' ? store.change((d) => { removeBlock(d, id); }, { label }) : store.change((d) => removeRow(d, id), { label });
+    if (!ok) { state.focusOverride = itemKey(id); store.select({ kind, id }); return; } // a lock refused it (the store told why): focus stays on it
     store.select({ kind: 'body' });
     announce(t('annDeleted', { name }));
   }
   function duplicateItem(kind: ItemKind, id: string) {
     const name = itemName(kind, id);
-    store.change((d) => { if (kind === 'block') duplicateBlock(d, id); else duplicateRow(d, id); }, { label: opLabel('histDuplicate', kind, id) });
+    if (!store.change((d) => { if (kind === 'block') duplicateBlock(d, id); else duplicateRow(d, id); }, { label: opLabel('histDuplicate', kind, id) })) return;
     announce(t('annAdded', { name }));
   }
   function moveItem(kind: ItemKind, id: string, delta: -1 | 1) {
@@ -205,7 +205,7 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     const at = kind === 'block' ? (from ? from.index : -1) : store.design.rows.findIndex((r) => r.id === id);
     const count = kind === 'block' ? (from ? from.column.blocks.length : 0) : store.design.rows.length;
     if (at >= 0 && at + delta >= 0 && at + delta < count) {
-      store.change((d) => { if (kind === 'block') shiftBlock(d, id, delta); else shiftRow(d, id, delta); }, { label: opLabel('histMove', kind, id) });
+      if (!store.change((d) => { if (kind === 'block') shiftBlock(d, id, delta); else shiftRow(d, id, delta); }, { label: opLabel('histMove', kind, id) })) return;
     }
     const loc = kind === 'block' ? findBlock(store.design, id) : null;
     const n = kind === 'block' ? (loc ? loc.index + 1 : 0) : store.design.rows.findIndex((r) => r.id === id) + 1;

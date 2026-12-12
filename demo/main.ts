@@ -78,9 +78,24 @@ const demoSendTest: SendTestOptions = {
   subject: () => (lang === 'ja' ? '【テスト】今週のおすすめ' : '[Test] This week’s picks'),
 };
 
+/**
+ * Content locking demo: `?locks=1` starts from the sample with its header row locked in place (only its text / image / link
+ * can change) and its footer frozen; `?locking=author` is the template author's editor (nothing is refused).
+ */
+function lockedSample(l: 'en' | 'ja') {
+  const d = createSampleDesign(l);
+  const first = d.rows[0];
+  const last = d.rows[d.rows.length - 1];
+  first.lock = { move: true, remove: true, edit: 'content' };
+  last.lock = { move: true, remove: true, edit: 'none' };
+  return d;
+}
+const demoLocks = params.get('locks') === '1';
+
 const editor = createEditor($('editor'), {
   mergeTags: demoMergeTags(lang),
-  design: saved ?? createSampleDesign(lang),
+  design: demoLocks ? lockedSample(lang) : saved ?? createSampleDesign(lang),
+  ...(params.get('locking') === 'author' ? { locking: 'author' as const } : {}),
   blocks,
   locale: lang,
   theme: { mode, brand: { ...brand } },

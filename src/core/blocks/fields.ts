@@ -4,6 +4,7 @@
  */
 import { uid } from '../ids.js';
 import { clampNum, isSafeColor, pickEnum, toNumber } from '../safe.js';
+import type { Lock } from '../lock.js';
 import type { Delims } from '../merge-tag-scan.js';
 import type { Padding } from '../types.js';
 import type { ValidationError } from '../validate.js';
@@ -37,6 +38,8 @@ export interface Ctx {
   ids: Set<string>;
   /** Custom merge-tag delimiters (the editor's / export's `mergeTagSyntax`): a length cut keeps such tags whole too. */
   mergeDelims?: Delims;
+  /** Reads `lock` (core/lock.ts) when set: normalizeDesign keeps locks, the export (normalizeForExport) drops them. */
+  lock?: (raw: unknown, path: string) => Lock | undefined;
 }
 export const newCtx = (): Ctx => ({ errors: [], ids: new Set() });
 export const err = (c: Ctx, path: string, message: string) => { c.errors.push({ path, message }); };

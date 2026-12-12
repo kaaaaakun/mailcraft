@@ -1038,6 +1038,45 @@ The email's brand colors and defaults, stored in the design as the optional `bod
   - A font `family` must be a single name that passes the font-stack allow-list (no `,` `'` `"` `;` `{}` `()` `url` ...).
   - Invalid entries are dropped and reported by `validateDesign`.
 
+## Content locking
+
+A template author can lock rows and blocks, so the people who fill the template in change only what they are meant to
+(like Gutenberg's `lock` / `templateLock: 'contentOnly'`). Locks are stored on the row or block itself:
+
+```ts
+row.lock   = { move: true, remove: true, edit: 'content' }; // stays in place, cannot be deleted; only its blocks' content changes
+block.lock = { remove: true, edit: 'none' };                // cannot be deleted or changed at all
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `move: true` | The item keeps its place: same parent (a block: same column) and the same position among the items that were there before. New items may go around it; nothing may be moved across it. |
+| `remove: true` | The item cannot be deleted (a cut counts as a delete; so does deleting the row that holds the block). |
+| `edit: 'content'` | Only the content changes: text / heading text, image `src` / `alt` / `href`, button text / `href`, Custom HTML, a plugin block's `attrs`. On a row it also fixes the row's own settings, its columns and the blocks in them (none added, removed or moved), and makes every block in it content-only. |
+| `edit: 'none'` | Nothing changes (on a row: nothing in it either). |
+
+- **`createEditor(el, { locking })`**: `'enforce'` (default) refuses a change that would break a lock — from the canvas,
+  keyboard, clipboard, drag and drop, the template gallery or a restored version — puts the design back, records no undo
+  step and says why. `'author'` is the template author's editor: nothing is refused. Only this option (also
+  `createMailcraft({ locking })` and the React `locking` prop) selects `'author'`; a design never does, and any other
+  value means `'enforce'`.
+- **New content never brings locks in** (`'enforce'`): a pasted copy, a pattern or a saved section arrives without locks.
+  Templates from the gallery and restored versions keep theirs (they come from the host).
+- **Undo / redo are never refused**: they only move through states that were accepted or loaded.
+- **The export ignores locks**: a locked design exports byte-identically.
+- **Warning: a lock is not a security boundary.** It is part of the design JSON, and anyone who has the JSON can change it.
+  If locked content must not change, check it where designs are saved:
+
+  ```ts
+  import { lockViolations } from 'mailcraft';
+  const broken = lockViolations(storedDesign, submittedDesign); // [] when every lock of storedDesign is kept
+  if (broken.length) reject(broken); // [{ rule: 'remove' | 'move' | 'edit' | 'lock', target: 'row' | 'block', id }]
+  ```
+
+  `lockViolations` is render-free (no DOM), normalizes both designs first (any JSON may be passed), and also reports a
+  lock that was removed or changed, and a new item that carries one.
+- The demo shows it with `?locks=1` (header content-only, footer frozen); add `&locking=author` for the author's view.
+
 ## Merge tags
 
 Personalization placeholders such as `{{first_name}}`. Give the editor the list your ESP supports; the design and the export keep the **plain tag text**, so any ESP syntax works and designs without tags export exactly as before.

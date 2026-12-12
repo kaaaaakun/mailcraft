@@ -723,6 +723,33 @@ tests/fixtures/render-matrix.ts                       scripts/email-lint.mjs(依
   - ~~ブロックに明るいモード用の文字色だけを指定し、ダーク用の色がないと、ダークで背景だけ暗くなり文字が読めない(fixture/all-blocks で 20 か所)。~~ → `autoDarkText` で解消(「ダークモード」節)。
   - Custom HTML が自分で明るい背景(`bgcolor` など)を塗り、その中の文字に色がないと、ダーク時に本文エリアの既定色(`#ffffff`)を継承して読めない(fixture/all-blocks で 1 か所)。レンダラーは作者 HTML の中の背景を見ないので限界。その文字に色を付けること。
 
+## コンテンツのロック (`core/lock.ts`) 🔒
+
+テンプレートの作成者が行・ブロックをロックし、利用者には変えてよい所だけを変えてもらう(ROADMAP 4-6)。
+
+```
+row.lock / block.lock = { move?: true, remove?: true, edit?: 'content' | 'none' }
+        │
+        ▼ EditorStore.change(mutator)
+  ┌──────────────────────────────────────────────────────────┐
+  │ guard.watch(before)   … ロックが 1 つもなければ安い経路  │
+  │ mutator(design)                                          │
+  │ guard.check(before, after)                               │
+  │   ├ dropNewLocks: 新しい行・ブロックのロックを外す        │
+  │   │   (貼り付け・パターン・保存セクション。trusted=テンプレート・版の復元は除く) │
+  │   └ violations(before, after) → 1 件でもあれば           │
+  │        design を before に戻す・undo 段を作らない・       │
+  │        subscribeRefused → 理由を通知(role=status)       │
+  └──────────────────────────────────────────────────────────┘
+  undo / redo / goTo / replace(loadDesign)はガードを通らない
+```
+
+- **判定は 1 か所**: UI・キーボード・クリップボード・D&D・ギャラリー・版の復元・将来の API は、すべて `store.change` を通るので、ストアのガードが最後の砦になる。個々の操作ごとの判定(ボタンを無効にする等)は UI の段(第 2 段)で足すが、漏れてもここで止まる。
+- **判定の中身**: 変更前後の 2 つのデザインを比べる(`violations`)。キーの順は無視する(`stable` で並べ替えて比較)。`move` は「元からあった兄弟の中での順位」と親(ブロックは列)で見る。新しい項目を周りに入れるのは可、ロックされた項目をまたいで動かすのは不可。
+- **モード**: `locking: 'author'` はホストのオプションでだけ選べる(SDK・React も `'author'` 以外は捨てる)。デザインの中身では選べない。author ではガードを付けない。
+- **セキュリティ境界ではない**: ロックはデザイン JSON の一部なので、JSON を持っている人は書き換えられる。保存側で守るには `lockViolations(stored, submitted)`(正規化してから比較、DOM 不要)を使う。
+- **書き出しへの影響なし**: レンダラーは `normalizeForExport` で読み、ロックは読まない(`Ctx.lock` を渡すのは `normalizeDesign` / `validateDesign` だけ)。描画のみのバンドルは +48 B gzip。ロックがあってもなくても HTML は同じバイト列。
+
 ## プレーンテキスト版 (`renderPlainText`) 📝
 
 ```
