@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const OUT = process.env.OUT ?? '/tmp/mailcraft-image-url';
@@ -24,6 +25,20 @@ const check = (name, ok, info = '') => {
   if (!ok) fails++;
 };
 
+/** A w x h RGB PNG (sky-to-sea gradient with a sand band): the stand-in for a Wikimedia photo in screenshots. */
+function picture(w = 600, h = 400) {
+  const crc = (buf) => { let c = ~0; for (const x of buf) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return ~c >>> 0; };
+  const chunk = (type, data) => { const t = Buffer.from(type); const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const c = Buffer.alloc(4); c.writeUInt32BE(crc(Buffer.concat([t, data]))); return Buffer.concat([len, t, data, c]); };
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const o = y * (w * 3 + 1) + 1 + x * 3; const t = y / h;
+    const [r, g, b] = t < 0.55 ? [120 + 100 * t, 180 + 60 * t, 235] : t < 0.75 ? [30, 110 + 40 * (t - 0.55), 170] : [225, 205, 160];
+    raw[o] = r; raw[o + 1] = g; raw[o + 2] = b;
+  }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const PICTURE = picture();
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const HARNESS = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/dist/mailcraft.css">
 <style>html,body{margin:0;height:100%}#app{height:100vh}</style></head><body><div id="app"></div>
@@ -33,9 +48,9 @@ const q = new URLSearchParams(location.search);
 const d = createDesign(); const r = createRow([1]); const b = createBlock('image');
 b.id = 'img1'; b.src = q.get('src') ?? ''; b.alt = 'Photo';
 r.columns[0].blocks.push(b);
-// a plugin with an image URL field that does not say image: true (most existing plugins)
+// a plugin with an image URL field that does not say image: true (most existing plugins); ?pluginimg=1: it does
 const pic = { type: 'acme/pic', title: 'Pic', attributes: { photo: { type: 'url', default: '' } },
-  panel: [{ id: 's', title: 'S', fields: [{ kind: 'url', key: 'photo', label: 'Photo' }] }],
+  panel: [{ id: 's', title: 'S', fields: [{ kind: 'url', key: 'photo', label: 'Photo', ...(q.get('pluginimg') ? { image: true } : {}) }] }],
   render: (a, c) => c.html\`<p style="margin:0">caption</p>\${c.image({ src: a.photo, alt: 'p' })}\` };
 if (q.get('plugin')) r.columns[0].blocks.push({ id: 'pic1', type: 'acme/pic', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { photo: q.get('plugin') } });
 d.rows.push(r);
@@ -49,7 +64,7 @@ const server = createServer((req, rsp) => {
   if (path === '/harness.html') { rsp.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return rsp.end(HARNESS); }
   if (path === '/img/ok.png') { rsp.writeHead(200, { 'content-type': 'image/png' }); return rsp.end(PNG); }
   // stand-in for upload.wikimedia.org (Special:FilePath redirects here; see section 1a)
-  if (path.startsWith('/upload.wikimedia.org/')) { rsp.writeHead(200, { 'content-type': 'image/png' }); return rsp.end(PNG); }
+  if (path.startsWith('/upload.wikimedia.org/')) { rsp.writeHead(200, { 'content-type': 'image/png' }); return rsp.end(PICTURE); }
   if (path === '/img/redirect') { rsp.writeHead(302, { location: '/img/ok.png' }); return rsp.end(); }
   if (path.startsWith('/wiki/')) { rsp.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return rsp.end('<!doctype html><title>Penguin</title><p>An article page'); }
   if (path === '/img/missing.png') { rsp.writeHead(404); return rsp.end(); }
@@ -63,12 +78,12 @@ const ORIGIN = `http://127.0.0.1:${server.address().port}`;
 const exe = process.env.CHROME ?? process.env.HOME + '/.cache/ms-playwright/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell';
 const b = await chromium.launch({ executablePath: exe });
 
-async function fresh({ lang = 'en', src = '', vp = { width: 1280, height: 900 }, touch = false, plugin = '' } = {}) {
+async function fresh({ lang = 'en', src = '', vp = { width: 1280, height: 900 }, touch = false, plugin = '', pluginimg = false } = {}) {
   const ctx = await b.newContext({ viewport: vp, hasTouch: touch, isMobile: touch });
   const p = await ctx.newPage(); p.setDefaultTimeout(5000);
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  await p.goto(`${ORIGIN}/harness.html?lang=${lang}&src=${encodeURIComponent(src)}${plugin ? `&plugin=${encodeURIComponent(plugin)}` : ''}`);
+  await p.goto(`${ORIGIN}/harness.html?lang=${lang}&src=${encodeURIComponent(src)}${plugin ? `&plugin=${encodeURIComponent(plugin)}` : ''}${pluginimg ? '&pluginimg=1' : ''}`);
   // count what screen readers hear: live-region texts, and alerts / notes added to the canvas
   await p.evaluate(() => {
     window.__live = []; window.__alerts = 0;
@@ -124,23 +139,35 @@ for (const lang of ['ja', 'en']) {
   await ctx.close();
 }
 
-// 1a. the owner's exact URL (#139): a Wikipedia MediaViewer link -> converted to the image (Special:FilePath), which
-// redirects to the file. Wikimedia hosts are routed to local answers (no network): FilePath -> 302 -> a PNG from this
-// server's /upload.wikimedia.org/… stand-in (Chrome does not route the second hop of a fulfilled redirect: ORB).
-for (const lang of ['ja', 'en']) for (const how of ['enter', 'tab']) {
-  section = `1a owner's Wikipedia URL (${lang}/${how})`;
-  const { p, ctx, errors } = await fresh({ lang });
+/**
+ * Routes Wikipedia to local answers (no network): Special:FilePath -> 302 -> this server's stand-in for
+ * upload.wikimedia.org; anything else (an article page) -> HTML. Returns the list of Wikipedia / file URLs requested.
+ */
+async function routeWiki(ctx, p) {
   const seen = [];
-  await ctx.route(/^https:\/\/[a-z.]*wikipedia\.org\//, (r) => {
+  await ctx.route(/^https:\/\/[a-z.-]*wikipedia\.org\//, (r) => {
     seen.push(r.request().url());
     const m = /\/wiki\/Special:FilePath\/([^?]+)/.exec(r.request().url());
     if (m) return r.fulfill({ status: 302, headers: { location: `${ORIGIN}/upload.wikimedia.org/wikipedia/commons/thumb/b/b1/${m[1]}/1200px-${m[1]}` } });
     return r.fulfill({ status: 200, contentType: 'text/html', body: '<p>article' });
   });
   p.on('request', (r) => { if (r.url().includes('/upload.wikimedia.org/')) seen.push(r.url()); });
+  return seen;
+}
+const ARTICLE = /\/wiki\/%E3%83%9A/;
+const OWNER = 'https://ja.wikipedia.org' + WIKI_PATH;
+const DIRECT = 'https://ja.wikipedia.org/wiki/Special:FilePath/African_Penguin_at_Boulders_Beach_1.jpg?width=1200';
+
+// 1a. the owner's exact URL (#139): a Wikipedia MediaViewer link -> converted to the image (Special:FilePath), which
+// redirects to the file. Wikimedia hosts are routed to local answers (no network): FilePath -> 302 -> a PNG from this
+// server's /upload.wikimedia.org/… stand-in (Chrome does not route the second hop of a fulfilled redirect: ORB).
+for (const lang of ['ja', 'en']) for (const how of ['enter', 'tab']) {
+  section = `1a owner's Wikipedia URL (${lang}/${how})`;
+  const { p, ctx, errors } = await fresh({ lang });
+  const seen = await routeWiki(ctx, p);
   await p.evaluate(() => { window.__live = []; });
-  const owner = 'https://ja.wikipedia.org' + WIKI_PATH;
-  const direct = 'https://ja.wikipedia.org/wiki/Special:FilePath/African_Penguin_at_Boulders_Beach_1.jpg?width=1200';
+  const owner = OWNER;
+  const direct = DIRECT;
   await enter(p, owner, how, 'paste');
   await p.waitForTimeout(1800);
   check('converted: the field shows the image URL, the design stores it', (await field(p).inputValue()) === direct && (await stored(p)) === direct, { field: await field(p).inputValue(), stored: await stored(p) });
@@ -155,7 +182,47 @@ for (const lang of ['ja', 'en']) for (const how of ['enter', 'tab']) {
   const html = await p.evaluate(() => window.ed.exportHtml());
   check('the export uses the converted URL', html.includes('Special:FilePath/African_Penguin_at_Boulders_Beach_1.jpg') && !html.includes('#/media/'));
   check('no page errors', errors.length === 0, errors);
-  if (how === 'enter') await p.screenshot({ path: `${OUT}/01a-wikipedia-converted-${lang}.png` });
+  await ctx.close();
+}
+
+// 1a'. the same URL pasted and left alone (no commit), and in a plugin field with `image: true`: what is stored is the
+// image, so the article page is never requested (PR #139 review M1)
+for (const lang of ['ja', 'en']) {
+  section = `1a' paste and wait (${lang})`;
+  const { p, ctx, errors } = await fresh({ lang });
+  const seen = await routeWiki(ctx, p);
+  const steps0 = await p.evaluate(() => window.ed.getHistory().entries.length);
+  await field(p).click(); await field(p).fill(''); await p.keyboard.insertText(OWNER);
+  await p.waitForTimeout(1500);
+  check('stored converted after the pause; the field keeps what was pasted', (await stored(p)) === DIRECT && (await field(p).inputValue()) === OWNER, { stored: await stored(p) });
+  const img = await p.waitForFunction(() => { const i = document.querySelector('.mc-block[data-id="img1"] img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 5000 }).then(() => true, () => false);
+  check('the canvas shows the image, no note', img && !(await note(p)), await note(p));
+  check('the article page is never requested', !seen.some((u) => ARTICLE.test(u)), seen);
+  await p.evaluate(() => { window.__live = []; });
+  await field(p).press('Tab');
+  await p.waitForTimeout(800);
+  const heard = await p.evaluate(() => window.__live);
+  check('the commit shows the converted URL and says it once, one undo step in all', (await field(p).inputValue()) === DIRECT && heard.length === 1 && (await p.evaluate(() => window.ed.getHistory().entries.length)) === steps0 + 1, { heard, steps: await p.evaluate(() => window.ed.getHistory().entries.length), steps0 });
+  if (lang === 'ja') await p.screenshot({ path: `${OUT}/01a-wikipedia-converted-${lang}.png` });
+  check('no page errors', errors.length === 0, errors);
+  await ctx.close();
+}
+for (const how of ['wait', 'tab']) {
+  section = `1a'' plugin image: true field (${how})`;
+  const { p, ctx, errors } = await fresh({ plugin: ' ', pluginimg: true });
+  const seen = await routeWiki(ctx, p);
+  await p.locator('.mc-block[data-id="pic1"]').click();
+  const f = p.locator('.mc-panel input[data-attr="photo"]');
+  await f.click(); await f.fill(''); await p.keyboard.insertText(OWNER);
+  if (how === 'tab') await f.press('Tab');
+  await p.waitForTimeout(1500);
+  const photo = await p.evaluate(() => window.ed.getDesign().rows[0].columns[0].blocks[1].attrs.photo);
+  check('stored converted', photo === DIRECT, photo);
+  check('the article page is never requested', !seen.some((u) => ARTICLE.test(u)), seen);
+  const img = await p.waitForFunction(() => { const i = document.querySelector('.mc-block[data-id="pic1"] img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 5000 }).then(() => true, () => false);
+  check('the canvas shows the image', img);
+  if (how === 'tab') check('after the commit the field shows the converted URL', (await f.inputValue()) === DIRECT, await f.inputValue());
+  check('no page errors', errors.length === 0, errors);
   await ctx.close();
 }
 

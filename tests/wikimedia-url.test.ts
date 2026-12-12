@@ -36,6 +36,18 @@ describe('toDirectImageUrl', () => {
     expect(toDirectImageUrl(u)).toBe(fp(host, file));
   });
 
+  it('a + in the path or the fragment is a plus (C++), in title= a space (query encoding)', () => {
+    expect(toDirectImageUrl('https://en.wikipedia.org/wiki/File:C++_logo.png')).toBe(fp('en.wikipedia.org', 'C++_logo.png'));
+    expect(toDirectImageUrl('https://en.wikipedia.org/wiki/C%2B%2B#/media/File:C++.svg')).toBe(fp('en.wikipedia.org', 'C++.svg'));
+    expect(toDirectImageUrl('https://en.wikipedia.org/w/index.php?title=File:A+b.png')).toBe(fp('en.wikipedia.org', 'A_b.png'));
+  });
+  it('localized file namespaces, any case; zh-yue / simple editions', () => {
+    expect(toDirectImageUrl('https://de.wikipedia.org/wiki/Bild:A.png')).toBe(fp('de.wikipedia.org', 'A.png'));
+    expect(toDirectImageUrl('https://en.wikipedia.org/wiki/image:A.png')).toBe(fp('en.wikipedia.org', 'A.png'));
+    expect(toDirectImageUrl('https://zh-yue.wikipedia.org/wiki/X#/media/File:A.png')).toBe(fp('zh-yue.wikipedia.org', 'A.png'));
+    expect(toDirectImageUrl('https://simple.m.wikipedia.org/wiki/File:A.png')).toBe(fp('simple.wikipedia.org', 'A.png'));
+  });
+
   it('encodes characters that would break the path or query', () => {
     expect(toDirectImageUrl('https://commons.wikimedia.org/wiki/File:A%3Fb%23c%26d.jpg')).toBe(
       'https://commons.wikimedia.org/wiki/Special:FilePath/A%3Fb%23c%26d.jpg?width=1200',
@@ -58,6 +70,13 @@ describe('toDirectImageUrl', () => {
     'javascript:alert(1)//en.wikipedia.org/wiki/File:A.jpg',
     'ftp://en.wikipedia.org/wiki/File:A.jpg',
     'data:image/png;base64,AAAA',
+    // PR #139 review nits: only the file namespace, only wiki hosts
+    'https://en.wikipedia.org/wiki/Category:Penguin.jpg',
+    'https://en.wikipedia.org/wiki/Talk:A.png',
+    'https://en.wikipedia.org/wiki/X#/media/Template:A.png',
+    'https://phabricator.wikimedia.org/wiki/File:A.jpg',
+    'https://meta.wikimedia.org/wiki/File:A.jpg',
+    'https://upload.wikimedia.org/wiki/File:A.jpg',
   ])('leaves %j unchanged', (u) => {
     expect(toDirectImageUrl(u)).toBe(u);
   });

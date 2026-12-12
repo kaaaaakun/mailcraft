@@ -16,15 +16,24 @@
  * Anything else comes back unchanged (same string), so callers can compare
  * `toDirectImageUrl(u) !== u` to know whether it converted. Pure: no network.
  */
-const WIKI_HOST = /^(?:[a-z0-9-]+\.)*(?:wikipedia|wikimedia)\.org$/i;
+/**
+ * Wiki hosts only: a language edition of Wikipedia (`ja.`, `zh-yue.`, `simple.`; mobile `xx.m.`) and Commons. Not
+ * other subdomains (`phabricator.wikimedia.org`, `upload.` serves files already, `meta.` …).
+ */
+const WIKI_HOST = /^(?:[a-z]{2,3}(?:-[a-z0-9]+)*|simple)(?:\.m)?\.wikipedia\.org$|^commons(?:\.m)?\.wikimedia\.org$/i;
+/**
+ * The file namespace and its common localized names / aliases (case-insensitive). Only these are converted: not
+ * `Category:`, `Talk:`, `Template:` … (they have no file).
+ */
+const FILE_NS = new Set(['file', 'image', 'media', 'ファイル', '画像', 'datei', 'bild', 'fichier', 'archivo', 'imagen', 'ficheiro', 'arquivo', 'imagem', 'immagine', 'bestand', 'afbeelding', 'plik', 'grafika', 'soubor', 'súbor', 'fil', 'tiedosto', 'kuva', 'fájl', 'kép', 'dosya', 'resim', 'файл', 'изображение', 'зображення', 'αρχείο', 'קובץ', 'ملف', 'پرونده', 'चित्र', 'ไฟล์', 'tập tin', 'hình', 'berkas', '文件', '檔案', '图像', '파일', '그림']);
 const IMAGE_EXT = /\.(?:jpe?g|png|gif|webp|svg|tiff?)$/i;
-/** `Namespace:File.ext` — the namespace is any localized name, the file has no `/`. */
-const NS_FILE = /^[^:/]+:([^/]+)$/;
+/** `Namespace:File.ext` — the namespace must be a file namespace (FILE_NS), the file has no `/`. */
+const NS_FILE = /^([^:/]+):([^/]+)$/;
 const WIDTH = 1200;
 
 const decode = (s: string): string | null => {
   try {
-    return decodeURIComponent(s.replace(/\+/g, ' '));
+    return decodeURIComponent(s); // (`+` is a plus here, not a space: "C++.png"; the query's title= is decoded by URL)
   } catch {
     return null;
   }
@@ -33,8 +42,9 @@ const decode = (s: string): string | null => {
 const fileOf = (title: string | null): string | null => {
   if (title === null) return null;
   const m = NS_FILE.exec(title.trim());
-  const file = m?.[1]?.trim().replace(/ /g, '_');
-  return file && IMAGE_EXT.test(file) ? file : null;
+  if (!m || !FILE_NS.has(m[1].trim().toLowerCase().replace(/_/g, ' '))) return null;
+  const file = m[2].trim().replace(/ /g, '_');
+  return IMAGE_EXT.test(file) ? file : null;
 };
 
 export function toDirectImageUrl(url: string): string {
@@ -45,8 +55,6 @@ export function toDirectImageUrl(url: string): string {
     return url;
   }
   if ((u.protocol !== 'https:' && u.protocol !== 'http:') || !WIKI_HOST.test(u.hostname)) return url;
-  // upload.wikimedia.org already serves the file directly.
-  if (/^upload\./i.test(u.hostname)) return url;
 
   let file: string | null = null;
   if (u.hash.startsWith('#/media/')) {

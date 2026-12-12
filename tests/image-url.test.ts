@@ -30,6 +30,9 @@ describe('fixImageUrl', () => {
     ['ja.m.wikipedia.org/wiki/ファイル:A b.png', 'https://ja.wikipedia.org/wiki/Special:FilePath/A_b.png?width=1200', ['scheme', 'wikimedia']],
     ['https://commons.wikimedia.org/wiki/File:X.svg', 'https://commons.wikimedia.org/wiki/Special:FilePath/X.svg?width=1200', ['wikimedia']],
     ['https://en.wikipedia.org/wiki/Penguin', 'https://en.wikipedia.org/wiki/Penguin', []], // an article: kept, warned
+    // merge tags are filled in later: never converted (PR #139 review m1)
+    ['https://ja.wikipedia.org/wiki/X#/media/File:{{photo}}.jpg', 'https://ja.wikipedia.org/wiki/X#/media/File:{{photo}}.jpg', []],
+    ['https://commons.wikimedia.org/wiki/File:*|IMG|*.png', 'https://commons.wikimedia.org/wiki/File:*|IMG|*.png', []],
   ])('%j -> %j %j', (raw, value, fixes) => {
     expect(fixImageUrl(raw)).toEqual({ value, fixes });
   });
@@ -384,5 +387,50 @@ describe('debounced image URL write and plugin fields (PR #140 review, round 2)'
     i.dispatchEvent(new Event('change', { bubbles: true }));
     await Promise.resolve();
     expect(said.filter(Boolean)).toHaveLength(1);
+  });
+});
+
+describe('the Wikipedia link is stored converted before any commit (PR #139 review M1)', () => {
+  afterEach(() => { destroyLiveEditors(); document.body.replaceChildren(); vi.useRealTimers(); });
+  const DIRECT = 'https://ja.wikipedia.org/wiki/Special:FilePath/African_Penguin_at_Boulders_Beach_1.jpg?width=1200';
+  it('image block: paste and wait -> the converted URL is stored; the commit adds no undo step and says it once', () => {
+    vi.useFakeTimers();
+    const d = createDesign(); const r = createRow([1]); const b = createBlock('image') as ImageBlock;
+    b.id = 'img'; b.src = 'https://a.test/old.png'; r.columns[0].blocks.push(b); d.rows.push(r);
+    const el = document.createElement('div'); document.body.append(el);
+    const ed = createEditor(el, { locale: 'en', design: d });
+    el.querySelector<HTMLElement>('.mc-block[data-id="img"]')!.click();
+    const i = el.querySelector<HTMLInputElement>('.mc-panel input[data-image-url]')!;
+    const src = () => (ed.getDesign().rows[0].columns[0].blocks[0] as ImageBlock).src;
+    i.value = WIKI; i.dispatchEvent(new Event('input', { bubbles: true }));
+    vi.advanceTimersByTime(600);
+    expect(src()).toBe(DIRECT);
+    expect(el.querySelector('.mc-block img')?.getAttribute('src')).toBe(DIRECT);
+    const steps = ed.getHistory().entries.length;
+    i.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(src()).toBe(DIRECT);
+    expect(i.value).toBe(DIRECT);
+    expect(ed.getHistory().entries.length).toBe(steps);
+    expect(Array.from(el.querySelectorAll('.mc-panel .mc-imgurl-msg p')).map((p) => (p as HTMLElement).dataset.kind)).toEqual(['info']);
+  });
+  it('plugin image: true field: stored converted on input (the canvas never gets the article URL)', async () => {
+    const { defineBlocks } = await import('../src');
+    const reg = defineBlocks([{ type: 'acme/pic', title: 'Pic', attributes: { photo: { type: 'url', default: '' } },
+      panel: [{ id: 's', title: 'S', fields: [{ kind: 'url', key: 'photo', label: 'Photo', image: true }] }],
+      render: (a, c) => c.image({ src: a.photo, alt: 'p' }) }]);
+    const d = createDesign(); const r = createRow([1]);
+    r.columns[0].blocks.push({ id: 'p1', type: 'acme/pic', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { photo: '' } } as never);
+    d.rows.push(r);
+    const el = document.createElement('div'); document.body.append(el);
+    const ed = createEditor(el, { locale: 'en', design: d, blocks: reg });
+    el.querySelector<HTMLElement>('.mc-block')!.click();
+    const i = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="photo"]')!;
+    i.value = WIKI; i.dispatchEvent(new Event('input', { bubbles: true }));
+    const photo = () => (ed.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: { photo: string } }).attrs.photo;
+    expect(photo()).toBe(DIRECT);
+    expect(el.querySelector('.mc-block img')?.getAttribute('src')).toBe(DIRECT);
+    i.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(i.value).toBe(DIRECT);
+    expect(Array.from(el.querySelectorAll('.mc-panel .mc-imgurl-msg p')).map((p) => (p as HTMLElement).dataset.kind)).toEqual(['info']);
   });
 });
