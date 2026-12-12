@@ -81,6 +81,7 @@ Design
 | `src/editor/slash.ts` | `/` スラッシュコマンド(1-2): テキストブロックの行頭(または空のブロック)の `/` でインサーターを **インライン一覧**(キャレット位置、検索欄・タブなし、シートにしない)で開き、`/` 以降の入力で絞り込む。挿入は空のブロックなら置き換え、それ以外は直後へ(履歴ラベル付きの undo 1 段)。行頭判定の純関数 `atLineStart`。`text-edit.ts` の `onLiveEditable` フックから接続 |
 | `src/editor/text-edit.ts` | テキスト / 見出しブロックの編集化(`attachEditable`。キャンバスから 1 行で呼ぶ)、contenteditable → design への同期、空ブロックのプレースホルダ(`data-empty` / `data-placeholder`)、安全な貼り付け(見出しはプレーンテキスト) |
 | `src/editor/merge-tags.ts` | 差し込みタグ(6-1): キャンバスのチップ化(`decorate`。`contenteditable=false` の `span[data-merge-tag]` を DOM API だけで生成)と同期時の逆変換(`serialize`。デザインには常にタグ文字列)、貼り付け HTML のチップ化、ピッカー(`{{` 入力の typed モード = フォーカスはテキストのまま / 書式バー・パネルの `{ }` の search モード)、プレビュー用サンプル置換。`text-edit.ts` の `mergeTags` フック、`text-toolbar.ts` の `addItem`、`panel.ts` の `mergeTagButton` から接続。純粋部分は `src/core/merge-tags.ts`(`resolveMergeTags` / `mergeTagPattern` / `applyMergeTagSamples`)。ボタンのラベルもキャンバス上ではチップ表示(`canvas.ts` の `decorateStatic`。ラベルはその場編集しないので逆変換は不要) |
+| `src/editor/special-links.ts` | 特殊リンク(6-2)の候補ボタン列(`specialLinkChips`)。リンクポップオーバー(`text-toolbar.ts`)と、パネルのリンク欄(`panel.ts` の `withSpecialLinks`: `href` と独自ブロックの `url` 欄)で共用。データと検証(`normalizeSpecialLinks`: ラベル必須・`safeUrl` を変えずに通る URL のみ・20 件まで)は `src/core/special-links.ts`。監査の `link-required-missing` と、配信停止リンクとして数える扱い(`unsubscribe`)は `audit.ts` の `specialLinks` オプション |
 | `src/editor/text-toolbar.ts` | 浮動書式バー(1-4): 選択範囲の上 / 下に出る WAI-ARIA toolbar(ロービング tabindex、`Alt+F10`)、`Ctrl/Cmd+B/I/U/K`、リンクポップオーバー(`safeUrl` で検証)、ブランド色のスウォッチ、揃え、挿入スロット(`addItem`。差し込みタグの `{ }` が使う)。IME 変換中は状態を凍結 |
 | `src/editor/image-upload.ts` | 画像アップロードの流れ(`media` アダプタ → `imageUploader` → data URL の順、アップロード中の表示、`AbortSignal` / `destroy` での中断、`MediaError` コード → 翻訳済みメッセージ)。検証の純関数は `upload.ts` |
 | `src/editor/media.ts` | メディアライブラリの型(`MediaAdapter` / `MediaAsset` / `MediaError`)、アダプタの戻り値の検査(`sanitizeAsset` / `sanitizeList`: URL は `safeImgSrc`、名前の制御 / bidi 文字除去、長さ・件数の上限)、マージタグ(`{{…}}` `{%…%}` `*|…|*` `%%…%%`、`hasMergeTag`)を含む URL の拒否、同時実行数の制限 `createLimiter`(エディタは 4 件ずつ、ホスト側は 4 件 + 待ち 16 件で超過は `rate_limited`)、参考実装 `createMemoryMediaAdapter` |
@@ -722,6 +723,40 @@ tests/fixtures/render-matrix.ts                       scripts/email-lint.mjs(依
   - ~~ボタンの文言が差し込みタグだと、VML の幅はタグの文字列から見積もるので Outlook で切れることがある。~~ → そのボタンは Outlook でテーブルのボタンにして解消(「ブロックごとの対策」のボタン)。
   - ~~ブロックに明るいモード用の文字色だけを指定し、ダーク用の色がないと、ダークで背景だけ暗くなり文字が読めない(fixture/all-blocks で 20 か所)。~~ → `autoDarkText` で解消(「ダークモード」節)。
   - Custom HTML が自分で明るい背景(`bgcolor` など)を塗り、その中の文字に色がないと、ダーク時に本文エリアの既定色(`#ffffff`)を継承して読めない(fixture/all-blocks で 1 か所)。レンダラーは作者 HTML の中の背景を見ないので限界。その文字に色を付けること。
+
+## コンテンツのロック (`core/lock.ts`) 🔒
+
+テンプレートの作成者が行・ブロックをロックし、利用者には変えてよい所だけを変えてもらう(ROADMAP 4-6)。
+
+```
+row.lock / block.lock = { move?: true, remove?: true, edit?: 'content' | 'none' }
+        │
+        ▼ EditorStore.change(mutator)
+  ┌──────────────────────────────────────────────────────────┐
+  │ guard.watch(before)   … ロックが 1 つもなければ安い経路  │
+  │ mutator(design)                                          │
+  │ guard.check(before, after)                               │
+  │   ├ dropNewLocks: 新しい行・ブロックのロックを外す        │
+  │   │   (貼り付け・パターン・保存セクション。trusted=テンプレート・版の復元は除く) │
+  │   └ violations(before, after) → 1 件でもあれば           │
+  │        design を同じオブジェクトのまま before に戻す・   │
+  │        undo 段を作らない・emit('revert')(再描画のみ)・  │
+  │        subscribeRefused → 理由を通知(role=status)       │
+  └──────────────────────────────────────────────────────────┘
+  undo / redo / goTo / replace(loadDesign)はガードを通らない
+```
+
+- **判定は 1 か所**: UI・キーボード・クリップボード・D&D・ギャラリー・版の復元・将来の API は、すべて `store.change` を通るので、ストアのガードが最後の砦になる。個々の操作ごとの判定(ボタンを無効にする等)は UI の段(第 2 段)で足すが、漏れてもここで止まる。
+- **判定の中身**: 変更前後の 2 つのデザインを比べる(`violations`)。キーの順は無視する(`stable` で並べ替えて比較)。`move` は「元からあった兄弟の中での順位」と親(ブロックは列)で見る。新しい項目を周りに入れるのは可、ロックされた項目をまたいで動かすのは不可。
+- **計算量は O(n)**: 順位は行の並びと列ごとのブロックの並びを 1 回ずつ走査して `Map<id, 順位>` にする(列ごとに 1 度だけ作る)。打鍵のたびに走るので、項目ごとに並びを走査する形(O(n²))にしない。`tests/lock.test.ts` で増え方の指数を測る(`tests/helpers/perf.ts`、#126 と同じ方式)。
+- **拒否は「変更なし」**: 拒否した変更は `emit('revert')` で知らせる。エディタは再描画だけ行い、`onChange`・チェック・プレビュー・自動保存(revisions.ts)は動かさない。`store.design` は同じオブジェクトのまま中身を戻す(image-edit.ts は同一性で `loadDesign` を検出する)。
+- **呼び出し側の規則**: `store.change()` は拒否されると `false` を返す。読み上げ・選択・ホストへの副作用(alt の書き込み、アップロード)は `true` のときだけ行う。アップロードのように先に副作用が出るものは `store.allows(mutator)`(写しで試すだけ。拒否なら理由も通知)で先に確かめる。`tests/lock-editor.test.ts` が、src/editor の `store.change(` の呼び出しが結果を読んでいるかを走査する(パネルの入力欄・打鍵などの例外は一覧)。
+- **content-only の画像**: `widthPercent` は content ではないので、画像の差し替え(選択・ライブラリ・画像エディタ)は `keepsField()`(editor/locks.ts)で幅を書かない。
+- **モード**: `locking: 'author'` はホストのオプションでだけ選べる(SDK・React も `'author'` 以外は捨てる)。デザインの中身では選べない。author ではガードを付けない。
+- **セキュリティ境界ではない**: ロックはデザイン JSON の一部なので、JSON を持っている人は書き換えられる。保存側で守るには `lockViolations(stored, submitted)`(正規化してから比較、DOM 不要)を使い、保存するのは生の JSON ではなく `normalizeDesign(submitted)`(正規化で落ちる部分は比較に現れないため)。
+- **`move` だけでは複製は止まらない**: 複製 → 元を削除 → 複製を残す、は `remove` も無ければ通る(Gutenberg と同じ)。
+- **第 1 段の制限**: 凍結(`edit: 'none'`)したテキスト / 見出しはキャンバスでは編集可能にしない(打鍵のたびの拒否と再描画でキャレットを失うため)。パネルの入力欄やツールバーのボタンは第 2 段で無効化するまで使えるように見え、変更は拒否・説明される。
+- **書き出しへの影響なし**: レンダラーは `normalizeForExport` で読み、ロックは読まない(`Ctx.lock` を渡すのは `normalizeDesign` / `validateDesign` だけ)。描画のみのバンドルは +48 B gzip。ロックがあってもなくても HTML は同じバイト列。
 
 ## プレーンテキスト版 (`renderPlainText`) 📝
 

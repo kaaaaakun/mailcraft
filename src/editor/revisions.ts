@@ -286,7 +286,7 @@ export function createAutosave(store: EditorStore, opts: AutosaveOptions | undef
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- still required by Safari < 17 and older Chromium to show the prompt
     e.returnValue = '';
   };
-  const unsubscribe = opts ? store.subscribe(() => { schedule(); }) : () => undefined;
+  const unsubscribe = opts ? store.subscribe((scope) => { if (scope !== 'revert') schedule(); }) : () => undefined;
   if (opts && typeof window !== 'undefined') {
     document.addEventListener('visibilitychange', onHidden);
     window.addEventListener('pagehide', onPageHide);

@@ -258,3 +258,39 @@ describe('plugin url fields without `image: true` (PR #140 review M3)', () => {
     expect(el.querySelector('.mc-block .mc-img-note[data-img-note="url"]')).toBeNull();
   });
 });
+
+describe('image URL field and content locking (#137)', () => {
+  afterEach(() => { destroyLiveEditors(); document.body.replaceChildren(); });
+  const frozen = async (edit: 'none' | 'content') => {
+    const { normalizeDesign } = await import('../src');
+    const d = normalizeDesign({ version: 1, body: {}, rows: [{ id: 'r', columns: [{ id: 'c', blocks: [{ id: 'img', type: 'image', src: 'https://a.test/old.png', alt: '', widthPercent: 40, lock: { edit } }] }] }] });
+    const el = document.createElement('div'); document.body.append(el);
+    const ed = createEditor(el, { locale: 'en', design: d });
+    el.querySelector<HTMLElement>('.mc-block[data-id="img"]')!.click();
+    return { el, ed };
+  };
+  it('a frozen image: the lock reason is told, no image error, the URL is not changed', async () => {
+    const { el, ed } = await frozen('none');
+    const live = el.querySelector('.mc-live')!;
+    const i = el.querySelector<HTMLInputElement>('.mc-panel input[data-image-url]')!;
+    i.value = 'example.com/x.png'; // would be auto-fixed to https:// on commit
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+    i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    i.dispatchEvent(new Event('change', { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 1700)); // past the panel's announcement cap
+    expect((ed.getDesign().rows[0].columns[0].blocks[0] as ImageBlock).src).toBe('https://a.test/old.png');
+    expect(el.querySelector('.mc-notice')?.textContent ?? '').toMatch(/locked/i);
+    expect(el.querySelector('.mc-panel .mc-imgurl-msg p')).toBeNull();
+    expect(live.textContent ?? '').not.toMatch(/image|URL|https/i);
+  });
+  it('a content-only image: the URL is still editable (and fixed)', async () => {
+    const { el, ed } = await frozen('content');
+    const i = el.querySelector<HTMLInputElement>('.mc-panel input[data-image-url]')!;
+    i.value = 'example.com/x.png';
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+    i.dispatchEvent(new Event('change', { bubbles: true }));
+    const b = ed.getDesign().rows[0].columns[0].blocks[0] as ImageBlock;
+    expect(b.src).toBe('https://example.com/x.png');
+    expect(b.widthPercent).toBe(40);
+  });
+});

@@ -11,6 +11,7 @@
  * With `isolation: 'iframe'` the host's function runs in the host page; the frame calls it over postMessage
  * (select-proxy.ts) and only the sanitized selection crosses back.
  */
+import { keepsField } from './locks.js';
 import { findBlock } from '../core/ops.js';
 import { safeImgSrc } from '../core/safe.js';
 import type { Design } from '../core/types.js';
@@ -67,12 +68,13 @@ export function sanitizeSelection(v: unknown): ImageSelection | null {
 
 /**
  * Put an image into block `id` in one undo step: `src`, `alt`, `assetId` (removed when absent) and, given a natural
- * width, a `widthPercent` that shows it at its natural size (never upscaled). Returns false when the block is gone.
+ * width, a `widthPercent` that shows it at its natural size (never upscaled; not when `keepWidth`: a content lock keeps
+ * it). Returns false when the block is gone or a lock refused the change.
  */
-export function applyImage(store: EditorCtx['store'], id: string, sel: ImageSelection): boolean {
+export function applyImage(store: EditorCtx['store'], id: string, sel: ImageSelection, keepWidth = false): boolean {
   if (findBlock(store.design, id)?.block.type !== 'image') return false;
-  const width = sel.width ? fitWidthPercent(sel.width, columnWidthOf(store.design, id)) : undefined;
-  store.change((d: Design) => {
+  const width = sel.width && !keepWidth ? fitWidthPercent(sel.width, columnWidthOf(store.design, id)) : undefined;
+  return store.change((d: Design) => {
     const loc = findBlock(d, id);
     if (loc?.block.type !== 'image') return;
     loc.block.src = sel.src;
@@ -81,7 +83,6 @@ export function applyImage(store: EditorCtx['store'], id: string, sel: ImageSele
     else delete loc.block.assetId;
     if (width !== undefined) loc.block.widthPercent = width;
   }, { label: { key: 'histChooseImage' } });
-  return true;
 }
 
 /**
@@ -189,7 +190,7 @@ export function createImagePicker(ctx: EditorCtx, deps: ImagePickerDeps, hook: (
       if (current === ac) current = null;
     }
     if (ac.signal.aborted) return; // superseded by another pick or the editor went away: that one owns the focus
-    if (sel && applyImage(store, id, sel)) deps.announce(ctx.t('mediaImageSet'));
+    if (sel && applyImage(store, id, sel, keepsField(ctx, id, 'widthPercent'))) deps.announce(ctx.t('mediaImageSet'));
     void returnFocus(id, opener, ac);
   }
 

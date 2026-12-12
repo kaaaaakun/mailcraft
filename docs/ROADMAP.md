@@ -417,7 +417,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | 4-3 | `feat/synced-blocks` | **同期パターン**(旧 reusable block): フッターなどを 1 か所で更新すると全メールに反映。`{ type: 'ref', refId }` + ホストの取得アダプタ。書き出し時に展開 | `src/core/types.ts`(ref 追加), `render/`(展開), `src/editor/canvas.ts`(ロック表示) | 4-2 | 循環参照・取得失敗時の表示。編集は「同期を解除して編集」か「元を編集」の 2 択 | G4-B(4-2 の後) |
 | 4-4 ✅ #57 | `feat/template-gallery` | テンプレートギャラリーのモーダル(カテゴリ・検索・プレビュー)。`templates` アダプタ(ホスト提供)+ 組み込みテンプレート数点 | `src/editor/gallery.ts`(新), `styles/gallery.css`, `demo/` | 1-5(プレビュー部品を再利用) | 空キャンバスから「テンプレートから始める」へ導線(U10)。組み込みテンプレートは PR #34 で同梱(`mailcraft/templates`、8 種)。2026-12-10: オーナーから判断を委ねられたオーケストレーターが、スターターテンプレートの採用とサンプルの差し替えを決定(PR #34)。サンプルの差し替えは独立したコミットなので、revert で戻せる。このタスクではギャラリー UI と空キャンバスの導線を作る | G4-C |
 | 4-5 | `feat/style-variations` | `styles` のプリセット切り替え(WordPress のスタイルバリエーション) | `src/editor/style-variations.ts`(新) | 4-1 | 切替は 1 回の undo で戻せる | G4-A(4-1 の後) |
-| 4-6 | `feat/content-locking` | ブロック / 行の **ロック**(移動不可・削除不可・内容のみ編集可。Gutenberg の `templateLock` 相当)。テンプレート作成者と利用者の役割分担 | `src/core/types.ts`(`lock` 追加), `src/editor/keyboard.ts`, `dnd.ts`, `canvas.ts`(ロック表示) | 3-1 | ロック中の操作は UI・キーボード・API すべてで拒否され、理由が aria-live で通知される | G4-C |
+| 4-6 🔄 | `feat/content-locking` | ブロック / 行の **ロック**(移動不可・削除不可・内容のみ編集可。Gutenberg の `templateLock` 相当)。テンプレート作成者と利用者の役割分担 | `src/core/types.ts`(`lock` 追加), `src/editor/keyboard.ts`, `dnd.ts`, `canvas.ts`(ロック表示) | 3-1 | ロック中の操作は UI・キーボード・API すべてで拒否され、理由が aria-live で通知される | G4-C |
 
 ### Phase 5 — メディアライブラリ(S3)
 
@@ -436,7 +436,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 6-1 🔄 #68 | `feat/merge-tags-ui` | `mergeTags`(入れ子・サンプル値付き)オプション。書式バーの挿入メニュー、キャンバスでは **チップ表示**、プレビューではサンプル値で置換。出力構文は設定可能(`{{name}}` / `*|FNAME|*` / Liquid) | `src/core/merge-tags.ts`(新), `src/editor/text-toolbar.ts`(メニュー追加), `sanitize-html.ts`(チップの保存形式を allow-list) | 1-4 | ボタンのラベル・リンク URL・件名/プリヘッダーにも挿入できる。`*|UNSUB|*` 形式が URL として通る設定 | G6-A |
-| 6-2 | `feat/special-links` | 配信停止・ブラウザで表示などの **特殊リンク** をリンクポップオーバーの候補に出す(ホスト定義) | `src/editor/link-popover.ts` | 1-4 | 未定義なら表示しない | G6-A(6-1 と別ファイル) |
+| 6-2 🔄 | `feat/special-links` | 配信停止・ブラウザで表示などの **特殊リンク** をリンクポップオーバーの候補に出す(ホスト定義)。**実際**: `EditorOptions.specialLinks`(`{ label, url, required?, unsubscribe? }`、URL は差し込みタグのままで `safeUrl` を通るもののみ)。リンクポップオーバーとパネルのリンク欄に候補ボタン、`required` は監査 `link-required-missing`、`unsubscribe` は配信停止リンクとして数える。SDK / React も | `src/core/special-links.ts`(新), `src/editor/special-links.ts`(新), `text-toolbar.ts`(ポップオーバーに 1 行), `panel.ts`, `audit.ts` | 1-4 | 未定義なら表示しない | G6-A(6-1 と別ファイル) |
 | 6-3 | `feat/display-conditions` | 行に **表示条件**(`{ label, before, after }` = 例 `{% if vip %}` / `{% endif %}`)。ホストが条件一覧を提供。キャンバスにバッジ、プレビューで ON/OFF | `src/core/types.ts`(`row.condition`), `render/row.ts`, `validate.ts`, `src/editor/controls/condition.ts`(新) | 3-2 | 条件文字列は **ホスト提供のものだけ** を出力(エディタ利用者が任意の文字列を書けない設定が既定) | G6-B |
 | 6-4 🔄 | `feat/send-test`(当初案 `feat/send-test-hook`) | ツールバーに「テスト送信」: `sendTest.send({ to, subject, html, text, sampleData, idempotencyKey })` をホストが実装。**実際**: 宛先のチェック(許可ドメイン・件数)、サンプル値への置換(切替可)、監査はエラー時だけ確認、10 秒のクールダウン、宛先はメモリだけ(覚えるのはホストのフック)、iframe ではホスト側で再チェック | `src/editor/send-test.ts` / `send-test-ui.ts`(新), `src/embed/send-test-proxy.ts`(新), `src/editor/toolbar.ts` | 2-3 | 未指定ならボタンを出さない | G6-B |
 | 6-5 | `feat/dynamic-loops` | 繰り返し(商品リスト等)。行に `repeat: { source, alias }` → Liquid/Handlebars の for を出力 | 6-3 と同じ | 6-3 | 将来(必要性をオーナー確認) | 単独 |

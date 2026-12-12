@@ -97,6 +97,7 @@ export const en = {
   'ckFix-size-gmail-clip': 'Use hosted image URLs instead of uploads embedded in the email, and remove unused content.',
   'ckFix-size-near-clip': 'Keep an eye on size: host images instead of embedding them.',
   'ckFix-unsubscribe-missing': 'Add a footer text with an unsubscribe link (or your ESP\'s unsubscribe merge tag).',
+  'ckFix-link-required-missing': 'Select the text that should link there, press Ctrl+K (or the link button) and choose it under Special links; for a button, choose it under its link URL.',
   'ckFix-all-images': 'Add real text next to the images (headline, key message, call to action).',
   'ckFix-image-src-missing': 'Select the image and choose a file or URL in Properties, or delete the block.',
   'ckFix-image-alt-missing': 'Select the image and describe it in Properties › Alt text.',
@@ -446,6 +447,7 @@ export const en = {
   linkNewTab: 'Open in new tab',
   linkApply: 'Apply',
   linkRemove: 'Remove link',
+  specialLinks: 'Special links',
   linkErrEmpty: 'Enter a URL.',
   linkErrUnsafe: 'This link cannot be used. Use https://…, mailto:, tel:, sms:, # or a {{merge_tag}}.',
   phText: 'Type your text…',
@@ -663,6 +665,15 @@ export const en = {
   stErrRate: 'Too many tests. Try again in a moment.',
   stErrNetwork: 'Network problem. Try again.',
   stErrFailed: 'The test email could not be sent.',
+  // content locking (ROADMAP 4-6)
+  lockRowMove: 'This row is locked in place.',
+  lockRowRemove: 'This row is locked and cannot be deleted.',
+  lockRowEdit: 'This row is locked: its layout and blocks cannot be changed.',
+  lockBlockMove: 'This block is locked in place.',
+  lockBlockRemove: 'This block is locked and cannot be deleted.',
+  lockBlockEdit: 'This block is locked: only its text, image and link can change.',
+  lockBlockFrozen: 'This block is locked and cannot be changed.',
+  lockLock: 'Locks can only be changed by the template author.',
 } as const;
 
 export type MessageKey = keyof typeof en;

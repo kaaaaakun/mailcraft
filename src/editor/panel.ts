@@ -9,6 +9,8 @@ import { findBlock, findRow, setRowLayout } from '../core/ops.js';
 import type { ChangeOptions, EditorStore } from '../core/store.js';
 import type { Align, BlockType, BuiltinBlock, CustomBlock, Design, Padding, Row } from '../core/types.js';
 import { pickText } from '../core/localize.js';
+import type { SpecialLink } from '../core/special-links.js';
+import { specialLinkChips } from './special-links.js';
 import { newCtx } from '../core/blocks/fields.js';
 import type { Delims } from '../core/merge-tag-scan.js';
 import { cutText } from '../core/text-cut.js';
@@ -41,6 +43,8 @@ export interface PanelContext {
   refreshCanvas?: () => void;
   /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
   mergeTagButton?: (field: HTMLInputElement | HTMLTextAreaElement) => HTMLElement | null;
+  /** The host's special links, offered under link fields (`href`, custom `url` fields). */
+  specialLinks?: readonly SpecialLink[];
   /** Hosts web fonts may come from (`EditorOptions.fontHosts`); default fonts.googleapis.com. */
   fontHosts?: readonly string[];
   /** Opens the Media Library for an image block (only when the host passed `media`). */
@@ -91,6 +95,14 @@ function textField(label: string, value: string, onInput: (v: string) => void, m
     : h('input', { type: 'text', value, ...attrs, 'on:input': (e: Event) => onInput((e.target as HTMLInputElement).value) });
   const btn = tagButton?.(el);
   return field(label, btn ? h('span', { class: 'mc-input-tag' }, el, btn) : el);
+}
+
+/** A link field (`textField`) with the host's special links under it: a click puts the URL into the box and the design. */
+function withSpecialLinks(ctx: PanelContext, el: HTMLElement, value: string, onInput: (v: string) => void): HTMLElement {
+  const input = el.querySelector<HTMLInputElement>('input, textarea');
+  const chips = input && specialLinkChips(ctx.i18n, ctx.specialLinks ?? [], value, (l) => { input.value = l.url; onInput(l.url); });
+  if (chips) el.append(chips);
+  return el;
 }
 
 /**
@@ -467,7 +479,7 @@ function stylesSection(ctx: PanelContext): HTMLElement {
     disabled: !(st.text ?? st.heading ?? st.button),
     'on:click': () => {
       let res = { changed: 0, kept: 0 };
-      store.change((d) => { res = restyleDesign(d); }, { label: { key: 'histApplyStyles' } });
+      if (!store.change((d) => { res = restyleDesign(d); }, { label: { key: 'histApplyStyles' } })) return; // refused by a lock (told)
       ctx.announce?.(!res.changed ? t('stylesAppliedNone') : res.kept ? t('stylesAppliedKept', { n: res.changed, kept: res.kept }) : t('stylesApplied', { n: res.changed }));
     },
   }, t('stylesApplyAll'));
@@ -493,7 +505,7 @@ function fontLabel(i18n: I18n, name: string): string {
 }
 
 /** Panel sections of a block, built from its declarative description (block-panels.ts). */
-function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: string, v: unknown) => void): Node[] {
+function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: string, v: unknown) => boolean | void): Node[] {
   const sections = BLOCK_PANELS[b.type];
   if (!sections) return [];
   const { t } = ctx.i18n;
@@ -501,13 +513,14 @@ function blockFields(ctx: PanelContext, b: BuiltinBlock, set: (id: string, key: 
   return sections.map((sec) => section(ctx, sec.id, t(sec.title), ...sec.fields.map((f) => panelControl(ctx, b.id, values, f, set))));
 }
 
-function panelControl(ctx: PanelContext, id: string, values: Record<string, unknown>, f: PanelField, set: (id: string, key: string, v: unknown) => void): Node {
+function panelControl(ctx: PanelContext, id: string, values: Record<string, unknown>, f: PanelField, set: (id: string, key: string, v: unknown) => boolean | void): Node {
   const { t } = ctx.i18n;
   const s = (key: string) => (v: unknown) => set(id, key, v);
   switch (f.kind) {
     case 'text': {
       const v = String(values[f.key] ?? '');
-      return textField(t(f.label), v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
+      const el = textField(t(f.label), v, s(f.key), !!f.multiline, f.idAttr ? { [f.idAttr]: id } : {}, f.mergeTags ? ctx.mergeTagButton : undefined);
+      return f.key === 'href' ? withSpecialLinks(ctx, el, v, s(f.key)) : el;
     }
     case 'number':
       return numberField(t(f.label), values[f.key] as number, f.min, f.max, s(f.key), f.step);
@@ -557,7 +570,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   }, opts);
   const set = (key: string) => (v: unknown) => write((a) => { a[key] = v as string; }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
   /** A control for one value: of the block (`specs` = the attributes) or of a list item (`specs` = the item's values). */
-  const control = (f: CustomScalarField, vals: Record<string, unknown>, specs: Readonly<Record<string, AttributeSpec>>, setter: (key: string) => (v: unknown) => void): Node | null => {
+  const control = (f: CustomScalarField, vals: Record<string, unknown>, specs: Readonly<Record<string, AttributeSpec>>, setter: (key: string) => (v: unknown) => boolean | void): Node | null => {
     if (f.kind === 'hint') return h('p', { class: 'mc-hint' }, txt(f.text));
     if (!(f.key in vals)) return null; // a field for an undeclared attribute: ignored
     const v = vals[f.key];
@@ -568,7 +581,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         // the field's own spec (an attribute, or a list item's value: #128)
         const spec = specs[f.key] as AttributeSpec | undefined;
         const max = spec?.type === 'string' ? spec.maxLength ?? 5000 : undefined;
-        // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field
+        // the merge-tag { } button as on the built-in fields (#91), unless the definition opts out per field; special links under url fields
         const el = textField(txt(f.label), String(v), setter(f.key), f.kind === 'textarea', { 'data-attr': f.key, ...(f.placeholder ? { placeholder: txt(f.placeholder) } : {}), ...(f.kind === 'url' ? { inputmode: 'url', spellcheck: 'false' } : {}) }, f.mergeTags === false ? undefined : ctx.mergeTagButton);
         if (max) limitText(el, max, { t, delims: () => ctx.mergeDelims?.(), announce: ctx.announce });
         // an image URL (`image: true`): the same inline reasons as the image block's field
@@ -579,7 +592,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
           const inp = el.querySelector('input');
           if (inp) (inp.closest('.mc-input-tag') ?? inp).after(droppedUrlNote(ctx, inp, b.id, f.key, () => { const cur = findBlock(ctx.store.design, b.id)?.block; return cur && 'attrs' in cur ? norm(cur)[f.key] : undefined; }, b.attrs[f.key]));
         }
-        return el;
+        return f.kind === 'url' ? withSpecialLinks(ctx, el, String(v), setter(f.key)) : el;
       }
       case 'number': {
         const spec = specs[f.key];
@@ -642,7 +655,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
  * An uploaded image (data URL) is not shown as text: the field is empty with a placeholder, so typing replaces it
  * instead of being appended to a label (the old "(uploaded image)https://…").
  */
-function imageUrlField(ctx: PanelContext, id: string, label: string, value: string, set: (v: unknown) => void): HTMLElement {
+function imageUrlField(ctx: PanelContext, id: string, label: string, value: string, set: (v: unknown) => boolean | void): HTMLElement {
   const uploaded = /^data:/i.test(value);
   const input = h('input', { type: 'text', value: uploaded ? '' : value, inputmode: 'url', spellcheck: 'false', autocomplete: 'off', 'data-image-url': id, ...(uploaded ? { placeholder: ctx.i18n.t('fImageUrlUploaded') } : {}) });
   // stored a moment after typing stops, and right away on Enter / leaving the field: the canvas does not request every
@@ -666,7 +679,7 @@ let imgUrlUid = 0;
  * (`probeImage`: 404, a page instead of an image, blocked, ~10 s timeout). The typed text always stays in the field;
  * typing clears the message until the next commit.
  */
-function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unknown) => void, msgId = `mc-imgurl-u${++imgUrlUid}`, uploaded = false): HTMLElement {
+function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unknown) => boolean | void, msgId = `mc-imgurl-u${++imgUrlUid}`, uploaded = false): HTMLElement {
   const t = (k: MessageKey) => ctx.i18n.t(k);
   const msg = h('div', { class: 'mc-imgurl-msg', id: msgId });
   input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), msg.id].filter(Boolean).join(' '));
@@ -685,7 +698,7 @@ function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unk
     if (issue) lines.push([t(ISSUE_TEXT[issue]), issue === 'mergeTag' ? 'info' : issue === 'webPage' ? 'warn' : 'error']);
     let said = !announce;
     const say = () => {
-      if (said || my !== token) return;
+      if (said || my !== token || !msg.isConnected) return;
       said = true;
       const text = lines.map(([x]) => x).join(' ');
       if (text && text !== spoken) { spoken = text; ctx.announce?.(text); }
@@ -713,10 +726,16 @@ function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unk
     } else say();
   };
   const commit = () => {
+    // a change refused by a lock (#137) was put back and its reason told by the store; the panel was rendered again,
+    // so this (old) field says nothing more: the lock reason, not an image error
+    if (!input.isConnected) return;
     const typed = input.value;
     if (uploaded && !typed.trim()) return; // nothing typed over the uploaded image
     const { value: fixed, fixes } = fixImageUrl(typed);
-    if (fixed !== typed) { input.value = fixed; set(fixed); }
+    if (fixed !== typed) {
+      if (set(fixed) === false) return;
+      input.value = fixed;
+    }
     show(fixed, fixes.map((f) => t(FIX_TEXT[f])), true);
   };
   input.addEventListener('input', () => { msg.replaceChildren(); input.removeAttribute('aria-invalid'); token++; });
@@ -742,6 +761,7 @@ function droppedUrlNote(ctx: PanelContext, input: HTMLInputElement, blockId: str
   };
   let last: string | null = typedDroppedOf(ctx.store, blockId, key);
   const check = () => {
+    if (!input.isConnected) return; // refused by a lock: put back and told by the store (#137)
     const typed = input.value.trim();
     const bad = typed && stored() !== typed ? typed : null;
     rememberDropped(ctx.store, blockId, key, bad);
@@ -775,6 +795,8 @@ function uploadField(ctx: PanelContext, id: string, key: string, set: (id: strin
   input.addEventListener('change', async () => {
     const f = input.files?.[0];
     if (!f) return;
+    // a lock that keeps this field: refuse before uploading (no orphan file on the host; the store tells why)
+    if (!ctx.store.allows((d) => { const loc = findBlock(d, id); if (loc) (loc.block as unknown as Record<string, unknown>)[key] = ['(an upload)']; })) { input.value = ''; return; }
     holder.replaceChildren();
     input.removeAttribute('aria-invalid');
     input.disabled = true;

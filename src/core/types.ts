@@ -10,6 +10,9 @@ export interface DarkColors {
   color?: string;
 }
 
+import type { Lock } from './lock.js';
+export type { Lock } from './lock.js';
+
 export interface Padding {
   top: number;
   right: number;
@@ -20,6 +23,8 @@ export interface Padding {
 interface BlockBase {
   id: string;
   padding: Padding;
+  /** Content locking (ROADMAP 4-6, core/lock.ts): editor guidance only, never rendered. */
+  lock?: Lock;
 }
 
 export interface TextBlock extends BlockBase {
@@ -130,6 +135,8 @@ export interface Column {
 
 export interface Row {
   id: string;
+  /** Content locking (ROADMAP 4-6, core/lock.ts): editor guidance only, never rendered. */
+  lock?: Lock;
   /** Relative column widths, e.g. [1,2] => 33% / 67%. columns.length === ratios.length */
   ratios: number[];
   columns: Column[];

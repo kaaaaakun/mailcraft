@@ -396,11 +396,11 @@ export function Newsletter({ initial, onSave }: { initial: Design; onSave: (d: D
 }
 ```
 
-- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `mergeTags` / `mergeTagSyntax`, `media` (Media Library adapter), `onSelectImage` (your own image picker), `sections` (saved sections adapter), `blocks` (custom blocks from `defineBlocks`, inline mode only; a new registry with the same types / versions / trust does not recreate the editor, see docs/PLUGINS.md), `templates` / `patterns` (template gallery, inserter patterns), `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
+- **Props:** `design`, `mode` (`'inline'` default | `'iframe'` with `frameUrl` / `scriptUrl`), `locale`, `theme`, `appearance`, `layout`, `messages`, `statusBar`, `maxImageBytes`, `imageUploader`, `mergeTags` / `mergeTagSyntax`, `media` (Media Library adapter), `onSelectImage` (your own image picker), `sections` (saved sections adapter), `blocks` (custom blocks from `defineBlocks`, inline mode only; a new registry with the same types / versions / trust does not recreate the editor, see docs/PLUGINS.md), `templates` / `patterns` (template gallery, inserter patterns), `imageEditor`, `fontHosts` (web-font hosts), `specialLinks`, `updateDebounceMs`, `onReady` (alias `onLoad`), `onChange(design, type)`, `onAudit(result)` (+ `auditOptions`), `onHistoryChange`, `onLayoutChange`, `onError`, `style`, `className`, `minHeight` (default 500).
 - **Ref** (`MailcraftEditorApi`): the embed SDK methods — `exportHtml` (promise or Unlayer callback), `saveDesign` / `getDesign`, `loadDesign`, `renderHtml(opts)` (all render options), `audit`, `undo` / `redo`, `getHistory` / `goToHistory`, `setLocale` / `setTheme` / `setAppearance` / `setLayout` / `getLayout`, `setOptions`, `setMergeTags`, `openTemplateGallery` (with the `templates` prop), `showPreview` / `hidePreview`, `registerCallback('image', …)`, and `editor` (the SDK instance). Calls made before the editor is ready wait for it (also across StrictMode's simulated unmount and re-creations); calls after a real unmount reject with `MailcraftError('destroyed')`.
 - **Hook:** `const { containerRef, api, ready } = useMailcraft(options)` when you render the container yourself.
 - **Design: prefer uncontrolled.** `design` is applied at mount; later the prop is loaded only when it differs from what the editor last reported through `onChange` (so feeding `onChange` back into state does not reload). Each real reload goes through `loadDesign` and resets undo history; a dev warning is logged if the prop keeps changing (more than 5 reloads in 1 s).
-- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` / `mergeTags` + `mergeTagSyntax` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), the ids of `templates` / `patterns` (both are read at creation: to apply new content under the same id, change the id or remount, e.g. with a React `key`), adding / removing the `media` / `sections` adapter or one of its optional methods (a new adapter object per render does **not** recreate: calls always go to the latest one), and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: every edit since that `onChange` is lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`), and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (also on unmount, then up to 2 s after it). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
+- **Prop changes:** applied in place (same editor; design, selection and undo history stay): `locale` / `theme` / `appearance` / `layout` / `mergeTags` + `mergeTagSyntax` (SDK setters) and `statusBar` / `messages` / `maxImageBytes` / `updateDebounceMs` (`setOptions`). Callbacks are always the latest. Only these **recreate** the editor: `mode`, `frameUrl` / `scriptUrl` / `styleUrl` / `frameOrigin` / `iframeAttributes` (iframe mode), the ids of `templates` / `patterns` (both are read at creation: to apply new content under the same id, change the id or remount, e.g. with a React `key`), `imageEditor`, `fontHosts` and `specialLinks` (compared by value, so a new array with the same entries does not recreate), adding / removing the `media` / `sections` adapter or one of its optional methods (a new adapter object per render does **not** recreate: calls always go to the latest one), and a live prop set back to `undefined` (the setters merge, so its default needs a new editor). A re-creation **keeps the work**: the current design is captured first (a pending debounced `onChange` is delivered), and the new editor starts from it; only the undo history starts over. The capture is a `saveDesign` call (an iframe round-trip) with a timeout of 2 s (or `timeoutMs` if smaller). If the frame does not answer in time, the new editor starts from the last design reported through `onChange`: every edit since that `onChange` is lost (continuous editing keeps postponing the debounced `onChange`, so this is not bounded by `updateDebounceMs`), and `onError` receives `MailcraftError` with code `'recreate-save-timeout'` (also on unmount, then up to 2 s after it). Inline mode answers synchronously, so this only concerns `mode="iframe"`. `timeoutMs` / `readyTimeoutMs` are read at creation.
 - **StrictMode / SSR / Next.js:** each mount creates and its cleanup destroys its own instance (StrictMode's double mount leaves one editor). Nothing touches `window` at import or during render; on the server the component renders its empty container (`npm run check:react-ssr` checks the built ESM + CJS in plain Node). The built files start with `'use client'` for the App Router.
 - **Example:** `examples/react` (Vite + React, `npm run build:examples`). Migration table from `react-email-editor`: [docs/EMBEDDING.md §5](docs/EMBEDDING.md#5-unlayer-からの移行).
 
@@ -411,6 +411,7 @@ In the editor the checks run live: a badge in the bottom-right corner of the can
 ```ts
 const editor = createEditor(el, {
   audit: { subject: () => subjectInput.value, disable: { 'unsubscribe-missing': true } }, // or `false` to hide badge + tab
+  specialLinks: [{ label: 'Unsubscribe', url: '{{unsubscribe_url}}', required: true }], // also checked (link-required-missing)
   onAudit: (issues) => { sendButton.disabled = issues.some((i) => i.severity === 'error'); }, // after each (debounced) run
 });
 const issues = editor.audit();                 // run now (sync), editor locale + the options above
@@ -439,6 +440,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `preheader-missing` / `preheader-long` | warning / info | empty; > 140 characters |
 | `size-gmail-clip` / `size-near-clip` | error / warning | exported HTML > 102KB (Gmail clips) / > 80KB |
 | `unsubscribe-missing` | warning | no link whose URL or text looks like an unsubscribe link (`{{unsubscribe_url}}`, `*\|UNSUB\|*`, "Unsubscribe", "配信停止", ...). In a URL, "preferences" / "subscription" count only as a preference-center path (`/preferences`, `/email-preferences`, `/manage-subscription`), not e.g. `/subscription-box` |
+| `link-required-missing` | warning | a `required` special link (`specialLinks`, [Special links](#special-links)) that no link in the email points to (`params.label`, `params.url`) |
 | `all-images` | warning | images but fewer than 50 visible characters |
 | `image-src-missing` | error | invalid / missing `src` (the image is dropped from the export) |
 | `image-alt-missing` / `image-link-alt-missing` | info / error | no `alt`: fine for a purely decorative image (`alt=""`), but a linked image then has no accessible name |
@@ -1048,6 +1050,53 @@ The email's brand colors and defaults, stored in the design as the optional `bod
   - A font `family` must be a single name that passes the font-stack allow-list (no `,` `'` `"` `;` `{}` `()` `url` ...).
   - Invalid entries are dropped and reported by `validateDesign`.
 
+## Content locking
+
+A template author can lock rows and blocks, so the people who fill the template in change only what they are meant to
+(like Gutenberg's `lock` / `templateLock: 'contentOnly'`). Locks are stored on the row or block itself:
+
+```ts
+row.lock   = { move: true, remove: true, edit: 'content' }; // stays in place, cannot be deleted; only its blocks' content changes
+block.lock = { remove: true, edit: 'none' };                // cannot be deleted or changed at all
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `move: true` | The item keeps its place: same parent (a block: same column) and the same position among the items that were there before. New items may go around it; nothing may be moved across it. |
+| `remove: true` | The item cannot be deleted (a cut counts as a delete; so does deleting the row that holds the block). |
+| `edit: 'content'` | Only the content changes: text / heading text, image `src` / `alt` / `href` / `assetId`, button text / `href`, Custom HTML, a plugin block's `attrs`. Choosing, uploading or editing another image keeps the block's width. On a row it also fixes the row's own settings, its columns and the blocks in them (none added, removed or moved), and makes every block in it content-only. |
+| `edit: 'none'` | Nothing changes (on a row: nothing in it either). |
+
+- **`createEditor(el, { locking })`**: `'enforce'` (default) refuses a change that would break a lock — from the canvas,
+  keyboard, clipboard, drag and drop, the template gallery or a restored version — puts the design back, records no undo
+  step and says why. `'author'` is the template author's editor: nothing is refused. Only this option (also
+  `createMailcraft({ locking })` and the React `locking` prop) selects `'author'`; a design never does, and any other
+  value means `'enforce'`. A refused change is not a change for the host: no `onChange`, no autosave, no "added" /
+  "pasted" / "moved" announcement, and an upload into a kept field is refused before any file is sent.
+- **`move` alone does not stop a copy**: duplicating an item, deleting the original and keeping the copy is allowed
+  unless the item also has `remove: true` (Gutenberg behaves the same). Use both to keep an item where it is.
+- **New content never brings locks in** (`'enforce'`): a pasted copy, a pattern or a saved section arrives without locks.
+  Templates from the gallery and restored versions keep theirs (they come from the host).
+- **Undo / redo are never refused**: they only move through states that were accepted or loaded.
+- **The export ignores locks**: a locked design exports byte-identically.
+- **Warning: a lock is not a security boundary.** It is part of the design JSON, and anyone who has the JSON can change it.
+  If locked content must not change, check it where designs are saved:
+
+  ```ts
+  import { lockViolations } from 'mailcraft';
+  const broken = lockViolations(storedDesign, submittedDesign); // [] when every lock of storedDesign is kept
+  if (broken.length) reject(broken); // [{ rule: 'remove' | 'move' | 'edit' | 'lock', target: 'row' | 'block', id }]
+  ```
+
+  `lockViolations` is render-free (no DOM), linear in the size of the designs, normalizes both designs first (any JSON
+  may be passed), and also reports a lock that was removed or changed, and a new item that carries one. Because it
+  compares the normalized designs, **store `normalizeDesign(submittedDesign)`, not the raw JSON**: what normalization
+  drops (unknown keys, plugin `attrs` nested too deep) is not seen by the check.
+- **Known limits (until the editor UI for locks lands)**: a frozen (`edit: 'none'`) text or heading block is not editable
+  in place, but its panel fields and the toolbar buttons of locked items still show as usable; a change made through
+  them is refused and explained. The canvas does not yet mark locked items.
+- The demo shows it with `?locks=1` (header content-only, footer frozen); add `&locking=author` for the author's view.
+
 ## Merge tags
 
 Personalization placeholders such as `{{first_name}}`. Give the editor the list your ESP supports; the design and the export keep the **plain tag text**, so any ESP syntax works and designs without tags export exactly as before.
@@ -1075,6 +1124,25 @@ editor.setMergeTags(otherList); // e.g. after switching audiences or languages
 - **Breaking change (since #89)**: before, any href starting with `{{` was kept as is. These forms are now dropped on export: `{{x}}` followed by `:` before the first `/` `?` `#` (e.g. `{{x}}:8080/…`, `{{x}}javascript:…`), by `//` / `/\`, or containing a backslash / space after the tags; a branch of a block helper that is unsafe on its own; a root-relative path whose first segment is only tags (`/{{x}}/page`: it becomes `//page` when the tag is empty; write `/page/{{x}}` or start with a full URL). (`{{site}}/{{lang}}/page` is kept: a URL that starts with a tag trusts that tag to render the site.) Use a full URL or move the text after a `/`, `?` or `#`; the Checks tab lists every affected link.
 - **Checks**: with a list, the Checks tab reports unknown tags (`{{frist_name}}`) and broken delimiters (`{{first_name}`), each with a one-click fix (`merge-tag-unknown` / `merge-tag-unbalanced`).
 - Helpers: `resolveMergeTags(list, syntax)` (flattened list), `mergeTagPattern(tags, syntax)`, `applyMergeTagSamples(html, tags)`.
+
+### Special links
+
+Links your ESP or app defines once, such as unsubscribe, view in browser or email preferences. They are offered as one-click suggestions under the URL box of the link popover and under the link fields (button / image link, custom `url` fields):
+
+```ts
+createEditor(el, {
+  specialLinks: [
+    { label: { en: 'Unsubscribe', ja: '配信停止' }, url: '{{unsubscribe_url}}', required: true, unsubscribe: true },
+    { label: 'View in browser', url: '{{web_version_url}}' },
+    { label: 'Preferences', url: 'https://example.com/email-preferences' },
+  ],
+});
+```
+
+- A click puts `url` into the link **as is**, usually a merge tag of your ESP. With text selected, the selection becomes the link. With nothing selected, the label is inserted as the link text.
+- **Checks**: while no link in the email points to a `required` entry, the pre-send checks report `link-required-missing` ("No "Unsubscribe" link …"). A link to an `unsubscribe` entry counts as the unsubscribe link even when its URL and text do not look like one. Links are matched with the spacing inside tags ignored (`{{ unsubscribe_url }}` matches `{{unsubscribe_url}}`). Plugin blocks count too, when their plugin is registered (`auditDesign(d, { blocks })`; the editor passes its own): their `url` attributes, also inside list items (for example a menu item's URL), and, when a link is still missing, the links in their rendered output. Other attributes (a label that holds `{{prefs}}`) are not links, and a block of an unregistered plugin is not exported, so it does not count.
+- **Safety**: every `url` must pass `safeUrl`, the same check as any typed link. Entries that do not pass (`javascript:`, `data:`, `#`, a URL a tag could turn into another scheme) are ignored. ESP tags such as `*|UNSUB|*`, `%%view_email_url%%` and `{{{unsubscribe}}}` pass. Labels are set as text. At most 20 entries are kept, from the first 200 looked at; an entry whose getters throw is skipped.
+- **SDK and React**: also available as `mailcraft.init({ specialLinks })` (re-validated inside the frame) and the React `specialLinks` prop. Changing the prop re-creates the editor. `normalizeSpecialLinks(list)` shows which entries are kept.
 
 ## Email client compatibility
 

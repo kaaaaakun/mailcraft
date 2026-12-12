@@ -1,6 +1,7 @@
 import { renderBlockContent, paddingCss } from '../core/render.js';
 import { safeImgSrc } from '../core/safe.js';
 import { tagSpans } from '../core/merge-tag-scan.js';
+import { effectiveEdit } from '../core/lock.js';
 import type { RenderOptions } from '../core/render/shared.js';
 import type { Block, CustomBlock, Row } from '../core/types.js';
 import { blockDroppedUrls } from './image-url.js';
@@ -122,7 +123,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
     }
   }
 
-  function renderBlock(b: Block, colId: string, index: number): HTMLElement {
+  function renderBlock(b: Block, colId: string, index: number, row: Row): HTMLElement {
     const selected = store.selection.kind === 'block' && store.selection.id === b.id;
     const content = h('div', { class: 'mc-block-content' });
     if (b.type === 'image' && !b.src) {
@@ -146,7 +147,9 @@ export function createCanvas(ctx: EditorCtx, deps: {
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
     if (b.type === 'button') deps.decorateStatic?.(content);
 
-    attachEditable(b, content.firstElementChild as HTMLElement | null, selected && !state.preview); // text / heading (text-edit.ts)
+    // a frozen block (content locking, edit: 'none') is not edited in place: every keystroke would be refused
+    const frozen = ctx.options.locking !== 'author' && effectiveEdit(b, row) === 'none';
+    attachEditable(b, content.firstElementChild as HTMLElement | null, selected && !state.preview && !frozen); // text / heading (text-edit.ts)
     const el: HTMLElement = h('div', {
       class: 'mc-block' + (selected ? ' selected' : ''), 'data-id': b.id, style: `padding:${paddingCss(b.padding)}`,
       tabindex: '-1', role: 'group', 'aria-label': ctx.blocks.name(b.type), ...(selected ? { 'aria-current': 'true' } : {}),
@@ -173,7 +176,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
         ? h('div', { class: 'mc-empty-col' }, h('span', {}, t('dropBlockHere')))
         : insButton('mc-empty-col', t('insAddToColumn'), { kind: 'col', colId: col.id, index: 0 }, 'blocks', near, `col|${col.id}`, icon('plus', 16), h('span', {}, t('insAddToColumn')));
       const colEl = h('div', { class: 'mc-col', 'data-col': col.id, style: `flex:${row.ratios[i]} 1 0` },
-        ...(col.blocks.length ? col.blocks.map((b, j) => renderBlock(b, col.id, j)) : [empty]));
+        ...(col.blocks.length ? col.blocks.map((b, j) => renderBlock(b, col.id, j, row)) : [empty]));
       return colEl;
     });
     const el: HTMLElement = h('div', {

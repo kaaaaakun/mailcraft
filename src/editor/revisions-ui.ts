@@ -47,12 +47,13 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
   const errText = (e: unknown) => t(ERR_KEY[revisionErrorCode(e)]);
 
   /** Replace the whole design as one labeled undo step (like applying a template). */
-  function replaceDesign(next: Design, label: string) {
+  function replaceDesign(next: Design, label: string): boolean {
     store.selection = { kind: 'body' };
-    store.change((cur) => {
+    // trusted: a saved version keeps its locks; refused (and told) when it would break a lock of the current design
+    return store.change((cur) => {
       for (const k of Object.keys(cur)) Reflect.deleteProperty(cur, k);
       Object.assign(cur, structuredClone(next));
-    }, { label });
+    }, { label, trusted: true });
   }
 
   // ---------------------------------------------------------------- save status (status bar)
@@ -145,7 +146,7 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
     if (had) root.focus({ preventScroll: true });
   }
   function restoreDraft(design: Design) {
-    replaceDesign(design, t('histRestoreDraft'));
+    if (!replaceDesign(design, t('histRestoreDraft'))) return; // (a lock refused it: told, the banner stays)
     deps.autosave.markSaved(); // it is the stored draft
     pending = null;
     deps.autosave.hold(false);
@@ -388,9 +389,10 @@ export function createRevisionsUi(ctx: EditorCtx, deps: {
 
   function restore(m: RevisionMeta, d: Design) {
     const name = nameOf(m);
-    replaceDesign(d, t('histRestoreVersion', { name }));
+    const ok = replaceDesign(d, t('histRestoreVersion', { name }));
     close(false);
     root.focus({ preventScroll: true });
+    if (!ok) return; // (a lock refused it: told)
     deps.announce(t('rvRestored', { name, undo: isMacLike() ? '⌘Z' : 'Ctrl+Z' }));
   }
 
