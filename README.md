@@ -517,8 +517,8 @@ Blocks built only with the public custom-block API, in a separate, side-effect-f
 globally, and the main / render-only bundles do not grow.
 
 ```ts
-import { menuBlock, socialBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([menuBlock, socialBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
+import { menuBlock, socialBlock, videoBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock, socialBlock, videoBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
 ```
 
 - **`mailcraft/menu`**: a row of navigation links (up to 12).
@@ -551,6 +551,22 @@ const blocks = defineBlocks([menuBlock, socialBlock]);   // createEditor(el, { b
     - white icons on a light row / content background (3:1).
 
     Item URLs count for required [special links](#special-links).
+- **`mailcraft/video`**: a video teaser. Email cannot play video, so this is a linked thumbnail with a play prompt under it.
+  - **The prompt:** a button (`ctx.button`, Outlook-proof), a text link, or none. It can show the length (for example "▶ Watch the video (3:12)") and a title.
+  - **No play mark over the image.** Drawing one needs a CSS background or VML, which plugin markup cannot use and Outlook would not show.
+  - **The export uses only what is stored.**
+    - For a YouTube link with no thumbnail, the pre-send checks show the exact thumbnail URL to paste, `https://i.ytimg.com/vi/<id>/hqdefault.jpg`. The panel hint describes the same pattern.
+    - Once pasted, recipients load the image from YouTube's image server (i.ytimg.com). You can rehost it, or use your own image instead.
+    - `createVideoBlock({ youtubeThumbnails: false })` turns the YouTube hint off.
+  - **The thumbnail field is an image URL field** (`image: true`). Under the field it says when the URL is a web page or cannot be loaded, and it fixes full-width characters and a missing `https://`. When the YouTube page itself is pasted as the thumbnail, the checks name the image URL to use instead.
+  - **Prompt text per language:** `createVideoBlock({ buttonText: VIDEO_BUTTON_TEXT.ja })` gives new blocks "▶ 動画を見る" (default "▶ Watch the video"). The text is stored in the block, so the export does not depend on the editor language.
+  - **The audit warns about:**
+    - a missing link or thumbnail;
+    - missing or meaningless alt text ("image", "thumbnail", a file name such as `IMG_1234.jpg`, the same check as the image block);
+    - an empty prompt.
+
+    With no prompt, it also gives a hint when neither the alt text nor the title says the link opens a video.
+  - **Limit:** the thumbnail is entered as a URL. Plugin panels cannot use the media library yet.
 
 See [docs/PLUGINS.md](docs/PLUGINS.md).
 
