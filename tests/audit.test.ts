@@ -12,6 +12,12 @@ import { createSampleDesign } from '../src/templates/sample';
 import type { Block, Design } from '../src/core/types';
 import { HOSTILE } from './helpers/hostile';
 import { renderHtml } from '../src/core/render';
+import { GMAIL_CLIP_BYTES, renderHtmlWithReport } from '../src/core/render/report';
+import { AUDIT_LIMITS } from '../src/core/audit';
+import { defineBlocks } from '../src';
+import { menuBlock, socialBlock } from '../src/blocks';
+import { productCard } from '../examples/plugins/acme-product-card';
+import type { BlockRegistry } from '../src/core/blocks/custom-types';
 
 const fixtures = import.meta.glob<Design>('./golden/fixtures/*.json', { eager: true, import: 'default' });
 const fx = (name: string) => structuredClone(fixtures[`./golden/fixtures/${name}.json`]);
@@ -575,3 +581,64 @@ describe('auditDesign: accessibility checks (alt text, heading order, generic li
     }
   });
 });
+
+describe('auditDesign: the Gmail clip estimate counts loaded plugin blocks (issue #135)', () => {
+  const pad = { top: 10, right: 20, bottom: 10, left: 20 };
+  const plugin = (type: string, attrs: Record<string, unknown>, i: number) => ({ id: `p${i}`, type, padding: pad, attrs }) as unknown as Block;
+  const cases: [string, BlockRegistry, Block[]][] = [
+    ['mailcraft/social', defineBlocks([socialBlock]), [0, 1, 2].map((i) => plugin('mailcraft/social', {}, i))],
+    ['mailcraft/menu', defineBlocks([menuBlock]), [0, 1, 2].map((i) => plugin('mailcraft/menu', {}, i))],
+    ['acme/product-card', defineBlocks([productCard]), [0, 1].map((i) => plugin('acme/product-card', { name: 'Mug', price: '$12', image: 'https://img.test/m.png', href: 'https://shop.test/mug' }, i))],
+  ];
+  const sizeCodes = (d: Design, o: AuditOptions = {}) => codes(d, o).filter((c) => c.startsWith('size-'));
+  const bytesOf = (d: Design, blocks?: BlockRegistry) => renderHtmlWithReport(d, blocks ? { blocks } : {}).bytes;
+  /** A design whose export is just under `limit` without the plugins' output and just over it with them. */
+  function nearLimit(extra: Block[], blocks: BlockRegistry, limit: number) {
+    const d = clean();
+    const filler = { ...(createBlock('html') as Extract<Block, { type: 'html' }>), html: '' };
+    push(d, filler);
+    for (const b of extra) push(d, b);
+    const pluginBytes = bytesOf(d, blocks) - bytesOf(d);
+    const target = limit - Math.floor(pluginBytes / 2); // the size without plugins
+    let n = target - bytesOf(d);
+    for (let i = 0; i < 4; i++) { // short lines: wrapping long runs adds bytes, so converge on the target
+      filler.html = `<p style="color:#111111">${'lorem ipsum '.repeat(Math.max(0, Math.floor(n / 12)))}${'a'.repeat(Math.max(0, n % 12))}</p>`;
+      n -= bytesOf(d) - target;
+    }
+    return { d, pluginBytes };
+  }
+
+  for (const [name, blocks, extra] of cases) {
+    it(`${name}: plugin bytes tip the estimate over nearClipBytes and over Gmail's limit`, () => {
+      for (const [limit, code, below] of [[AUDIT_LIMITS.nearClipBytes, 'size-near-clip', []], [GMAIL_CLIP_BYTES, 'size-gmail-clip', ['size-near-clip']]] as const) {
+        const { d, pluginBytes } = nearLimit(extra, blocks, limit);
+        expect(pluginBytes, name).toBeGreaterThan(200);
+        expect(bytesOf(d)).toBeLessThanOrEqual(limit);
+        expect(bytesOf(d, blocks)).toBeGreaterThan(limit);
+        // without the registry the plugin blocks are not exported, so they do not count (and are reported as unknown)
+        expect(sizeCodes(d)).toEqual(below);
+        // with it they are, like the export: over the limit
+        expect(sizeCodes(d, { blocks })).toEqual([code]);
+        // a registry given as renderOptions.blocks (what the host exports with) counts the same way
+        expect(sizeCodes(d, { renderOptions: { blocks } })).toEqual([code]);
+        const issue = auditDesign(d, { blocks }).find((i) => i.code === code)!;
+        expect(issue.params.bytes).toBe(bytesOf(d, blocks));
+      }
+    });
+  }
+
+  it('well under the limit with plugins: no size issue; the estimate is the exported size, unloaded plugin types included', () => {
+    const [, blocks, extra] = cases[0];
+    const d = clean();
+    for (const b of extra) push(d, b);
+    expect(sizeCodes(d, { blocks })).toEqual([]);
+    const { d: near } = nearLimit(extra, blocks, GMAIL_CLIP_BYTES);
+    const before = bytesOf(near, blocks);
+    push(near, plugin('acme/not-loaded', { body: 'x'.repeat(5000) }, 9));
+    // an unloaded plugin's content is left out of the export (only its empty cell stays), and so of the estimate
+    const exported = new TextEncoder().encode(renderHtml(near, { blocks })).length;
+    expect(exported - before).toBeLessThan(300);
+    expect(auditDesign(near, { blocks }).find((i) => i.code === 'size-gmail-clip')?.params.bytes).toBe(exported);
+  });
+});
+

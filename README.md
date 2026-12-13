@@ -438,7 +438,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `empty-design` | error | no blocks |
 | `subject-missing` / `subject-long` | warning / info | only when `subject` (or `renderOptions.title`) is passed; > 60 characters |
 | `preheader-missing` / `preheader-long` | warning / info | empty; > 140 characters |
-| `size-gmail-clip` / `size-near-clip` | error / warning | exported HTML > 102KB (Gmail clips) / > 80KB |
+| `size-gmail-clip` / `size-near-clip` | error / warning | exported HTML > 102KB (Gmail clips) / > 80KB. Loaded plugin blocks (`blocks`, or `renderOptions.blocks`) are rendered and counted like on export; plugin blocks without a definition are left out, as on export |
 | `unsubscribe-missing` | warning | no link whose URL or text looks like an unsubscribe link (`{{unsubscribe_url}}`, `*\|UNSUB\|*`, "Unsubscribe", "配信停止", ...). In a URL, "preferences" / "subscription" count only as a preference-center path (`/preferences`, `/email-preferences`, `/manage-subscription`), not e.g. `/subscription-box` |
 | `link-required-missing` | warning | a `required` special link (`specialLinks`, [Special links](#special-links)) that no link in the email points to (`params.label`, `params.url`) |
 | `all-images` | warning | images but fewer than 50 visible characters |

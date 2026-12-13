@@ -89,7 +89,10 @@ export interface AuditOptions {
   mergeTags?: readonly string[] | MergeTagsInput;
   /** Syntax of the merge tags (`'curly'` default, `'mailchimp'`, `'percent'`, `{ open, close }`). */
   mergeTagSyntax?: MergeTagSyntax;
-  /** Custom blocks (`defineBlocks`): their `audit` hooks run, and plugin blocks without a definition are reported. */
+  /**
+   * Custom blocks (`defineBlocks`): their `audit` hooks run, plugin blocks without a definition are reported, and the Gmail
+   * clip size estimate renders them like the export (issue #135; `renderOptions.blocks` wins when both are given).
+   */
   blocks?: BlockRegistry;
   /**
    * The host's special links (`EditorOptions.specialLinks`): a `required` one that no link in the email points to is reported
@@ -363,7 +366,8 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   else if ([...preheader].length > AUDIT_LIMITS.preheaderLength) add('preheader-long', 'body.preheader', { length: [...preheader].length, max: AUDIT_LIMITS.preheaderLength });
 
   if (blocks.length) {
-    const { bytes } = renderHtmlWithReport(d, ro);
+    // the size of what is exported: loaded plugin blocks render too (issue #135); unloaded ones are left out, as on export
+    const { bytes } = renderHtmlWithReport(d, opts.blocks && !ro.blocks ? { ...ro, blocks: opts.blocks } : ro);
     const kb = Math.ceil(bytes / 1024);
     if (bytes > GMAIL_CLIP_BYTES) add('size-gmail-clip', '', { kb, bytes });
     else if (bytes > AUDIT_LIMITS.nearClipBytes) add('size-near-clip', '', { kb, bytes });
