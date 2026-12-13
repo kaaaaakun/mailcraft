@@ -8,6 +8,8 @@ import { h } from '../src/editor/dom';
 import { restyleDesign } from '../src/core/restyle';
 import { starterStyleVariations } from '../src/templates';
 import type { Design } from '../src/core/types';
+import { defineBlocks } from '../src';
+import { videoBlock } from '../src/blocks';
 
 const key = (target: EventTarget, k: string, init: KeyboardEventInit = {}) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }));
 const clip = (target: EventTarget, type: 'copy' | 'cut' | 'paste', data: Record<string, string> = {}) => {
@@ -525,5 +527,23 @@ describe('content locking in the editor', () => {
     q('.mc-block[data-id="img1"]').click();
     expect(q<HTMLInputElement>('.mc-panel input[data-image-url]').matches(':disabled')).toBe(false);
   });
+  it('a plugin block from main (mailcraft/video, #146): frozen disables every field, its image URL field included; content-only keeps them', () => {
+    const blocks = defineBlocks([videoBlock]);
+    const mk = (edit: 'none' | 'content') => {
+      const d = normalizeDesign({ version: 1, body: {}, rows: [{ id: 'r', columns: [{ id: 'c', blocks: [] }] }] });
+      d.rows[0].columns[0].blocks.push({ id: 'v1', type: 'mailcraft/video', padding: { top: 10, right: 20, bottom: 10, left: 20 }, attrs: { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', thumbnail: 'https://example.com/t.png', alt: 'Film' }, lock: { edit } } as never);
+      return d;
+    };
+    ed = createEditor(host, { locale: 'en', design: mk('none'), blocks });
+    q('.mc-block[data-id="v1"]').click();
+    const fields = [...host.querySelectorAll<HTMLInputElement>('.mc-panel input, .mc-panel select, .mc-panel textarea')];
+    expect(fields.length).toBeGreaterThan(3);
+    expect(fields.filter((f) => !f.matches(':disabled'))).toEqual([]);
+    // the disabled group is described by the lock note (fields without their own description rely on it)
+    expect(q('.mc-panel input[data-attr="thumbnail"]').closest('fieldset.mc-lock-fixed')!.getAttribute('aria-describedby')).toBe(q('.mc-panel .mc-lock-note').id);
+    ed.destroy(); host.replaceChildren();
+    ed = createEditor(host, { locale: 'en', design: mk('content'), blocks });
+    q('.mc-block[data-id="v1"]').click();
+    expect(q<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]').matches(':disabled')).toBe(false);
+  });
 });
-
