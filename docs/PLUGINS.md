@@ -218,8 +218,8 @@ flowchart TB
 
 ```ts
 import { createEditor, defineBlocks, renderHtml } from 'mailcraft';
-import { menuBlock, socialBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([menuBlock, socialBlock]);
+import { menuBlock, socialBlock, videoBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock, socialBlock, videoBlock]);
 createEditor(el, { blocks });
 renderHtml(design, { blocks });
 ```
@@ -228,6 +228,7 @@ renderHtml(design, { blocks });
 | --- | --- | --- |
 | メニュー | `mailcraft/menu` | 横に並んだナビゲーションのリンク(最大 12 個)。区切り(縦線 / 中黒 / スラッシュ / なし)・揃え・文字サイズ・間隔・太字・大文字・下線・リンクと区切りの色 |
 | SNS リンク | `mailcraft/social` | SNS アカウントへのリンク(最大 12 個。X / Facebook / Instagram / LinkedIn / YouTube / TikTok / LINE / Pinterest / Threads / メール / ウェブサイト)。既定は文字のボタン。アイコンはホストが URL を渡したときだけ。揃え・形・色(ブランド / 黒 / 白)・高さ・間隔 |
+| 動画 | `mailcraft/video` | 動画へリンクするサムネイルと、その下の再生の案内(ボタン / 文字のリンク / なし)。見出し・長さ・幅・揃え・ボタンの色 |
 
 - **メニュー**:
   - リンクは「繰り返しの一覧」(`list`)で編集します。追加・削除・並べ替え(ボタン / キーボード / ドラッグ)ができ、それぞれ取り消し 1 回分です。文言が空のリンクは表示されません。
@@ -263,6 +264,27 @@ renderHtml(design, { blocks });
     項目の URL は、必須の特殊リンクとしても数えられます。
 
 ![SNS リンクのブロックとプロパティパネル](images/blocks-social/panel-en.png)
+
+- **動画**:
+  - メールでは動画を再生できないため、**サムネイル画像(リンク)+ その下の再生の案内** にします。
+    - 案内は、組み込みのボタン(Outlook 対応)、文字のリンク、なしの 3 種類です。
+  - **画像の上に再生マークは重ねません。** CSS の背景画像か VML が必要で、プラグインの出力では使えず、Outlook でも表示されないためです。
+  - **書き出しは保存された値だけを使います。**
+    - YouTube のリンクでサムネイルが空のときは、送信前チェックに貼るべき URL(`https://i.ytimg.com/vi/<ID>/hqdefault.jpg`)をそのまま表示します。パネルの説明にも同じ形を書いています。
+    - 貼った場合、受信者は YouTube の画像サーバー(i.ytimg.com)から読み込みます。自前の画像に差し替えても構いません。
+    - `createVideoBlock({ youtubeThumbnails: false })` でこの案内を出さないようにできます。
+  - **サムネイルの欄は画像 URL の欄です**(`image: true`)。Web ページの URL や読み込めない URL は欄の下で理由を示し、全角の文字や `https://` の抜けは直します。YouTube のページそのものを貼ったときは、送信前チェックが使うべき画像の URL を示します。
+  - **案内の文言の言語:** `createVideoBlock({ buttonText: VIDEO_BUTTON_TEXT.ja })` で、新しいブロックの文言が「▶ 動画を見る」になります(既定は「▶ Watch the video」)。文言はブロックに保存されるので、書き出しはエディタの言語に左右されません。
+  - **監査が警告するもの:**
+    - リンクやサムネイルが無い;
+    - 代替テキストが無い、または意味の無い語(「画像」「サムネイル」、`IMG_1234.jpg` のようなファイル名など。画像ブロックと同じ判定);
+    - 案内の文言が空。
+
+    案内が「なし」で、代替テキストや見出しからも動画だと分からないときはヒントを出します。
+  - **制限:** サムネイルは URL で入力します。プラグインのパネルからは、まだメディアライブラリを使えません。
+  - **予定:** 入力に応じてプラグインが自分の属性を埋める `derive` フック(コア)を別の PR で追加し、YouTube のサムネイルを 1 回の取り消し単位で自動入力できるようにします。
+
+![動画のブロックとプロパティパネル](images/blocks-video/panel-en.png)
 
 ## まだ無いもの(第 2 段階以降)
 

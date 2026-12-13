@@ -7,6 +7,7 @@
  * values used in the message (`params`) and a localized `message`. Issues are in document order (document-level
  * issues first). Paths refer to `normalizeDesign(design)`, which is the design itself for any design the editor produced.
  */
+import { altLooksUnhelpful } from './alt-text.js';
 import { AUDIT_BLOCK_NAMES, AUDIT_MESSAGES, LINK_REJECTIONS, type AuditCode } from './audit-messages.js';
 import { contrastRatio, over, parseColorAlpha, toHex, type RGBA } from './color.js';
 import { buttonHeight } from './blocks/button.js';
@@ -88,7 +89,10 @@ export interface AuditOptions {
   mergeTags?: readonly string[] | MergeTagsInput;
   /** Syntax of the merge tags (`'curly'` default, `'mailchimp'`, `'percent'`, `{ open, close }`). */
   mergeTagSyntax?: MergeTagSyntax;
-  /** Custom blocks (`defineBlocks`): their `audit` hooks run, and plugin blocks without a definition are reported. */
+  /**
+   * Custom blocks (`defineBlocks`): their `audit` hooks run, plugin blocks without a definition are reported, and the Gmail
+   * clip size estimate renders them like the export (issue #135; `renderOptions.blocks` wins when both are given).
+   */
   blocks?: BlockRegistry;
   /**
    * The host's special links (`EditorOptions.specialLinks`): a `required` one that no link in the email points to is reported
@@ -224,24 +228,6 @@ function anchors(raw: string, sanitized: string): Anchor[] {
   return out;
 }
 
-/**
- * Alt text that does not describe the image: a generic word, a file name (`IMG_1234.jpg`, `hero.png`), a camera /
- * screenshot name as the whole text, or the image's own file name when it looks like one (has `-`, `_` or a digit).
- */
-const ALT_GENERIC = /^(?:image|img|picture|pic|photo|photograph|graphic|icon|banner|spacer|untitled|alt|alt text|画像|写真|イメージ|図|アイコン|バナー)$/i;
-const ALT_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg|bmp|tiff?|heic)$/i;
-/** A camera / screenshot name as the whole alt (`IMG_1234`, `PXL_20231012_123456`, `Screenshot 2024-01-02 at 10.11.12 (2)`), not "Img 2 of our store". */
-const ALT_CAMERA = /^(?:(?:img|dsc|dscn|dcim|pxl|mvimg)[\s_-]?\d[\d_-]*|(?:screenshot|screen shot|スクリーンショット)(?:[\s_-]*\d[\d\s_.:-]*(?:at[\s\d_.:-]+)?)?)(?:\s*\(\d+\))?$/i;
-export function altLooksUnhelpful(alt: string, src: string): boolean {
-  const a = alt.trim().toLowerCase();
-  if (!a) return false;
-  if (ALT_GENERIC.test(a) || ALT_FILE.test(a) || ALT_CAMERA.test(a)) return true;
-  if (/^data:/i.test(src)) return false;
-  const file = (src.split(/[?#]/)[0].split('/').pop() ?? '').toLowerCase();
-  const stem = file.replace(/\.[a-z0-9]{1,5}$/, '');
-  // the image's own file name, only when it looks like one (`banner-autumn`, `hero_2x`, `photo1`): "Map" on map.png is a fair alt
-  return a === stem && /[-_\d]/.test(stem) && stem.length >= 3;
-}
 const VOID_TAGS = new Set('area base br col embed hr img input link meta source track wbr'.split(' '));
 /** A `height` attribute / style of at most this many px marks a divider or spacer, not a text background. */
 const MAX_DECORATIVE_HEIGHT = 4;
@@ -255,7 +241,8 @@ function paintedColors(html: string): string[] {
   const stack: { tag: string; colors: string[]; textAt: number }[] = [];
   let text = 0;
   let last = 0;
-  const countText = (chunk: string) => { text += decodeAttrEntities(chunk).replace(/\s+/g, '').length; };
+  // zero-width characters (ZWSP / ZWNJ / ZWJ / word joiner / BOM) are not visible text
+  const countText = (chunk: string) => { text += decodeAttrEntities(chunk).replace(/[\s\u200B-\u200D\u2060\uFEFF]+/g, '').length; };
   const close = (i: number) => {
     for (const e of stack.splice(i)) if (e.colors.length && text > e.textAt) out.push(...e.colors);
   };
@@ -280,7 +267,8 @@ function paintedColors(html: string): string[] {
     const style = st ? decodeAttrEntities(st) : '';
     for (const c of style.matchAll(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]{1,200})/gi)) colors.push(...c[1].trim().split(/\s+(?![^(]*\))/));
     const h = attr('height');
-    const height = h ? parseFloat(h) : parseFloat(/(?:^|;)\s*(?:height|max-height)\s*:\s*([\d.]+)px/i.exec(style)?.[1] ?? 'NaN');
+    // only px or unitless heights mark a divider: "1%" / "1em" / "auto" are not a few px
+    const height = parseFloat((h ? /^\s*([\d.]+)\s*(?:px)?\s*$/i.exec(h)?.[1] : /(?:^|;)\s*(?:height|max-height)\s*:\s*([\d.]+)(?:px)?\s*(?:!important\s*)?(?:;|$)/i.exec(style)?.[1]) ?? 'NaN');
     stack.push({ tag, colors: height <= MAX_DECORATIVE_HEIGHT ? [] : colors, textAt: text });
   }
   countText(html.slice(last));
@@ -378,7 +366,8 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   else if ([...preheader].length > AUDIT_LIMITS.preheaderLength) add('preheader-long', 'body.preheader', { length: [...preheader].length, max: AUDIT_LIMITS.preheaderLength });
 
   if (blocks.length) {
-    const { bytes } = renderHtmlWithReport(d, ro);
+    // the size of what is exported: loaded plugin blocks render too (issue #135); unloaded ones are left out, as on export
+    const { bytes } = renderHtmlWithReport(d, opts.blocks && !ro.blocks ? { ...ro, blocks: opts.blocks } : ro);
     const kb = Math.ceil(bytes / 1024);
     if (bytes > GMAIL_CLIP_BYTES) add('size-gmail-clip', '', { kb, bytes });
     else if (bytes > AUDIT_LIMITS.nearClipBytes) add('size-near-clip', '', { kb, bytes });

@@ -438,7 +438,7 @@ countAuditIssues(issues); // { error: 1, warning: 3, info: 2 }
 | `empty-design` | error | no blocks |
 | `subject-missing` / `subject-long` | warning / info | only when `subject` (or `renderOptions.title`) is passed; > 60 characters |
 | `preheader-missing` / `preheader-long` | warning / info | empty; > 140 characters |
-| `size-gmail-clip` / `size-near-clip` | error / warning | exported HTML > 102KB (Gmail clips) / > 80KB |
+| `size-gmail-clip` / `size-near-clip` | error / warning | exported HTML > 102KB (Gmail clips) / > 80KB. Loaded plugin blocks (`blocks`, or `renderOptions.blocks`) are rendered and counted like on export; plugin blocks without a definition are left out, as on export |
 | `unsubscribe-missing` | warning | no link whose URL or text looks like an unsubscribe link (`{{unsubscribe_url}}`, `*\|UNSUB\|*`, "Unsubscribe", "配信停止", ...). In a URL, "preferences" / "subscription" count only as a preference-center path (`/preferences`, `/email-preferences`, `/manage-subscription`), not e.g. `/subscription-box` |
 | `link-required-missing` | warning | a `required` special link (`specialLinks`, [Special links](#special-links)) that no link in the email points to (`params.label`, `params.url`) |
 | `all-images` | warning | images but fewer than 50 visible characters |
@@ -517,8 +517,8 @@ Blocks built only with the public custom-block API, in a separate, side-effect-f
 globally, and the main / render-only bundles do not grow.
 
 ```ts
-import { menuBlock, socialBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([menuBlock, socialBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
+import { menuBlock, socialBlock, videoBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([menuBlock, socialBlock, videoBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
 ```
 
 - **`mailcraft/menu`**: a row of navigation links (up to 12).
@@ -551,6 +551,22 @@ const blocks = defineBlocks([menuBlock, socialBlock]);   // createEditor(el, { b
     - white icons on a light row / content background (3:1).
 
     Item URLs count for required [special links](#special-links).
+- **`mailcraft/video`**: a video teaser. Email cannot play video, so this is a linked thumbnail with a play prompt under it.
+  - **The prompt:** a button (`ctx.button`, Outlook-proof), a text link, or none. It can show the length (for example "▶ Watch the video (3:12)") and a title.
+  - **No play mark over the image.** Drawing one needs a CSS background or VML, which plugin markup cannot use and Outlook would not show.
+  - **The export uses only what is stored.**
+    - For a YouTube link with no thumbnail, the pre-send checks show the exact thumbnail URL to paste, `https://i.ytimg.com/vi/<id>/hqdefault.jpg`. The panel hint describes the same pattern.
+    - Once pasted, recipients load the image from YouTube's image server (i.ytimg.com). You can rehost it, or use your own image instead.
+    - `createVideoBlock({ youtubeThumbnails: false })` turns the YouTube hint off.
+  - **The thumbnail field is an image URL field** (`image: true`). Under the field it says when the URL is a web page or cannot be loaded, and it fixes full-width characters and a missing `https://`. When the YouTube page itself is pasted as the thumbnail, the checks name the image URL to use instead.
+  - **Prompt text per language:** `createVideoBlock({ buttonText: VIDEO_BUTTON_TEXT.ja })` gives new blocks "▶ 動画を見る" (default "▶ Watch the video"). The text is stored in the block, so the export does not depend on the editor language.
+  - **The audit warns about:**
+    - a missing link or thumbnail;
+    - missing or meaningless alt text ("image", "thumbnail", a file name such as `IMG_1234.jpg`, the same check as the image block);
+    - an empty prompt.
+
+    With no prompt, it also gives a hint when neither the alt text nor the title says the link opens a video.
+  - **Limit:** the thumbnail is entered as a URL. Plugin panels cannot use the media library yet.
 
 See [docs/PLUGINS.md](docs/PLUGINS.md).
 
