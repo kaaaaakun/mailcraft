@@ -197,16 +197,18 @@ Design
 - **履歴ラベル**: カスタムブロックはラベルに type をそのまま入れ、`formatLabel` がエディタのブロック表で名前に直す。
 - **`derive`(ROADMAP 3-3 第 1 段)**: パネルの `write`(`customBlockFields`)が、トップレベルの欄の編集のときだけ
   `CompiledBlock.derive(next, before, key)` を呼び、返った差分を同じ `store.change` の中で正規化して保存する(= 1 回の undo)。
-  差分は宣言した属性のうち `key` 以外だけ(コンパイル時に絞る。例外は `console.error` して無視)。実際に変わった欄は
-  `cbDerived` で読み上げ、欄の表示は確定(セクションの `change` / ボタンの `click`)の後に `ctx.refreshPanel`(フォーカス維持)で
-  作り直す。読み込み・貼り付け・undo・リスト項目・API では呼ばない。
+  差分は宣言した属性のうち `key` 以外だけ(コンパイル時に絞る。例外は `console.error` して無視)。正規化で値が変わるもの
+  (不正な URL・型違いなど)は既定値で上書きせず捨てる。実際に変わった欄は `cbDerived` で読み上げ、素の入力欄(text / url /
+  number / select / toggle)はその場で値だけ更新する。それ以外(色・揃え・リスト)は確定(セクションの `change` / ボタンの
+  `click`)の後、ポインターが押されていれば離れてから `ctx.refreshPanel`(フォーカスとスクロール位置を維持)で作り直す
+  (blur と次のクリックの間に作り直すとクリックが失われるため)。読み込み・ブロックの貼り付け・undo・リスト項目・API では呼ばない。
 - **プラグイン無し**: キャンバスはプレースホルダ(`.mc-cb-missing`)、書き出しは出力しない + 監査 `block-unknown`、
   埋め込み SDK の警告 `custom-block-missing`。
 - **埋め込み**: inline は `init({ blocks })`、iframe はフレーム側の `startFrame({ blocks })`(関数は postMessage を越えられない)。
 - **公式ブロック** (`src/blocks/*.ts`、エントリ `mailcraft/blocks`、ROADMAP 3-5): 公開 API だけで作り、コアには手を入れない。
   - `menu.ts`: 横並びリンク。
   - `social.ts`: SNS リンク。既定は文字のボタンで、Outlook には表のセル、それ以外には折り返すインライン要素で書き出す。アイコンは `createSocialBlock({ iconBaseUrl })` のときだけ使い、ファイル名は固定、ロゴは同梱しない。
-  - `video.ts`: リンク付きサムネイル + 再生の案内。重ね表示なし。YouTube のリンクを入れるとサムネイルを `derive` で埋める(自分で入れた値は上書きしない)。空のままのものは監査で案内し、書き出しは保存値のみ。
+  - `video.ts`: リンク付きサムネイル + 再生の案内。重ね表示なし。YouTube のリンクを入れるとサムネイルを `derive` で埋める(前のリンクの YouTube サムネイル以外は上書きしない)。空のままのものは監査で案内し、書き出しは保存値のみ。
   - 一覧欄の見出し(`titleKey`)が select の場合は、値ではなく選択肢のラベルを表示する(`panel.ts`)。
 
 ## ブロックインサーター (`inserter.ts`, ROADMAP 1-1)

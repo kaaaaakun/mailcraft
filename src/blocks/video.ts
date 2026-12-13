@@ -12,7 +12,7 @@
  *   and Outlook would not show. The prompt sits under the thumbnail instead.
  * - The export uses only what is stored. Typing or pasting a YouTube link in the panel fills in the thumbnail
  *   (https://i.ytimg.com/vi/<id>/hqdefault.jpg; recipients then load it from YouTube's image server), in the same undo
- *   step (`derive`). A thumbnail of your own is never replaced. For a YouTube link without a thumbnail (a design made
+ *   step (`derive`). A thumbnail other than YouTube's own for the previous link is kept. For a YouTube link without a thumbnail (a design made
  *   elsewhere), the checks show the exact URL to paste. Hosts that want neither use
  *   `createVideoBlock({ youtubeThumbnails: false })`.
  */

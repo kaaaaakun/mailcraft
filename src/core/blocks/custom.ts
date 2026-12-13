@@ -228,8 +228,11 @@ export interface CustomBlockDefinition<A extends Attrs = Attrs> {
    *
    * - The result goes into the same undo step as the edit, and is normalized like any edit.
    * - Only declared attributes are taken, never `change.key` itself (the field being typed in keeps what was typed).
-   * - Not called on load, paste, undo / redo, list item edits or API changes (`loadDesign`): only for the person's own
-   *   panel edits, so a stored design never changes by itself.
+   * - Called on each panel edit of a top-level field, so on every keystroke (`input`): keep it cheap and idempotent.
+   *   Not called on load, pasting a block, undo / redo, list item edits or API changes (`loadDesign`), so a stored design
+   *   never changes by itself.
+   * - A value that normalization would change (an unsafe URL, a wrong type, too long) is dropped, never replaced by the
+   *   attribute's default (a derive must not wipe a value the person entered).
    * - A throwing `derive` is ignored (reported in the console); the edit itself is kept.
    */
   // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- returning nothing means "nothing to fill in"
@@ -606,22 +609,22 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
     },
     derive(attrs, previous, key) {
       if (typeof def.derive !== 'function' || !Object.prototype.hasOwnProperty.call(def.attributes, key)) return null;
-      let r: unknown;
+      // all of it in the try: a getter / Proxy on the result that throws must not lose the person's edit either
       try {
-        r = def.derive(structuredClone(attrs), { key, previous: structuredClone(previous) });
+        const r: unknown = def.derive(structuredClone(attrs), { key, previous: structuredClone(previous) });
+        if (!isObj(r)) return null;
+        const out: Attrs = {};
+        for (const k of Object.keys(def.attributes)) {
+          if (k === key || !Object.prototype.hasOwnProperty.call(r, k)) continue;
+          const v = r[k];
+          if (v !== undefined) out[k] = v as Attrs[string];
+        }
+        return Object.keys(out).length ? out : null;
       } catch (e) {
         // eslint-disable-next-line no-console -- a plugin bug is reported to the developer; the edit itself is kept
         if (typeof console !== 'undefined') console.error(`mailcraft: derive of "${type}" failed`, e);
         return null;
       }
-      if (!isObj(r)) return null;
-      const out: Attrs = {};
-      for (const k of Object.keys(def.attributes)) {
-        if (k === key || !Object.prototype.hasOwnProperty.call(r, k)) continue;
-        const v = r[k];
-        if (v !== undefined) out[k] = v as Attrs[string];
-      }
-      return Object.keys(out).length ? out : null;
     },
     audit(b, locale, env) {
       if (typeof def.audit !== 'function') return [];

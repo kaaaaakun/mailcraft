@@ -662,6 +662,28 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
   }
 }
 
+/** Whether a pointer is down, per document (an editor in an iframe has its own). */
+const pointerState = new WeakMap<Document, { down: boolean }>();
+function trackPointer(doc: Document): { down: boolean } {
+  let st = pointerState.get(doc);
+  if (!st) {
+    const state = { down: false };
+    st = state;
+    pointerState.set(doc, state);
+    doc.addEventListener('pointerdown', () => { state.down = true; }, true);
+    for (const type of ['pointerup', 'pointercancel']) doc.addEventListener(type, () => { state.down = false; }, true);
+  }
+  return st;
+}
+/** Runs `fn` on the next task, or, while a pointer is down, once it is up (or cancelled) and its click has been handled. */
+function afterPointer(doc: Document, fn: () => void): void {
+  if (!trackPointer(doc).down) { setTimeout(fn, 0); return; }
+  let done = false;
+  const go = () => { if (done) return; done = true; setTimeout(fn, 0); };
+  doc.addEventListener('pointerup', go, { once: true });
+  doc.addEventListener('pointercancel', go, { once: true });
+}
+
 /**
  * Properties of a custom (plugin) block: its declarative `panel` sections, built with the same controls as the built-ins.
  * Values shown are the normalized attrs; edits write `attrs[key]` (one coalesced undo step per field, like built-ins).
@@ -679,13 +701,37 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const norm = (blk: CustomBlock) => { const md = ctx.mergeDelims?.(); return def.attrs(blk, md ? { ...newCtx(), mergeDelims: md } : undefined); };
   const values = norm(b);
   const txt = (v: Parameters<typeof pickText>[0]) => pickText(v, locale);
-  /** Attributes the plugin's `derive` changed since the panel was rendered (shown in their fields once the edit is committed). */
+  /** Attributes the plugin's `derive` changed that have no plain input to update in place (shown once the edit is committed). */
   const derived = new Set<string>();
+  /** The panel sections of this block (set below; `write` runs only after they exist). */
+  let sections: Node[] = [];
+  /**
+   * Shows a derived value in its field without re-rendering the panel (a re-render between the blur of the field typed in
+   * and the click on the next control would swallow that click): a top-level text / url / textarea / number / select /
+   * toggle input. Returns false for anything else (a color, align buttons, a list), shown by a re-render on commit.
+   */
+  const showInPlace = (k: string, v: unknown): boolean => {
+    for (const sec of sections) {
+      if (!(sec instanceof Element)) continue;
+      const el = Array.from(sec.querySelectorAll<HTMLElement>('[data-attr]')).find((x) => x.dataset.attr === k && !x.closest('.mc-list-item'));
+      if (el instanceof HTMLInputElement && el.type === 'checkbox') { el.checked = v === true; return true; }
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+        el.value = typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+        return true;
+      }
+    }
+    return false;
+  };
+  /** A field's label for the announcement (a list's label too); null for an attribute without a panel field. */
+  const labelOf = (k: string): string | null => {
+    const f = def.panel.flatMap((sec) => sec.fields).find((x) => 'key' in x && x.key === k);
+    return f && 'label' in f && f.label !== undefined ? txt(f.label) : null;
+  };
   /**
    * Writes the block's attrs: based on the migrated + normalized attrs and normalized again (list bounds, item defaults).
    * `key`: a panel edit of that top-level attribute, so the plugin's `derive` may fill in others in the same step.
    */
-  const write = (fn: (a: Attrs) => void, opts: ChangeOptions, key?: string) => {
+  const write = (fn: (a: Attrs) => void, opts: ChangeOptions, key?: string): boolean => {
     let filled: string[] = [];
     const ok = ctx.store.change((d) => {
       const loc = findBlock(d, b.id);
@@ -700,21 +746,29 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
       let next = shaped(a);
       const patch = key === undefined ? null : def.derive(next, before, key);
       if (patch) {
-        const withPatch = shaped({ ...next, ...patch });
+        // a value normalization would change (unsafe URL, wrong type, too long) is dropped: normalizing would put the
+        // attribute's default there and wipe what the person entered (PR #151 review)
+        const kept: Attrs = {};
+        for (const [k, v] of Object.entries(patch)) {
+          if (JSON.stringify(shaped({ ...next, [k]: v })[k]) === JSON.stringify(v)) kept[k] = v;
+          // eslint-disable-next-line no-console -- a plugin bug is reported to the developer
+          else console.error(`mailcraft: derive of "${b.type}" returned an invalid value for "${k}"; ignored`);
+        }
+        const withPatch = shaped({ ...next, ...kept });
         // only what actually changed counts (a derive that returns the current values fills nothing)
-        filled = Object.keys(patch).filter((k) => JSON.stringify(withPatch[k]) !== JSON.stringify(next[k]));
+        filled = Object.keys(kept).filter((k) => JSON.stringify(withPatch[k]) !== JSON.stringify(next[k]));
         if (filled.length) next = withPatch;
       }
       blk.attrs = next;
       if (def.version > 1) blk.v = def.version;
     }, opts);
-    if (!ok || !filled.length) return; // (a change a lock refused fills nothing)
-    for (const k of filled) derived.add(k);
-    const names = filled.map((k) => {
-      const f = def.panel.flatMap((sec) => sec.fields).find((x) => 'key' in x && x.key === k && x.kind !== 'list');
-      return f && 'label' in f ? txt(f.label) : k;
-    });
-    ctx.announce?.(t('cbDerived', { fields: names.join(', ') }));
+    if (!ok || !filled.length) return ok; // (a change a lock refused fills nothing)
+    const cur = findBlock(ctx.store.design, b.id)?.block;
+    const now = cur && 'attrs' in cur ? norm(cur) : {};
+    for (const k of filled) if (!showInPlace(k, now[k])) derived.add(k);
+    const names = filled.map(labelOf).filter((x): x is string => x !== null);
+    if (names.length) ctx.announce?.(t('cbDerived', { fields: names.join(', ') }));
+    return ok;
   };
   const set = (key: string) => (v: unknown) => write((a) => { a[key] = v as string; }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` }, key);
   /** A control for one value: of the block (`specs` = the attributes) or of a list item (`specs` = the item's values). */
@@ -805,16 +859,18 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     });
   };
   const fieldOf = (f: CustomPanelField): Node | null => (f.kind === 'list' ? list(f) : control(f, values, def.attributes, set));
-  const sections = def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(fieldOf)));
-  // Fields a `derive` filled in show their new values once the edit is committed: a text field on `change` (Enter /
-  // leaving it), a checkbox / select at once, a button (align, a special link) on its click. Re-rendering while typing
-  // would move the caret. After the event, so focus has already moved to where the person went (Tab, a click).
+  trackPointer(document); // from the first render, so a pointer already down when a field is committed is known
+  sections = def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(fieldOf)));
+  // Derived fields that could not be updated in place show their values once the edit is committed: a text field on
+  // `change` (Enter / leaving it), a checkbox / select at once, a button (align, a special link) on its click. Re-rendering
+  // while typing would move the caret; while a pointer is down it would swallow the click that blurred the field, so the
+  // re-render waits for the pointer to come up (and runs after its click).
   const commit = (e: Event) => {
     if (!derived.size) return;
     if (e.type === 'click' && !(e.target instanceof Element && e.target.closest('button'))) return;
     derived.clear();
     const el = e.currentTarget as Element;
-    setTimeout(() => { if (el.isConnected) ctx.refreshPanel?.(); }, 0);
+    afterPointer(el.ownerDocument, () => { if (el.isConnected) ctx.refreshPanel?.(); });
   };
   for (const sec of sections) {
     if (!(sec instanceof Element)) continue;

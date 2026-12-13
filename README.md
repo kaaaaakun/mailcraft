@@ -506,7 +506,7 @@ renderHtml(design, { blocks });          // same output on the server; also rend
 
   ![A list field in the properties panel](docs/images/plugins/list-field.png)
 - **Versioned**: `version` + `migrate(attrs, from)` upgrade older saved attrs.
-- **Derived values**: `derive(attrs, { key, previous })` fills in other attrs when one is edited in the panel (the video block fills a YouTube thumbnail), in the same undo step, with the filled-in fields announced. Only declared attrs other than the edited one are taken; it is never called on load, paste, undo, list items or API changes.
+- **Derived values**: `derive(attrs, { key, previous })` fills in other attrs when one is edited in the panel (the video block fills a YouTube thumbnail), in the same undo step, with the filled-in fields announced. Only declared attrs other than the edited one are taken; it runs on every keystroke, so keep it cheap. A value that normalization would change (an unsafe URL, a wrong type) is dropped rather than replaced by the default. It is never called on load, pasting a block, undo, list items or API changes.
 - **Merge tags**: `text` / `url` / `textarea` panel fields get the same merge-tag `{ }` button as the built-in fields when the editor has `mergeTags` (opt out per field with `mergeTags: false`). A `string` attribute's `maxLength` is kept in the panel too (a counter near it, `aria-describedby`): text typed, pasted or committed past it is cut before a merge tag and between characters, never inside one, and a tag that does not fit is not inserted; a value over `maxLength` from the API / `loadDesign` is cut the same way on export (custom `mergeTagSyntax` included; the same tag scanner as the long-run wrapping).
 - **Never lost**: a `vendor/name` block whose plugin is not loaded is kept: its `attrs` and other top-level keys as JSON, a valid `v`, with `id` / `padding` validated like any block (placeholder in the editor, left out of the export with a `block-unknown` audit warning).
 - **Embed**: `mailcraft.init({ blocks })` (inline), or `startFrame({ blocks })` in the frame page for `isolation: 'iframe'`.
@@ -556,7 +556,7 @@ const blocks = defineBlocks([menuBlock, socialBlock, videoBlock]);   // createEd
   - **The prompt:** a button (`ctx.button`, Outlook-proof), a text link, or none. It can show the length (for example "▶ Watch the video (3:12)") and a title.
   - **No play mark over the image.** Drawing one needs a CSS background or VML, which plugin markup cannot use and Outlook would not show.
   - **The export uses only what is stored.**
-    - Typing or pasting a YouTube link in the panel fills in YouTube's thumbnail, `https://i.ytimg.com/vi/<id>/hqdefault.jpg`, in the same undo step as the link. A thumbnail of your own is never replaced; a filled-in one follows the link and is cleared when the link is no longer YouTube.
+    - Typing or pasting a YouTube link in the panel fills in YouTube's thumbnail, `https://i.ytimg.com/vi/<id>/hqdefault.jpg`, in the same undo step as the link. A thumbnail other than YouTube's own thumbnail for the previous link is kept; YouTube's thumbnail follows the link to another video and is cleared when the link is no longer YouTube.
     - Recipients then load the image from YouTube's image server (i.ytimg.com). You can rehost it, or use your own image instead.
     - For a YouTube link with no thumbnail (a design made elsewhere), the pre-send checks show the exact URL to paste.
     - `createVideoBlock({ youtubeThumbnails: false })` turns off both the fill-in and the hint.

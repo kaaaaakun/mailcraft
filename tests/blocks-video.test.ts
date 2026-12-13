@@ -205,17 +205,19 @@ describe('mailcraft/video: in the editor', () => {
   };
   const live = (el: HTMLElement) => el.querySelector('.mc-live')?.textContent.replace(/\u200b/g, '') ?? '';
   const AUTO = youtubeThumbnailUrl('dQw4w9WgXcQ');
-  it('a YouTube link fills the thumbnail in the same undo step, said once; the field shows it once the link is committed', async () => {
+  it('a YouTube link fills the thumbnail in the same undo step, said once; its field shows it at once, in place', () => {
     const el = mountWith({ alt: 'Film' });
+    const thumb = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!;
+    const scroll = el.querySelector('.mc-panel > .mc-panel-scroll');
     typeUrl(el, YT);
     expect(stored()).toMatchObject({ url: YT, thumbnail: AUTO });
     expect(el.querySelector(`.mc-block[data-id="v1"] img[src="${AUTO}"]`)).not.toBeNull();
     expect(live(el)).toBe('Also updated: Thumbnail image URL.');
-    // not while typing (the caret would move); after the change event
-    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!.value).toBe('');
+    // the same input (no re-render: one between the link field's blur and the next click would swallow that click)
+    expect(el.querySelector('.mc-panel input[data-attr="thumbnail"]')).toBe(thumb);
+    expect(thumb.value).toBe(AUTO);
     typeUrl(el, YT, true);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!.value).toBe(AUTO);
+    expect(el.querySelector('.mc-panel > .mc-panel-scroll')).toBe(scroll);
     ed!.undo(); // one step: both back as they were (not stored at all)
     expect(stored()).toEqual({ alt: 'Film' });
   });

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, defineBlocks, getDesignJsonSchema, renderHtml, type CustomBlockDefinition, type CustomRenderCtx, type Design, type EditorInstance, type ListItem } from '../src';
 import { normalizeCustomBlock } from '../src/core/blocks/custom';
 
@@ -223,5 +223,57 @@ describe('derive and list fields', () => {
     color.dispatchEvent(new Event('input', { bubbles: true }));
     expect(calls.length).toBeGreaterThan(0);
     expect(new Set(calls)).toEqual(new Set(['color']));
+  });
+});
+
+describe('derive in the panel: invalid values, fields without an input', () => {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- attrs need the index signature of a type alias
+  type A = { href: string; n: number; color: string; title: string };
+  const def = (derive: CustomBlockDefinition<A>['derive']): CustomBlockDefinition<A> => ({
+    type: 'test/derive', title: 'D',
+    attributes: { href: { type: 'url', default: '' }, n: { type: 'number', default: 5, min: 0, max: 10 }, color: { type: 'color', default: '#333333' }, title: { type: 'string', default: '' } },
+    panel: [{ id: 's', title: 'S', fields: [{ kind: 'text', key: 'title', label: 'Title' }, { kind: 'url', key: 'href', label: 'Link' }, { kind: 'number', key: 'n', label: 'Count' }, { kind: 'color', key: 'color', label: 'Color' }] }],
+    render: (a, c) => c.html`<p>${a.title}</p>`,
+    derive,
+  });
+  const mountD = (d: CustomBlockDefinition<A>, attrs: Partial<A>) => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const des = design(attrs);
+    (des.rows[0].columns[0].blocks[0] as unknown as { type: string }).type = 'test/derive';
+    ed = createEditor(el, { design: des, blocks: defineBlocks([d]), locale: 'en' });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    return el;
+  };
+  const attrsNow = () => (ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: A }).attrs;
+  const typeTitle = (el: HTMLElement, v: string) => {
+    const input = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="title"]')!;
+    input.value = v;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return input;
+  };
+  it('a value normalization would change is dropped, never replaced by the default; the rest is kept', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const el = mountD(def(() => ({ href: 'javascript:alert(1)', n: 'abc' as never, color: '#ff0000' })), { href: 'https://mine.example/x', n: 8 });
+    typeTitle(el, 'Hi');
+    expect(attrsNow()).toMatchObject({ title: 'Hi', href: 'https://mine.example/x', n: 8, color: '#ff0000' });
+    expect(err).toHaveBeenCalledTimes(2);
+    expect(live(el)).toBe('Also updated: Color.');
+    err.mockRestore();
+  });
+  it('a field without a plain input (color) is shown by a re-render on commit, after a pointer that is down comes up', async () => {
+    const el = mountD(def((a) => ({ color: a.title === 'red' ? '#ff0000' : '#333333' })), {});
+    const input = typeTitle(el, 'red');
+    const scroll = el.querySelector('.mc-panel > .mc-panel-scroll');
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    document.dispatchEvent(new Event('pointerdown'));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick();
+    expect(el.querySelector('.mc-panel > .mc-panel-scroll')).toBe(scroll); // not while the pointer is down
+    document.dispatchEvent(new Event('pointerup'));
+    await tick();
+    await tick();
+    expect(el.querySelector('.mc-panel > .mc-panel-scroll')).not.toBe(scroll);
+    expect(attrsNow().color).toBe('#ff0000');
   });
 });
