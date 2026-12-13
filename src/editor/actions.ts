@@ -1,4 +1,5 @@
 import { applyStyles, stylesOf } from '../core/styles.js';
+import { rowTakesBlocks } from '../core/lock.js';
 import { createBlock, createRow } from '../core/defaults.js';
 import { duplicateBlock, duplicateRow, findBlock, findColumn, insertBlock, insertRow, removeBlock, removeRow, shiftBlock, shiftRow } from '../core/ops.js';
 import type { Block, Design, Row } from '../core/types.js';
@@ -71,7 +72,8 @@ export function createActions(ctx: EditorCtx, deps: { announce(msg: string): voi
     const s = store.selection;
     if (s.kind === 'block') {
       const loc = findBlock(d, s.id);
-      if (loc) return { kind: 'col', colId: loc.column.id, index: loc.index + 1 };
+      // (a content-locked row takes no blocks: after the row instead)
+      if (loc) return ctx.options.locking === 'author' || rowTakesBlocks(d, loc.row.id) ? { kind: 'col', colId: loc.column.id, index: loc.index + 1 } : { kind: 'row', index: d.rows.indexOf(loc.row) + 1 };
     }
     if (s.kind === 'row') {
       const i = d.rows.findIndex((x) => x.id === s.id);

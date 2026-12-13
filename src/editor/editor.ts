@@ -303,6 +303,12 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const unsubscribeRefused = store.subscribeRefused((reasons) => {
     const v = reasons[0] as LockViolation | undefined;
     if (!v) return;
+    // a move refused because of another (locked) item: name that one, not "this row" (PR #143 review M1)
+    const sel = store.selection;
+    if (v.rule === 'move' && (sel.kind === 'body' || sel.id !== v.id)) {
+      notice.showNotice([v.target === 'row' ? ctx.i18n.t('lockRowMoveOther', { n: store.design.rows.findIndex((r) => r.id === v.id) + 1 }) : ctx.i18n.t('lockBlockMoveOther', { name: actions.itemName('block', v.id) })], 'info');
+      return;
+    }
     const key = v.rule === 'lock' ? 'lockLock' : v.target === 'row' ? ({ move: 'lockRowMove', remove: 'lockRowRemove', edit: 'lockRowEdit' } as const)[v.rule]
       : v.rule === 'edit' && store.design.rows.some((r) => r.columns.some((c) => c.blocks.some((b) => b.id === v.id && effectiveEdit(b, r) === 'none'))) ? 'lockBlockFrozen'
         : ({ move: 'lockBlockMove', remove: 'lockBlockRemove', edit: 'lockBlockEdit' } as const)[v.rule];
@@ -338,7 +344,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   });
   const tb = createToolbar(ctx, { renderAll, openPreview: () => preview.open(), history, openHelp: () => help.open(), openPalette: () => palette.open(), openSendTest: sendTest.available() ? () => { void sendTest.open(); } : undefined });
   const unsubscribeHistory = store.subscribeHistory(() => options.onHistoryChange?.(history.history()));
-  const chrome = createChrome(ctx, { actions, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
+  const chrome = createChrome(ctx, { actions, announce: notice.announce, makeRoom: () => { if (sheet.getState() !== 'half') return false; sheet.setState('peek'); return true; } });
   const dnd = createDnd(ctx, { actions, upload, announce: notice.announce, showNotice: notice.showNotice });
   const listView = createListView(ctx, { actions, dnd, announce: notice.announce });
   const sections = createSections(ctx, {
@@ -359,7 +365,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   const rvUi = createRevisionsUi(ctx, { autosave, announce: notice.announce, sheetBreakpoint: () => layout.getLayout().breakpoints.sheet });
   revisionsUi = rvUi;
   const cv = createCanvas(ctx, { imagesChanged: () => { checks.schedule(); }, actions, chrome, dnd, text, inserter, openGallery: gallery.available ? () => gallery.open() : undefined, uploading: upload.uploading, openMedia: picker.enabled() ? (id) => picker.open(id) : undefined, decorateStatic: (el) => mergeTags.decorate(el), mergeTagSyntax: () => mergeSyntax, renderToolbar: () => { tb.render(); textToolbar.afterRender(); } });
-  const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory(), specialLinks });
+  const textToolbar = createTextToolbar(ctx, { getEditable: text.getEditable, syncText: text.syncText, brandColors, refreshPanel: () => focus.withFocus(renderPanelEl), syncHistory: () => tb.syncHistory(), specialLinks, announce: notice.announce });
   textToolbar.addItem(mergeTags.toolbarItem);
 
   /** Text color swatches: the host's brand colors as given (not the dark-mode-adapted chrome tones), else the resolved palette. */
@@ -372,7 +378,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, refreshCanvas: () => cv.render(), ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), displayConditions: () => options.displayConditions, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, refreshCanvas: () => cv.render(), ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), locking: lockMode, displayConditions: () => options.displayConditions, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));

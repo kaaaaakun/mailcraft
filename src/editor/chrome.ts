@@ -1,4 +1,5 @@
 import { h } from './dom.js';
+import type { ItemLock } from '../core/lock.js';
 import { icon, type IconName } from './icons.js';
 import type { Actions } from './actions.js';
 import type { EditorCtx, ItemKind } from './context.js';
@@ -7,6 +8,7 @@ import type { EditorCtx, ItemKind } from './context.js';
 export const OVERFLOW_ACTS = ['select-parent', 'up', 'down', 'dup', 'del'] as const;
 const DOTS = '<svg class="mc-ico" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/></svg>';
 let menuSeq = 0;
+let whySeq = 0;
 
 /**
  * The floating toolbar ("chrome") of the selected block / row: its action buttons, collision-aware placement and, when the
@@ -14,7 +16,9 @@ let menuSeq = 0;
  * actions. The drag handle, "…" and the inserter `+` stay visible.
  */
 export interface ChromeDeps {
-  actions: Pick<Actions, 'selectParentRow' | 'moveItem' | 'duplicateItem' | 'deleteItem'>;
+  actions: Pick<Actions, 'selectParentRow' | 'moveItem' | 'duplicateItem' | 'deleteItem' | 'itemName'>;
+  /** Live-region announcement (a locked action's reason when it is activated). */
+  announce?: (msg: string) => void;
   /** Make vertical room for an open "…" menu (phones: lower a raised bottom sheet to peek). True when something changed. */
   makeRoom?: () => boolean;
 }
@@ -22,17 +26,31 @@ export interface ChromeDeps {
 export function createChrome(ctx: EditorCtx, deps: ChromeDeps) {
   const { state, t } = ctx;
   const { canvas, canvasWrap } = ctx.dom;
-  const { selectParentRow, moveItem, duplicateItem, deleteItem } = deps.actions;
+  const { selectParentRow, moveItem, duplicateItem, deleteItem, itemName } = deps.actions;
 
-  function actionBtns(kind: ItemKind, id: string) {
-    const mk = (act: string, ic: IconName, title: string, fn: () => void) =>
-      h('button', { type: 'button', title, 'aria-label': title, 'data-act': act, 'on:click': (e: Event) => { e.stopPropagation(); fn(); } }, icon(ic, 15));
+  /**
+   * `lock` (content locking, enforce mode, core `lockIndex`): the actions it forbids are `aria-disabled` — still focusable,
+   * the reason is their description (and tooltip), activating one only announces the reason (PR #143 review m1).
+   */
+  function actionBtns(kind: ItemKind, id: string, lock?: ItemLock) {
+    const mk = (act: string, ic: IconName, title: string, fn: () => void, why?: string | false) => {
+      const whyId = why ? `mc-why-${++whySeq}` : '';
+      return h('button', {
+        type: 'button', title: why ? `${title} — ${why}` : title, 'aria-label': title, 'data-act': act,
+        ...(why ? { 'aria-disabled': 'true', 'aria-describedby': whyId, class: 'mc-lock-off' } : {}),
+        'on:click': (e: Event) => { e.stopPropagation(); if (why) deps.announce?.(why); else fn(); },
+      }, icon(ic, 15), why ? h('span', { id: whyId, hidden: true }, why) : null);
+    };
+    const row = kind === 'row';
+    /** Why a move up / down is not offered: the item's own lock, or the locked neighbour it would move across. */
+    const moveWhy = (by: string | null | undefined) => !by ? false : by === id ? t(row ? 'lockRowMove' : 'lockBlockMove')
+      : row ? t('lockRowMoveOther', { n: ctx.store.design.rows.findIndex((r) => r.id === by) + 1 }) : t('lockBlockMoveOther', { name: itemName('block', by) });
     return [
       ...(kind === 'block' ? [mk('select-parent', 'rows', t('selectParentRow'), () => selectParentRow(id))] : []),
-      mk('up', 'up', t('moveUp'), () => moveItem(kind, id, -1)),
-      mk('down', 'down', t('moveDown'), () => moveItem(kind, id, 1)),
-      mk('dup', 'copy', t('duplicate'), () => duplicateItem(kind, id)),
-      mk('del', 'trash', t('delete'), () => deleteItem(kind, id)),
+      mk('up', 'up', t('moveUp'), () => moveItem(kind, id, -1), moveWhy(lock?.up)),
+      mk('down', 'down', t('moveDown'), () => moveItem(kind, id, 1), moveWhy(lock?.down)),
+      mk('dup', 'copy', t('duplicate'), () => duplicateItem(kind, id), !!lock?.duplicate && t('lockRowEdit')),
+      mk('del', 'trash', t('delete'), () => deleteItem(kind, id), !!lock?.remove && t(row ? 'lockRowRemove' : 'lockBlockRemove')),
     ];
   }
 

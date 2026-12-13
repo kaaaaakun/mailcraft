@@ -1,7 +1,7 @@
 import { renderBlockContent, paddingCss } from '../core/render.js';
+import { itemLock, lockIndex, rowTakesBlocks, type ItemLock } from '../core/lock.js';
 import { safeImgSrc } from '../core/safe.js';
 import { tagSpans } from '../core/merge-tag-scan.js';
-import { effectiveEdit } from '../core/lock.js';
 import type { RenderOptions } from '../core/render/shared.js';
 import type { Block, CustomBlock, Row } from '../core/types.js';
 import { blockDroppedUrls } from './image-url.js';
@@ -49,6 +49,11 @@ export function createCanvas(ctx: EditorCtx, deps: {
   let lastPointer = ''; // pointerType of the last press: a touch opens the popover without focusing search (no virtual keyboard over it)
   canvasWrap.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; }, true);
   canvasWrap.addEventListener('keydown', () => { lastPointer = ''; }, true);
+  // content locking (core/lock.ts): what the UI offers on a locked item ('author': everything, badges only)
+  const enforce = ctx.options.locking !== 'author';
+  let locks = new Map<string, ItemLock>(); // (built once per render: O(n))
+  const lockOf = (kind: 'row' | 'block', id: string): ItemLock => locks.get(id) ?? itemLock(store.design, kind, id);
+  const lockBadge = (): HTMLElement => h('span', { class: 'mc-lock-badge', title: t('lockLocked'), 'aria-hidden': 'true' }, icon('lock', 12));
   const ownSel = (ids: string[]) => store.selection.kind !== 'body' && ids.includes(store.selection.id);
 
   function openAt(btn: HTMLElement, at: InsertAt, tab: InserterTab) {
@@ -124,8 +129,9 @@ export function createCanvas(ctx: EditorCtx, deps: {
     }
   }
 
-  function renderBlock(b: Block, colId: string, index: number, row: Row): HTMLElement {
+  function renderBlock(b: Block, colId: string, index: number, takesBlocks = true): HTMLElement {
     const selected = store.selection.kind === 'block' && store.selection.id === b.id;
+    const lock = lockOf('block', b.id);
     const content = h('div', { class: 'mc-block-content' });
     if (b.type === 'image' && !b.src) {
       const pending = uploading.has(b.id);
@@ -148,23 +154,24 @@ export function createCanvas(ctx: EditorCtx, deps: {
     content.querySelectorAll('a').forEach((a) => { a.tabIndex = -1; });
     if (b.type === 'button') deps.decorateStatic?.(content);
 
-    // a frozen block (content locking, edit: 'none') is not edited in place: every keystroke would be refused
-    const frozen = ctx.options.locking !== 'author' && effectiveEdit(b, row) === 'none';
-    attachEditable(b, content.firstElementChild as HTMLElement | null, selected && !state.preview && !frozen); // text / heading (text-edit.ts)
+    // a frozen block (edit: 'none') is not edited in place
+    attachEditable(b, content.firstElementChild as HTMLElement | null, selected && !state.preview && !(enforce && lock.edit === 'none')); // text / heading (text-edit.ts)
+    const name = ctx.blocks.name(b.type);
     const el: HTMLElement = h('div', {
-      class: 'mc-block' + (selected ? ' selected' : ''), 'data-id': b.id, style: `padding:${paddingCss(b.padding)}`,
-      tabindex: '-1', role: 'group', 'aria-label': ctx.blocks.name(b.type), ...(selected ? { 'aria-current': 'true' } : {}),
+      class: 'mc-block' + (selected ? ' selected' : '') + (lock.own ? ' mc-locked' : ''), 'data-id': b.id, style: `padding:${paddingCss(b.padding)}`,
+      tabindex: '-1', role: 'group', 'aria-label': lock.own ? `${name} (${t('lockLocked')})` : name, ...(selected ? { 'aria-current': 'true' } : {}),
       'on:click': (e: Event) => {
         e.stopPropagation();
         if (state.preview || (store.selection.kind === 'block' && store.selection.id === b.id)) return;
         selectBlock(b);
       },
     },
-      state.preview ? null : h('div', { class: 'mc-chrome' }, handle({ kind: 'move-block', id: b.id }, () => el), h('span', { class: 'mc-tag' }, ctx.blocks.name(b.type)),
-        ...actionBtns('block', b.id), selected ? chromeIns(t('insAddBlockAfter', { name: ctx.blocks.name(b.type) }), { kind: 'col', colId, index: index + 1 }, 'blocks', b.id) : null),
+      state.preview ? null : h('div', { class: 'mc-chrome' }, handle({ kind: 'move-block', id: b.id }, () => el, enforce && lock.move), h('span', { class: 'mc-tag' }, lock.own ? lockBadge() : null, name),
+        ...actionBtns('block', b.id, enforce ? lock : undefined), selected && takesBlocks ? chromeIns(t('insAddBlockAfter', { name }), { kind: 'col', colId, index: index + 1 }, 'blocks', b.id) : null),
       content,
-      state.preview ? null : blockIns('before', b, colId, index),
-      state.preview ? null : blockIns('after', b, colId, index));
+      lock.own && !state.preview ? lockBadge() : null,
+      state.preview || !takesBlocks ? null : blockIns('before', b, colId, index),
+      state.preview || !takesBlocks ? null : blockIns('after', b, colId, index));
     return el;
   }
 
@@ -174,25 +181,28 @@ export function createCanvas(ctx: EditorCtx, deps: {
     const selected = store.selection.kind === 'row' && store.selection.id === row.id;
     // keyboard reach: the `+` controls of a row are tab stops while the row or one of its blocks is selected
     const near = ownSel([row.id, ...row.columns.flatMap((c) => c.blocks.map((b) => b.id))]);
+    const lock = lockOf('row', row.id);
+    const takesBlocks = !enforce || rowTakesBlocks(store.design, row.id); // a content-only / frozen row gets no `+` inside
     const cols = row.columns.map((col, i) => {
-      const empty = state.preview
-        ? h('div', { class: 'mc-empty-col' }, h('span', {}, t('dropBlockHere')))
+      const empty = state.preview ? h('div', { class: 'mc-empty-col' }, h('span', {}, t('dropBlockHere')))
+        : !takesBlocks ? h('div', { class: 'mc-empty-col' }) // (a locked row takes no blocks: no "Drop a block here")
         : insButton('mc-empty-col', t('insAddToColumn'), { kind: 'col', colId: col.id, index: 0 }, 'blocks', near, `col|${col.id}`, icon('plus', 16), h('span', {}, t('insAddToColumn')));
-      const colEl = h('div', { class: 'mc-col', 'data-col': col.id, style: `flex:${row.ratios[i]} 1 0` },
-        ...(col.blocks.length ? col.blocks.map((b, j) => renderBlock(b, col.id, j, row)) : [empty]));
+      const colEl = h('div', { class: 'mc-col', 'data-col': col.id, ...(takesBlocks ? {} : { 'data-no-blocks': '' }), style: `flex:${row.ratios[i]} 1 0` },
+        ...(col.blocks.length ? col.blocks.map((b, j) => renderBlock(b, col.id, j, takesBlocks)) : [empty]));
       return colEl;
     });
     // display condition (ROADMAP 6-3): a badge on the row, and in the row's name for screen readers
     const cond = row.condition ? { id: row.condition.id, label: conds.get(row.condition.id)?.label ?? row.condition.label ?? row.condition.id, unknown: !conds.has(row.condition.id) } : null;
     const condText = cond ? t(cond.unknown ? 'condBadgeUnavailable' : 'condBadge', { label: cond.label }) : '';
     const el: HTMLElement = h('div', {
-      class: 'mc-row' + (selected ? ' selected' : '') + (cond ? ' mc-row-cond' : ''), 'data-id': row.id, tabindex: '-1', role: 'group', 'aria-label': `${t('rowName')} ${index + 1}${cond ? ` (${condText})` : ''}`, ...(selected ? { 'aria-current': 'true' } : {}),
+      class: 'mc-row' + (selected ? ' selected' : '') + (cond ? ' mc-row-cond' : '') + (lock.own ? ' mc-locked' : ''), 'data-id': row.id, tabindex: '-1', role: 'group', 'aria-label': `${t('rowName')} ${index + 1}${cond ? ` (${condText})` : ''}` + (lock.own ? ` (${t('lockLocked')})` : ''), ...(selected ? { 'aria-current': 'true' } : {}),
       'on:click': () => { if (!state.preview) store.select({ kind: 'row', id: row.id }); },
     },
       // A strip in the left margin selects the row even when its columns are filled edge to edge (row padding 0).
       state.preview ? null : h('div', { class: 'mc-row-gutter', title: t('selectRow'), 'aria-hidden': 'true' }),
-      state.preview ? null : h('div', { class: 'mc-chrome mc-chrome-row' }, handle({ kind: 'move-row', id: row.id }, () => el), h('span', { class: 'mc-tag' }, t('rowName')),
-        ...actionBtns('row', row.id), selected ? chromeIns(t('insAddRowAfter', { n: index + 1 }), { kind: 'row', index: index + 1 }, 'rows', row.id) : null),
+      state.preview ? null : h('div', { class: 'mc-chrome mc-chrome-row' }, handle({ kind: 'move-row', id: row.id }, () => el, enforce && lock.move), h('span', { class: 'mc-tag' }, lock.own ? lockBadge() : null, t('rowName')),
+        ...actionBtns('row', row.id, enforce ? lock : undefined), selected ? chromeIns(t('insAddRowAfter', { n: index + 1 }), { kind: 'row', index: index + 1 }, 'rows', row.id) : null),
+      lock.own && !state.preview ? h('span', { class: 'mc-lock-badge mc-lock-badge-row', title: t('lockLocked'), 'aria-hidden': 'true' }, icon('lock', 12)) : null,
       cond ? h('span', { class: 'mc-cond-badge' + (cond.unknown ? ' mc-cond-unknown' : ''), 'data-cond': cond.id, title: condText, 'aria-hidden': 'true' }, icon(cond.unknown ? 'warn' : 'target', 12), h('span', {}, cond.label)) : null,
       h('div', { class: 'mc-row-inner' + (row.stackOnMobile ? ' stack' : ''), style: `background:${row.backgroundColor || 'transparent'};padding:${paddingCss(row.padding)}` }, ...cols),
       state.preview || index > 0 ? null : rowIns('before', row, index, near),
@@ -211,6 +221,7 @@ export function createCanvas(ctx: EditorCtx, deps: {
   function render() {
     const d = store.design;
     conds = conditionsById(ctx.options.displayConditions);
+    locks = lockIndex(d);
     page.style.background = d.body.backgroundColor;
     canvas.className = 'mc-canvas' + (state.device === 'mobile' ? ' mc-mobile' : '') + (state.preview ? ' mc-preview' : '');
     canvas.style.cssText = `width:${state.device === 'mobile' ? 375 : d.body.contentWidth}px;background:${d.body.contentBackgroundColor};font-family:${d.body.fontFamily}`;

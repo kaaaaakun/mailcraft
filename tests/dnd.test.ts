@@ -67,6 +67,27 @@ describe('drag & drop', () => {
     clean();
   });
 
+  it('a column of a content-locked row shows no drop position: the block goes into a new row instead (PR #143 review m-new1)', () => {
+    const design = createSampleDesign();
+    design.rows[0].lock = { edit: 'content' };
+    ed = createEditor(el, { design });
+    const col = el.querySelectorAll<HTMLElement>('.mc-col')[0];
+    expect(col.hasAttribute('data-no-blocks')).toBe(true);
+    const blocks = ed.getDesign().rows[0].columns[0].blocks.length;
+    fire(tile('spacer'), 'dragstart');
+    expect(fire(col, 'dragover', -1).defaultPrevented).toBe(true);
+    // the indicator is a row position (a child of the canvas), never inside the locked column
+    expect(el.querySelectorAll('.mc-indicator')).toHaveLength(1);
+    expect(col.querySelector('.mc-indicator')).toBeNull();
+    fire(col, 'drop', -1);
+    const d = ed.getDesign();
+    expect(d.rows).toHaveLength(7);
+    expect(d.rows[0].columns[0].blocks.map((b) => b.type)).toEqual(['spacer']); // a new 1-column row before it
+    expect(d.rows[1].lock).toEqual({ edit: 'content' });
+    expect(d.rows[1].columns[0].blocks).toHaveLength(blocks); // the locked row took nothing
+    clean();
+  });
+
   it('a new block over a column is inserted into that column', () => {
     ed = createEditor(el, { design: createSampleDesign() });
     const col = el.querySelectorAll<HTMLElement>('.mc-col')[0];

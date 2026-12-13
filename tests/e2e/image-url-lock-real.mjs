@@ -73,16 +73,42 @@ async function type(p, text) {
   return f;
 }
 
-// 1. a frozen image (edit: 'none'): only the lock is told; no image error, no announcement of it, no probe request
+// 1. a frozen image (edit: 'none'): the URL field is disabled (content locking stage 2, PR #143); described by its
+//    own messages and the lock note; trying to type does nothing: no request, src unchanged, no image error
 for (const how of ['enter', 'tab', 'wait']) for (const [kind, url] of [['javascript', 'javascript:alert(1)'], ['webpage', `${O}/wiki/Penguin`], ['fixable', fw('http://127.0.0.1') + O.slice(16) + '/img/ok.png?v=2'], ['wikipedia', 'https://ja.wikipedia.org/wiki/%E3%83%9A%E3%83%B3%E3%82%AE%E3%83%B3#/media/%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB:African_Penguin_at_Boulders_Beach_1.jpg']]) {
   const { p, errs, reqs } = await page('none');
   const before = reqs.length;
-  const f = await type(p, url);
-  if (how === 'enter') await f.press('Enter'); else if (how === 'tab') await f.press('Tab'); else await p.waitForTimeout(700);
-  await p.waitForTimeout(1900);
+  const f = p.locator('.mc-panel input[data-image-url]');
+  const a11y = await f.evaluate((el) => ({ disabled: el.matches(':disabled'), describedby: (el.getAttribute('aria-describedby') ?? '').split(/\s+/), note: document.querySelector('.mc-panel .mc-lock-note')?.id ?? null }));
+  await f.click({ force: true, timeout: 1000 }).catch(() => {});
+  await p.keyboard.insertText(url);
+  if (how !== 'wait') await p.keyboard.press(how === 'enter' ? 'Enter' : 'Tab');
+  await p.waitForTimeout(how === 'wait' ? 1900 : 1200);
   const r = await state(p);
   const probes = reqs.slice(before).filter((u) => u.includes('/wiki/') || u.includes('?v=2') || u.includes('wikipedia.org'));
-  check(`frozen/${kind}/${how}: lock notice only`, r.src === `${O}/img/ok.png` && /locked/i.test(r.notice) && r.live.every((x) => /locked/i.test(x)) && r.panelMsgs.length === 0 && r.canvasNote === null && probes.length === 0 && errs.length === 0, { ...r, probes, errs });
+  check(`frozen/${kind}/${how}: field disabled (own messages + lock note), nothing written, no request`,
+    a11y.disabled && a11y.describedby.includes('mc-imgurl-img1') && !!a11y.note && a11y.describedby.includes(a11y.note)
+    && r.src === `${O}/img/ok.png` && r.field === `${O}/img/ok.png` && r.panelMsgs.length === 0 && r.canvasNote === null && probes.length === 0 && errs.length === 0,
+    { a11y, ...r, probes, errs });
+  await p.close();
+}
+
+// 1b. (PR #143 review n1) a frozen field that receives input directly (script / assistive tech bypassing `disabled`):
+//     still nothing written, no conversion, no request
+for (const url of [`${O}/wiki/Penguin`, 'https://ja.wikipedia.org/wiki/%E3%83%9A%E3%83%B3%E3%82%AE%E3%83%B3#/media/%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB:African_Penguin_at_Boulders_Beach_1.jpg']) {
+  const { p, errs, reqs } = await page('none');
+  const before = reqs.length;
+  await p.evaluate((u) => {
+    const f = document.querySelector('.mc-panel input[data-image-url]');
+    f.value = u;
+    for (const t of ['input', 'change']) f.dispatchEvent(new Event(t, { bubbles: true }));
+    f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    f.dispatchEvent(new FocusEvent('blur'));
+  }, url);
+  await p.waitForTimeout(1900);
+  const r = await state(p);
+  const probes = reqs.slice(before).filter((u) => u.includes('/wiki/') || u.includes('wikipedia.org'));
+  check(`frozen/direct-input/${url.includes('wikipedia') ? 'wikipedia' : 'webpage'}: nothing written, 0 requests`, r.src === `${O}/img/ok.png` && probes.length === 0 && r.canvasNote === null && errs.length === 0, { ...r, probes, errs });
   await p.close();
 }
 
