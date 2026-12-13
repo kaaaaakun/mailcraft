@@ -2,7 +2,7 @@
 
 > 作成: 2026-12-10 / 状態: **提案(🟡 オーナー未承認)**。この文書は計画であり、ここに書いた API 名・PR 名はすべて仮です。
 > 実装に入る前に、§7「オーナー判断が必要な論点」を確認してください(設計判断は WORKFLOW.md §7、運用上の確認範囲は WORKFLOW.md §6)。
-> 前提: #8 ブランドカラー・#9 レンダラ堅牢化・#10 エディタ操作の修正はマージ済み。下の進捗表は 2026-12-10 時点の実際の PR に合わせています。
+> 前提: #8 ブランドカラー・#9 レンダラ堅牢化・#10 エディタ操作の修正はマージ済み。下の進捗表は 2026-12-13 時点の実際の PR に合わせています。
 
 ### 進捗状況(2026-12-13 時点)
 
@@ -425,7 +425,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 
 | ID | PR(仮) | 触るファイル | 依存 | 並列 |
 | --- | --- | --- | --- | --- |
-| 5-1 ✅ #64(第 1 段) | `feat/media-library`(`MediaAdapter` / `media` + ダイアログ + iframe 中継 + S3 例。5-3 の UI も含む。名前は要件書 v4 で `MediaAdapter` に決定)。**第 2 段**: `assetId`(`src/core/types.ts` の任意項目)・HTTP クライアント `createHttpMediaAdapter`・`onSelectImage`・#69 | 第 1 段: `src/editor/media*.ts`, `src/embed/media-proxy.ts`, `src/editor/image-upload.ts`。第 2 段: `src/core/types.ts` ほか | #9 #10 #27(1-4)マージ済み。第 2 段は types.ts の直列(波 7)に入る | G5-A |
+| 5-1 ✅ #64(第 1 段)#82(第 2 段) | `feat/media-library`(`MediaAdapter` / `media` + ダイアログ + iframe 中継 + S3 例。5-3 の UI も含む。名前は要件書 v4 で `MediaAdapter` に決定)。**第 2 段**: `assetId`(`src/core/types.ts` の任意項目)・HTTP クライアント `createHttpMediaAdapter`・`onSelectImage`・#69 | 第 1 段: `src/editor/media*.ts`, `src/embed/media-proxy.ts`, `src/editor/image-upload.ts`。第 2 段: `src/core/types.ts` ほか | #9 #10 #27(1-4)マージ済み。第 2 段は types.ts の直列(波 7)に入る | G5-A |
 | 5-2 ✅ #86 | `feat/media-server` | `server/` のみ(参考サーバー + MinIO compose + 適合スイート)+ ルートの `tests/server-package.test.ts`(CI で server のテストを走らせる) | なし | **G5-A と並列(server/ のみ)** |
 | 5-3 ✅ #64 | (5-1 第 1 段に統合)`src/editor/media-library.ts`, i18n, `demo/` | 5-1 | — |
 | 5-4 | `chore/minio-e2e` | `.github/workflows/*`(非必須ジョブ、オーナー承認済み。権限・シークレットは追加しない) | 5-2 | 単独(波 7b) |
@@ -446,7 +446,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | ID | PR(仮) | 目的 | 触るファイル | 依存 | 受け入れ条件 | 並列 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 7-0 ✅ #16 #21 | `feat/embed-sdk` | Unlayer 互換の初期化 API(`init` 相当)、iframe 埋め込み、postMessage ブリッジ(`loadDesign` / `exportHtml` / イベント) | SDK の新規ファイル(詳細は当該 PR) | — | 当該 PR の受け入れ条件に従う。7-1 はこの SDK の上に乗せる | 単独 |
-| 7-1 ✅ #66 | `feat/react-wrapper` | `mailcraft/react`: `<MailcraftEditor ref onReady onChange design … />`。React は **peerDependency**(コアは依存 0 のまま) | `packages/react/*`(新) または `src/react/*` + 別エントリ, `vite.config.ts`, `package.json` exports | 3-4, 7-0 | StrictMode の二重マウントで二重生成しない。SSR で import しても落ちない | G7-A |
+| 7-1 ✅ #66 #78 | `feat/react-wrapper` | `mailcraft/react`: `<MailcraftEditor ref onReady onChange design … />`。React は **peerDependency**(コアは依存 0 のまま) | `packages/react/*`(新) または `src/react/*` + 別エントリ, `vite.config.ts`, `package.json` exports | 3-4, 7-0 | StrictMode の二重マウントで二重生成しない。SSR で import しても落ちない | G7-A |
 | 7-2 | `feat/headless-entry` | `mailcraft/core`(DOM 不要: `renderHtml` / `renderText` / `validateDesign` / `auditDesign` / registry)を別エントリで | `package.json` exports, `vite.config.ts` | 2-4 | Node 単体で import でき、`document` を参照しない(テストで保証) | G7-A(7-1 と exports を共有するので順番) |
 | 7-3 | `feat/mcp-server` | MCP サーバー(`tools/mcp/`): `create_design` / `add_block` / `update_block` / `render_html` / `audit_design` / `list_blocks`。`designJsonSchema` と `docs/for-ai.md` を流用 | `tools/mcp/*`(新) | 7-2 | Claude 等から「ニュースレターを作って」→ 監査 0 エラーの HTML まで到達。サーバーはキー等を持たない | G7-B |
 | 7-4 | `feat/ai-hooks` | エディタ内 AI は **ホスト提供のコールバック** で: `ai: { rewrite(text, tone), altText(imageUrl), generateSection(prompt) }`。ベンダー非依存 | `src/editor/ai.ts`(新), `text-toolbar.ts`(メニュー追加) | 1-4 | 未指定なら UI を出さない。生成結果は必ず `normalizeDesign` / サニタイザを通る | G7-B |
