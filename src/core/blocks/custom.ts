@@ -231,8 +231,9 @@ export interface CustomBlockDefinition<A extends Attrs = Attrs> {
    * - Called on each panel edit of a top-level field, so on every keystroke (`input`): keep it cheap and idempotent.
    *   Not called on load, pasting a block, undo / redo, list item edits or API changes (`loadDesign`), so a stored design
    *   never changes by itself.
-   * - A value that normalization would change (an unsafe URL, a wrong type, too long) is dropped, never replaced by the
-   *   attribute's default (a derive must not wipe a value the person entered).
+   * - A value the normalizer reports an error for (an unsafe URL, a wrong type, an out-of-range number, too long, too many
+   *   items) is dropped, never replaced by the attribute's default (a derive must not wipe a value the person entered);
+   *   trimming, list item key order and filling a list to `min` are kept.
    * - A throwing `derive` is ignored (reported in the console); the edit itself is kept.
    */
   // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- returning nothing means "nothing to fill in"

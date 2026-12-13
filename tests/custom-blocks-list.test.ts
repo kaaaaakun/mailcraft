@@ -294,6 +294,14 @@ describe('derive in the panel: invalid values, fields without an input', () => {
     typeTitle(el2, 'Hi');
     expect(attrsNow().href).toBe('https://x.example/');
   });
+  it('an attribute shown by two fields: both are rebuilt', () => {
+    const d = def((a) => (a.title === 'go' ? { href: 'https://ok.example/' } : undefined));
+    const twice = { ...d, panel: [...d.panel!, { id: 't', title: 'T', fields: [{ kind: 'url' as const, key: 'href', label: 'Link again' }] }] };
+    const el = mountD(twice, {});
+    typeTitle(el, 'go');
+    const hrefs = Array.from(el.querySelectorAll<HTMLInputElement>('.mc-panel input[data-attr="href"]'));
+    expect(hrefs.map((x) => x.value)).toEqual(['https://ok.example/', 'https://ok.example/']);
+  });
   it('a URL typed earlier and dropped is not shown again over a derived value', () => {
     const el = mountD(def((a) => (a.title === 'go' ? { href: 'https://ok.example/' } : undefined)), {});
     const href = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!;

@@ -682,7 +682,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
    * rebuilt from the stored values, alone: its message, counter, chips, probe and widgets then match the new value, and
    * the rest of the panel (the field being typed in, the control the person clicks next) is left as it is (PR #151 review).
    */
-  const nodes = new Map<string, Node>();
+  const nodes = new Map<string, [CustomPanelField, Node][]>();
   /** A field's label for the announcement (a list's label too); null for an attribute without a panel field. */
   const labelOf = (k: string): string | null => {
     const f = def.panel.flatMap((sec) => sec.fields).find((x) => 'key' in x && x.key === k);
@@ -707,8 +707,8 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
       let next = shaped(a);
       const patch = key === undefined ? null : def.derive(next, before, key);
       if (patch) {
-        // a value normalization would change (unsafe URL, wrong type, too long) is dropped: normalizing would put the
-        // attribute's default there and wipe what the person entered (PR #151 review)
+        // a value the normalizer reports an error for (unsafe URL, wrong type, too long) is dropped: normalizing would put
+        // the attribute's default there and wipe what the person entered (PR #151 review)
         // (decided by the normalizer's own errors: trimming, item key order or filling a list to `min` are not errors)
         const kept: Attrs = {};
         for (const [k, v] of Object.entries(patch)) {
@@ -733,13 +733,13 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     for (const k of filled) {
       // a URL typed earlier and dropped (shown again in its field) is no longer what the field holds
       rememberDropped(ctx.store, b.id, k, null);
-      const old = nodes.get(k);
-      const f = def.panel.flatMap((sec) => sec.fields).find((x): x is CustomPanelField => 'key' in x && x.key === k);
-      if (!old?.parentNode || !f) continue;
-      const fresh = fieldOf(f, now);
-      if (!fresh) continue;
-      old.parentNode.replaceChild(fresh, old);
-      nodes.set(k, fresh);
+      // (every field of that key: a panel may show one attribute twice)
+      nodes.set(k, (nodes.get(k) ?? []).map(([f, old]): [CustomPanelField, Node] => {
+        const fresh = old.parentNode ? fieldOf(f, now) : null;
+        if (!fresh || !old.parentNode) return [f, old];
+        old.parentNode.replaceChild(fresh, old);
+        return [f, fresh];
+      }));
     }
     const names = filled.map(labelOf).filter((x): x is string => x !== null);
     if (names.length) ctx.announce?.(t('cbDerived', { fields: names.join(', ') }));
@@ -836,7 +836,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const fieldOf = (f: CustomPanelField, vals: Attrs = values): Node | null => (f.kind === 'list' ? list(f, vals) : control(f, vals, def.attributes, set));
   const keep = (f: CustomPanelField): Node | null => {
     const n = fieldOf(f);
-    if (n && 'key' in f) nodes.set(f.key, n);
+    if (n && 'key' in f) nodes.set(f.key, [...(nodes.get(f.key) ?? []), [f, n]]);
     return n;
   };
   const sections = def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(keep)));
@@ -910,7 +910,7 @@ function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unk
     if (issue) lines.push([t(ISSUE_TEXT[issue]), issue === 'mergeTag' ? 'info' : issue === 'webPage' ? 'warn' : 'error']);
     let said = !announce;
     const say = () => {
-      if (said || my !== token || !alive()) return;
+      if (said || my !== token || !alive() || !input.isConnected) return; // (a field a derive rebuilt: the new one speaks)
       said = true;
       const text = lines.map(([x]) => x).join(' ');
       if (text && text !== spoken) { spoken = text; ctx.announce?.(text); }
