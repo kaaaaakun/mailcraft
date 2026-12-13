@@ -197,11 +197,11 @@ Design
 - **履歴ラベル**: カスタムブロックはラベルに type をそのまま入れ、`formatLabel` がエディタのブロック表で名前に直す。
 - **`derive`(ROADMAP 3-3 第 1 段)**: パネルの `write`(`customBlockFields`)が、トップレベルの欄の編集のときだけ
   `CompiledBlock.derive(next, before, key)` を呼び、返った差分を同じ `store.change` の中で正規化して保存する(= 1 回の undo)。
-  差分は宣言した属性のうち `key` 以外だけ(コンパイル時に絞る。例外は `console.error` して無視)。正規化で値が変わるもの
-  (不正な URL・型違いなど)は既定値で上書きせず捨てる。実際に変わった欄は `cbDerived` で読み上げ、素の入力欄(text / url /
-  number / select / toggle)はその場で値だけ更新する。それ以外(色・揃え・リスト)は確定(セクションの `change` / ボタンの
-  `click`)の後、ポインターが押されていれば離れてから `ctx.refreshPanel`(フォーカスとスクロール位置を維持)で作り直す
-  (blur と次のクリックの間に作り直すとクリックが失われるため)。読み込み・ブロックの貼り付け・undo・リスト項目・API では呼ばない。
+  差分は宣言した属性のうち `key` 以外だけ(コンパイル時に絞る。例外は `console.error` して無視)。正規化がエラーを出す値
+  (不正な URL・型違いなど。`Ctx.errors` のその属性のパスで判定)は既定値で上書きせず捨てる。実際に変わった欄は `cbDerived` で
+  読み上げ、その欄のノードだけを保存値から作り直して差し替える(`nodes`。注意・文字数・チップ・画像の確認も新しい値に合う。
+  捨てた URL の記憶 `rememberDropped` は消す)。パネル全体は作り直さない(入力中の欄のフォーカスと、blur の直後のクリックを
+  失わないため)。読み込み・ブロックの貼り付け・undo・リスト項目・API では呼ばない。
 - **プラグイン無し**: キャンバスはプレースホルダ(`.mc-cb-missing`)、書き出しは出力しない + 監査 `block-unknown`、
   埋め込み SDK の警告 `custom-block-missing`。
 - **埋め込み**: inline は `init({ blocks })`、iframe はフレーム側の `startFrame({ blocks })`(関数は postMessage を越えられない)。

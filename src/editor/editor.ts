@@ -377,15 +377,8 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
   }
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
-  /** Re-renders the panel keeping focus and where it was scrolled to (fields a plugin's `derive` filled in). */
-  function refreshPanelKeepingScroll() {
-    const top = panel.querySelector('.mc-panel-scroll')?.scrollTop ?? 0;
-    focus.withFocus(renderPanelEl);
-    const sc = panel.querySelector('.mc-panel-scroll');
-    if (sc) sc.scrollTop = top;
-  }
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, refreshCanvas: () => cv.render(), refreshPanel: refreshPanelKeepingScroll, ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), locking: lockMode, displayConditions: () => options.displayConditions, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, refreshCanvas: () => cv.render(), ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), locking: lockMode, displayConditions: () => options.displayConditions, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));

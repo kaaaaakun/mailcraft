@@ -261,19 +261,52 @@ describe('derive in the panel: invalid values, fields without an input', () => {
     expect(live(el)).toBe('Also updated: Color.');
     err.mockRestore();
   });
-  it('a field without a plain input (color) is shown by a re-render on commit, after a pointer that is down comes up', async () => {
+  it('a derived color shows in its field at once; the panel is not re-rendered', () => {
     const el = mountD(def((a) => ({ color: a.title === 'red' ? '#ff0000' : '#333333' })), {});
-    const input = typeTitle(el, 'red');
     const scroll = el.querySelector('.mc-panel > .mc-panel-scroll');
-    const tick = () => new Promise((r) => setTimeout(r, 0));
-    document.dispatchEvent(new Event('pointerdown'));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-    await tick();
-    expect(el.querySelector('.mc-panel > .mc-panel-scroll')).toBe(scroll); // not while the pointer is down
-    document.dispatchEvent(new Event('pointerup'));
-    await tick();
-    await tick();
-    expect(el.querySelector('.mc-panel > .mc-panel-scroll')).not.toBe(scroll);
+    const input = typeTitle(el, 'red');
     expect(attrsNow().color).toBe('#ff0000');
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[type="color"]')!.value).toBe('#ff0000');
+    expect(el.querySelector('.mc-panel .mc-hex')!.textContent).toBe('#ff0000');
+    expect(el.querySelector('.mc-panel > .mc-panel-scroll')).toBe(scroll);
+    expect(el.querySelector('.mc-panel input[data-attr="title"]')).toBe(input);
+  });
+  it('a value the normalizer only reformats is kept (a trimmed URL, list items in another key order)', () => {
+    const withList = defineBlocks([{
+      ...links,
+      panel: [{ id: 'links', title: 'Links', fields: [...links.panel![0].fields, { kind: 'text', key: 'color', label: 'Color' }] }],
+      derive: (_a, { key }) => (key === 'color' ? { links: [{ url: 'https://z.example/', label: 'Z', bold: true }] } : undefined),
+    } as CustomBlockDefinition<LinksAttrs>]);
+    const el = document.createElement('div');
+    document.body.append(el);
+    ed = createEditor(el, { design: design({ links: three.slice(0, 1) }), blocks: withList, locale: 'en' });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    const color = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="color"]')!;
+    color.value = '#ff0000';
+    color.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(labels()).toEqual(['Z']);
+    expect(items(el)).toHaveLength(1);
+    expect(items(el)[0].querySelector<HTMLInputElement>('[data-attr="label"]')!.value).toBe('Z');
+    expect(live(el)).toBe('Also updated: Links.');
+    ed.destroy();
+    document.body.replaceChildren();
+    const el2 = mountD(def(() => ({ href: '  https://x.example/  ' })), {});
+    typeTitle(el2, 'Hi');
+    expect(attrsNow().href).toBe('https://x.example/');
+  });
+  it('a URL typed earlier and dropped is not shown again over a derived value', () => {
+    const el = mountD(def((a) => (a.title === 'go' ? { href: 'https://ok.example/' } : undefined)), {});
+    const href = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!;
+    href.value = 'javascript:bad';
+    href.dispatchEvent(new Event('input', { bubbles: true }));
+    href.dispatchEvent(new Event('change', { bubbles: true }));
+    typeTitle(el, 'go');
+    expect(attrsNow().href).toBe('https://ok.example/');
+    const now = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!;
+    expect(now.value).toBe('https://ok.example/');
+    expect(now.getAttribute('aria-invalid')).toBeNull();
+    // and after a full re-render (selecting the block again)
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!.value).toBe('https://ok.example/');
   });
 });

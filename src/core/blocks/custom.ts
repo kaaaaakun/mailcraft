@@ -619,7 +619,8 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
           const v = r[k];
           if (v !== undefined) out[k] = v as Attrs[string];
         }
-        return Object.keys(out).length ? out : null;
+        // a copy: a getter / Proxy inside a returned value (a list) must not throw later, outside this try
+        return Object.keys(out).length ? structuredClone(out) : null;
       } catch (e) {
         // eslint-disable-next-line no-console -- a plugin bug is reported to the developer; the edit itself is kept
         if (typeof console !== 'undefined') console.error(`mailcraft: derive of "${type}" failed`, e);

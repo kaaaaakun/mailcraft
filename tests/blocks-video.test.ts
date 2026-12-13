@@ -205,21 +205,39 @@ describe('mailcraft/video: in the editor', () => {
   };
   const live = (el: HTMLElement) => el.querySelector('.mc-live')?.textContent.replace(/\u200b/g, '') ?? '';
   const AUTO = youtubeThumbnailUrl('dQw4w9WgXcQ');
-  it('a YouTube link fills the thumbnail in the same undo step, said once; its field shows it at once, in place', () => {
+  it('a YouTube link fills the thumbnail in the same undo step, said once; only the thumbnail field is rebuilt', () => {
     const el = mountWith({ alt: 'Film' });
+    const url = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="url"]')!;
     const thumb = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!;
     const scroll = el.querySelector('.mc-panel > .mc-panel-scroll');
+    url.focus();
     typeUrl(el, YT);
     expect(stored()).toMatchObject({ url: YT, thumbnail: AUTO });
     expect(el.querySelector(`.mc-block[data-id="v1"] img[src="${AUTO}"]`)).not.toBeNull();
     expect(live(el)).toBe('Also updated: Thumbnail image URL.');
-    // the same input (no re-render: one between the link field's blur and the next click would swallow that click)
-    expect(el.querySelector('.mc-panel input[data-attr="thumbnail"]')).toBe(thumb);
-    expect(thumb.value).toBe(AUTO);
-    typeUrl(el, YT, true);
+    // the thumbnail field shows it at once; the panel is not re-rendered (that would swallow the next click), and the
+    // field being typed in keeps focus
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!.value).toBe(AUTO);
+    expect(el.querySelector('.mc-panel input[data-attr="thumbnail"]')).not.toBe(thumb);
+    expect(el.querySelector('.mc-panel input[data-attr="url"]')).toBe(url);
+    expect(document.activeElement).toBe(url);
     expect(el.querySelector('.mc-panel > .mc-panel-scroll')).toBe(scroll);
     ed!.undo(); // one step: both back as they were (not stored at all)
     expect(stored()).toEqual({ alt: 'Film' });
+  });
+  it('the rebuilt thumbnail field drops the message of the value it held before', () => {
+    const el = mountWith({ alt: 'Film' });
+    const thumb = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!;
+    thumb.value = 'javascript:alert(1)';
+    thumb.dispatchEvent(new Event('input', { bubbles: true }));
+    thumb.dispatchEvent(new Event('change', { bubbles: true }));
+    const box = () => el.querySelector(`.mc-panel .mc-imgurl-msg[id^="mc-imgurl-"]`)!;
+    expect(box().textContent).not.toBe('');
+    typeUrl(el, YT);
+    const fresh = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!;
+    expect(fresh.value).toBe(AUTO);
+    expect(fresh.getAttribute('aria-invalid')).toBeNull();
+    expect(box().textContent).toBe('');
   });
   it('a thumbnail of your own is kept; a link that is no longer YouTube clears the filled-in one', () => {
     let el = mountWith({ thumbnail: THUMB, alt: 'Film' });
