@@ -38,6 +38,11 @@ export interface CompiledBlock {
   audit(b: CustomBlock, locale: string, env?: { darkContrast?(color: string): number | null; lightContrast?(color: string): number | null }): CustomAuditFinding[];
   /** Inherited colors the output relies on (dark-mode defaults); `{ text: true, link: true }` unless the plugin says otherwise. */
   inheritsColor(b: CustomBlock): { text: boolean; link: boolean };
+  /**
+   * The plugin's `derive` for a panel edit of `key`: the declared attributes (other than `key`) to set, not yet
+   * normalized; null when there is nothing to set (no `derive`, nothing returned, or it threw).
+   */
+  derive(attrs: Attrs, previous: Attrs, key: string): Attrs | null;
 }
 
 /** Custom blocks for one editor / one render call. Create it with `defineBlocks([...])`. */

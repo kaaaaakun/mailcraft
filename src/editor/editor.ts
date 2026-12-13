@@ -378,7 +378,7 @@ export function createEditor(container: HTMLElement, input: EditorOptions = {}):
 
   /** Right panel: context. Nothing selected -> email-wide (Body) settings; a row/block -> its properties. */
   function renderPanelEl() {
-    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, refreshCanvas: () => cv.render(), ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), locking: lockMode, displayConditions: () => options.displayConditions, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
+    const pctx = { store, i18n: ctx.i18n, blocks: ctx.blocks, collapsed, specialLinks, styleVariations, refreshCanvas: () => cv.render(), refreshPanel: () => focus.withFocus(renderPanelEl), ...fontHostsOf(options), upload: upload.uploadFile, announce: notice.announce, mergeTagButton: mergeTags.inputButton, mergeDelims: () => customDelims(mergeSyntax), locking: lockMode, displayConditions: () => options.displayConditions, openMedia: picker.enabled() ? (id: string) => picker.open(id) : undefined, editImage: imageEditor.enabled() ? (id: string) => imageEditor.open(id) : undefined, saveSection: sections.enabled() ? (id: string) => sections.openSave(id) : undefined };
     const view = store.selection.kind === 'body' ? 'body' : 'props';
     panel.dataset.view = view;
     panel.setAttribute('aria-label', t(view === 'body' ? 'panelBodyTitle' : 'tabProperties'));

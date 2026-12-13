@@ -495,6 +495,7 @@ export const en = {
   listAdded: '{item} added ({count} in the list).',
   listRemoved: '{item} removed ({count} left).',
   cbMissingPanel: 'This block ({type}) comes from a plugin that is not loaded here. Its content is kept unchanged and is left out of the export until the plugin is added.',
+  cbDerived: 'Also updated: {fields}.',
   cbCustom: 'Custom block',
   // --- end custom blocks (Phase 3) ---
   // --- shortcuts registry / command palette ---

@@ -47,6 +47,8 @@ export interface PanelContext {
   mergeDelims?: () => Delims | undefined;
   /** Re-render the canvas only (a note that depends on what the panel saw, e.g. a dropped plugin URL). */
   refreshCanvas?: () => void;
+  /** Re-render the panel, keeping focus (fields a plugin's `derive` filled in, once the edit is committed). */
+  refreshPanel?: () => void;
   /** The host's display conditions (`EditorOptions.displayConditions`): the row panel's picker (ROADMAP 6-3). */
   displayConditions?: () => readonly DisplayCondition[] | undefined;
   /** `{ }` button that inserts a merge tag into a field (null while the host gave no merge tags). */
@@ -677,19 +679,44 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const norm = (blk: CustomBlock) => { const md = ctx.mergeDelims?.(); return def.attrs(blk, md ? { ...newCtx(), mergeDelims: md } : undefined); };
   const values = norm(b);
   const txt = (v: Parameters<typeof pickText>[0]) => pickText(v, locale);
-  /** Writes the block's attrs: based on the migrated + normalized attrs and normalized again (list bounds, item defaults). */
-  const write = (fn: (a: Attrs) => void, opts: ChangeOptions) => ctx.store.change((d) => {
-    const loc = findBlock(d, b.id);
-    if (!loc || !('attrs' in loc.block)) return;
-    const blk = loc.block;
-    // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
-    // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
-    const a = structuredClone(norm(blk));
-    fn(a);
-    blk.attrs = norm({ ...blk, ...(def.version > 1 ? { v: def.version } : {}), attrs: a });
-    if (def.version > 1) blk.v = def.version;
-  }, opts);
-  const set = (key: string) => (v: unknown) => write((a) => { a[key] = v as string; }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
+  /** Attributes the plugin's `derive` changed since the panel was rendered (shown in their fields once the edit is committed). */
+  const derived = new Set<string>();
+  /**
+   * Writes the block's attrs: based on the migrated + normalized attrs and normalized again (list bounds, item defaults).
+   * `key`: a panel edit of that top-level attribute, so the plugin's `derive` may fill in others in the same step.
+   */
+  const write = (fn: (a: Attrs) => void, opts: ChangeOptions, key?: string) => {
+    let filled: string[] = [];
+    const ok = ctx.store.change((d) => {
+      const loc = findBlock(d, b.id);
+      if (!loc || !('attrs' in loc.block)) return;
+      const blk = loc.block;
+      // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
+      // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
+      const before = norm(blk);
+      const a = structuredClone(before);
+      fn(a);
+      const shaped = (attrs: Attrs) => norm({ ...blk, ...(def.version > 1 ? { v: def.version } : {}), attrs });
+      let next = shaped(a);
+      const patch = key === undefined ? null : def.derive(next, before, key);
+      if (patch) {
+        const withPatch = shaped({ ...next, ...patch });
+        // only what actually changed counts (a derive that returns the current values fills nothing)
+        filled = Object.keys(patch).filter((k) => JSON.stringify(withPatch[k]) !== JSON.stringify(next[k]));
+        if (filled.length) next = withPatch;
+      }
+      blk.attrs = next;
+      if (def.version > 1) blk.v = def.version;
+    }, opts);
+    if (!ok || !filled.length) return; // (a change a lock refused fills nothing)
+    for (const k of filled) derived.add(k);
+    const names = filled.map((k) => {
+      const f = def.panel.flatMap((sec) => sec.fields).find((x) => 'key' in x && x.key === k && x.kind !== 'list');
+      return f && 'label' in f ? txt(f.label) : k;
+    });
+    ctx.announce?.(t('cbDerived', { fields: names.join(', ') }));
+  };
+  const set = (key: string) => (v: unknown) => write((a) => { a[key] = v as string; }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` }, key);
   /** A control for one value: of the block (`specs` = the attributes) or of a list item (`specs` = the item's values). */
   const storedOf = (key: string) => () => { const cur = findBlock(ctx.store.design, b.id)?.block; return cur && 'attrs' in cur ? norm(cur)[key] : undefined; };
   const control = (f: CustomScalarField, vals: Record<string, unknown>, specs: Readonly<Record<string, AttributeSpec>>, setter: (key: string) => (v: unknown) => unknown): Node | null => {
@@ -778,7 +805,23 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     });
   };
   const fieldOf = (f: CustomPanelField): Node | null => (f.kind === 'list' ? list(f) : control(f, values, def.attributes, set));
-  return def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(fieldOf)));
+  const sections = def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(fieldOf)));
+  // Fields a `derive` filled in show their new values once the edit is committed: a text field on `change` (Enter /
+  // leaving it), a checkbox / select at once, a button (align, a special link) on its click. Re-rendering while typing
+  // would move the caret. After the event, so focus has already moved to where the person went (Tab, a click).
+  const commit = (e: Event) => {
+    if (!derived.size) return;
+    if (e.type === 'click' && !(e.target instanceof Element && e.target.closest('button'))) return;
+    derived.clear();
+    const el = e.currentTarget as Element;
+    setTimeout(() => { if (el.isConnected) ctx.refreshPanel?.(); }, 0);
+  };
+  for (const sec of sections) {
+    if (!(sec instanceof Element)) continue;
+    sec.addEventListener('change', commit);
+    sec.addEventListener('click', commit);
+  }
+  return sections;
 }
 
 /**

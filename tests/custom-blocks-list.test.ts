@@ -199,3 +199,29 @@ describe('list field (panel)', () => {
     expect(input.closest('label')!.querySelector('.mc-count')!.textContent).toContain('Cut to the limit of 20');
   });
 });
+
+// ROADMAP 3-3 (stage 1): `derive` runs for a top-level field edit only, never for a list item or list action
+describe('derive and list fields', () => {
+  it('a list item edit or a list action does not call derive; a top-level field does, with its key', () => {
+    const calls: string[] = [];
+    const withDerive = defineBlocks([{
+      ...links,
+      panel: [{ id: 'links', title: 'Links', fields: [...links.panel![0].fields, { kind: 'text', key: 'color', label: 'Color' }] }], // a text field: it has data-attr
+      derive: (_a, change) => { calls.push(change.key); return undefined; },
+    } as CustomBlockDefinition<LinksAttrs>]);
+    const el = document.createElement('div');
+    document.body.append(el);
+    ed = createEditor(el, { design: design({ links: three.slice(0, 2) }), blocks: withDerive, locale: 'en' });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    const label = items(el)[0].querySelector<HTMLInputElement>('[data-attr="label"]')!;
+    label.value = 'Home';
+    label.dispatchEvent(new Event('input', { bubbles: true }));
+    btn(el, 1, 'up').click();
+    expect(calls).toEqual([]);
+    const color = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="color"]')!;
+    color.value = '#ff0000';
+    color.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(calls.length).toBeGreaterThan(0);
+    expect(new Set(calls)).toEqual(new Set(['color']));
+  });
+});

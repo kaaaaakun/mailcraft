@@ -486,6 +486,7 @@ export const ja: Messages = {
   listAdded: '{item}を追加しました。全 {count} 件です。',
   listRemoved: '{item}を削除しました。残り {count} 件です。',
   cbMissingPanel: 'このブロック({type})のプラグインはここでは読み込まれていません。内容は変更せずに残し、プラグインが追加されるまで書き出しには含めません。',
+  cbDerived: '{fields} も更新しました。',
   cbCustom: 'カスタムブロック',
   // --- end custom blocks (Phase 3) ---
   // --- shortcuts registry / command palette ---

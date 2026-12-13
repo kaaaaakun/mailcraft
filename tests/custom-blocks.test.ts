@@ -375,3 +375,47 @@ describe('custom blocks: ESP merge-tag URLs (#123)', () => {
     expect(renderHtml(normalizeDesign(withBlock({ type: 'acme/footer-link', attrs: { href } })), { blocks: reg })).toContain(href.replace('&', '&amp;'));
   });
 });
+
+describe('custom blocks: derive (ROADMAP 3-3, stage 1)', () => {
+  const base = {
+    title: 'X',
+    attributes: { a: { type: 'string' as const, default: '' }, b: { type: 'string' as const, default: '' }, n: { type: 'number' as const, default: 0 } },
+    render: (_a: unknown, c: { html: (s: TemplateStringsArray) => never }) => c.html`<p>x</p>`,
+  };
+  it('defineBlocks rejects a derive that is not a function', () => {
+    expect(() => defineBlocks([{ ...base, type: 'acme/bad', derive: 'x' } as never])).toThrow(/derive must be a function/);
+  });
+  it('keeps only declared attributes other than the edited one, drops undefined, and gets copies with the edited key', () => {
+    let seen: unknown = null;
+    const reg = defineBlocks([{
+      ...base, type: 'acme/d',
+      derive: (attrs: Record<string, unknown>, change: { key: string; previous: Record<string, unknown> }) => {
+        seen = change;
+        attrs.b = 'mutated'; // a copy: the editor's attrs are not touched
+        return { a: 'self', b: `from ${String(attrs.a)}`, n: undefined, extra: 'no' };
+      },
+    }] as never);
+    const blk = reg.get('acme/d')!;
+    const now = { a: 'new', b: '', n: 0 };
+    const prev = { a: 'old', b: '', n: 0 };
+    expect(blk.derive(now, prev, 'a')).toEqual({ b: 'from new' });
+    expect(now.b).toBe('');
+    expect(seen).toEqual({ key: 'a', previous: prev });
+    // an undeclared key is never passed on (and returns nothing)
+    expect(blk.derive(now, prev, 'extra')).toBeNull();
+  });
+  it('null when there is no derive, it returns nothing / nothing usable, or it throws (logged)', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const reg = defineBlocks([
+      { ...base, type: 'acme/none' },
+      { ...base, type: 'acme/void', derive: () => undefined },
+      { ...base, type: 'acme/same', derive: () => ({ a: 'only the edited key' }) },
+      { ...base, type: 'acme/arr', derive: () => ['b'] },
+      { ...base, type: 'acme/throw', derive: () => { throw new Error('boom'); } },
+    ] as never);
+    for (const t of ['acme/none', 'acme/void', 'acme/same', 'acme/arr', 'acme/throw']) expect(reg.get(t)!.derive({ a: 'x', b: '', n: 0 }, { a: '', b: '', n: 0 }, 'a'), t).toBeNull();
+    expect(err).toHaveBeenCalledTimes(1);
+    expect(String(err.mock.calls[0][0])).toContain('acme/throw');
+    err.mockRestore();
+  });
+});

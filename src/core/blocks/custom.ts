@@ -221,6 +221,19 @@ export interface CustomBlockDefinition<A extends Attrs = Attrs> {
    * colors are emitted wherever the block sits on a dark background (always safe, a few bytes more).
    */
   inheritsColor?(attrs: A): { text?: boolean; link?: boolean };
+  /**
+   * Fill in other attributes from an edit in the panel (ROADMAP 3-3, stage 1), e.g. a video's thumbnail from its link.
+   * Called after the person editing changes the top-level attribute `change.key` in the panel; `attrs` are the values
+   * with that edit, `change.previous` the values before it. Return the attributes to set, or nothing.
+   *
+   * - The result goes into the same undo step as the edit, and is normalized like any edit.
+   * - Only declared attributes are taken, never `change.key` itself (the field being typed in keeps what was typed).
+   * - Not called on load, paste, undo / redo, list item edits or API changes (`loadDesign`): only for the person's own
+   *   panel edits, so a stored design never changes by itself.
+   * - A throwing `derive` is ignored (reported in the console); the edit itself is kept.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- returning nothing means "nothing to fill in"
+  derive?(attrs: Readonly<A>, change: { key: keyof A & string; previous: Readonly<A> }): Partial<A> | undefined | void;
 }
 
 export interface DefineBlocksOptions {
@@ -507,6 +520,7 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
   const { type } = def;
   if (typeof type !== 'string' || !CUSTOM_TYPE_RE.test(type)) fail(type, 'type must be namespaced "vendor/name" (lowercase letters, digits, dashes)');
   if (typeof def.render !== 'function') fail(type, 'render(attrs, ctx) is required');
+  if (def.derive !== undefined && typeof def.derive !== 'function') fail(type, 'derive must be a function');
   if (!def.title || (typeof def.title !== 'string' && typeof def.title !== 'object')) fail(type, 'title is required');
   if (!isObj(def.attributes)) fail(type, 'attributes must be an object');
   const checkSpec = (k: string, s: AttributeSpec, inList: boolean) => {
@@ -589,6 +603,25 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
         const r: unknown = def.inheritsColor(attrsOf(b));
         return isObj(r) ? { text: r.text === true, link: r.link === true } : { text: false, link: false };
       } catch { return { text: true, link: true }; }
+    },
+    derive(attrs, previous, key) {
+      if (typeof def.derive !== 'function' || !Object.prototype.hasOwnProperty.call(def.attributes, key)) return null;
+      let r: unknown;
+      try {
+        r = def.derive(structuredClone(attrs), { key, previous: structuredClone(previous) });
+      } catch (e) {
+        // eslint-disable-next-line no-console -- a plugin bug is reported to the developer; the edit itself is kept
+        if (typeof console !== 'undefined') console.error(`mailcraft: derive of "${type}" failed`, e);
+        return null;
+      }
+      if (!isObj(r)) return null;
+      const out: Attrs = {};
+      for (const k of Object.keys(def.attributes)) {
+        if (k === key || !Object.prototype.hasOwnProperty.call(r, k)) continue;
+        const v = r[k];
+        if (v !== undefined) out[k] = v as Attrs[string];
+      }
+      return Object.keys(out).length ? out : null;
     },
     audit(b, locale, env) {
       if (typeof def.audit !== 'function') return [];
