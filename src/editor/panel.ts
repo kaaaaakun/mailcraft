@@ -910,7 +910,7 @@ function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unk
     if (issue) lines.push([t(ISSUE_TEXT[issue]), issue === 'mergeTag' ? 'info' : issue === 'webPage' ? 'warn' : 'error']);
     let said = !announce;
     const say = () => {
-      if (said || my !== token || !alive() || !input.isConnected) return; // (a field a derive rebuilt: the new one speaks)
+      if (said || my !== token || !alive() || !input.isConnected) return; // (a field a derive rebuilt and swapped out: stay quiet; the derive announced it)
       said = true;
       const text = lines.map(([x]) => x).join(' ');
       if (text && text !== spoken) { spoken = text; ctx.announce?.(text); }

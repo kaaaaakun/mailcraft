@@ -252,7 +252,7 @@ describe('derive in the panel: invalid values, fields without an input', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     return input;
   };
-  it('a value normalization would change is dropped, never replaced by the default; the rest is kept', () => {
+  it('a value the normalizer reports an error for is dropped, never replaced by the default; the rest is kept', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const el = mountD(def(() => ({ href: 'javascript:alert(1)', n: 'abc' as never, color: '#ff0000' })), { href: 'https://mine.example/x', n: 8 });
     typeTitle(el, 'Hi');
