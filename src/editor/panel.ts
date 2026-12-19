@@ -677,19 +677,75 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const norm = (blk: CustomBlock) => { const md = ctx.mergeDelims?.(); return def.attrs(blk, md ? { ...newCtx(), mergeDelims: md } : undefined); };
   const values = norm(b);
   const txt = (v: Parameters<typeof pickText>[0]) => pickText(v, locale);
-  /** Writes the block's attrs: based on the migrated + normalized attrs and normalized again (list bounds, item defaults). */
-  const write = (fn: (a: Attrs) => void, opts: ChangeOptions) => ctx.store.change((d) => {
-    const loc = findBlock(d, b.id);
-    if (!loc || !('attrs' in loc.block)) return;
-    const blk = loc.block;
-    // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
-    // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
-    const a = structuredClone(norm(blk));
-    fn(a);
-    blk.attrs = norm({ ...blk, ...(def.version > 1 ? { v: def.version } : {}), attrs: a });
-    if (def.version > 1) blk.v = def.version;
-  }, opts);
-  const set = (key: string) => (v: unknown) => write((a) => { a[key] = v as string; }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` });
+  /**
+   * The node of each top-level field (set below; `write` runs only after they exist). A field a `derive` filled in is
+   * rebuilt from the stored values, alone: its message, counter, chips, probe and widgets then match the new value, and
+   * the rest of the panel (the field being typed in, the control the person clicks next) is left as it is (PR #151 review).
+   */
+  const nodes = new Map<string, [CustomPanelField, Node][]>();
+  /** A field's label for the announcement (a list's label too); null for an attribute without a panel field. */
+  const labelOf = (k: string): string | null => {
+    const f = def.panel.flatMap((sec) => sec.fields).find((x) => 'key' in x && x.key === k);
+    return f && 'label' in f && f.label !== undefined ? txt(f.label) : null;
+  };
+  /**
+   * Writes the block's attrs: based on the migrated + normalized attrs and normalized again (list bounds, item defaults).
+   * `key`: a panel edit of that top-level attribute, so the plugin's `derive` may fill in others in the same step.
+   */
+  const write = (fn: (a: Attrs) => void, opts: ChangeOptions, key?: string): boolean => {
+    let filled: string[] = [];
+    const ok = ctx.store.change((d) => {
+      const loc = findBlock(d, b.id);
+      if (!loc || !('attrs' in loc.block)) return;
+      const blk = loc.block;
+      // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
+      // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
+      const before = norm(blk);
+      const a = structuredClone(before);
+      fn(a);
+      const shaped = (attrs: Attrs) => norm({ ...blk, ...(def.version > 1 ? { v: def.version } : {}), attrs });
+      let next = shaped(a);
+      const patch = key === undefined ? null : def.derive(next, before, key);
+      if (patch) {
+        // a value the normalizer reports an error for (unsafe URL, wrong type, too long) is dropped: normalizing would put
+        // the attribute's default there and wipe what the person entered (PR #151 review)
+        // (decided by the normalizer's own errors: trimming, item key order or filling a list to `min` are not errors)
+        const kept: Attrs = {};
+        for (const [k, v] of Object.entries(patch)) {
+          const c = newCtx();
+          def.attrs({ ...blk, ...(def.version > 1 ? { v: def.version } : {}), attrs: { ...next, [k]: v } }, c);
+          const at = `block.attrs.${k}`;
+          if (!c.errors.some((e) => e.path === at || e.path.startsWith(`${at}[`) || e.path.startsWith(`${at}.`))) kept[k] = v;
+          // eslint-disable-next-line no-console -- a plugin bug is reported to the developer
+          else console.error(`mailcraft: derive of "${b.type}" returned an invalid value for "${k}"; ignored`);
+        }
+        const withPatch = shaped({ ...next, ...kept });
+        // only what actually changed counts (a derive that returns the current values fills nothing)
+        filled = Object.keys(kept).filter((k) => JSON.stringify(withPatch[k]) !== JSON.stringify(next[k]));
+        if (filled.length) next = withPatch;
+      }
+      blk.attrs = next;
+      if (def.version > 1) blk.v = def.version;
+    }, opts);
+    if (!ok || !filled.length) return ok; // (a change a lock refused fills nothing)
+    const cur = findBlock(ctx.store.design, b.id)?.block;
+    const now: Attrs = cur && 'attrs' in cur ? norm(cur) : {};
+    for (const k of filled) {
+      // a URL typed earlier and dropped (shown again in its field) is no longer what the field holds
+      rememberDropped(ctx.store, b.id, k, null);
+      // (every field of that key: a panel may show one attribute twice)
+      nodes.set(k, (nodes.get(k) ?? []).map(([f, old]): [CustomPanelField, Node] => {
+        const fresh = old.parentNode ? fieldOf(f, now) : null;
+        if (!fresh || !old.parentNode) return [f, old];
+        old.parentNode.replaceChild(fresh, old);
+        return [f, fresh];
+      }));
+    }
+    const names = filled.map(labelOf).filter((x): x is string => x !== null);
+    if (names.length) ctx.announce?.(t('cbDerived', { fields: names.join(', ') }));
+    return ok;
+  };
+  const set = (key: string) => (v: unknown) => write((a) => { a[key] = v as string; }, { render: 'canvas', coalesceKey: `ba:${b.id}:${key}` }, key);
   /** A control for one value: of the block (`specs` = the attributes) or of a list item (`specs` = the item's values). */
   const storedOf = (key: string) => () => { const cur = findBlock(ctx.store.design, b.id)?.block; return cur && 'attrs' in cur ? norm(cur)[key] : undefined; };
   const control = (f: CustomScalarField, vals: Record<string, unknown>, specs: Readonly<Record<string, AttributeSpec>>, setter: (key: string) => (v: unknown) => unknown): Node | null => {
@@ -737,9 +793,9 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
       case 'align': return alignField(ctx, (['left', 'center', 'right'].includes(String(v)) ? v : 'left') as Align, setter(f.key));
     }
   };
-  const list = (f: CustomListField): Node | null => {
+  const list = (f: CustomListField, vals: Attrs = values): Node | null => {
     const spec = def.attributes[f.key] as AttributeSpec | undefined;
-    const items = values[f.key];
+    const items = vals[f.key];
     if (spec?.type !== 'list' || !Array.isArray(items)) return null; // not a declared list attribute: ignored
     const kind = f.itemLabel ? txt(f.itemLabel) : t('listItem');
     // read from the current design (not this render's snapshot): typing in the title field changes names (PR #128 review)
@@ -777,8 +833,14 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
       }, { render: 'all' }),
     });
   };
-  const fieldOf = (f: CustomPanelField): Node | null => (f.kind === 'list' ? list(f) : control(f, values, def.attributes, set));
-  return def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(fieldOf)));
+  const fieldOf = (f: CustomPanelField, vals: Attrs = values): Node | null => (f.kind === 'list' ? list(f, vals) : control(f, vals, def.attributes, set));
+  const keep = (f: CustomPanelField): Node | null => {
+    const n = fieldOf(f);
+    if (n && 'key' in f) nodes.set(f.key, [...(nodes.get(f.key) ?? []), [f, n]]);
+    return n;
+  };
+  const sections = def.panel.map((sec) => section(ctx, `cb:${sec.id}`, txt(sec.title), ...sec.fields.map(keep)));
+  return sections;
 }
 
 /**
@@ -848,7 +910,7 @@ function imageUrlChecks(ctx: PanelContext, input: HTMLInputElement, set: (v: unk
     if (issue) lines.push([t(ISSUE_TEXT[issue]), issue === 'mergeTag' ? 'info' : issue === 'webPage' ? 'warn' : 'error']);
     let said = !announce;
     const say = () => {
-      if (said || my !== token || !alive()) return;
+      if (said || my !== token || !alive() || !input.isConnected) return; // (a field a derive rebuilt and swapped out: stay quiet; the derive announced it)
       said = true;
       const text = lines.map(([x]) => x).join(' ');
       if (text && text !== spoken) { spoken = text; ctx.announce?.(text); }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEditor, defineBlocks, getDesignJsonSchema, renderHtml, type CustomBlockDefinition, type CustomRenderCtx, type Design, type EditorInstance, type ListItem } from '../src';
 import { normalizeCustomBlock } from '../src/core/blocks/custom';
 
@@ -197,5 +197,124 @@ describe('list field (panel)', () => {
     expect(input.value).toBe(`${'x'.repeat(10)}ab `);
     expect(labels()).toEqual([`${'x'.repeat(10)}ab `]);
     expect(input.closest('label')!.querySelector('.mc-count')!.textContent).toContain('Cut to the limit of 20');
+  });
+});
+
+// ROADMAP 3-3 (stage 1): `derive` runs for a top-level field edit only, never for a list item or list action
+describe('derive and list fields', () => {
+  it('a list item edit or a list action does not call derive; a top-level field does, with its key', () => {
+    const calls: string[] = [];
+    const withDerive = defineBlocks([{
+      ...links,
+      panel: [{ id: 'links', title: 'Links', fields: [...links.panel![0].fields, { kind: 'text', key: 'color', label: 'Color' }] }], // a text field: it has data-attr
+      derive: (_a, change) => { calls.push(change.key); return undefined; },
+    } as CustomBlockDefinition<LinksAttrs>]);
+    const el = document.createElement('div');
+    document.body.append(el);
+    ed = createEditor(el, { design: design({ links: three.slice(0, 2) }), blocks: withDerive, locale: 'en' });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    const label = items(el)[0].querySelector<HTMLInputElement>('[data-attr="label"]')!;
+    label.value = 'Home';
+    label.dispatchEvent(new Event('input', { bubbles: true }));
+    btn(el, 1, 'up').click();
+    expect(calls).toEqual([]);
+    const color = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="color"]')!;
+    color.value = '#ff0000';
+    color.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(calls.length).toBeGreaterThan(0);
+    expect(new Set(calls)).toEqual(new Set(['color']));
+  });
+});
+
+describe('derive in the panel: invalid values, fields without an input', () => {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- attrs need the index signature of a type alias
+  type A = { href: string; n: number; color: string; title: string };
+  const def = (derive: CustomBlockDefinition<A>['derive']): CustomBlockDefinition<A> => ({
+    type: 'test/derive', title: 'D',
+    attributes: { href: { type: 'url', default: '' }, n: { type: 'number', default: 5, min: 0, max: 10 }, color: { type: 'color', default: '#333333' }, title: { type: 'string', default: '' } },
+    panel: [{ id: 's', title: 'S', fields: [{ kind: 'text', key: 'title', label: 'Title' }, { kind: 'url', key: 'href', label: 'Link' }, { kind: 'number', key: 'n', label: 'Count' }, { kind: 'color', key: 'color', label: 'Color' }] }],
+    render: (a, c) => c.html`<p>${a.title}</p>`,
+    derive,
+  });
+  const mountD = (d: CustomBlockDefinition<A>, attrs: Partial<A>) => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const des = design(attrs);
+    (des.rows[0].columns[0].blocks[0] as unknown as { type: string }).type = 'test/derive';
+    ed = createEditor(el, { design: des, blocks: defineBlocks([d]), locale: 'en' });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    return el;
+  };
+  const attrsNow = () => (ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: A }).attrs;
+  const typeTitle = (el: HTMLElement, v: string) => {
+    const input = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="title"]')!;
+    input.value = v;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return input;
+  };
+  it('a value the normalizer reports an error for is dropped, never replaced by the default; the rest is kept', () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const el = mountD(def(() => ({ href: 'javascript:alert(1)', n: 'abc' as never, color: '#ff0000' })), { href: 'https://mine.example/x', n: 8 });
+    typeTitle(el, 'Hi');
+    expect(attrsNow()).toMatchObject({ title: 'Hi', href: 'https://mine.example/x', n: 8, color: '#ff0000' });
+    expect(err).toHaveBeenCalledTimes(2);
+    expect(live(el)).toBe('Also updated: Color.');
+    err.mockRestore();
+  });
+  it('a derived color shows in its field at once; the panel is not re-rendered', () => {
+    const el = mountD(def((a) => ({ color: a.title === 'red' ? '#ff0000' : '#333333' })), {});
+    const scroll = el.querySelector('.mc-panel > .mc-panel-scroll');
+    const input = typeTitle(el, 'red');
+    expect(attrsNow().color).toBe('#ff0000');
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[type="color"]')!.value).toBe('#ff0000');
+    expect(el.querySelector('.mc-panel .mc-hex')!.textContent).toBe('#ff0000');
+    expect(el.querySelector('.mc-panel > .mc-panel-scroll')).toBe(scroll);
+    expect(el.querySelector('.mc-panel input[data-attr="title"]')).toBe(input);
+  });
+  it('a value the normalizer only reformats is kept (a trimmed URL, list items in another key order)', () => {
+    const withList = defineBlocks([{
+      ...links,
+      panel: [{ id: 'links', title: 'Links', fields: [...links.panel![0].fields, { kind: 'text', key: 'color', label: 'Color' }] }],
+      derive: (_a, { key }) => (key === 'color' ? { links: [{ url: 'https://z.example/', label: 'Z', bold: true }] } : undefined),
+    } as CustomBlockDefinition<LinksAttrs>]);
+    const el = document.createElement('div');
+    document.body.append(el);
+    ed = createEditor(el, { design: design({ links: three.slice(0, 1) }), blocks: withList, locale: 'en' });
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    const color = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="color"]')!;
+    color.value = '#ff0000';
+    color.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(labels()).toEqual(['Z']);
+    expect(items(el)).toHaveLength(1);
+    expect(items(el)[0].querySelector<HTMLInputElement>('[data-attr="label"]')!.value).toBe('Z');
+    expect(live(el)).toBe('Also updated: Links.');
+    ed.destroy();
+    document.body.replaceChildren();
+    const el2 = mountD(def(() => ({ href: '  https://x.example/  ' })), {});
+    typeTitle(el2, 'Hi');
+    expect(attrsNow().href).toBe('https://x.example/');
+  });
+  it('an attribute shown by two fields: both are rebuilt', () => {
+    const d = def((a) => (a.title === 'go' ? { href: 'https://ok.example/' } : undefined));
+    const twice = { ...d, panel: [...d.panel!, { id: 't', title: 'T', fields: [{ kind: 'url' as const, key: 'href', label: 'Link again' }] }] };
+    const el = mountD(twice, {});
+    typeTitle(el, 'go');
+    const hrefs = Array.from(el.querySelectorAll<HTMLInputElement>('.mc-panel input[data-attr="href"]'));
+    expect(hrefs.map((x) => x.value)).toEqual(['https://ok.example/', 'https://ok.example/']);
+  });
+  it('a URL typed earlier and dropped is not shown again over a derived value', () => {
+    const el = mountD(def((a) => (a.title === 'go' ? { href: 'https://ok.example/' } : undefined)), {});
+    const href = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!;
+    href.value = 'javascript:bad';
+    href.dispatchEvent(new Event('input', { bubbles: true }));
+    href.dispatchEvent(new Event('change', { bubbles: true }));
+    typeTitle(el, 'go');
+    expect(attrsNow().href).toBe('https://ok.example/');
+    const now = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!;
+    expect(now.value).toBe('https://ok.example/');
+    expect(now.getAttribute('aria-invalid')).toBeNull();
+    // and after a full re-render (selecting the block again)
+    el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="href"]')!.value).toBe('https://ok.example/');
   });
 });

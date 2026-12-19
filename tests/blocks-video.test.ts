@@ -130,6 +130,25 @@ describe('mailcraft/video: audit', () => {
   });
 });
 
+describe('mailcraft/video: derive (the thumbnail follows a YouTube link)', () => {
+  const derive = (b = blocks) => (a: Partial<VideoAttrs>, prev: Partial<VideoAttrs>) => b.get('mailcraft/video')!.derive({ url: '', thumbnail: '', ...a }, { url: '', thumbnail: '', ...prev }, 'url');
+  const AUTO = youtubeThumbnailUrl('dQw4w9WgXcQ');
+  const OTHER = 'https://youtu.be/9bZkp7q19f0';
+  it('fills an empty thumbnail; follows a new YouTube link; clears its own when the link is no longer YouTube', () => {
+    expect(derive()({ url: YT }, {})).toEqual({ thumbnail: AUTO });
+    expect(derive()({ url: OTHER, thumbnail: AUTO }, { url: YT, thumbnail: AUTO })).toEqual({ thumbnail: youtubeThumbnailUrl('9bZkp7q19f0') });
+    expect(derive()({ url: 'https://vimeo.com/1', thumbnail: AUTO }, { url: YT, thumbnail: AUTO })).toEqual({ thumbnail: '' });
+  });
+  it('keeps a thumbnail of your own; nothing when nothing changes; nothing with youtubeThumbnails:false', () => {
+    expect(derive()({ url: YT, thumbnail: THUMB }, { url: '', thumbnail: THUMB })).toBeNull();
+    expect(derive()({ url: 'https://vimeo.com/1', thumbnail: THUMB }, { url: YT, thumbnail: THUMB })).toBeNull();
+    // the same video, another form of its link: the thumbnail is already right
+    expect(derive()({ url: 'https://youtu.be/dQw4w9WgXcQ', thumbnail: AUTO }, { url: YT, thumbnail: AUTO })).toBeNull();
+    expect(derive()({ url: 'https://vimeo.com/1' }, {})).toBeNull();
+    expect(derive(noHint)({ url: YT }, {})).toBeNull();
+  });
+});
+
 describe('mailcraft/video: in the editor', () => {
   let ed: EditorInstance | null = null;
   afterEach(() => { ed?.destroy(); ed = null; document.body.replaceChildren(); });
@@ -165,5 +184,80 @@ describe('mailcraft/video: in the editor', () => {
     commit('ｈｔｔｐｓ：／／ｃｄｎ．ｅｘａｍｐｌｅ．ｃｏｍ/t.jpg');
     expect(stored()).toBe('https://cdn.example.com/t.jpg');
     expect(box().textContent).toContain('full-width');
+  });
+
+  // ROADMAP 3-3 (stage 1): the plugin's `derive` fills the thumbnail in the same undo step as the link
+  const mountWith = (attrs: Partial<VideoAttrs>, opts: { lock?: 'content' | 'none'; b?: typeof blocks } = {}) => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const d = withVideo(attrs);
+    if (opts.lock) (d.rows[0].columns[0].blocks[0] as unknown as { lock: object }).lock = { edit: opts.lock };
+    ed = createEditor(el, { locale: 'en', design: d, blocks: opts.b ?? blocks, ...(opts.lock ? { locking: 'enforce' as const } : {}) });
+    el.querySelector<HTMLElement>('.mc-block[data-id="v1"]')!.click();
+    return el;
+  };
+  const stored = () => (ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: VideoAttrs }).attrs;
+  const typeUrl = (el: HTMLElement, v: string, commit = false) => {
+    const url = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="url"]')!;
+    url.value = v;
+    url.dispatchEvent(new Event('input', { bubbles: true }));
+    if (commit) url.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const live = (el: HTMLElement) => el.querySelector('.mc-live')?.textContent.replace(/\u200b/g, '') ?? '';
+  const AUTO = youtubeThumbnailUrl('dQw4w9WgXcQ');
+  it('a YouTube link fills the thumbnail in the same undo step, said once; only the thumbnail field is rebuilt', () => {
+    const el = mountWith({ alt: 'Film' });
+    const url = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="url"]')!;
+    const thumb = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!;
+    const scroll = el.querySelector('.mc-panel > .mc-panel-scroll');
+    url.focus();
+    typeUrl(el, YT);
+    expect(stored()).toMatchObject({ url: YT, thumbnail: AUTO });
+    expect(el.querySelector(`.mc-block[data-id="v1"] img[src="${AUTO}"]`)).not.toBeNull();
+    expect(live(el)).toBe('Also updated: Thumbnail image URL.');
+    // the thumbnail field shows it at once; the panel is not re-rendered (that would swallow the next click), and the
+    // field being typed in keeps focus
+    expect(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!.value).toBe(AUTO);
+    expect(el.querySelector('.mc-panel input[data-attr="thumbnail"]')).not.toBe(thumb);
+    expect(el.querySelector('.mc-panel input[data-attr="url"]')).toBe(url);
+    expect(document.activeElement).toBe(url);
+    expect(el.querySelector('.mc-panel > .mc-panel-scroll')).toBe(scroll);
+    ed!.undo(); // one step: both back as they were (not stored at all)
+    expect(stored()).toEqual({ alt: 'Film' });
+  });
+  it('the rebuilt thumbnail field drops the message of the value it held before', () => {
+    const el = mountWith({ alt: 'Film' });
+    const thumb = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!;
+    thumb.value = 'javascript:alert(1)';
+    thumb.dispatchEvent(new Event('input', { bubbles: true }));
+    thumb.dispatchEvent(new Event('change', { bubbles: true }));
+    const box = () => el.querySelector(`.mc-panel .mc-imgurl-msg[id^="mc-imgurl-"]`)!;
+    expect(box().textContent).not.toBe('');
+    typeUrl(el, YT);
+    const fresh = el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="thumbnail"]')!;
+    expect(fresh.value).toBe(AUTO);
+    expect(fresh.getAttribute('aria-invalid')).toBeNull();
+    expect(box().textContent).toBe('');
+  });
+  it('a thumbnail of your own is kept; a link that is no longer YouTube clears the filled-in one', () => {
+    let el = mountWith({ thumbnail: THUMB, alt: 'Film' });
+    typeUrl(el, YT);
+    expect(stored().thumbnail).toBe(THUMB);
+    expect(live(el)).toBe('');
+    ed!.destroy();
+    document.body.replaceChildren();
+    el = mountWith({ url: YT, thumbnail: AUTO, alt: 'Film' });
+    typeUrl(el, 'https://vimeo.com/76979871');
+    expect(stored().thumbnail).toBe('');
+  });
+  it('content-only locked: the link is content, so the thumbnail still follows it; youtubeThumbnails:false fills nothing', () => {
+    let el = mountWith({ alt: 'Film' }, { lock: 'content' });
+    typeUrl(el, YT);
+    expect(stored()).toMatchObject({ url: YT, thumbnail: AUTO });
+    ed!.destroy();
+    document.body.replaceChildren();
+    el = mountWith({ alt: 'Film' }, { b: noHint });
+    typeUrl(el, YT);
+    expect(stored()).toMatchObject({ url: YT, thumbnail: '' });
   });
 });

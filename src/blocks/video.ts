@@ -10,9 +10,11 @@
  *
  * - No play mark is drawn over the image: that needs a CSS background or VML, which untrusted plugin markup cannot use
  *   and Outlook would not show. The prompt sits under the thumbnail instead.
- * - The export uses only what is stored. For a YouTube link without a thumbnail, the checks show the exact thumbnail URL
- *   to paste (https://i.ytimg.com/vi/<id>/hqdefault.jpg; recipients then load it from YouTube's image server). Hosts that
- *   do not want that hint use `createVideoBlock({ youtubeThumbnails: false })`.
+ * - The export uses only what is stored. Typing or pasting a YouTube link in the panel fills in the thumbnail
+ *   (https://i.ytimg.com/vi/<id>/hqdefault.jpg; recipients then load it from YouTube's image server), in the same undo
+ *   step (`derive`). A thumbnail other than YouTube's own for the previous link is kept. For a YouTube link without a thumbnail (a design made
+ *   elsewhere), the checks show the exact URL to paste. Hosts that want neither use
+ *   `createVideoBlock({ youtubeThumbnails: false })`.
  */
 import type { CustomAuditCtx, CustomBlockDefinition, CustomRenderCtx, SafeHtml } from '../index.js';
 // a leaf module (no imports): the same alt-text check as the image block's (file names, camera names, generic words)
@@ -26,7 +28,10 @@ export type VideoAttrs = {
 };
 
 export interface VideoBlockOptions {
-  /** Show the YouTube thumbnail URL hint in the checks for a YouTube link without a thumbnail (default true). */
+  /**
+   * Use YouTube's own thumbnail for a YouTube link (default true): fill it in when the link is typed or pasted in the
+   * panel, and name it in the checks when a block has a YouTube link but no thumbnail.
+   */
   youtubeThumbnails?: boolean;
   /**
    * The prompt text of a new block, e.g. `VIDEO_BUTTON_TEXT.ja` for a Japanese editor (default
@@ -84,7 +89,7 @@ export function createVideoBlock(opts: VideoBlockOptions = {}): CustomBlockDefin
         { kind: 'url', key: 'url', label: { en: 'Video link', ja: '動画のリンク' }, placeholder: { en: 'https://www.youtube.com/watch?v=…', ja: 'https://www.youtube.com/watch?v=…' } },
         { kind: 'url', key: 'thumbnail', label: { en: 'Thumbnail image URL', ja: 'サムネイル画像の URL' }, placeholder: { en: 'https://', ja: 'https://' }, image: true },
         { kind: 'hint', text: ytHint
-          ? { en: 'Email cannot play video: the thumbnail links to it. For YouTube, the thumbnail is https://i.ytimg.com/vi/<video id>/hqdefault.jpg (the checks show the exact URL); recipients then load it from YouTube. You can also upload your own and paste its URL.', ja: 'メールでは動画を再生できないため、サムネイルから動画へリンクします。YouTube のサムネイルは https://i.ytimg.com/vi/<動画 ID>/hqdefault.jpg です(送信前チェックに実際の URL が出ます)。その場合、受信者は YouTube の画像サーバーから読み込みます。自前の画像の URL を貼っても構いません。' }
+          ? { en: 'Email cannot play video: the thumbnail links to it. A YouTube link fills in YouTube\'s own thumbnail (recipients then load it from YouTube). You can also upload your own and paste its URL; it is kept when the link changes.', ja: 'メールでは動画を再生できないため、サムネイルから動画へリンクします。YouTube のリンクを入れると、YouTube のサムネイルが自動で入ります(受信者は YouTube の画像サーバーから読み込みます)。自前の画像の URL を貼っても構いません。その場合はリンクを変えてもそのまま残します。' }
           : { en: 'Email cannot play video: the thumbnail links to it.', ja: 'メールでは動画を再生できないため、サムネイルから動画へリンクします。' } },
         { kind: 'text', key: 'alt', label: { en: 'Alt text (what the video is)', ja: '代替テキスト(何の動画か)' }, mergeTags: false },
         { kind: 'text', key: 'title', label: { en: 'Title under the thumbnail (optional)', ja: 'サムネイルの下の見出し(任意)' } },
@@ -106,6 +111,7 @@ export function createVideoBlock(opts: VideoBlockOptions = {}): CustomBlockDefin
       return ctx.line(hasLink(a.url) ? `${label} ${ctx.link(a.url.trim())}` : label);
     },
     audit: (a, ctx) => { auditVideo(a, ctx, ytHint); },
+    derive: (a, { key, previous }) => (ytHint && key === 'url' ? deriveThumbnail(a, previous) : undefined),
     // the caption link and the title use the email's colors; the button has its own
     inheritsColor: (a) => ({ text: !!a.title.trim() || !!a.duration.trim(), link: a.play === 'caption' }),
   };
@@ -113,6 +119,21 @@ export function createVideoBlock(opts: VideoBlockOptions = {}): CustomBlockDefin
 
 /** The default block (with the YouTube thumbnail hint). */
 export const videoBlock: CustomBlockDefinition<VideoAttrs> = createVideoBlock();
+
+/**
+ * The thumbnail after the video link changed: YouTube's own when the thumbnail is empty or is the previous link's YouTube
+ * thumbnail (filled in before, so not chosen by the person editing); cleared when the link no longer is that video.
+ * A thumbnail of the person's own is kept as it is.
+ */
+function deriveThumbnail(a: Pick<VideoAttrs, 'url' | 'thumbnail'>, previous: Pick<VideoAttrs, 'url'>): Partial<VideoAttrs> | undefined {
+  const thumb = a.thumbnail.trim();
+  const prevId = youtubeVideoId(previous.url);
+  const ours = !thumb || (prevId !== null && thumb === youtubeThumbnailUrl(prevId));
+  if (!ours) return undefined;
+  const id = youtubeVideoId(a.url);
+  const next = id ? youtubeThumbnailUrl(id) : '';
+  return next === thumb ? undefined : { thumbnail: next };
+}
 
 const promptText = (a: VideoAttrs, fallback: string) => {
   const t = a.buttonText.trim() || fallback;

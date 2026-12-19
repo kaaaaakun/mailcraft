@@ -195,13 +195,20 @@ Design
   リスト表示・パンくず・履歴ラベル・パネルのタイトルは `ctx.blocks.name / icon / types / create` を使う
   (以前の `BLOCK_LABEL` / `BLOCK_ICON` 直参照を置き換え)。プロパティは `panel` の宣言から組み込みと同じ部品で作る。
 - **履歴ラベル**: カスタムブロックはラベルに type をそのまま入れ、`formatLabel` がエディタのブロック表で名前に直す。
+- **`derive`(ROADMAP 3-3 第 1 段)**: パネルの `write`(`customBlockFields`)が、トップレベルの欄の編集のときだけ
+  `CompiledBlock.derive(next, before, key)` を呼び、返った差分を同じ `store.change` の中で正規化して保存する(= 1 回の undo)。
+  差分は宣言した属性のうち `key` 以外だけ(コンパイル時に絞る。例外は `console.error` して無視)。正規化がエラーを出す値
+  (不正な URL・型違いなど。`Ctx.errors` のその属性のパスで判定)は既定値で上書きせず捨てる。実際に変わった欄は `cbDerived` で
+  読み上げ、その欄のノードだけを保存値から作り直して差し替える(`nodes`。注意・文字数・チップ・画像の確認も新しい値に合う。
+  捨てた URL の記憶 `rememberDropped` は消す)。パネル全体は作り直さない(入力中の欄のフォーカスと、blur の直後のクリックを
+  失わないため。例外: blur で保存する欄から、その編集で作り直される欄そのものをクリックしたときは、そのクリックが失われることがある。PLUGINS.md 参照)。読み込み・ブロックの貼り付け・undo・リスト項目・API では呼ばない。
 - **プラグイン無し**: キャンバスはプレースホルダ(`.mc-cb-missing`)、書き出しは出力しない + 監査 `block-unknown`、
   埋め込み SDK の警告 `custom-block-missing`。
 - **埋め込み**: inline は `init({ blocks })`、iframe はフレーム側の `startFrame({ blocks })`(関数は postMessage を越えられない)。
 - **公式ブロック** (`src/blocks/*.ts`、エントリ `mailcraft/blocks`、ROADMAP 3-5): 公開 API だけで作り、コアには手を入れない。
   - `menu.ts`: 横並びリンク。
   - `social.ts`: SNS リンク。既定は文字のボタンで、Outlook には表のセル、それ以外には折り返すインライン要素で書き出す。アイコンは `createSocialBlock({ iconBaseUrl })` のときだけ使い、ファイル名は固定、ロゴは同梱しない。
-  - `video.ts`: リンク付きサムネイル + 再生の案内。重ね表示なし。YouTube のサムネイル URL は監査で案内し、書き出しは保存値のみ。
+  - `video.ts`: リンク付きサムネイル + 再生の案内。重ね表示なし。YouTube のリンクを入れるとサムネイルを `derive` で埋める(前のリンクの YouTube サムネイル以外は上書きしない)。空のままのものは監査で案内し、書き出しは保存値のみ。
   - 一覧欄の見出し(`titleKey`)が select の場合は、値ではなく選択肢のラベルを表示する(`panel.ts`)。
 
 ## ブロックインサーター (`inserter.ts`, ROADMAP 1-1)
