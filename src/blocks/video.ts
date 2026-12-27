@@ -107,7 +107,8 @@ export function createVideoBlock(opts: VideoBlockOptions = {}): CustomBlockDefin
     ],
     render: (a, ctx) => renderVideo(a, ctx, defaultText),
     plainText(a, ctx) {
-      const label = [a.title.trim(), promptText(a, defaultText)].filter(Boolean).join(': ');
+      // without a title, the alt text is the only thing that says what the video is (as a reader without images sees it)
+      const label = [a.title.trim() || a.alt.trim(), promptText(a, defaultText)].filter(Boolean).join(': ');
       return ctx.line(hasLink(a.url) ? `${label} ${ctx.link(a.url.trim())}` : label);
     },
     audit: (a, ctx) => { auditVideo(a, ctx, ytHint); },
