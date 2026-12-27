@@ -1,6 +1,6 @@
 ---
 name: build-to-spec
-description: mailcraft で、オーナーが OK した要件(docs/requirements/*.md の「未実装」)を実装する。要件と契約テストがそろったあと、src/ を書くときに使う。「LIST の要件を実装して」「未実装を減らして」で使う。要件がまだ無い機能(先に write-requirement)、調査だけの作業、要件に無い改善では使わない。
+description: mailcraft で、オーナーが OK した要件(docs/requirements/*.md の「未実装」)を実装する。要件に OK が出たあと、src/ を書くときに使う(まだ通らない契約は、同じ PR で先に書く)。「LIST の要件を実装して」「未実装を減らして」で使う。要件がまだ無い機能(先に write-requirement)、調査だけの作業、要件に無い改善では使わない。
 ---
 
 # 要件どおりに実装する
@@ -25,6 +25,7 @@ description: mailcraft で、オーナーが OK した要件(docs/requirements/*
 - 要件どうし、または要件と契約が両立しない。その要件は `(未実装)` のまま残し、残りを進める。
 - 要件どおりに作ると、使う人が困る結果になる。
 - 既存のテストを変えないと通らない。
+- 要件の文書の「まだ決めていないこと」に当たる([settle-requirement](../settle-requirement/SKILL.md) に戻る)。
 
 要件に無い上限や設定を足したら、文書と PR に書く。
 テストの入力だけを特別扱いするコード、テストの書き換え、`skip` で緑にしない。
