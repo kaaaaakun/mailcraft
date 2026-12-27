@@ -47,8 +47,8 @@ export interface PlainTextOptions {
   /** The host's display conditions (`RenderOptions.displayConditions`): a conditioned row's text is put between its code. */
   displayConditions?: readonly DisplayCondition[];
   /**
-   * The design's merge-tag syntax, as in `RenderOptions.mergeTagSyntax`: with custom delimiters (`{ open, close }`), a plugin
-   * attribute cut to its `maxLength` keeps such tags whole (the preset syntaxes always are).
+   * The design's merge-tag syntax, as in `RenderOptions.mergeTagSyntax`: with custom delimiters (`{ open, close }`), such
+   * tags stay whole too when a line is wrapped or a plugin attribute is cut to its `maxLength` (the preset syntaxes always are).
    */
   mergeTagSyntax?: RenderOptions['mergeTagSyntax'];
 }
@@ -114,7 +114,7 @@ export const displayWidth = (s: string) => {
 };
 /** Characters that must not start a line (Japanese kinsoku shori + ASCII closing punctuation). */
 const NO_LINE_START = /^[、。，．・：；？！ー〜」』）】〕〉》”’ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ)\]}!?,.:;%]/;
-/** Tokens that must never be split (merge tags: `aroundTags`). */
+/** Tokens that must never be split (merge tags count as one plain character here, see `wrapLine`). */
 const UNBREAKABLE = /^(?:[a-z][a-z0-9+.-]*:\S+|\S+@\S+)$/i;
 
 /** `s` in pieces: every merge tag whole, the text between them as `split` cuts it. */
@@ -167,6 +167,9 @@ function splitWide(token: string, room: number, width: number, delims?: Delims):
   return out;
 }
 
+/** The word with every merge tag as one character: no spaces, so `UNBREAKABLE` stays linear and sees a URL with a tag in it as a URL. */
+const plainWord = (tok: string, delims?: Delims) => [...aroundTags(tok, tagSpans(tok, delims), (text) => [text])].map((x) => (x.tag ? '_' : x.part)).join('');
+
 /** Greedy word wrap of one hard line. Returns the wrapped lines (without prefixes). Linear in the line length. */
 function wrapLine(line: string, width: number, firstRoom: number, restRoom: number, delims?: Delims): string[] {
   if (width <= 0) return [line];
@@ -189,8 +192,10 @@ function wrapLine(line: string, width: number, firstRoom: number, restRoom: numb
       continue;
     }
     // eslint-disable-next-line no-control-regex -- an ASCII range check
-    if (tw > room && !UNBREAKABLE.test(tok) && /[^\x00-\x7f]/.test(tok)) {
+    if (tw > room && /[^\x00-\x7f]/.test(tok) && !UNBREAKABLE.test(plainWord(tok, delims))) {
       // CJK-ish long token: fill the current line, then continue on new lines.
+      const tag = tagSpans(tok, delims).at(0);
+      if (cur && tag?.[0] === 0 && displayWidth(tok.slice(0, tag[1])) > room - cw - 1) push(); // starts with a tag that does not fit here
       const left = cur ? room - cw - 1 : room;
       const chunks = splitWide(tok, left > 1 ? left : restRoom, restRoom, delims);
       if (cur && left > 1) chunks[0] = `${cur} ${chunks[0]}`;
