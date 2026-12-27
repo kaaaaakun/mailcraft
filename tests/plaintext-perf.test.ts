@@ -147,6 +147,15 @@ describe('long whitespace runs stay linear (PR #72 review)', () => {
     expect(renderPlainText(text(`<p style="color:red${' '.repeat(N)}x">styled</p>`))).toContain('styled');
     expectLinear('style value', (n) => { const d = text(`<p style="color:red${' '.repeat(n)}x">styled</p>`); return () => renderPlainText(d); }, 4 * N);
   });
+  // PR #158 review: words can hold the spaces of a merge tag, which made the "never split" check quadratic
+  for (const [name, line] of [
+    ['@ before a tag', (n) => `${'@'.repeat(n)}{{ a }}`], ['addresses before a tag', (n) => `${'a@'.repeat(n / 2)}{{ お }}`],
+    ['tags in Japanese text', (n) => 'あ{{ a }}い'.repeat(n / 8)], ['tags that never close', (n) => 'あ{{ a '.repeat(n / 6)],
+  ] as [string, (n: number) => string][]) {
+    it(`wrapping a line with ${name}: linear`, () => {
+      expectLinear(name, (n) => { const d = text(`<p>${line(n)}</p>`); return () => renderPlainText(d); }, 4 * N);
+    });
+  }
   it('a paragraph of more than 150k lines (no call-spread RangeError; the pre-#72 code threw)', () => {
     const d = text(`<pre>${'x\n'.repeat(160_000)}</pre>`);
     expect(() => oldPlainText(d)).toThrow(RangeError);
