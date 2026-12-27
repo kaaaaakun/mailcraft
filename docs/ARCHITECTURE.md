@@ -206,6 +206,7 @@ Design
   埋め込み SDK の警告 `custom-block-missing`。
 - **埋め込み**: inline は `init({ blocks })`、iframe はフレーム側の `startFrame({ blocks })`(関数は postMessage を越えられない)。
 - **公式ブロック** (`src/blocks/*.ts`、エントリ `mailcraft/blocks`、ROADMAP 3-5): 公開 API だけで作り、コアには手を入れない。
+  - `list.ts`: 箇条書きと番号付き。マークだけに色を付けるため、`<ul>` ではなく 1 項目 = 1 行の表で書き出す。要件は `docs/requirements/list-block.md`。
   - `menu.ts`: 横並びリンク。
   - `social.ts`: SNS リンク。既定は文字のボタンで、Outlook には表のセル、それ以外には折り返すインライン要素で書き出す。アイコンは `createSocialBlock({ iconBaseUrl })` のときだけ使い、ファイル名は固定、ロゴは同梱しない。
   - `video.ts`: リンク付きサムネイル + 再生の案内。重ね表示なし。YouTube のリンクを入れるとサムネイルを `derive` で埋める(前のリンクの YouTube サムネイル以外は上書きしない)。空のままのものは監査で案内し、書き出しは保存値のみ。

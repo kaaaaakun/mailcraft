@@ -518,10 +518,15 @@ Blocks built only with the public custom-block API, in a separate, side-effect-f
 globally, and the main / render-only bundles do not grow.
 
 ```ts
-import { menuBlock, socialBlock, videoBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([menuBlock, socialBlock, videoBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
+import { listBlock, menuBlock, socialBlock, videoBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([listBlock, menuBlock, socialBlock, videoBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
 ```
 
+- **`mailcraft/list`**: a bullet or numbered list (up to 50 items) whose marks can have their own color.
+  - Options: bullets or numbers, mark color (empty means the text color), font size, spacing. Items are plain text (merge tags included); an empty item is hidden and does not leave a gap in the numbers.
+  - Only the mark is colored: the text keeps the email's color, also in dark mode and in Outlook.
+  - The audit warns about a mark color that is hard to see on the light or dark background, and about a list without items.
+  - `createListBlock({ items: LIST_TEXT.ja })` sets the items of a new block (e.g. for a Japanese editor).
 - **`mailcraft/menu`**: a row of navigation links (up to 12).
   - Options: separator, alignment, size, spacing, bold, uppercase, underline, and optional link / separator colors (empty means the email's defaults, kept readable in dark mode).
   - It wraps between whole items on narrow screens, with no media queries.

@@ -243,17 +243,26 @@ derive(attrs, { key, previous }) {
 
 ```ts
 import { createEditor, defineBlocks, renderHtml } from 'mailcraft';
-import { menuBlock, socialBlock, videoBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([menuBlock, socialBlock, videoBlock]);
+import { listBlock, menuBlock, socialBlock, videoBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([listBlock, menuBlock, socialBlock, videoBlock]);
 createEditor(el, { blocks });
 renderHtml(design, { blocks });
 ```
 
 | ブロック | type | 内容 |
 | --- | --- | --- |
+| リスト | `mailcraft/list` | 箇条書きと番号付きの一覧(最大 50 個)。マークの色・文字サイズ・項目の間隔 |
 | メニュー | `mailcraft/menu` | 横に並んだナビゲーションのリンク(最大 12 個)。区切り(縦線 / 中黒 / スラッシュ / なし)・揃え・文字サイズ・間隔・太字・大文字・下線・リンクと区切りの色 |
 | SNS リンク | `mailcraft/social` | SNS アカウントへのリンク(最大 12 個。X / Facebook / Instagram / LinkedIn / YouTube / TikTok / LINE / Pinterest / Threads / メール / ウェブサイト)。既定は文字のボタン。アイコンはホストが URL を渡したときだけ。揃え・形・色(ブランド / 黒 / 白)・高さ・間隔 |
 | 動画 | `mailcraft/video` | 動画へリンクするサムネイルと、その下の再生の案内(ボタン / 文字のリンク / なし)。見出し・長さ・幅・揃え・ボタンの色 |
+
+- **リスト**: 守ることは [requirements/list-block.md](requirements/list-block.md) にあり、そのままテストとして動きます(`tests/list-block.spec.test.ts`)。
+  - 項目は「繰り返しの一覧」(`list`)で編集します。入れられるのは文字と差し込みタグだけです(太字とリンクはまだありません)。
+  - `<ul>` ではなく、1 項目 = 1 行の表で書き出します。`<li>` はマークと文を一緒にしか塗れず、文の色を指定し直すとダークモードで固定されてしまうためです。長い項目の 2 行目は、文の先頭にそろいます。
+  - そのため、読み上げソフトは「リスト」とは読み上げず、「• りんご」「1. りんご」と 1 行ずつ読みます。
+  - `createListBlock({ items: LIST_TEXT.ja })` で、新しいブロックの項目が日本語になります(既定は英語)。
+
+![書き出したリスト(箇条書き、番号付き、色なし)](images/blocks-list/export.png)
 
 - **メニュー**:
   - リンクは「繰り返しの一覧」(`list`)で編集します。追加・削除・並べ替え(ボタン / キーボード / ドラッグ)ができ、それぞれ取り消し 1 回分です。文言が空のリンクは表示されません。
