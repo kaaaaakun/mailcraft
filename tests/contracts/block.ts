@@ -5,7 +5,7 @@
  * A block is checked from the outside, the way an email goes through mailcraft: created, saved and opened again, exported
  * as HTML and as plain text. So a clause never needs to know how a block is built.
  */
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import type { Block } from '../../src/core/types';
 import { assertSafe } from '../helpers/assertSafe';
 import { HOSTILE, JUNK } from '../helpers/hostile';
@@ -94,7 +94,12 @@ export const blockContract: Record<string, Clause<BlockSubject>> = {
           expect([html, s.text(bad())]).toEqual([s.html(fixed), s.text(fixed)]); // and the reader gets the repaired block
           expect(unusable(html)).toEqual([]);
         };
-        expect(check, saved).not.toThrow();
+        // a plugin block that throws is left out of the email and logged: that is an error too, not a repair
+        const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+          expect(check, saved).not.toThrow();
+          expect(log.mock.calls, saved).toEqual([]);
+        } finally { log.mockRestore(); }
       }
     },
   },
