@@ -79,8 +79,17 @@ describe('renderPlainText', () => {
         for (const o of [out(text(`<p>${esc(s)}</p>`)), out(heading(s)), out(heading(s), { headings: 'uppercase' })]) expect(o, s).toContain(tag);
       }
       const s = `${'あ'.repeat(pad)}${custom}様`;
-      expect(out(heading(s), { mergeTagSyntax: { open: '[[', close: ']]' } }), s).toContain(custom);
+      const design = withBlocks(heading(s), text(`<p>${s}</p>`), { ...createBlock('button'), text: s } as Block);
+      design.body.preheader = s;
+      const all = renderPlainText(design, { width: 40, includePreheader: true, mergeTagSyntax: { open: '[[', close: ']]' } });
+      expect(all.split(custom).length - 1, all).toBe(4); // preheader, heading, text, button
     }
+    // a tag that does not fit at the end of a line starts the next one: no line gets longer than the width
+    for (let n = 1; n < 40; n++) for (const l of out(text(`<p>${'x'.repeat(n)} {{ first_name }}様、いつもありがとうございます。またのご来店をお待ちしています。</p>`)).split('\n')) {
+      expect(displayWidth(l), l).toBeLessThanOrEqual(42); // (a closing "。" may stand past the end)
+    }
+    const url = 'https://shop.example/item?name={{ name | default: "お客様" }}&campaign=winter';
+    expect(out(text(`<p>${'word '.repeat(5)}${url} end</p>`))).toContain(url);
     const lines = out(text(`<p>${'あ'.repeat(30)}{{name}}${'い'.repeat(30)}</p>`)).trimEnd().split('\n');
     expect(lines).toEqual(['あ'.repeat(20), `${'あ'.repeat(10)}{{name}}${'い'.repeat(6)}`, 'い'.repeat(20), 'い'.repeat(4)]); // the text around it still fills the lines
   });
