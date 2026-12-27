@@ -24,6 +24,7 @@ import { customDelims, type Delims } from './wrap.js';
 import type { RenderOptions } from './shared.js';
 import { getBlockDef } from '../blocks/registry.js';
 import type { PlainTextEnv } from '../blocks/types.js';
+import { tagSpans } from '../merge-tag-scan.js';
 import { safeUrl } from '../safe.js';
 import { decodeAttrEntities, sanitizeHtml } from '../sanitize-html.js';
 import type { Block, CustomBlock, Design } from '../types.js';
@@ -46,8 +47,8 @@ export interface PlainTextOptions {
   /** The host's display conditions (`RenderOptions.displayConditions`): a conditioned row's text is put between its code. */
   displayConditions?: readonly DisplayCondition[];
   /**
-   * The design's merge-tag syntax, as in `RenderOptions.mergeTagSyntax`: with custom delimiters (`{ open, close }`), a plugin
-   * attribute cut to its `maxLength` keeps such tags whole (the preset syntaxes always are).
+   * The design's merge-tag syntax, as in `RenderOptions.mergeTagSyntax`: with custom delimiters (`{ open, close }`), such
+   * tags stay whole too when a line is wrapped or a plugin attribute is cut to its `maxLength` (the preset syntaxes always are).
    */
   mergeTagSyntax?: RenderOptions['mergeTagSyntax'];
 }
@@ -113,19 +114,47 @@ export const displayWidth = (s: string) => {
 };
 /** Characters that must not start a line (Japanese kinsoku shori + ASCII closing punctuation). */
 const NO_LINE_START = /^[、。，．・：；？！ー〜」』）】〕〉》”’ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ)\]}!?,.:;%]/;
-/** Tokens that must never be split. */
-const UNBREAKABLE = /^(?:[a-z][a-z0-9+.-]*:\S+|\{\{[^}]*\}\}|\S+@\S+)$/i;
+/** Tokens that must never be split (merge tags count as one plain character here, see `wrapLine`). */
+const UNBREAKABLE = /^(?:[a-z][a-z0-9+.-]*:\S+|\S+@\S+)$/i;
 
-function splitWide(token: string, room: number, width: number): string[] {
+/** `s` in pieces: every merge tag whole, the text between them as `split` cuts it. */
+function* aroundTags(s: string, spans: readonly [number, number][], split: (text: string) => Iterable<string>): Generator<{ part: string; tag: boolean }> {
+  let pos = 0;
+  for (const [start, end] of spans) {
+    for (const part of split(s.slice(pos, start))) yield { part, tag: false };
+    yield { part: s.slice(start, end), tag: true };
+    pos = end;
+  }
+  for (const part of split(s.slice(pos))) yield { part, tag: false };
+}
+
+/** The words of a line; a merge tag is never cut, also not at its spaces (`{{ name }}`): the sending service must find it. */
+function words(line: string, delims?: Delims): string[] {
+  const spans = tagSpans(line, delims);
+  if (!spans.length) return line.split(' ').filter(Boolean);
+  const out: string[] = [];
+  let cur = '';
+  for (const { part, tag } of aroundTags(line, spans, (text) => [text])) {
+    if (tag) { cur += part; continue; }
+    const [first, ...rest] = part.split(' ');
+    cur += first;
+    for (const w of rest) { if (cur) out.push(cur); cur = w; }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+function splitWide(token: string, room: number, width: number, delims?: Delims): string[] {
   // Break a long CJK / mixed token into chunks that fit; the first chunk fills the remaining room.
-  // Splits between grapheme clusters only (an emoji sequence or a base letter + combining mark stays together).
+  // Splits between grapheme clusters only (an emoji sequence or a base letter + combining mark stays together), and
+  // never inside a merge tag.
   const out: string[] = [];
   let cur = '';
   let cw = 0;
   let limit = room;
-  for (const ch of graphemes(token)) {
-    const w = charWidth(ch);
-    if (cw + w > limit && cur && !NO_LINE_START.test(ch)) {
+  for (const { part: ch, tag } of aroundTags(token, tagSpans(token, delims), graphemes)) {
+    const w = tag ? displayWidth(ch) : charWidth(ch);
+    if (cw + w > limit && cur && (tag || !NO_LINE_START.test(ch))) {
       out.push(cur);
       cur = '';
       cw = 0;
@@ -138,8 +167,11 @@ function splitWide(token: string, room: number, width: number): string[] {
   return out;
 }
 
+/** The word with every merge tag as one character: no spaces, so `UNBREAKABLE` stays linear and sees a URL with a tag in it as a URL. */
+const plainWord = (tok: string, delims?: Delims) => [...aroundTags(tok, tagSpans(tok, delims), (text) => [text])].map((x) => (x.tag ? '_' : x.part)).join('');
+
 /** Greedy word wrap of one hard line. Returns the wrapped lines (without prefixes). Linear in the line length. */
-function wrapLine(line: string, width: number, firstRoom: number, restRoom: number): string[] {
+function wrapLine(line: string, width: number, firstRoom: number, restRoom: number, delims?: Delims): string[] {
   if (width <= 0) return [line];
   const lines: string[] = [];
   let cur = '';
@@ -151,7 +183,7 @@ function wrapLine(line: string, width: number, firstRoom: number, restRoom: numb
     cw = 0;
     room = restRoom;
   };
-  for (const tok of line.split(' ').filter(Boolean)) {
+  for (const tok of words(line, delims)) {
     const tw = displayWidth(tok);
     const need = cur ? cw + 1 + tw : tw;
     if (need <= room) {
@@ -160,10 +192,12 @@ function wrapLine(line: string, width: number, firstRoom: number, restRoom: numb
       continue;
     }
     // eslint-disable-next-line no-control-regex -- an ASCII range check
-    if (tw > room && !UNBREAKABLE.test(tok) && /[^\x00-\x7f]/.test(tok)) {
+    if (tw > room && /[^\x00-\x7f]/.test(tok) && !UNBREAKABLE.test(plainWord(tok, delims))) {
       // CJK-ish long token: fill the current line, then continue on new lines.
+      const tag = tagSpans(tok, delims).at(0);
+      if (cur && tag?.[0] === 0 && displayWidth(tok.slice(0, tag[1])) > room - cw - 1) push(); // starts with a tag that does not fit here
       const left = cur ? room - cw - 1 : room;
-      const chunks = splitWide(tok, left > 1 ? left : restRoom, restRoom);
+      const chunks = splitWide(tok, left > 1 ? left : restRoom, restRoom, delims);
       if (cur && left > 1) chunks[0] = `${cur} ${chunks[0]}`;
       else if (cur) push();
       for (let i = 0; i < chunks.length - 1; i++) {
@@ -182,13 +216,13 @@ function wrapLine(line: string, width: number, firstRoom: number, restRoom: numb
   return lines;
 }
 
-function formatPara(p: Para, width: number): string[] {
+function formatPara(p: Para, width: number, delims?: Delims): string[] {
   const out: string[] = [];
   const hard = p.text.replace(/\r\n?/g, '\n').split('\n');
   hard.forEach((h, hi) => {
     const firstPrefix = hi === 0 ? p.first : p.rest;
     const line = p.pre ? h : h.replace(/[ \t ]+/g, ' ').trim();
-    const wrapped = p.pre ? [line] : wrapLine(line, width, Math.max(10, width - displayWidth(firstPrefix)), Math.max(10, width - displayWidth(p.rest)));
+    const wrapped = p.pre ? [line] : wrapLine(line, width, Math.max(10, width - displayWidth(firstPrefix)), Math.max(10, width - displayWidth(p.rest)), delims);
     wrapped.forEach((l, i) => out.push(((hi === 0 && i === 0 ? firstPrefix : p.rest) + l)
       .trimEnd())); // = replace(/\s+$/, '') (same whitespace set), without its quadratic retries on long runs
   });
@@ -431,11 +465,14 @@ function htmlToParas(html: string, links: LinkSink): Para[] {
 
 // ---- blocks ---------------------------------------------------------------------------------------------------------
 
-function headingLines(text: string, level: number, style: PlainTextOptions['headings'], width: number): string[] {
+function headingLines(text: string, level: number, style: PlainTextOptions['headings'], width: number, delims?: Delims): string[] {
   const t = text.replace(/\s+/g, ' ').trim();
   if (!t) return [];
-  if (style === 'uppercase') return formatPara({ text: t.toUpperCase(), first: '', rest: '' }, width);
-  const lines = formatPara({ text: t, first: '', rest: '' }, width);
+  if (style === 'uppercase') {
+    const upper = [...aroundTags(t, tagSpans(t, delims), (text) => [text.toUpperCase()])].map((x) => x.part).join('');
+    return formatPara({ text: upper, first: '', rest: '' }, width, delims);
+  }
+  const lines = formatPara({ text: t, first: '', rest: '' }, width, delims);
   if (style === 'plain') return lines;
   let w = 0; // (no Math.max(...spread): a call spread overflows the stack at ~10^5 arguments)
   for (const l of lines) w = Math.max(w, displayWidth(l));
@@ -448,15 +485,15 @@ function blockLines(b: Block, o: Required<Omit<PlainTextOptions, 'newline' | 'bl
     ps.forEach((p, i) => {
       // separate paragraphs with a blank line, but keep list items / table rows together
       if (i > 0 && !(p.group !== undefined && p.group === ps[i - 1].group)) out.push('');
-      for (const l of formatPara(p, o.width)) out.push(l); // not push(...): RangeError past ~10^5 lines (PR #72 review)
+      for (const l of formatPara(p, o.width, delims)) out.push(l); // not push(...): RangeError past ~10^5 lines (PR #72 review)
     });
     return out;
   };
   const env: PlainTextEnv = {
     width: o.width,
     paras: (html, profile) => paras(htmlToParas(sanitizeHtml(html, profile), links)),
-    heading: (text, level) => headingLines(text, level, o.headings, o.width),
-    line: (text) => formatPara({ text, first: '', rest: '' }, o.width),
+    heading: (text, level) => headingLines(text, level, o.headings, o.width, delims),
+    line: (text) => formatPara({ text, first: '', rest: '' }, o.width, delims),
     link: (href) => links.ref(href),
     showUrl,
     ...(delims ? { delims } : {}),
@@ -490,9 +527,9 @@ export function renderPlainText(input: Design, opts: PlainTextOptions = {}): str
   };
 
   const chunks: string[][] = [];
-  if (o.includePreheader && d.body.preheader.trim()) chunks.push(formatPara({ text: d.body.preheader.trim(), first: '', rest: '' }, o.width));
-  const conds = conditionsById(opts.displayConditions);
   const delims = customDelims(opts.mergeTagSyntax);
+  if (o.includePreheader && d.body.preheader.trim()) chunks.push(formatPara({ text: d.body.preheader.trim(), first: '', rest: '' }, o.width, delims));
+  const conds = conditionsById(opts.displayConditions);
   // a conditioned row's links stay inline even with footnotes: the footnote list is outside every condition, so a
   // VIP-only URL there would reach every recipient (PR #130 review)
   const inline: LinkSink = { ref: (url) => `(${showUrl(url)})` };

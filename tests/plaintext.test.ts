@@ -21,6 +21,7 @@ const withBlocks = (...blocks: Block[]): Design => {
   return d;
 };
 const text = (html: string) => ({ ...(createBlock('text') as Extract<Block, { type: 'text' }>), html });
+const heading = (t: string) => ({ ...(createBlock('heading') as Extract<Block, { type: 'heading' }>), text: t });
 const html = (h: string) => ({ ...(createBlock('html') as Extract<Block, { type: 'html' }>), html: h });
 
 /** Review cases of PR #25: one golden per conversion rule. */
@@ -64,6 +65,33 @@ describe('renderPlainText', () => {
     for (const line of out.split('\n')) if (!line.includes('https://')) expect(displayWidth(line), line).toBeLessThanOrEqual(40);
     expect(out).toContain(`(${url})`);
     expect(out).toContain('{{first_name_that_is_long}}');
+  });
+
+  // a tag cut by a line break is not found by the sending service, so the reader would see "{{ first_" and "name }}"
+  it('never breaks a line inside a merge tag: tags with spaces, tags inside Japanese text, custom delimiters', () => {
+    const tags = ['{{name}}', '{{ first_name }}', '{{ name | default: "お客様" }}', '{% if vip %}', '*|FIRST NAME|*', '%%name%%', '{{{ body }}}'];
+    const custom = '[[ first name ]]';
+    // (the source of a text block is HTML: `<`, `>` and `"` as a rich text editor stores them)
+    const esc = (t: string) => t.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const out = (block: Block, opts?: PlainTextOptions) => renderPlainText(withBlocks(block), { width: 40, ...opts });
+    for (const pad of Array.from({ length: 42 }, (_, i) => i)) {
+      for (const tag of tags) for (const s of [`${'あ'.repeat(pad)}${tag}様、こんにちは`, `${'x '.repeat(pad)}${tag} さま`]) {
+        for (const o of [out(text(`<p>${esc(s)}</p>`)), out(heading(s)), out(heading(s), { headings: 'uppercase' })]) expect(o, s).toContain(tag);
+      }
+      const s = `${'あ'.repeat(pad)}${custom}様`;
+      const design = withBlocks(heading(s), text(`<p>${s}</p>`), { ...createBlock('button'), text: s } as Block);
+      design.body.preheader = s;
+      const all = renderPlainText(design, { width: 40, includePreheader: true, mergeTagSyntax: { open: '[[', close: ']]' } });
+      expect(all.split(custom).length - 1, all).toBe(4); // preheader, heading, text, button
+    }
+    // a tag that does not fit at the end of a line starts the next one: no line gets longer than the width
+    for (let n = 1; n < 40; n++) for (const l of out(text(`<p>${'x'.repeat(n)} {{ first_name }}様、いつもありがとうございます。またのご来店をお待ちしています。</p>`)).split('\n')) {
+      expect(displayWidth(l), l).toBeLessThanOrEqual(42); // (a closing "。" may stand past the end)
+    }
+    const url = 'https://shop.example/item?name={{ name | default: "お客様" }}&campaign=winter';
+    expect(out(text(`<p>${'word '.repeat(5)}${url} end</p>`))).toContain(url);
+    const lines = out(text(`<p>${'あ'.repeat(30)}{{name}}${'い'.repeat(30)}</p>`)).trimEnd().split('\n');
+    expect(lines).toEqual(['あ'.repeat(20), `${'あ'.repeat(10)}{{name}}${'い'.repeat(6)}`, 'い'.repeat(20), 'い'.repeat(4)]); // the text around it still fills the lines
   });
 
   it('width 0 disables wrapping; CRLF newline option', () => {
