@@ -32,6 +32,27 @@ describe('mailcraft/list', () => {
     expect(text[1]).toMatch(/^ {2}word/);
   });
 
+  it('plain text: `<`, `>` and `&` in an item stay as typed', () => {
+    const typed = ['<b>x</b> & 1 < 2', '<info@example.com>', '&copy; 2026'];
+    expect(renderPlainText(withList({ items: items(...typed) }), { blocks }).trimEnd()).toBe(typed.map((t) => `- ${t}`).join('\n'));
+  });
+
+  it('an item of invisible characters only (pasted from a web page) counts as empty', () => {
+    const d = withList({ style: 'number', items: items('One', '\u200b', 'Two \u{1f468}\u200d\u{1f469}') });
+    expect(renderPlainText(d, { blocks })).toBe('1. One\n2. Two \u{1f468}\u200d\u{1f469}\n');
+    expect(table(d).match(/<tr>/g)).toHaveLength(2);
+  });
+
+  // text and uncolored marks have no color of their own: the export must give them the dark-mode text color
+  it('dark mode: the text stays readable on a dark background, a chosen mark color is kept', () => {
+    const d = withList({ markerColor: '#ff8888', items: items('x') });
+    Object.assign(d.body, { dark: { contentBackgroundColor: '#000000' } });
+    const html = renderHtml(d, { blocks });
+    const text = [...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].split(' ')).filter((c) => html.includes(`.${c}{color:#ffffff !important;}`));
+    expect(text, 'the wrapper turns the text white').toHaveLength(1);
+    expect(table(d)).toContain('color:#ff8888');
+  });
+
   it('audit: both backgrounds are checked, and the message names the background, the color and the needed contrast', () => {
     const d = withList({ style: 'number', markerColor: '#777777', items: items('x') });
     Object.assign(d.body, { contentBackgroundColor: '#ffffff', dark: { contentBackgroundColor: '#202020' } });

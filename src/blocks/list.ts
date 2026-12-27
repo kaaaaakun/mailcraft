@@ -30,8 +30,8 @@ export interface ListBlockOptions {
 }
 
 const numbered = (a: ListAttrs) => a.style === 'number';
-/** The items a reader sees: those with a text, in order. */
-export const listItems = (a: ListAttrs): string[] => a.items.map((i) => i.text.trim()).filter(Boolean);
+/** The items a reader sees: those with a text (invisible characters, as pasted from web pages, are none), in order. */
+export const listItems = (a: ListAttrs): string[] => a.items.map((i) => i.text.trim()).filter((t) => t.replace(/[\p{Cf}\s]/gu, ''));
 const mark = (a: ListAttrs, index: number) => (numbered(a) ? `${index + 1}.` : '•');
 
 export function createListBlock(opts: ListBlockOptions = {}): CustomBlockDefinition<ListAttrs> {
