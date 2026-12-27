@@ -194,7 +194,7 @@ function wrapLine(line: string, width: number, firstRoom: number, restRoom: numb
     // eslint-disable-next-line no-control-regex -- an ASCII range check
     if (tw > room && /[^\x00-\x7f]/.test(tok) && !UNBREAKABLE.test(plainWord(tok, delims))) {
       // CJK-ish long token: fill the current line, then continue on new lines.
-      const [tag] = tagSpans(tok, delims);
+      const tag = tagSpans(tok, delims).at(0);
       if (cur && tag?.[0] === 0 && displayWidth(tok.slice(0, tag[1])) > room - cw - 1) push(); // starts with a tag that does not fit here
       const left = cur ? room - cw - 1 : room;
       const chunks = splitWide(tok, left > 1 ? left : restRoom, restRoom, delims);
