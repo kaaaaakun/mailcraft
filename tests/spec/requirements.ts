@@ -6,7 +6,8 @@
  *   確かめ方: 契約(未実装)        agreed but not built yet: listed as a todo instead of failing
  *   | `"in"` | `"out"` |         table cells are JSON in backticks, so spaces and escapes are exact
  *
- * Deliberately small and strict: anything it does not understand throws, so a typo can never drop a requirement silently.
+ * Deliberately small and strict: a line that looks like a heading, a "確かめ方" or a table row but is not written exactly
+ * so throws, so a typo can never drop a requirement or an example silently. Other lines are prose.
  */
 export type Cell = string | number | boolean | null;
 export interface Requirement {
@@ -21,37 +22,55 @@ export interface Requirement {
 }
 
 const HEADING = /^## ([A-Z]+-\d+) (\S.*)$/;
-const BY: Partial<Record<string, Requirement['by']>> = { 契約: 'contract', 例: 'examples' };
+const HOW = /^確かめ方: (契約|例)(\(未実装\))?$/;
+const HEADER = /^\|(?:[^|`]+\|)+$/;
+const SEPARATOR = /^\|(?: *-{3,} *\|)+$/;
+const ROW = /^\|(?: *`[^`]*` *\|)+$/;
 
-function cells(line: string, where: string): Cell[] {
-  // split on the pipes outside backticks
-  const parts = [...line.trim().slice(1, -1).matchAll(/((?:`[^`]*`|[^`|])+)(?:\||$)/g)].map((m) => m[1].trim());
-  return parts.map((p) => {
-    const m = /^`([^`]*)`$/.exec(p);
-    if (!m) throw new Error(`${where}: a table cell must be JSON in backticks, got: ${p}`);
-    try { return JSON.parse(m[1]) as Cell; } catch { throw new Error(`${where}: not JSON: ${p}`); }
+function cells(line: string, id: string): Cell[] {
+  if (!ROW.test(line)) throw new Error(`${id}: every cell of a table row must be JSON in backticks: ${line}`);
+  return [...line.matchAll(/`([^`]*)`/g)].map(([, json]) => {
+    try { return JSON.parse(json) as Cell; } catch { throw new Error(`${id}: not JSON: ${json}`); }
+  });
+}
+
+function table(lines: readonly string[], id: string): Cell[][] {
+  const [header, separator, ...body] = lines;
+  const width = header.split('|').length - 2;
+  if (!HEADER.test(header) || !SEPARATOR.test(separator) || separator.split('|').length - 2 !== width) {
+    throw new Error(`${id}: a table starts with a header row and a "| --- |" row of the same width`);
+  }
+  return body.map((l) => {
+    const row = cells(l, id);
+    if (row.length !== width) throw new Error(`${id}: ${row.length} cells under ${width} columns: ${l}`);
+    return row;
   });
 }
 
 export function parseRequirements(markdown: string): Requirement[] {
-  const out: Requirement[] = [];
-  for (const section of markdown.split(/^(?=## )/m).slice(1)) {
-    const lines = section.trimEnd().split('\n');
-    const h = HEADING.exec(lines[0]);
-    if (!h) throw new Error(`Not a requirement heading ("## ABC-1 sentence"): ${lines[0]}`);
-    const [, id, title] = h;
-    if (out.some((r) => r.id === id)) throw new Error(`${id}: used twice`);
-    const [, how = '', todo] = /^確かめ方: ([^(\s]+)(\(未実装\))?\s*$/m.exec(section) ?? [];
-    const by = BY[how];
-    if (!by) throw new Error(`${id}: needs a line "確かめ方: 契約" or "確かめ方: 例"`);
-    const table = lines.filter((l) => l.startsWith('|'));
-    const rows = table.slice(2).map((l) => cells(l, id)); // header and separator first
-    if (by === 'examples' && !rows.length) throw new Error(`${id}: "例" needs a table with at least one row`);
-    if (by === 'contract' && table.length) throw new Error(`${id}: a table under "契約" would not run; use "例"`);
-    out.push({ id, title, by, todo: !!todo, rows });
+  const found: { id: string; title: string; how: RegExpExecArray[]; table: string[] }[] = [];
+  for (const raw of markdown.split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    const current = found.at(-1);
+    if (line.startsWith('## ') || (/^\s*#/.test(line) && (current || /[A-Za-z]+-\d/.test(line)))) {
+      const h = HEADING.exec(line);
+      if (!h) throw new Error(`Not a requirement heading ("## ABC-1 sentence"): ${line}`);
+      if (found.some((r) => r.id === h[1])) throw new Error(`${h[1]}: used twice`);
+      found.push({ id: h[1], title: h[2], how: [], table: [] });
+    } else if (/^\s*確かめ方/.test(line)) {
+      const how = HOW.exec(line);
+      if (!current || !how) throw new Error(`${current?.id ?? 'Before the first requirement'}: write "確かめ方: 契約" or "確かめ方: 例", not: ${line}`);
+      current.how.push(how);
+    } else if (current && line.includes('|')) current.table.push(line); // checked in table()
   }
-  if (!out.length) throw new Error('No requirements found');
-  return out;
+  if (!found.length) throw new Error('No requirements found');
+  return found.map(({ id, title, how, table: lines }) => {
+    if (how.length !== 1) throw new Error(`${id}: needs exactly one "確かめ方" line, has ${how.length}`);
+    const by = how[0][1] === '例' ? 'examples' : 'contract';
+    if (by === 'contract' && lines.length) throw new Error(`${id}: a table under "契約" would not run; use "例"`);
+    if (by === 'examples' && lines.length < 3) throw new Error(`${id}: "例" needs a table with at least one row`);
+    return { id, title, by, todo: !!how[0][2], rows: by === 'examples' ? table(lines, id) : [] };
+  });
 }
 
 /**

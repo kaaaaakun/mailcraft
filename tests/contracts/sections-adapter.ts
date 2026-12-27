@@ -47,11 +47,12 @@ export const sectionsAdapterContract: Record<string, Clause<SectionsAdapter>> = 
     needs: 'rename',
     async check(a) {
       const saved = await a.save({ name: 'Footer', rows: rowsWith('hello') });
-      const before = (await find(a, saved.id))?.rows;
+      const ids = async () => (await a.list({})).items.map((s) => s.id).sort();
+      const [idsBefore, before] = [await ids(), (await find(a, saved.id))?.rows];
       await a.rename!(saved.id, { name: 'Footer 2027' });
       expect((await find(a, saved.id))?.name).toBe('Footer 2027');
       expect((await find(a, saved.id))?.rows).toEqual(before);
-      expect((await a.list({})).items.filter((s) => s.name === 'Footer')).toHaveLength(0);
+      expect(await ids()).toEqual(idsBefore); // renamed, not copied
     },
   },
   'SEC-4': {
