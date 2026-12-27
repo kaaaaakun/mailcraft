@@ -16,7 +16,7 @@ const reqs = parseRequirements(doc);
 // ---------------------------------------------------------------- contract x implementations
 const overIframe = (adapter: SectionsAdapter): SectionsAdapter => {
   const host = createSectionsHost(adapter);
-  return createSectionsProxy({ request: <T>(m: string, p: Record<string, unknown> = {}) => host.handle(m, structuredClone(p)) as Promise<T> }, sectionsCaps(adapter)!);
+  return createSectionsProxy({ request: <T>(m: string, p?: Record<string, unknown>) => host.handle(m, structuredClone(p ?? {})) as Promise<T> }, sectionsCaps(adapter)!);
 };
 const implementations: Record<string, () => SectionsAdapter> = {
   'in memory': () => createMemorySectionsAdapter(),
