@@ -863,6 +863,7 @@ npm run build       # デモのビルド
 
 `createEditor` で作ったエディタは、作ったテストファイルの中で必ず `destroy()` する。生きたままのエディタは、検査のデバウンス(`AUDIT_DEBOUNCE_MS`)などのタイマーやリスナーを持ち続ける。それが jsdom の破棄後に発火すると、たまたまその時に走っていた別のファイルで `document is not defined` として失敗する。
 
+- 時間を測るテスト(入力を増やしたときの伸び方、待ち時間の上限など)のファイルは、ほかの全部が終わったあとに 1 つずつ実行する(`vite.config.ts` の `TIMING_TESTS`)。同時に動くテストの負荷を、コードの遅さと取り違えないため。一覧から漏れると `tests/timing-tests.test.ts` が赤になる。
 - `tests/setup/editor-registry.ts`(vitest の `setupFiles`)が `createEditor` を包み、生きているエディタを作成箇所付きで記録する。ファイルの最後に残っていれば、それらを破棄したうえでそのファイルを失敗させる。
 - 直し方は 2 通り。各テストで `afterEach(() => ed?.destroy())` とするか、同じモジュールの `afterEach(destroyLiveEditors)` を使う。
 - 埋め込み(iframe)のテストでは、ループバックのフレームが同じ window で動く。実際のフレームならエディタは iframe ごと消えるが、テストでは消えないので、後始末で `backend.destroy()` を呼ぶ。

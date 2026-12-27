@@ -3,6 +3,12 @@ import { defineConfig } from 'vite';
 /** UMD only: also expose the global as lowercase `window.mailcraft` (Unlayer-style `mailcraft.init(...)`). */
 const UMD_ALIAS = 'if(typeof window!=="undefined"&&window.Mailcraft&&!window.mailcraft)window.mailcraft=window.Mailcraft;';
 
+/** Test files that measure how long something takes (`test.projects`); tests/timing-tests.test.ts keeps the list complete. */
+const TIMING_TESTS = [
+  'audit', 'color-redos', 'email-lint-perf', 'embed', 'lock', 'media-http', 'media-stage2', 'merge-tags', 'number-redos', 'plaintext',
+  'plaintext-perf', 'text-cut', 'vml-merge-label', 'wrap',
+].map((name) => `tests/${name}.test.ts`);
+
 export default defineConfig(({ mode }) => ({
   base: './',
   build:
@@ -49,7 +55,6 @@ export default defineConfig(({ mode }) => ({
       : { outDir: 'dist-demo' },
   test: {
     environment: 'jsdom',
-    include: ['tests/**/*.test.ts'],
     setupFiles: ['tests/setup/editor-registry.ts'], // every editor must be destroyed by the end of its test file
     // `mailcraft/react` imports the core as the package `mailcraft` (external in its build); tests use the sources.
     alias: [{ find: /^mailcraft$/, replacement: new URL('./src/index.ts', import.meta.url).pathname }],
@@ -58,5 +63,11 @@ export default defineConfig(({ mode }) => ({
     // machine (several agents / CI), which tripped the 5 s default. 15 s keeps a real hang failing fast while ending
     // load-dependent flakes. Tests that are slow by design set their own (security fuzz: 120 s).
     testTimeout: 15_000,
+    // Tests that measure time run last and one file at a time: next to other files their timings measure the machine's
+    // load, not our code (a linear run showed as "growth exponent 1.74" on CI).
+    projects: [
+      { extends: true, test: { name: 'main', include: ['tests/**/*.test.ts'], exclude: TIMING_TESTS } },
+      { extends: true, test: { name: 'timing', include: TIMING_TESTS, fileParallelism: false, sequence: { groupOrder: 1 } } },
+    ],
   },
 }));
