@@ -809,7 +809,7 @@ Design ─▶ normalizeDesign ─▶ 行 → 列 → ブロックの順に直列
    text/html ─▶ sanitizeHtml(書き出しと同じ allow-list)─▶ 簡易トークナイザで段落に分解
                  p/div → 段落、<br> → 改行、ul/ol → "- " / "1. "、blockquote → "> "、tr → "A | B"、<a> → "text (url)" か "text [1]"
    button   ─▶ "[ラベル] url"     image ─▶ "[alt]"(リンクがあれば URL も)     divider ─▶ "-----"
-   ─▶ 折り返し(既定 78 桁、CJK は 2 桁と数える。URL・{{merge_tag}} は分割しない。和文は文字間で折り、
+   ─▶ 折り返し(既定 78 桁、CJK は 2 桁と数える。URL・差し込みタグは、空白入りでも和文の中でも分割しない。和文は文字間で折り、
       「、。」」や小書きの仮名(っ ゃ …)を行頭に置かない)
 ```
 
