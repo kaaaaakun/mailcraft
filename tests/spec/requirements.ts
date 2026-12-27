@@ -7,7 +7,8 @@
  *   | `"in"` | `"out"` |         table cells are JSON in backticks, so spaces and escapes are exact
  *
  * Deliberately small and strict: a line that looks like a heading, a "確かめ方" or a table row but is not written exactly
- * so throws, so a typo can never drop a requirement or an example silently. Other lines are prose.
+ * so throws, so a typo can never drop a requirement or an example silently. Other lines are prose. Code fences and HTML
+ * comments are refused: what is in them could be taken for a requirement, or hide one.
  */
 export type Cell = string | number | boolean | null;
 export interface Requirement {
@@ -49,10 +50,15 @@ function table(lines: readonly string[], id: string): Cell[][] {
 
 export function parseRequirements(markdown: string): Requirement[] {
   const found: { id: string; title: string; how: RegExpExecArray[]; table: string[] }[] = [];
-  for (const raw of markdown.split(/\r?\n/)) {
+  let inTable = false;
+  for (const [i, raw] of markdown.split(/\r?\n/).entries()) {
     const line = raw.trimEnd();
     const current = found.at(-1);
-    if (line.startsWith('## ') || (/^\s*#/.test(line) && (current || /[A-Za-z]+-\d/.test(line)))) {
+    if (!line) inTable = false;
+    const prose = line.replace(/`[^`]*`/g, ''); // without `code`
+    if (/^\s*(```|~~~)/.test(line) || prose.includes('<!--')) throw new Error(`${current?.id ?? 'Before the first requirement'}: no code fences or comments in a requirements document: ${line}`);
+    if (i === 0 && line.startsWith('# ') && !/^# *[A-Z]+-\d/.test(line)) continue; // the document's own title
+    if (/^\s*#/.test(line)) {
       const h = HEADING.exec(line);
       if (!h) throw new Error(`Not a requirement heading ("## ABC-1 sentence"): ${line}`);
       if (found.some((r) => r.id === h[1])) throw new Error(`${h[1]}: used twice`);
@@ -61,7 +67,10 @@ export function parseRequirements(markdown: string): Requirement[] {
       const how = HOW.exec(line);
       if (!current || !how) throw new Error(`${current?.id ?? 'Before the first requirement'}: write "確かめ方: 契約" or "確かめ方: 例", not: ${line}`);
       current.how.push(how);
-    } else if (current && line.includes('|')) current.table.push(line); // checked in table()
+    } else if (current && line && (inTable || prose.includes('|'))) {
+      inTable = true; // up to the next empty line, as Markdown reads it: a row that lost its bars must not become prose
+      current.table.push(line); // checked in table()
+    }
   }
   if (!found.length) throw new Error('No requirements found');
   return found.map(({ id, title, how, table: lines }) => {

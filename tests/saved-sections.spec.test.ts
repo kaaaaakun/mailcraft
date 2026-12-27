@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import doc from '../docs/requirements/saved-sections.md?raw';
 import { createLocalStorageSectionsAdapter } from '../demo/sections-local';
-import { createMemorySectionsAdapter, sanitizeDraft, type SectionsAdapter } from '../src/editor/sections';
+import { createMemorySectionsAdapter, type SectionsAdapter } from '../src/editor/sections';
 import { createSectionsHost, createSectionsProxy, sectionsCaps } from '../src/embed/sections-proxy';
 import { rowsWith, sectionsAdapterContract } from './contracts/sections-adapter';
 import { pairUp, parseRequirements, type Cell } from './spec/requirements';
@@ -46,18 +46,34 @@ const examples: Record<string, (...row: Cell[]) => void | Promise<void>> = {
       expect(await stored()).toBe(name);
     }
   },
-  'SEC-7': (item, max, over) => {
+  'SEC-7': async (item, max, over) => {
     const n = max as number;
-    const [draft, sizeOf] = meaning(item, {
-      名前: [(size: number) => sanitizeDraft({ name: 'n'.repeat(size), rows: rowsWith('x') }), (d: Draft) => d?.name.length],
-      カテゴリ: [(size: number) => sanitizeDraft({ name: 'x', category: 'n'.repeat(size), rows: rowsWith('x') }), (d: Draft) => d?.category?.length],
-      行: [(size: number) => sanitizeDraft({ name: 'x', rows: rowsWith('x', size) }), (d: Draft) => d?.rows.length],
-    } as const);
-    expect(sizeOf(draft(n))).toBe(n);
-    expect(sizeOf(draft(n + 1))).toBe(meaning(over, { 切る: n, 保存しない: undefined }));
+    const draft = (size: number) => meaning(item, {
+      名前: { name: 'n'.repeat(size), rows: rowsWith('x') },
+      カテゴリ: { name: 'x', category: 'n'.repeat(size), rows: rowsWith('x') },
+      行: { name: 'x', rows: rowsWith('x', size) },
+    });
+    const field = meaning(item, { 名前: 'name', カテゴリ: 'category', 行: 'rows' } as const);
+    const tooLong = meaning(over, { 切る: n, 保存しない: 'refused' as const });
+    for (const make of Object.values(implementations)) {
+      const a = make();
+      /** What the list shows after `write`, or 'refused' (and then nothing was stored). */
+      const after = async (write: () => Promise<{ id: string }>) => {
+        const before = (await a.list({})).items.length;
+        const id = await write().then((s) => s.id, () => null);
+        const { items } = await a.list({});
+        if (id !== null) return items.find((s) => s.id === id)?.[field]?.length;
+        expect(items).toHaveLength(before);
+        return 'refused';
+      };
+      expect(await after(() => a.save(draft(n)))).toBe(n);
+      expect(await after(() => a.save(draft(n + 1)))).toBe(tooLong);
+      if (field === 'rows') continue; // a rename does not change the rows
+      const { id } = await a.save({ name: 'x', rows: rowsWith('x') });
+      expect(await after(async () => { await a.rename!(id, draft(n + 1)); return { id }; })).toBe(tooLong);
+    }
   },
 };
-type Draft = ReturnType<typeof sanitizeDraft>;
 
 describe('保存セクションの要件', () => {
   it('every requirement is checked, and every check is written down', () => {

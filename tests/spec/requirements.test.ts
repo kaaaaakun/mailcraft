@@ -15,6 +15,7 @@ describe('requirements reader', () => {
     expect(parseRequirements(text)).toEqual(expected);
     expect(parseRequirements(text.replaceAll('\n', '\r\n'))).toEqual(expected);
     expect(parseRequirements(ONE)).toHaveLength(1); // no preface
+    expect(parseRequirements(`# 要件: UTF-8 の件名\n\n${ONE}\n\n補足: \`a | b\` と書けます。\n\n- 箇条書き\n> 引用`)).toHaveLength(1);
   });
 
   it('a requirement agreed but not built yet is a todo, not a failure; once it is checked it must lose the mark', () => {
@@ -49,6 +50,15 @@ describe('requirements reader', () => {
     ['an empty cell', table('| a | b |', '| --- | --- |', '| `1` || `2` |'), /JSON in backticks/],
     ['a missing cell', table('| a | b |', '| --- | --- |', '| `1` |'), /1 cells under 2 columns/],
     ['an extra cell', table('| a |', '| --- |', '| `1` | `2` |'), /2 cells under 1 columns/],
+    ['a row of cells without pipes around them', table('| a |', '| --- |', '| `1` |', '`2` | `3`'), /JSON in backticks/],
+    ['a last row that is one piece of code', table('| a | b |', '| --- | --- |', '| `1` | `2` |', '`"x" | "y"`'), /JSON in backticks/],
+    ['a last row that lost its outer bars', table('| a | b |', '| --- | --- |', '| `1` | `2` |', '1` | `2`'), /JSON in backticks/],
+    ['a last row with full-width bars', table('| a |', '| --- |', '| `1` |', '｜ `2` ｜'), /JSON in backticks/],
+    ['a last row without bars', table('| a |', '| --- |', '| `1` |', '`2`'), /JSON in backticks/],
+    ['a heading before the first requirement that is not the title', `### 要件 AB-0 y\n\n${ONE}`, /Not a requirement heading/],
+    ['a comment inside a line', `${ONE}\n\n補足 <!-- メモ -->`, /no code fences/],
+    ['a code fence', `${ONE}\n\n\`\`\`\n## AB-2 y\n\`\`\``, /no code fences/],
+    ['a comment', `<!-- ${ONE} -->`, /no code fences/],
     ['an empty document', '', /No requirements/],
   ];
   for (const [name, body, message] of bad) it(`refuses ${name}`, () => { expect(() => parseRequirements(doc(body))).toThrow(message); });
@@ -62,8 +72,8 @@ describe('requirements reader', () => {
 describe('docs/requirements', () => {
   /** Written before requirements ran as tests. Do not add to this list: a new document is written as in docs/spec-as-test.md. */
   const NOT_CONVERTED = ['image-storage.md'];
-  const files = import.meta.glob<string>('../../docs/requirements/*.md', { eager: true, query: '?raw', import: 'default' });
-  const docs = Object.entries(files).map(([path, text]) => ({ name: path.split('/').pop()!, text })).filter((d) => !NOT_CONVERTED.includes(d.name));
+  const files = import.meta.glob<string>('../../docs/requirements/**/*.md', { eager: true, query: '?raw', import: 'default' });
+  const docs = Object.entries(files).map(([path, text]) => ({ name: path.replace('../../docs/requirements/', ''), text })).filter((d) => !NOT_CONVERTED.includes(d.name));
   const specs = Object.values(import.meta.glob<string>('../*.spec.test.ts', { eager: true, query: '?raw', import: 'default' })).join('\n');
 
   for (const { name, text } of docs) {
