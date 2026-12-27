@@ -5,7 +5,8 @@ const UMD_ALIAS = 'if(typeof window!=="undefined"&&window.Mailcraft&&!window.mai
 
 /** Test files that measure how long something takes (`test.projects`); tests/timing-tests.test.ts keeps the list complete. */
 const TIMING_TESTS = [
-  'audit', 'color-redos', 'email-lint-perf', 'lock', 'media-stage2', 'merge-tags', 'number-redos', 'plaintext-perf', 'text-cut', 'wrap',
+  'audit', 'color-redos', 'email-lint-perf', 'embed', 'lock', 'media-http', 'media-stage2', 'merge-tags', 'number-redos', 'plaintext',
+  'plaintext-perf', 'text-cut', 'vml-merge-label', 'wrap',
 ].map((name) => `tests/${name}.test.ts`);
 
 export default defineConfig(({ mode }) => ({
