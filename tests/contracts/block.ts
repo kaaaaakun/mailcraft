@@ -9,14 +9,19 @@ import { expect } from 'vitest';
 import type { Block } from '../../src/core/types';
 import { assertSafe } from '../helpers/assertSafe';
 import { HOSTILE, JUNK } from '../helpers/hostile';
-import { htmlProblems } from '../helpers/htmlCheck';
+import { htmlProblems, outlookView } from '../helpers/htmlCheck';
 import type { Clause } from './sections-adapter';
 
 export interface BlockSubject {
   /** The block as the editor adds it. */
   create(): Block;
-  /** The block filled in so that a reader sees `text` (for an image: its alt text). Left out by blocks without text. */
-  withText?(text: string): Block;
+  /** The block with every value set, optional ones too. */
+  full(): Block;
+  /**
+   * The block with a text of `next()` in every place a reader sees one (alt texts included), each place its own text; more
+   * than one block when the places do not show together. Left out by blocks without text.
+   */
+  withText?(next: () => string): Block[];
   /** The block after its design was saved and opened again. */
   reopen(b: Block): Block;
   /** The exported email with these blocks in it: HTML and plain text. */
@@ -36,12 +41,32 @@ export function setPath(b: Block, path: readonly string[], value: unknown): Bloc
   o[path.at(-1)!] = value;
   return copy;
 }
-const filled = (s: BlockSubject) => s.withText?.('見本') ?? s.create();
-/** What a reader sees with images on or off: the texts and the alt texts. */
-const visible = (html: string) => {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  return [doc.body.textContent, ...[...doc.images].map((i) => i.alt)].join('\n');
+/** The two emails in one export: what Outlook for Windows shows, and what every other client shows. */
+const views = (html: string): Record<string, Document> => {
+  const parse = (h: string) => new DOMParser().parseFromString(h, 'text/html');
+  return { 'most clients': parse(html), Outlook: parse(outlookView(html)) };
 };
+/** What a reader sees with images on or off: the texts and the alt texts. */
+const visible = (doc: Document) => [doc.body.textContent, ...[...doc.images].map((i) => i.alt)].join('\n');
+
+/** `text(1)`, `text(2)`, ... in every place of the block; `check` gets each filled block and the texts in it. */
+function eachText(s: BlockSubject, text: (n: number) => string, check: (b: Block, texts: string[]) => void): void {
+  let n = 0;
+  const all = s.withText!(() => text(++n));
+  for (const b of all) check(b, Array.from({ length: n }, (_, i) => text(i + 1)).filter((t) => JSON.stringify(b).includes(JSON.stringify(t).slice(1, -1))));
+}
+/** Script, event handlers and script links in either view (`assertSafe` does not look into the Outlook-only part). */
+function expectSafe(html: string, label: string): void {
+  assertSafe(html, label);
+  const bad = [...views(html).Outlook.querySelectorAll('*')].flatMap((el) => [
+    ...(/^(script|iframe|object|embed)$/i.test(el.tagName) ? [el.tagName] : []),
+    ...[...el.attributes].filter((a) => /^on/i.test(a.name) || a.name !== 'alt' && /(java|vb)script:|data:text|expression\(/i.test(a.value.replace(/[^!-~]/g, ''))).map((a) => `${a.name}=${a.value}`),
+  ]);
+  expect(bad, `Outlook: ${label}`).toEqual([]);
+}
+/** Sizes and styles no email client can use, in either view: a value that went through unrepaired. */
+const unusable = (html: string) => [...html.matchAll(/ (?:style|width|height|size)="([^"]*)"/g)].map((m) => m[0])
+  .filter((a) => /NaN|undefined|null|true|false|Infinity|\[object|\de[+-]?\d|\d{5}|[: "]-\d/.test(a.replace(/#[0-9a-f]+/gi, '')));
 
 export const blockContract: Record<string, Clause<BlockSubject>> = {
   'BLK-1': {
@@ -52,7 +77,7 @@ export const blockContract: Record<string, Clause<BlockSubject>> = {
   },
   'BLK-2': {
     async check(s) {
-      const b = filled(s);
+      const b = s.full();
       const broken = [
         ...fieldPaths(b).flatMap((path) => [...JUNK, undefined].map((v) => setPath(b, path, v))),
         ...Object.keys(b).filter((k) => k !== 'type').flatMap((k) => JUNK.map((v) => setPath(b, [k], v))), // a whole part: padding, attrs
@@ -64,7 +89,9 @@ export const blockContract: Record<string, Clause<BlockSubject>> = {
           const fixed = s.reopen(bad());
           expect(fixed.type).toBe(b.type);
           expect(s.reopen(structuredClone(fixed))).toEqual(fixed); // repaired: nothing left to repair
-          expect([s.html(bad()), s.text(bad())]).toEqual([s.html(fixed), s.text(fixed)]); // and the reader gets the repaired block
+          const html = s.html(bad());
+          expect([html, s.text(bad())]).toEqual([s.html(fixed), s.text(fixed)]); // and the reader gets the repaired block
+          expect(unusable(html)).toEqual([]);
         };
         expect(check, saved).not.toThrow();
       }
@@ -72,34 +99,40 @@ export const blockContract: Record<string, Clause<BlockSubject>> = {
   },
   'BLK-3': {
     async check(s) {
-      const b = filled(s);
-      for (const path of fieldPaths(b)) assertSafe(s.html(...HOSTILE.map((v) => setPath(b, path, v))), path.join('.'));
-      for (const v of HOSTILE) assertSafe(s.html(fieldPaths(b).reduce((x, path) => setPath(x, path, v), b)), `every field: ${v}`);
+      const b = s.full();
+      for (const path of fieldPaths(b)) expectSafe(s.html(...HOSTILE.map((v) => setPath(b, path, v))), path.join('.'));
+      expectSafe(s.html(...HOSTILE.map((v) => fieldPaths(b).reduce((x, path) => setPath(x, path, v), b))), 'every field at once');
     },
   },
   'BLK-4': {
     needs: 'withText',
     async check(s) {
-      const b = s.withText!('秋の新作 Autumn 2027');
-      expect(visible(s.html(b))).toContain('秋の新作 Autumn 2027');
-      expect(s.text(b)).toContain('秋の新作 Autumn 2027');
+      eachText(s, (n) => `秋の新作 No.${n}!`, (b, texts) => {
+        expect(texts).not.toEqual([]);
+        for (const [view, doc] of Object.entries(views(s.html(b)))) for (const t of texts) expect(visible(doc), view).toContain(t);
+        for (const t of texts) expect(s.text(b)).toContain(t);
+      });
     },
   },
   'BLK-5': {
     needs: 'withText',
     async check(s) {
-      for (const tag of ['{{name}}', '{{{name}}}', '{% name %}', '*|NAME|*', '%%name%%']) {
-        const b = s.withText!(`${tag}様`);
-        expect(s.html(b)).toContain(tag);
-        expect(s.text(b)).toContain(tag);
+      for (const [open, close] of [['{{', '}}'], ['{{{', '}}}'], ['{% ', ' %}'], ['*|', '|*'], ['%%', '%%']]) {
+        eachText(s, (n) => `${open}name${n}${close}`, (b, tags) => {
+          const html = s.html(b);
+          for (const t of tags) {
+            for (const [view, doc] of Object.entries(views(html))) expect(visible(doc), view).toContain(t);
+            expect(html).toContain(t); // in the source too: the sending service fills in the tags there
+            expect(s.text(b)).toContain(t);
+          }
+        });
       }
     },
   },
   'BLK-6': {
     async check(s) {
-      for (const b of [s.create(), filled(s), ...(s.withText ? [s.withText('とても長い文 '.repeat(5)), s.withText('{{name}}')] : [])]) {
-        expect(htmlProblems(s.html(b))).toEqual([]);
-      }
+      const samples = [s.create(), s.full(), ...['とても長い文 '.repeat(5), 'x'.repeat(200), '{{name}}', ''].flatMap((t) => s.withText?.(() => t) ?? [])];
+      for (const b of samples) expect(htmlProblems(s.html(b))).toEqual([]);
     },
   },
 };
