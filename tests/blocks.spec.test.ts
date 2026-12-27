@@ -36,7 +36,7 @@ const FILL: Record<string, Filling> = {
   button: { full: { dark: { color: '#000000', backgroundColor: '#ffffff' } }, text: (next) => [{ text: next() }] },
   divider: { full: { dark } },
   spacer: { full: {} },
-  html: { full: {}, text: (next) => [{ html: `<p>${next()}</p><p>${next()}</p>` }] },
+  html: { full: {}, text: (next) => [{ html: `<p>${next()}</p><p>${next()}</p><img src="${IMG}" alt="${next()}">` }] },
   'mailcraft/menu': {
     full: { linkColor: '#0000ff', separatorColor: '#cccccc' },
     text: (next) => [{ links: [{ label: next(), url: URL }, { label: next(), url: '#' }, { label: next(), url: URL }] }],
@@ -48,7 +48,8 @@ const FILL: Record<string, Filling> = {
   'mailcraft/video': {
     full: { url: URL, thumbnail: IMG, alt: '見本', title: '見本', duration: '3:12' },
     text: (next) => [
-      { url: URL, thumbnail: IMG, title: next(), buttonText: next(), duration: '3:12' },
+      { url: URL, thumbnail: IMG, title: next(), buttonText: next() },
+      { url: URL, thumbnail: IMG, title: next(), duration: next() },
       { url: URL, thumbnail: IMG, alt: next(), buttonText: next(), play: 'caption' },
     ],
   },
@@ -70,7 +71,7 @@ const subject = (type: string): BlockSubject => {
       return custom(type) ? normalizeCustomBlock(saved as CustomBlock, blocks) : saved;
     },
     html: (...bs) => renderHtml(email(...bs), { blocks }),
-    text: (b) => renderPlainText(email(b), { blocks }),
+    text: (b, width) => renderPlainText(email(b), { blocks, ...(width ? { width } : {}) }),
   };
 };
 
@@ -123,7 +124,7 @@ const broken: Record<string, Record<string, BlockSubject>> = {
   },
   'BLK-4': {
     'plain text with the merge tags only': { ...ok, text: (b) => /[{*%]+.*[}*%]+/.exec(str(b, 'text'))?.[0] ?? '' },
-    'plain text without the last item': { ...menu, text: (b) => { const t = menu.text(b); return t.includes('No.') ? t.split('\n').slice(0, -2).join('\n') : t; } },
+    'plain text without the last item': { ...menu, text: (b, width) => { const t = menu.text(b, width); return t.includes('No.') ? t.split('\n').slice(0, -2).join('\n') : t; } },
   },
   'BLK-5': {
     'a break inside the tag': { ...ok, html: (...bs) => ok.html(...bs).replaceAll('{{', '{\u200b{') },

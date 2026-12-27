@@ -26,13 +26,15 @@ export interface BlockSubject {
   reopen(b: Block): Block;
   /** The exported email with these blocks in it: HTML and plain text. */
   html(...blocks: Block[]): string;
-  text(b: Block): string;
+  /** `width`: the column where lines wrap (default: 78, as in an email). */
+  text(b: Block, width?: number): string;
 }
 
-/** Every value in a block, as a path; `type` stays, or it would be another block. */
-export function fieldPaths(o: unknown, at: string[] = []): string[][] {
+/** Every value in a block, as a path; `type` stays, or it would be another block. `parts`: also what holds other values (padding, a list, an item). */
+function fieldPaths(o: unknown, parts = false, at: string[] = []): string[][] {
   if (typeof o !== 'object' || o === null) return [at];
-  return Object.entries(o).flatMap(([k, v]) => (at.length === 0 && k === 'type' ? [] : fieldPaths(v, [...at, k])));
+  const inside = Object.entries(o).flatMap(([k, v]) => (at.length === 0 && k === 'type' ? [] : fieldPaths(v, parts, [...at, k])));
+  return parts && at.length ? [at, ...inside] : inside;
 }
 export function setPath(b: Block, path: readonly string[], value: unknown): Block {
   const copy = structuredClone(b);
@@ -79,8 +81,7 @@ export const blockContract: Record<string, Clause<BlockSubject>> = {
     async check(s) {
       const b = s.full();
       const broken = [
-        ...fieldPaths(b).flatMap((path) => [...JUNK, undefined].map((v) => setPath(b, path, v))),
-        ...Object.keys(b).filter((k) => k !== 'type').flatMap((k) => JUNK.map((v) => setPath(b, [k], v))), // a whole part: padding, attrs
+        ...fieldPaths(b, true).flatMap((path) => [...JUNK, undefined].map((v) => setPath(b, path, v))),
         { type: b.type } as Block,
       ].map((x) => JSON.stringify(x)); // what saved data can hold: NaN is null there, undefined is a missing value
       for (const saved of new Set(broken)) {
@@ -117,7 +118,7 @@ export const blockContract: Record<string, Clause<BlockSubject>> = {
   'BLK-5': {
     needs: 'withText',
     async check(s) {
-      for (const [open, close] of [['{{', '}}'], ['{{{', '}}}'], ['{% ', ' %}'], ['*|', '|*'], ['%%', '%%']]) {
+      for (const [open, close] of [['{{', '}}'], ['{{ ', ' }}'], ['{{{', '}}}'], ['{% ', ' %}'], ['*|', '|*'], ['%%', '%%']]) {
         eachText(s, (n) => `${open}name${n}${close}`, (b, tags) => {
           const html = s.html(b);
           for (const t of tags) {
@@ -126,6 +127,10 @@ export const blockContract: Record<string, Clause<BlockSubject>> = {
             expect(s.text(b)).toContain(t);
           }
         });
+      }
+      // wherever the tag falls in a line: lines are 40 columns here, and a Japanese character takes two
+      for (let i = 0; i <= 20; i++) for (const b of s.withText!(() => `${'あ'.repeat(i)}{{ name }}様`)) {
+        expect(s.text(b, 40), `after ${i} characters`).toContain('{{ name }}');
       }
     },
   },
