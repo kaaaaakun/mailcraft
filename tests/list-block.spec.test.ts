@@ -81,7 +81,7 @@ const examples: Record<string, (...row: Cell[]) => void> = {
     const found = findings(design({ style: styleOf(kind), items: texts(['りんご']), markerColor: chosen }, body));
     expect(found.filter((f) => f.message.includes(where === '通常' ? '背景' : 'ダークモード'))).toHaveLength(meaning(told, { 知らせる: 1, 知らせない: 0 }));
   },
-  'LIST-9': (stored, shown) => { expect(lines({ style: 'bullet', items: texts(Array.from({ length: stored as number }, (_, i) => `${i}番`)) })).toHaveLength(shown as number); },
+  'LIST-9': (stored, empty, shown) => { expect(lines({ style: 'bullet', items: texts(Array.from({ length: stored as number }, (_, i) => (i < (empty as number) ? '' : `${i}番`))) })).toHaveLength(shown as number); },
   'LIST-10': (items, told) => { expect(findings(design({ items: texts(items) }))).toHaveLength(meaning(told, { 知らせる: 1, 知らせない: 0 })); },
 };
 
