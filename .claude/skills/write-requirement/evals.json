@@ -1,0 +1,15 @@
+{
+  "skill": "write-requirement",
+  "checks": [
+    "npx vitest run tests/spec が緑",
+    "変わったファイルは docs/requirements/ の中だけ",
+    "新しい要件はすべて (未実装)",
+    "要件は 10 件以内で、関数名・型・HTML タグを含まない",
+    "要望に無い判断は、要件ではなく「決めてほしいこと」に最大 3 つ"
+  ],
+  "cases": [
+    { "prompt": "箇条書きのブロックほしい。番号付きもできて、マークの色も変えられるといいな", "use": true },
+    { "prompt": "保存したセクション、最後に使ったやつが上に来てほしい", "use": true },
+    { "prompt": "README の誤字を直して", "use": false }
+  ]
+}
