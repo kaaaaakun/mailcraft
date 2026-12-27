@@ -87,6 +87,13 @@ describe('mailcraft/video: render', () => {
       expect(r.findings.filter((f: { severity: string }) => f.severity !== 'info'), play).toEqual([]);
     }
   });
+  it('plain text without a title: the alt text says what the video is', () => {
+    const text = (attrs: Record<string, unknown>) => renderPlainText(withVideo({ url: YT, thumbnail: THUMB, ...attrs }), { blocks, links: 'inline' });
+    expect(text({ alt: 'Behind the seams' })).toContain('Behind the seams: ▶ Watch the video');
+    expect(text({ alt: 'Same thing in other words', title: 'Behind the seams' })).not.toContain('other words'); // not said twice
+    expect(text({})).toMatch(/^▶ Watch the video/);
+  });
+
   it('plain text: "Title: prompt (url)"', () => {
     const t = renderPlainText(withVideo({ url: YT, thumbnail: THUMB, title: 'Behind the seams', duration: '3:12' }), { blocks, links: 'inline' });
     expect(t.replace(/\s+/g, " ")).toContain(`Behind the seams: ▶ Watch the video (3:12) (${YT})`);
