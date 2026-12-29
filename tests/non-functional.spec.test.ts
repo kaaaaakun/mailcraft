@@ -100,7 +100,8 @@ const edits: Record<string, Record<string, () => void>> = {
   ブロックを消す: { 'its button': () => blockButton('one', 'del'), 'the Delete key': () => { canvasBlock('one')!.click(); canvasBlock('one')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); } },
   ブロックを動かす: {
     'its button': () => blockButton('one', 'down'),
-    'dragged below the next one': () => { drag(canvasBlock('one')!.querySelector('.mc-handle')!, 'dragstart'); drag(canvasBlock('two')!, 'dragover', 1); drag(el.querySelector('.mc-canvas-wrap')!, 'drop', 1); },
+    'dragged to the end of its column': () => dragBlock('one', canvasBlock('two')!),
+    'dragged below the last row': () => dragBlock('one', el.querySelector('.mc-canvas-wrap')!),
   },
   ブロックを複製する: { 'its button': () => blockButton('one', 'dup') },
   続けて文字を打つ: Object.fromEntries([['a text', 'words', '[data-editable]'], ['a heading', 'one', '[data-heading-editable]']].map(([what, id, at]) => [what, () => {
@@ -111,11 +112,18 @@ const edits: Record<string, Record<string, () => void>> = {
       field.dispatchEvent(new Event('input', { bubbles: true }));
     }
   }])),
-  色や大きさなどの設定を変える: Object.fromEntries((['color', 'number'] as const).map((kind) => [`a ${kind} field`, () => {
-    const field = panelOf('one').querySelector<HTMLInputElement>(`input[type="${kind}"]`)!;
+  色や大きさなどの設定を変える: Object.fromEntries(Object.entries({
+    'the block': () => canvasBlock('one')!, 'the row': () => el.querySelector<HTMLElement>('.mc-canvas .mc-row')!, 'the whole mail': () => el.querySelector<HTMLElement>('.mc-canvas-wrap')!,
+  }).flatMap(([of, target]) => (['color', 'number'] as const).map((kind) => [`a ${kind} of ${of}`, () => {
+    target().click();
+    const field = el.querySelector<HTMLInputElement>(`.mc-panel input[type="${kind}"]`)!;
     type(field, kind === 'color' ? '#123456' : String(Number(field.value) + 3));
-  }])),
+  }]))),
   テンプレートを入れる: { 'from the gallery': () => { ed!.openTemplateGallery(); for (const act of ['use', 'replace']) el.querySelector<HTMLButtonElement>(`[data-action="${act}"]`)!.click(); } },
+};
+const dragBlock = (id: string, onto: Element) => {
+  drag(canvasBlock(id)!.querySelector('.mc-handle')!, 'dragstart');
+  for (const what of ['dragover', 'drop']) drag(onto, what, 1);
 };
 const blockButton = (id: string, act: string) => { canvasBlock(id)!.click(); canvasBlock(id)!.querySelector<HTMLButtonElement>(`[data-act="${act}"]`)!.click(); };
 function undoable(): Design {
@@ -241,6 +249,9 @@ const examples: Record<string, (...row: Cell[]) => void> = {
 describe('非機能要件', () => {
   it('every requirement is checked, and every check is written down', () => {
     expect(pairUp(reqs, 'examples', examples)).toEqual({ missing: [], unwritten: [] });
+  });
+  it('NFR-4 has a row for every kind of edit tried here', () => {
+    expect(reqs.find((r) => r.id === 'NFR-4')?.rows.map((r) => r[0]).sort()).toEqual(Object.keys(edits).sort());
   });
 
   for (const r of reqs) if (r.todo) it.todo(`${r.id} ${r.title}`); else describe(`${r.id} ${r.title}`, () => {
