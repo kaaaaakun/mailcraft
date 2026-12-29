@@ -10,7 +10,7 @@
  * so throws, so a typo can never drop a requirement or an example silently. Other lines are prose. Code fences and HTML
  * comments are refused: what is in them could be taken for a requirement, or hide one.
  */
-export type Cell = string | number | boolean | null;
+export type Cell = string | number | boolean | null | string[];
 export interface Requirement {
   id: string;
   title: string;
