@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEditor, darkTheme, defaultTheme, deriveTheme, checkContrast, mergeThemeInput, type MailcraftTheme, type ResolvedTheme } from '../src';
 import { contrastRatio, parseColor } from '../src/editor/color';
+import { applyTheme } from '../src/editor/theme';
 import { destroyLiveEditors } from './setup/editor-registry';
 
 afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
+
+/** Sizes written by the editor's scripts, not by the theme. */
+const SET_BY_SCRIPT = ['sheet-h', 'ck-sticky-top', 'gl-ts', 'right-w', 'lv-depth', 'pv-min', 'left-w'].map((k) => `--mc-${k}`);
 
 const BRANDS: Array<[string, string, string]> = [
   ['#4f46e5', '#0ea5e9', '#475467'], // indigo
@@ -88,6 +92,53 @@ describe('deriveTheme', () => {
         }
       }
     }
+  });
+
+  // docs/requirements/non-functional.md NFR-6: the look without any theme option. The surfaces are the ones in base.css
+  // (soft accent 12 %, input 3 %, hover tint 6 %), so every text token is checked on every surface it may sit on.
+  it('AA contrast holds for the text colors of the default themes on every surface', async () => {
+    const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as { readFileSync(p: string, e: string): string };
+    const css = fs.readFileSync('src/editor/styles/base.css', 'utf8');
+    const share = (token: string) => Number(new RegExp(`--mc-${token}:color-mix\\(in srgb,var\\(--mc-(?:accent|text)\\) (\\d+)%`).exec(css)![1]) / 100;
+    for (const mode of ['light', 'dark'] as const) {
+      const { vars: v } = deriveTheme({ mode });
+      const rgb = (k: string) => parseColor(v[`--mc-${k}`])!;
+      const over = (top: string, under: ReturnType<typeof rgb>, p: number) => { const t = rgb(top), at = (c: 'r' | 'g' | 'b') => under[c] * (1 - p) + t[c] * p; return { r: at('r'), g: at('g'), b: at('b') }; };
+      const surfaces = { panel: rgb('panel'), bg: rgb('bg'), soft: over('accent', rgb('panel'), share('accent-soft')), input: over('text', rgb('panel'), share('input')) };
+      for (const [name, plain] of Object.entries(surfaces)) for (const [state, bg] of [['', plain], [' hovered', over('text', plain, share('hover'))]] as const) {
+        for (const ink of ['text', 'muted', 'accent-ink']) expect(contrastRatio(v[`--mc-${ink}`], bg), `${mode}: ${ink} on ${name}${state}`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrastRatio(v['--mc-accent-contrast'], v['--mc-accent']), `${mode}: on the accent`).toBeGreaterThanOrEqual(4.5);
+      // base.css holds the light preset until a theme is applied
+      if (mode === 'light') expect(css).toContain(`--mc-muted:${v['--mc-muted']};`);
+    }
+    // a host's own accent stays verbatim as text, too, and the preset ink is not put on surfaces it was not chosen for
+    for (const own of [{ accent: '#e11d48' }, { accent: 'oklch(60% 0.2 30)' }, { panel: '#181818', background: '#101010', text: '#eeeeee' }, { mode: 'dark', panel: '#ffffff' }, { background: '#101010' }, { text: '#000000' }, { accentSoft: '#1e3a8a' }] as Partial<MailcraftTheme>[]) {
+      expect(deriveTheme(own).vars['--mc-accent-ink'], JSON.stringify(own)).toBeUndefined();
+    }
+    // a host that changes the surfaces, maybe to colors that cannot be read here, keeps the gray it always had
+    const surfaces: Partial<MailcraftTheme>[] = [{ panel: '#181818' }, { background: '#101010' }, { panel: 'var(--host-panel)' }, { background: 'oklch(20% 0 0)' }, { accentSoft: '#1e3a8a' }];
+    for (const own of surfaces) for (const [mode, gray] of [['light', '#6b7280'], ['dark', '#9aa3b2']] as const) {
+      expect(deriveTheme({ ...own, mode }).vars['--mc-muted'], JSON.stringify(own)).toBe(gray);
+    }
+    const normal = { brand: { normal: '#0f766e' } };
+    expect(deriveTheme({ ...normal, panel: '#181818' }).vars['--mc-muted']).toBe(deriveTheme(normal).vars['--mc-muted']);
+    expect(deriveTheme({ panel: '#181818', muted: '#abcdef' }).vars['--mc-muted']).toBe('#abcdef');
+    // ... also when switching at runtime: nothing of the preset ink stays behind, and it comes back with the preset
+    const root = document.createElement('div'), ink = () => root.style.getPropertyValue('--mc-accent-ink');
+    const applied = (t: Partial<MailcraftTheme>) => { applyTheme(root, t as MailcraftTheme); return ink(); };
+    const first = applied({ mode: 'light' });
+    expect(first).not.toBe('');
+    expect(applied({ mode: 'light', accent: '#e11d48' })).toBe('');
+    expect(applied({ mode: 'light' })).toBe(first);
+  });
+
+  it('the style sheets use only theme variables that exist', async () => {
+    const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as { readFileSync(p: string, e: string): string; readdirSync(p: string): string[] };
+    const dir = 'src/editor/styles/';
+    const css = fs.readdirSync(dir).filter((f) => f.endsWith('.css')).map((f) => fs.readFileSync(dir + f, 'utf8')).join('\n');
+    const known = new Set([...css.matchAll(/(--mc-[\w-]+)\s*:/g)].map((m) => m[1]).concat(Object.keys(deriveTheme({ brand: { primary: '#4f46e5' } }).vars), SET_BY_SCRIPT));
+    expect([...new Set([...css.matchAll(/var\((--mc-[\w-]+)/g)].map((m) => m[1]))].filter((v) => !known.has(v))).toEqual([]);
   });
 
   it('exposes the palette with tints and never throws on garbage', () => {

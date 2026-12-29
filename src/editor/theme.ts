@@ -112,7 +112,7 @@ export const defaultTheme: MailcraftTheme = {
   panel: '#ffffff',
   border: '#e2e5ea',
   text: '#1d2330',
-  muted: '#6b7280',
+  muted: '#5b6270',
   radius: 8,
   fontFamily: FONT,
 };
@@ -125,10 +125,17 @@ export const darkTheme: MailcraftTheme = {
   panel: '#1e222b',
   border: '#2d323d',
   text: '#e6e9ef',
-  muted: '#9aa3b2',
+  muted: '#9ca5b4',
   radius: 8,
   fontFamily: FONT,
 };
+
+/** The presets' accent as text: reaches 4.5:1 (WCAG AA) also on the soft accent and under the hover tint, which `accent` does not.
+ *  Chosen for the presets' own surfaces, so it is written only while those are in use. */
+const PRESET_INK = { light: '#2a5cbe', dark: '#7ea3fb' } as const;
+
+/** The gray for hosts that change the surfaces without a `muted`: unknown surfaces (also `var(...)`), so the color they always had. */
+const HOST_SURFACE_MUTED = { light: '#6b7280', dark: '#9aa3b2' } as const;
 
 const ALL_VARS = [
   '--mc-accent', '--mc-accent-contrast', '--mc-accent-soft', '--mc-accent-line', '--mc-accent-hover', '--mc-accent-active', '--mc-accent-ink', '--mc-accent-outline',
@@ -256,8 +263,11 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
     warnings.push({ code: 'invalidColor', ratio: NaN, message: `${k} "${v}" is not a valid/safe CSS color and was ignored.` });
     return neutrals[k];
   };
-  const background = pick('background'), panel = pick('panel'), border = pick('border'), text = pick('text'), muted = pick('muted');
+  const background = pick('background'), panel = pick('panel'), border = pick('border'), text = pick('text');
   const panelRgb = parseColor(panel) ?? parseColor(preset.panel)!;
+  const presetSurfaces = background === preset.background && panel === preset.panel && !input.accentSoft;
+  if (!presetSurfaces && !bNormal) neutrals.muted = HOST_SURFACE_MUTED[dark ? 'dark' : 'light'];
+  const muted = pick('muted');
   const textRgb = parseColor(text) ?? parseColor(preset.text)!;
 
   // primary: brand.primary (or `accent` once brand mode is on) is adapted to the mode; a bare `accent` is verbatim.
@@ -298,6 +308,7 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
     '--mc-text': text, '--mc-muted': muted, '--mc-font': fontFamily,
   };
   if (accentSoft) vars['--mc-accent-soft'] = accentSoft;
+  if (!customAccent && !passAccent && !brandMode && presetSurfaces && text === preset.text) vars['--mc-accent-ink'] = PRESET_INK[dark ? 'dark' : 'light'];
   for (const k of Object.keys(STATUS_BASE) as (keyof typeof STATUS_BASE)[]) Object.assign(vars, statusTokens(k, panelRgb, dark));
   if ((customAccent || brandMode) && !passAccent) {
     const pc = bareAccent ? parseColor(bareAccent)! : primary;

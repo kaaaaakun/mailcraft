@@ -216,7 +216,7 @@ editor.getTheme().warnings;                         // contrast problems, never 
 
 Pure helpers are exported for hosts and tests: `deriveTheme(input)`, `mergeThemeInput(prev, patch)`, `checkContrast(fg, bg)` (WCAG ratio plus `aa`/`aaLarge`/`aaa` flags), `parseColor`, `normalizeColor`.
 
-The demo has a **Brand** popover (presets Indigo / Green / Coral / Mono, three pickers, contrast warnings) and accepts `?primary=%234f46e5&secondary=%230ea5e9&normal=%23475467` (`?accent=` is an alias of `primary`; invalid values are ignored).
+The demo has a **Brand** popover (presets Indigo / Green / Coral / Mono, three pickers, contrast warnings) and accepts `?primary=%234f46e5&secondary=%230ea5e9&normal=%23475467` (`?accent=` is an alias of `primary`; invalid values are ignored). `?brand=0` shows the look without brand colors until one is picked.
 
 > The theme styles the **editor UI only**. Colors of the email itself (backgrounds, text, buttons) live in the design JSON and are never affected, so dark mode does not change the exported email.
 

@@ -10,7 +10,7 @@
 .mc-chrome .mc-more-menu button{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;height:auto;min-height:34px;padding:6px 10px;border-radius:6px;color:var(--mc-text);text-align:left;white-space:nowrap}
 .mc-chrome .mc-more-menu button:hover,.mc-chrome .mc-more-menu button:focus-visible{background:var(--mc-hover);color:var(--mc-accent-ink);outline:none}
 .mc-chrome .mc-more-menu button:focus-visible{box-shadow:inset 0 0 0 2px var(--mc-accent)}
-.mc-chrome .mc-more-menu [data-act="del"]:hover,.mc-chrome .mc-more-menu [data-act="del"]:focus-visible{color:#dc2626}
+.mc-chrome .mc-more-menu [data-act="del"]:hover,.mc-chrome .mc-more-menu [data-act="del"]:focus-visible{color:var(--mc-danger-ink,#dc2626)}
 .mc-more-label{font-size:13px}
 @media (pointer:coarse){.mc-chrome .mc-more-menu button{min-height:44px}}
 /* folded toolbar: as narrow as possible (handle, "…", +) so it fits phone-width columns */
