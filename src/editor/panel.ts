@@ -15,7 +15,8 @@ import { conditionsById, type DisplayCondition } from '../core/conditions.js';
 import { pickText } from '../core/localize.js';
 import type { SpecialLink } from '../core/special-links.js';
 import { specialLinkChips } from './special-links.js';
-import { newCtx } from '../core/blocks/fields.js';
+import { newCtx, type Ctx } from '../core/blocks/fields.js';
+import { keepUnknown } from '../core/keep.js';
 import type { Delims } from '../core/merge-tag-scan.js';
 import { cutText } from '../core/text-cut.js';
 import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField, ListItem } from '../core/blocks/custom.js';
@@ -542,7 +543,7 @@ function stylesSection(ctx: PanelContext): HTMLElement {
     fn(s);
     const known: Record<keyof DesignStyles, true> = { palette: true, text: true, heading: true, button: true, fonts: true };
     // (a setting of a newer version stays, whatever its value: core/keep.ts)
-    const kept = Object.fromEntries(Object.entries(s).filter(([k, v]) => !Object.hasOwn(known, k) || (Array.isArray(v) ? v.length > 0 : Object.values(v as object).some((x) => x !== undefined && x !== ''))));
+    const kept = Object.fromEntries(Object.entries(s).filter(([k, v]) => !Object.hasOwn(known, k) || (Array.isArray(v) ? v.length > 0 : Object.values(v as object).some((x) => x !== undefined))));
     if (Object.keys(kept).length) b.styles = kept; else delete b.styles;
   }, { render: opts.all ? 'all' : 'canvas', ...(opts.key ? { coalesceKey: `styles:${opts.key}` } : {}) });
   const setIn = (g: 'text' | 'heading' | 'button', key: string, v: string | number) =>
@@ -676,7 +677,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const def = ctx.blocks.custom(b.type);
   if (!def) return [h('p', { class: 'mc-hint mc-cb-missing', role: 'note' }, icon('warn', 14), h('span', {}, t(ctx.blocks.missing(b.type) === 'newer' ? 'cbNewerPanel' : 'cbMissingPanel', { type: b.type })))];
   // normalized with the editor's delimiters: an over-long value is cut before a merge tag, whatever its syntax (#115)
-  const norm = (blk: CustomBlock) => { const md = ctx.mergeDelims?.(); return def.attrs(blk, md ? { ...newCtx(), mergeDelims: md } : undefined); };
+  const norm = (blk: CustomBlock, extra?: Partial<Ctx>) => { const md = ctx.mergeDelims?.(); return def.attrs(blk, { ...newCtx(), ...(md ? { mergeDelims: md } : {}), ...extra }); };
   const values = norm(b);
   const txt = (v: Parameters<typeof pickText>[0]) => pickText(v, locale);
   /**
@@ -693,6 +694,8 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   /**
    * Writes the block's attrs: based on the migrated + normalized attrs and normalized again (list bounds, item defaults).
    * `key`: a panel edit of that top-level attribute, so the plugin's `derive` may fill in others in the same step.
+   * What the definition does not know (written by a newer version of the plugin) stays in the block, and the plugin's
+   * code never sees it (docs/requirements/non-functional.md NFR-1).
    */
   const write = (fn: (a: Attrs) => void, opts: ChangeOptions, key?: string): boolean => {
     let filled: string[] = [];
@@ -702,22 +705,29 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
       const blk = loc.block;
       // based on the migrated + normalized attrs: the block is written in the current shape from now on (`v` bumped), so
       // writing into the stored (older) attrs would lose what migrate renames / converts (PR #62 review)
+      const a = structuredClone(norm(blk, { keep: keepUnknown }));
       const before = norm(blk);
-      const a = structuredClone(before);
       fn(a);
-      const shaped = (attrs: Attrs) => norm({ ...blk, ...(def.version > 1 ? { v: def.version } : {}), attrs });
+      // (a block of a newer version stays one: its own `migrate` must not run again on what it already converted)
+      const v = Math.max(def.version, blk.v ?? 1);
+      const inShape = (attrs: Attrs): CustomBlock => ({ ...blk, ...(v > 1 ? { v } : {}), attrs });
+      const shaped = (attrs: Attrs) => norm(inShape(attrs), { keep: keepUnknown });
       let next = shaped(a);
-      const patch = key === undefined ? null : def.derive(next, before, key);
+      const known = norm(inShape(next));
+      const patch = key === undefined ? null : def.derive(known, before, key);
       if (patch) {
         // a value the normalizer reports an error for (unsafe URL, wrong type, too long) is dropped: normalizing would put
         // the attribute's default there and wipe what the person entered (PR #151 review)
         // (decided by the normalizer's own errors: trimming, item key order or filling a list to `min` are not errors)
         const kept: Attrs = {};
-        for (const [k, v] of Object.entries(patch)) {
+        for (const [k, val] of Object.entries(patch)) {
           const c = newCtx();
-          def.attrs({ ...blk, ...(def.version > 1 ? { v: def.version } : {}), attrs: { ...next, [k]: v } }, c);
+          const as = def.attrs(inShape({ ...next, [k]: val }), c)[k];
           const at = `block.attrs.${k}`;
-          if (!c.errors.some((e) => e.path === at || e.path.startsWith(`${at}[`) || e.path.startsWith(`${at}.`))) kept[k] = v;
+          if (!c.errors.some((e) => e.path === at || e.path.startsWith(`${at}[`) || e.path.startsWith(`${at}.`))) {
+            // (returned as it was: not an edit, and a list's items keep what the plugin does not see)
+            if (JSON.stringify(as) !== JSON.stringify(known[k])) kept[k] = val;
+          }
           // eslint-disable-next-line no-console -- a plugin bug is reported to the developer
           else console.error(`mailcraft: derive of "${b.type}" returned an invalid value for "${k}"; ignored`);
         }
@@ -727,7 +737,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         if (filled.length) next = withPatch;
       }
       blk.attrs = next;
-      if (def.version > 1) blk.v = def.version;
+      if (v > 1) blk.v = v;
     }, opts);
     if (!ok || !filled.length) return ok; // (a change a lock refused fills nothing)
     const cur = findBlock(ctx.store.design, b.id)?.block;

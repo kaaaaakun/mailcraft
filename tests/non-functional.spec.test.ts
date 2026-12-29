@@ -5,7 +5,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import doc from '../docs/requirements/non-functional.md?raw';
-import { createBlock, createEditor, normalizeDesign, renderPlainText, type Block, type Design, type EditorInstance } from '../src';
+import { createBlock, createEditor, normalizeDesign, renderPlainText, type Block, type CustomBlockDefinition, type Design, type EditorInstance } from '../src';
+import { createListBlock } from '../src/blocks/list';
 import { blockTypes } from '../src/core/blocks/registry';
 import { createDesign, createRow } from '../src/core/defaults';
 import { duplicateBlock } from '../src/core/ops';
@@ -24,11 +25,12 @@ function meaning<T>(word: Cell, words: Record<string, T>): T {
 let ed: EditorInstance | null = null;
 let el: HTMLElement;
 afterEach(() => { ed?.destroy(); ed = null; document.body.replaceChildren(); });
-const open = (design: unknown): EditorInstance => {
+const open = (design: unknown, blocks?: CustomBlockDefinition[]): EditorInstance => {
   ed?.destroy();
   document.body.replaceChildren(el = document.createElement('div'));
-  return (ed = createEditor(el, { design: structuredClone(design) as Design, locale: 'ja' }));
+  return (ed = createEditor(el, { design: structuredClone(design) as Design, locale: 'ja', blocks }));
 };
+const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => { field.value = value; for (const t of ['input', 'change']) field.dispatchEvent(new Event(t, { bubbles: true })); };
 
 type Json = Record<string, unknown>;
 /** Every way a stored design comes back into the editor; each gives what is saved afterwards. */
@@ -131,6 +133,31 @@ const examples: Record<string, (...row: Cell[]) => void> = {
           expect(copies(block), b.type).toEqual({ pasted: block, duplicated: block });
           expect(blocksOf(ways['saved and opened twice'](holding(block, version))), b.type).toContainEqual(block);
         }
+        // edited in the panel, not only opened: a plugin's block and its list items, a style group
+        const list = createListBlock();
+        const attrs = withFuture({ items: ['a', 'b'].map((text) => ({ text })), marker: 'disc' }) as Json;
+        const plugin = { id: 'new', type: list.type, padding: { top: 0, right: 0, bottom: 0, left: 0 }, v: 9, attrs };
+        const edits: Record<string, [string, (saved: Json) => unknown, unknown]> = {
+          'a text of an item': ['.mc-list-item[data-index="1"] [data-attr="text"]', (x) => (x.items as Json[]).map((i) => i.text), ['a', 'edited']],
+          'an item moved': ['.mc-list-item[data-index="1"] [data-list-act="up"]', (x) => (x.items as Json[]).map((i) => i.text), ['b', 'a']],
+          'an item added': ['.mc-list-add', (x) => (x.items as Json[]).length, 3],
+        };
+        for (const [what, [at, result, expected]] of Object.entries(edits)) {
+          const e = open(holding(plugin, version), [list]);
+          const field = panelOf('new').querySelector<HTMLElement>(at)!;
+          if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) type(field, 'edited'); else field.click();
+          const saved = blocksOf(e.getDesign()).find((b) => b.id === 'new')!;
+          expect(result(saved.attrs as Json), what).toEqual(expected);
+          expect(futurePaths(saved.attrs).length, what).toBe(stays ? futurePaths(attrs).length : 0);
+          expect(saved.v, 'still the block of the newer version').toBe(9);
+          expect(el.innerHTML.includes(MARK) ? 'shown' : 'nothing', what).toBe(screenSays);
+          expect(e.exportHtml().includes(MARK), what).toBe(exported);
+        }
+        const styled = open({ ...holding(plugin, version), body: { ...(known.body as Json), styles: { heading: { future: '' }, button: { borderRadius: 4 } } } });
+        const radius = [...el.querySelectorAll<HTMLInputElement>('.mc-panel input[type="number"]')].find((i) => i.closest('label, .mc-field')?.textContent.includes('ボタンの角の丸み'))!;
+        type(radius, '8');
+        expect(styled.getDesign().body.styles).toEqual({ heading: { future: '' }, button: { borderRadius: 8 } });
+
         // a lock flag of a newer version locks nothing here, and its colours and texts are not checked: nothing to show
         const image = { id: 'new', type: 'image', src: 'https://example.com/a.png', alt: 'a' };
         const checks = (block: Json) => open(holding(block, version)).audit().map((i) => `${i.code} ${i.path}`);
