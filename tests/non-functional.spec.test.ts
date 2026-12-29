@@ -5,7 +5,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import doc from '../docs/requirements/non-functional.md?raw';
-import { createBlock, createEditor, normalizeDesign, renderPlainText, type Block, type CustomBlockDefinition, type Design, type EditorInstance } from '../src';
+import { createBlock, createEditor, normalizeDesign, renderPlainText, type Block, type CustomBlockDefinition, type Design, type EditorInstance, type EditorOptions } from '../src';
+import { starterTemplates } from '../src/templates';
 import { createListBlock } from '../src/blocks/list';
 import { blockTypes } from '../src/core/blocks/registry';
 import { createDesign, createRow } from '../src/core/defaults';
@@ -25,10 +26,10 @@ function meaning<T>(word: Cell, words: Record<string, T>): T {
 let ed: EditorInstance | null = null;
 let el: HTMLElement;
 afterEach(() => { ed?.destroy(); ed = null; document.body.replaceChildren(); });
-const open = (design: unknown, blocks?: CustomBlockDefinition[]): EditorInstance => {
+const open = (design: unknown, blocks?: CustomBlockDefinition[], more: EditorOptions = {}): EditorInstance => {
   ed?.destroy();
   document.body.replaceChildren(el = document.createElement('div'));
-  return (ed = createEditor(el, { design: structuredClone(design) as Design, locale: 'ja', blocks }));
+  return (ed = createEditor(el, { design: structuredClone(design) as Design, locale: 'ja', blocks, ...more }));
 };
 const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => { field.value = value; for (const t of ['input', 'change']) field.dispatchEvent(new Event(t, { bubbles: true })); };
 
@@ -86,6 +87,43 @@ const holding = (block: Json, version: unknown): Json => {
 const blocksOf = (d: Design) => d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)) as unknown as Json[];
 const canvasBlock = (id: string) => el.querySelector<HTMLElement>(`.mc-block[data-id="${id}"]`);
 const panelOf = (id: string) => { canvasBlock(id)!.click(); return el.querySelector<HTMLElement>('.mc-panel')!; };
+
+/** A press on the editor's own undo / redo button. */
+const press = (action: 'undo' | 'redo') => el.querySelector<HTMLButtonElement>(`[data-action="${action}"]`)!.click();
+const drag = (target: Element, what: string, clientY = 0) => {
+  const ev = new Event(what, { bubbles: true, cancelable: true });
+  target.dispatchEvent(Object.assign(ev, { clientX: 0, clientY, dataTransfer: { setData() {}, setDragImage() {}, getData: () => '', effectAllowed: '', dropEffect: '' } }));
+};
+/** What a person can do to the design of `undoable`: each way of doing it is one entry. */
+const edits: Record<string, Record<string, () => void>> = {
+  ブロックを足す: { 'a click in the palette': () => el.querySelector<HTMLElement>('.mc-palette [data-block-type="spacer"]')!.click() },
+  ブロックを消す: { 'its button': () => blockButton('one', 'del'), 'the Delete key': () => { canvasBlock('one')!.click(); canvasBlock('one')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); } },
+  ブロックを動かす: {
+    'its button': () => blockButton('one', 'down'),
+    'dragged below the next one': () => { drag(canvasBlock('one')!.querySelector('.mc-handle')!, 'dragstart'); drag(canvasBlock('two')!, 'dragover', 1); drag(el.querySelector('.mc-canvas-wrap')!, 'drop', 1); },
+  },
+  ブロックを複製する: { 'its button': () => blockButton('one', 'dup') },
+  続けて文字を打つ: Object.fromEntries([['a text', 'words', '[data-editable]'], ['a heading', 'one', '[data-heading-editable]']].map(([what, id, at]) => [what, () => {
+    canvasBlock(id)!.click();
+    for (const letter of 'abc') {
+      const field = canvasBlock(id)!.querySelector<HTMLElement>(at)!;
+      field.append(letter);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }])),
+  色や大きさなどの設定を変える: Object.fromEntries((['color', 'number'] as const).map((kind) => [`a ${kind} field`, () => {
+    const field = panelOf('one').querySelector<HTMLInputElement>(`input[type="${kind}"]`)!;
+    type(field, kind === 'color' ? '#123456' : String(Number(field.value) + 3));
+  }])),
+  テンプレートを入れる: { 'from the gallery': () => { ed!.openTemplateGallery(); for (const act of ['use', 'replace']) el.querySelector<HTMLButtonElement>(`[data-action="${act}"]`)!.click(); } },
+};
+const blockButton = (id: string, act: string) => { canvasBlock(id)!.click(); canvasBlock(id)!.querySelector<HTMLButtonElement>(`[data-act="${act}"]`)!.click(); };
+function undoable(): Design {
+  const d = createDesign();
+  const row = createRow([1]);
+  row.columns[0].blocks = [{ ...createBlock('heading'), id: 'one' }, { ...createBlock('button'), id: 'two' }, { ...createBlock('text'), id: 'words' }] as Block[];
+  return { ...d, rows: [row] };
+}
 
 const examples: Record<string, (...row: Cell[]) => void> = {
   'NFR-1': (from, what, saved, screen, mail) => {
@@ -180,6 +218,23 @@ const examples: Record<string, (...row: Cell[]) => void> = {
         }
       },
     })();
+  },
+
+  'NFR-4': (what, undone, redone) => {
+    const [before, after] = [[undone, 'する前と同じ'], [redone, 'したあとと同じ']].map(([word, same]) => meaning(word, { [same as string]: true }));
+    for (const [way, edit] of Object.entries(meaning(what, edits))) {
+      const e = open(undoable(), undefined, { templates: starterTemplates });
+      el.querySelector<HTMLElement>('.mc-palette [data-block-type="divider"]')!.click(); // an edit before it, which has to stay
+      const seen = () => ({ design: e.getDesign(), mail: e.exportHtml(), canvas: [...el.querySelectorAll('.mc-canvas .mc-block-content')].map((x) => x.textContent) });
+      const was = seen();
+      edit();
+      const done = seen();
+      expect(done.design, `${way}: something changed`).not.toEqual(was.design);
+      press('undo');
+      expect(seen(), `${way}, undone`).toEqual(before && was);
+      press('redo');
+      expect(seen(), `${way}, redone`).toEqual(after && done);
+    }
   },
 };
 
