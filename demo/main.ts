@@ -120,7 +120,8 @@ const editor = createEditor($('editor'), {
   ...(params.get('locking') === 'author' ? { locking: 'author' as const } : {}),
   blocks,
   locale: lang,
-  theme: { mode, brand: { ...brand } },
+  // `?brand=0`: the look without brand colors (what a host gets with no theme option), until a brand color is picked.
+  theme: { mode, ...(params.get('brand') !== '0' ? { brand: { ...brand } } : {}) },
   layout: { mode: layoutMode, sidebars: { left: showLeft, right: showRight } },
   // Media Library backed by IndexedDB (demo/media-idb.ts); `?media=0` shows the plain upload path instead.
   ...(params.get('media') !== '0' && typeof indexedDB !== 'undefined' ? { media: createIndexedDbMediaAdapter() } : {}),

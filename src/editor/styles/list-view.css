@@ -46,7 +46,6 @@
 button.mc-crumb{cursor:pointer}
 button.mc-crumb:hover{background:var(--mc-hover);color:var(--mc-text)}
 button.mc-crumb[aria-current]{color:var(--mc-text);font-weight:600}
-.mc-crumb-static{opacity:.8}
 .mc-root.mc-previewing .mc-statusbar{display:none}
 
 /* ---------- compact: the list view opens as an overlay beside the icon rail (the canvas keeps its width) ---------- */

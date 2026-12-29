@@ -1,6 +1,6 @@
 /* Mailcraft editor chrome: root tokens and base rules. All colors come from --mc-* custom properties (see theme.ts). */
 .mc-root{
-  --mc-accent:#2f6fed;--mc-accent-contrast:#fff;--mc-bg:#eef0f3;--mc-panel:#fff;--mc-border:#e2e5ea;--mc-text:#1d2330;--mc-muted:#6b7280;--mc-radius:8px;
+  --mc-accent:#2f6fed;--mc-accent-contrast:#fff;--mc-bg:#eef0f3;--mc-panel:#fff;--mc-border:#e2e5ea;--mc-text:#1d2330;--mc-muted:#5b6270;--mc-radius:8px;
   --mc-font:Inter,-apple-system,'Segoe UI',Roboto,'Hiragino Kaku Gothic ProN','Yu Gothic',Meiryo,sans-serif;
   --mc-accent-soft:color-mix(in srgb,var(--mc-accent) 12%,var(--mc-panel));
   --mc-hover:color-mix(in srgb,var(--mc-text) 6%,transparent);

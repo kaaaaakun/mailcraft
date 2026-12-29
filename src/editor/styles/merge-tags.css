@@ -16,7 +16,6 @@
 .mc-mt-opt[aria-selected="true"]{background:var(--mc-accent-soft);color:var(--mc-accent-ink)}
 .mc-mt-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mc-mt-val{font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mc-muted);white-space:nowrap}
-.mc-mt-opt[aria-selected="true"] .mc-mt-val{color:inherit;opacity:.8}
 .mc-mt-gpath{grid-column:1/-1;color:var(--mc-muted);font-size:11px}
 @media (pointer:coarse){.mc-mt-opt{min-height:44px;align-content:center}}
 .mc-mt-empty{margin:0;padding:12px;color:var(--mc-muted)}

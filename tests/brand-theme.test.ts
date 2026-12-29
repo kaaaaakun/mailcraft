@@ -90,6 +90,28 @@ describe('deriveTheme', () => {
     }
   });
 
+  // docs/requirements/non-functional.md NFR-6: the look without any theme option. The surfaces are the ones in base.css
+  // (soft accent 12 %, input 3 %, hover tint 6 %), so every text token is checked on every surface it may sit on.
+  it('AA contrast holds for the text colors of the default themes on every surface', async () => {
+    const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as { readFileSync(p: string, e: string): string };
+    const css = fs.readFileSync('src/editor/styles/base.css', 'utf8');
+    const share = (token: string) => Number(new RegExp(`--mc-${token}:color-mix\\(in srgb,var\\(--mc-(?:accent|text)\\) (\\d+)%`).exec(css)![1]) / 100;
+    for (const mode of ['light', 'dark'] as const) {
+      const { vars: v } = deriveTheme({ mode });
+      const rgb = (k: string) => parseColor(v[`--mc-${k}`])!;
+      const over = (top: string, under: ReturnType<typeof rgb>, p: number) => { const t = rgb(top), at = (c: 'r' | 'g' | 'b') => under[c] * (1 - p) + t[c] * p; return { r: at('r'), g: at('g'), b: at('b') }; };
+      const surfaces = { panel: rgb('panel'), bg: rgb('bg'), soft: over('accent', rgb('panel'), share('accent-soft')), input: over('text', rgb('panel'), share('input')) };
+      for (const [name, plain] of Object.entries(surfaces)) for (const [state, bg] of [['', plain], [' hovered', over('text', plain, share('hover'))]] as const) {
+        for (const ink of ['text', 'muted', 'accent-ink']) expect(contrastRatio(v[`--mc-${ink}`], bg), `${mode}: ${ink} on ${name}${state}`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrastRatio(v['--mc-accent-contrast'], v['--mc-accent']), `${mode}: on the accent`).toBeGreaterThanOrEqual(4.5);
+      // base.css holds the light preset until a theme is applied
+      if (mode === 'light') expect(css).toContain(`--mc-muted:${v['--mc-muted']};`);
+    }
+    // a host's own accent stays verbatim as text, too
+    expect(deriveTheme({ accent: '#e11d48' }).vars['--mc-accent-ink']).toBeUndefined();
+  });
+
   it('exposes the palette with tints and never throws on garbage', () => {
     const p = deriveTheme({ brand: { primary: '#4f46e5', secondary: '#0ea5e9', normal: '#475467' } }).palette;
     expect(p.primary).toBe('#4f46e5');

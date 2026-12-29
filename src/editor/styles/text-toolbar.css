@@ -20,11 +20,11 @@
 .mc-tt-apply{flex:none;height:32px;padding:0 12px;border:0;border-radius:6px;background:var(--mc-accent);color:var(--mc-accent-contrast);font:inherit;font-weight:600;cursor:pointer}
 .mc-tt-apply:hover{background:var(--mc-accent-hover)}
 .mc-tt-apply:active{background:var(--mc-accent-active)}
-.mc-tt-err{margin:6px 0 0;color:#dc2626;font-size:12px}
+.mc-tt-err{margin:6px 0 0;color:var(--mc-danger-ink,#dc2626);font-size:12px}
 .mc-tt-err:empty{display:none}
 .mc-tt-check{display:inline-flex;align-items:center;gap:6px;color:var(--mc-muted);font-size:12px;cursor:pointer}
 .mc-tt-unlink{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border:0;border-radius:6px;background:transparent;color:var(--mc-muted);font:inherit;font-size:12px;cursor:pointer}
-.mc-tt-unlink:hover{background:var(--mc-hover);color:#dc2626}
+.mc-tt-unlink:hover{background:var(--mc-hover);color:var(--mc-danger-ink,#dc2626)}
 /* color popover */
 .mc-tt-colors{padding:8px;display:flex;flex-direction:column;gap:8px}
 .mc-tt-swatches{display:flex;gap:6px}

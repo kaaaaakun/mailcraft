@@ -112,7 +112,7 @@ export const defaultTheme: MailcraftTheme = {
   panel: '#ffffff',
   border: '#e2e5ea',
   text: '#1d2330',
-  muted: '#6b7280',
+  muted: '#5b6270',
   radius: 8,
   fontFamily: FONT,
 };
@@ -125,10 +125,13 @@ export const darkTheme: MailcraftTheme = {
   panel: '#1e222b',
   border: '#2d323d',
   text: '#e6e9ef',
-  muted: '#9aa3b2',
+  muted: '#9ca5b4',
   radius: 8,
   fontFamily: FONT,
 };
+
+/** The presets' accent as text: reaches 4.5:1 (WCAG AA) also on the soft accent and under the hover tint, which `accent` does not. */
+const PRESET_INK = { light: '#2a5cbe', dark: '#7ea3fb' } as const;
 
 const ALL_VARS = [
   '--mc-accent', '--mc-accent-contrast', '--mc-accent-soft', '--mc-accent-line', '--mc-accent-hover', '--mc-accent-active', '--mc-accent-ink', '--mc-accent-outline',
@@ -298,6 +301,7 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
     '--mc-text': text, '--mc-muted': muted, '--mc-font': fontFamily,
   };
   if (accentSoft) vars['--mc-accent-soft'] = accentSoft;
+  if (!customAccent && !passAccent && !brandMode) vars['--mc-accent-ink'] = PRESET_INK[dark ? 'dark' : 'light'];
   for (const k of Object.keys(STATUS_BASE) as (keyof typeof STATUS_BASE)[]) Object.assign(vars, statusTokens(k, panelRgb, dark));
   if ((customAccent || brandMode) && !passAccent) {
     const pc = bareAccent ? parseColor(bareAccent)! : primary;
