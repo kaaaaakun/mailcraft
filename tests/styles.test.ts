@@ -136,9 +136,14 @@ describe('global styles: editor', () => {
     el.querySelector<HTMLButtonElement>('.mc-pal-row button')!.click();
     expect(store.design.body).not.toHaveProperty('styles');
     // a setting of a newer version stays when the styles are edited (NFR-1)
-    store.design.body.styles = { palette: [{ name: '', color: '#2f6fed' }], futureFlag: true, futureGroup: { x: 0 } } as never;
+    store.design.body.styles = { palette: [{ name: '', color: '#2f6fed' }], futureFlag: true, futureGroup: { x: 0 }, a: [], b: {}, c: null } as never;
     renderPanel(ctx, 'body').querySelector<HTMLButtonElement>('.mc-pal-row button')!.click();
-    expect(store.design.body.styles).toEqual({ futureFlag: true, futureGroup: { x: 0 } });
+    expect(store.design.body.styles).toEqual({ futureFlag: true, futureGroup: { x: 0 }, a: [], b: {}, c: null });
+    store.design.body.styles = { fonts: [{ family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter', weight: 700 }] } as never;
+    const family = renderPanel(ctx, 'body').querySelector<HTMLInputElement>('[data-field="styles.font.family"]')!;
+    family.value = 'Inter Tight';
+    family.dispatchEvent(new Event('change'));
+    expect(store.design.body.styles).toEqual({ fonts: [{ family: 'Inter Tight', url: 'https://fonts.googleapis.com/css2?family=Inter', weight: 700 }] });
     // swatch in a block's color field
     store.design.body.styles = structuredClone(STYLES);
     const btn = store.design.rows[0].columns[0].blocks.find((b) => b.type === 'button')!;

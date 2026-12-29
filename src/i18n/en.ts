@@ -495,7 +495,7 @@ export const en = {
   listAdded: '{item} added ({count} in the list).',
   listRemoved: '{item} removed ({count} left).',
   cbNewer: 'This version cannot edit this block: {type}',
-  cbNewerHint: 'It was made with a newer version of the editor. It is kept as it is, but it is not exported.',
+  cbNewerHint: 'It was made with a newer version of the editor. Its content is kept, but it is not exported.',
   cbNewerPanel: 'This block ({type}) was made with a newer version of the editor and cannot be edited here. Its content is kept and is left out of the export.',
   cbMissingPanel: 'This block ({type}) comes from a plugin that is not loaded here. Its content is kept unchanged and is left out of the export until the plugin is added.',
   cbDerived: 'Also updated: {fields}.',

@@ -540,10 +540,9 @@ function stylesSection(ctx: PanelContext): HTMLElement {
     const b = d.body;
     const s: DesignStyles = b.styles ?? {};
     fn(s);
-    const kept = Object.fromEntries(Object.entries(s).filter(([, v]) => {
-      if (typeof v !== 'object') return v !== undefined; // (a plain value: a setting of a newer version, core/keep.ts)
-      return Array.isArray(v) ? v.length > 0 : Object.values((v ?? {}) as object).some((x) => x !== undefined && x !== '');
-    }));
+    const known: Record<keyof DesignStyles, true> = { palette: true, text: true, heading: true, button: true, fonts: true };
+    // (a setting of a newer version stays, whatever its value: core/keep.ts)
+    const kept = Object.fromEntries(Object.entries(s).filter(([k, v]) => !Object.hasOwn(known, k) || (Array.isArray(v) ? v.length > 0 : Object.values(v as object).some((x) => x !== undefined && x !== ''))));
     if (Object.keys(kept).length) b.styles = kept; else delete b.styles;
   }, { render: opts.all ? 'all' : 'canvas', ...(opts.key ? { coalesceKey: `styles:${opts.key}` } : {}) });
   const setIn = (g: 'text' | 'heading' | 'button', key: string, v: string | number) =>
@@ -585,7 +584,7 @@ function stylesSection(ctx: PanelContext): HTMLElement {
   const saveFont = () => {
     if (!checkFont()) return;
     const fam = famIn.value.trim(), url = urlIn.value.trim();
-    change((s) => { if (fam && url) s.fonts = [{ family: fam, url }, ...(s.fonts ?? []).slice(1)]; else s.fonts = (s.fonts ?? []).slice(1); }, { all: true });
+    change((s) => { if (fam && url) s.fonts = [{ ...s.fonts?.[0], family: fam, url }, ...(s.fonts ?? []).slice(1)]; else s.fonts = (s.fonts ?? []).slice(1); }, { all: true });
   };
   famIn.addEventListener('change', saveFont);
   urlIn.addEventListener('change', saveFont);

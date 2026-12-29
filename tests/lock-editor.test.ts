@@ -179,6 +179,29 @@ describe('content locking in the editor', () => {
       expect(q('.mc-block.selected').getAttribute('aria-label')).toContain('(locked)');
     });
 
+    it('own: shown as locked by a flag this version knows, not by one of a newer version only (NFR-1); the author keeps that one', () => {
+      const own = (lock: unknown) => {
+        const d = design();
+        d.rows[2].lock = lock as never;
+        d.rows[2].columns[0].blocks[0].lock = lock as never;
+        const ix = lockIndex(d);
+        return [ix.get(d.rows[2].id)!.own, ix.get(d.rows[2].columns[0].blocks[0].id)!.own];
+      };
+      for (const known of [{ move: true }, { remove: true }, { edit: 'content' }]) expect(own(known)).toEqual([true, true]);
+      for (const none of [undefined, {}, { future: true }]) expect(own(none)).toEqual([false, false]);
+
+      const d = design();
+      d.rows[2].lock = { future: false } as never;
+      ed = createEditor(host, { locale: 'en', design: d, locking: 'author' });
+      q(`.mc-row[data-id="${d.rows[2].id}"]`).click();
+      for (const checked of [true, false]) {
+        const move = q<HTMLInputElement>('.mc-panel [data-field="lock.move"]');
+        move.checked = checked;
+        move.dispatchEvent(new Event('change', { bubbles: true }));
+        expect(ed.getDesign().rows[2].lock).toEqual({ ...(checked ? { move: true } : {}), future: false });
+      }
+    });
+
     it("author: no disabled fields; the Lock section sets / clears a lock in one undo step each", () => {
       const dz = design();
       ed = createEditor(host, { locale: 'en', design: dz, locking: 'author' });

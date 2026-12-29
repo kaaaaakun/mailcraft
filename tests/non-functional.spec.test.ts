@@ -69,7 +69,9 @@ const copies = (block: Json): Record<string, unknown> => {
   const same = (b: unknown) => ({ ...(b as Json), id: block.id });
   const clip = parseClip(serializeClip('block', block as unknown as Block));
   const d = normalizeDesign(holding(block, 2));
-  return { pasted: clip.ok && same(clip.clip.item), duplicated: same(duplicateBlock(d, block.id as string)) };
+  const copy = duplicateBlock(d, block.id as string)!;
+  expect(copy.padding, 'the copy is its own').not.toBe(d.rows[0].columns[0].blocks[1].padding);
+  return { pasted: clip.ok && same(clip.clip.item), duplicated: same(copy) };
 };
 
 /** A one-column design holding `block` after a heading, as `version` stored it. */
