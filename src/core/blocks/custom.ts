@@ -23,7 +23,7 @@ import { sanitizeHtml } from '../sanitize-html.js';
 import { cutText } from '../text-cut.js';
 import type { Align, CustomBlock, Padding } from '../types.js';
 import { buttonBlock } from './button.js';
-import { ALIGNS, err, fColor, fieldReader, fNum, fStr, isObj, newCtx, type Ctx, type Obj } from './fields.js';
+import { ALIGNS, err, fColor, fieldReader, fNum, fStr, isObj, keeper, newCtx, type Ctx, type Obj } from './fields.js';
 import { imageBlock } from './image.js';
 import type { BlockRegistry, CompiledBlock, CustomAuditFinding, IconShape } from './custom-types.js';
 
@@ -301,8 +301,8 @@ const specDefault = (s: AttributeSpec): AttrValue => {
 /** One list item: each declared value normalized (an item that is not an object counts as empty). */
 function normItem(c: Ctx, o: unknown, s: ListAttributeSpec, path: string): ListItem {
   if (!isObj(o)) err(c, path, 'expected an object');
-  const src: Obj = isObj(o) ? o : {};
-  return Object.fromEntries(Object.entries(s.item).map(([k, is]) => [k, normAttr(c, src, k, is, path) as string | number | boolean]));
+  const [src, kept] = keeper(c)(isObj(o) ? o : {});
+  return kept(Object.fromEntries(Object.entries(s.item).map(([k, is]) => [k, normAttr(c, src, k, is, path) as string | number | boolean])));
 }
 
 function normList(c: Ctx, raw: Obj, key: string, s: ListAttributeSpec, path: string): ListItem[] {
@@ -550,14 +550,22 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
   const specs = Object.entries<AttributeSpec>(def.attributes);
   const defaults = (): Attrs => Object.fromEntries(specs.map(([k, s]) => [k, specDefault(s)]));
 
-  /** Migrate (older `v`) and normalize. Never throws: a failing migrate keeps the stored attrs. */
+  /**
+   * Migrate (older `v`) and normalize. Never throws: a failing migrate keeps the stored attrs. With `c.keep` also what the
+   * definition does not declare (a newer version of the plugin wrote it), except in attrs older than the definition:
+   * there it is what a newer definition no longer has.
+   */
   const attrsOf = (b: CustomBlock, c: Ctx = newCtx(), path = 'block'): Attrs => {
     let raw: Obj = isObj(b.attrs) ? b.attrs : {};
     const from = typeof b.v === 'number' ? b.v : 1;
     if (from < version && typeof def.migrate === 'function') {
       try { const m = def.migrate(structuredClone(raw), from); if (isObj(m)) raw = m; } catch { err(c, `${path}.attrs`, 'migrate failed; attrs used as stored'); }
     }
-    const norm = (o: Obj) => Object.fromEntries(specs.map(([k, s]) => [k, normAttr(c, o, k, s, `${path}.attrs`)]));
+    const cx = from < version ? { ...c, keep: undefined } : c;
+    const norm = (o: Obj): Attrs => {
+      const [read, kept] = keeper(cx)(o);
+      return kept(Object.fromEntries(specs.map(([k, s]) => [k, normAttr(cx, read, k, s, `${path}.attrs`)])));
+    };
     // a migrate result with throwing getters (or similar) must not break the panel / render: the defaults then
     try { return norm(raw); } catch { err(c, `${path}.attrs`, 'invalid attrs; defaults used'); return norm({}); }
   };

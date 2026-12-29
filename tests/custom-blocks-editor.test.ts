@@ -225,6 +225,37 @@ describe('custom blocks in the editor', () => {
     expect(ed!.exportHtml()).toContain('H=Saved heading N=n2');
   });
 
+  // NFR-1 (docs/requirements/non-functional.md): what a newer version of the plugin wrote stays, unseen by this one's code
+  it('editing keeps attributes the definition does not declare, and never hands them to the plugin', () => {
+    const seen: string[] = [];
+    const look = (a: object) => { seen.push(...Object.keys(a)); };
+    const def = (version: number) => defineBlocks([{
+      type: 'acme/hdr', title: 'Hdr', version,
+      migrate: (a: Record<string, unknown>) => a,
+      attributes: { heading: { type: 'string', default: '' }, note: { type: 'string', default: '' } },
+      derive: (a: object, x: { previous: object }) => { look(a); look(x.previous); return { note: 'derived', extra: 'from derive' }; },
+      panel: [{ id: 'c', title: 'C', fields: [{ kind: 'text', key: 'heading', label: 'H' }, { kind: 'text', key: 'extra', label: 'X' }] }],
+      render: (a: { heading: string }, c: { html: (s: TemplateStringsArray, ...v: unknown[]) => never }) => { look(a); return c.html`<p>${a.heading}</p>`; },
+    }] as never);
+    const edited = (stored: Record<string, unknown>, version: number, v?: number) => {
+      ed?.destroy();
+      const d = design('acme/hdr', stored);
+      if (v) (d.rows[0].columns[0].blocks[0] as { v?: number }).v = v;
+      const el = mount({ design: d, blocks: def(version) });
+      el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+      expect(el.querySelector('.mc-panel [data-attr="extra"]'), 'no field for it').toBeNull();
+      typeIn(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="heading"]')!, 'new');
+      const { v: savedV, attrs } = ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { v?: number; attrs: Record<string, unknown> };
+      return { v: savedV, attrs };
+    };
+    const kept = { heading: 'new', note: 'derived', extra: { deep: [1] } };
+    expect(edited({ heading: 'old', extra: { deep: [1] } }, 1)).toEqual({ v: undefined, attrs: kept });
+    expect(edited({ heading: 'old', extra: { deep: [1] } }, 2, 3), 'a newer block stays one').toEqual({ v: 3, attrs: kept });
+    // older than the definition: what the definition no longer has goes, as before
+    expect(edited({ heading: 'old', extra: { deep: [1] } }, 2)).toEqual({ v: 2, attrs: { heading: 'new', note: 'derived' } });
+    expect(new Set(seen)).toEqual(new Set(['heading', 'note']));
+  });
+
   it('a throwing migrate result does not break the panel (defaults are shown)', () => {
     const bad = defineBlocks([{
       type: 'acme/bad', title: 'Bad', version: 2,
