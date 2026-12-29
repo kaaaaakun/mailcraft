@@ -25,5 +25,5 @@
 .mc-imgurl-msg p{display:flex;gap:6px;align-items:flex-start;margin:6px 0 0;font-size:12px;line-height:1.5}
 .mc-imgurl-msg .mc-ico-wrap{margin-top:2px;flex:none}
 .mc-imgurl-info{color:var(--mc-muted)}
-.mc-imgurl-warn{color:var(--mc-warn-ink,#92400e)}
+.mc-imgurl-warn{color:var(--mc-warning-ink)}
 .mc-imgurl-error{color:var(--mc-danger-ink)}

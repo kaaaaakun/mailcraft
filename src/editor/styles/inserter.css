@@ -48,7 +48,7 @@ button.mc-empty-col:focus-visible{outline:2px solid var(--mc-accent-outline);out
 .mc-ins-cta{display:inline-flex;align-items:center;gap:6px;margin-top:12px;height:36px;padding:0 16px;border:0;border-radius:18px;background:var(--mc-accent);color:var(--mc-accent-contrast);font:inherit;font-weight:600;cursor:pointer;font-family:var(--mc-font)}
 .mc-ins-cta:hover{filter:brightness(1.06)}
 .mc-ins-cta:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:3px}
-.mc-ins-append{display:flex;align-items:center;justify-content:center;gap:6px;max-width:100%;margin:14px auto 0;height:40px;border:1.5px dashed var(--mc-accent-line);border-radius:var(--mc-radius);background:color-mix(in srgb,var(--mc-panel) 70%,transparent);color:var(--mc-accent-ink);font:inherit;font-family:var(--mc-font);font-weight:600;cursor:pointer;transition:background .12s,border-color .12s;touch-action:manipulation}
+.mc-ins-append{display:flex;align-items:center;justify-content:center;gap:6px;max-width:100%;margin:14px auto 0;height:40px;border:1.5px dashed var(--mc-accent-line);border-radius:var(--mc-radius);background:var(--mc-panel);color:var(--mc-accent-ink);font:inherit;font-family:var(--mc-font);font-weight:600;cursor:pointer;transition:background .12s,border-color .12s;touch-action:manipulation}
 .mc-ins-append:hover,.mc-ins-append.mc-ins-on{border-style:solid;border-color:var(--mc-accent);background:var(--mc-accent-soft)}
 .mc-ins-append:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:2px}
 .mc-ins-append[hidden]{display:none}

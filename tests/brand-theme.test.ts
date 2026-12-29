@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createEditor, darkTheme, defaultTheme, deriveTheme, checkContrast, mergeThemeInput, type MailcraftTheme, type ResolvedTheme } from '../src';
 import { contrastRatio, parseColor } from '../src/editor/color';
+import { applyTheme } from '../src/editor/theme';
 import { destroyLiveEditors } from './setup/editor-registry';
 
 afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
@@ -108,8 +109,17 @@ describe('deriveTheme', () => {
       // base.css holds the light preset until a theme is applied
       if (mode === 'light') expect(css).toContain(`--mc-muted:${v['--mc-muted']};`);
     }
-    // a host's own accent stays verbatim as text, too
-    expect(deriveTheme({ accent: '#e11d48' }).vars['--mc-accent-ink']).toBeUndefined();
+    // a host's own accent stays verbatim as text, too, and the preset ink is not put on surfaces it was not chosen for
+    for (const own of [{ accent: '#e11d48' }, { accent: 'oklch(60% 0.2 30)' }, { panel: '#181818', background: '#101010', text: '#eeeeee' }, { mode: 'dark', panel: '#ffffff' }, { accentSoft: '#1e3a8a' }] as Partial<MailcraftTheme>[]) {
+      expect(deriveTheme(own).vars['--mc-accent-ink'], JSON.stringify(own)).toBeUndefined();
+    }
+    // ... also when switching at runtime: nothing of the preset ink stays behind, and it comes back with the preset
+    const root = document.createElement('div'), ink = () => root.style.getPropertyValue('--mc-accent-ink');
+    const applied = (t: Partial<MailcraftTheme>) => { applyTheme(root, t as MailcraftTheme); return ink(); };
+    const first = applied({ mode: 'light' });
+    expect(first).not.toBe('');
+    expect(applied({ mode: 'light', accent: '#e11d48' })).toBe('');
+    expect(applied({ mode: 'light' })).toBe(first);
   });
 
   it('exposes the palette with tints and never throws on garbage', () => {

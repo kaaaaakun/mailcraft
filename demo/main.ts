@@ -187,7 +187,7 @@ function syncDemoUi() {
 
 function pushBrandUrl() {
   const q = new URLSearchParams(location.search);
-  q.delete('accent');
+  q.delete('accent'); q.delete('brand');
   for (const k of BRAND_KEYS) q.set(k, brand[k]);
   try { history.replaceState(null, '', `${location.pathname}?${q}`); } catch { /* ignore */ }
 }
@@ -213,7 +213,7 @@ $('theme-dark').onclick = () => setMode('dark');
 const setBrand = (k: BrandKey, raw: string): boolean => {
   const c = normalizeColor(raw);
   if (!c) return false; // invalid input is ignored; the previous color stays
-  brand[k] = c; editor.setTheme({ brand: { [k]: c } }); syncDemoUi(); pushBrandUrl();
+  brand[k] = c; editor.setTheme({ brand: { ...brand } }); syncDemoUi(); pushBrandUrl();
   return true;
 };
 for (const k of BRAND_KEYS) {
