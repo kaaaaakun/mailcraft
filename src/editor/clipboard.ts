@@ -1,5 +1,5 @@
 import { createRow } from '../core/defaults.js';
-import { cloneWithNewIds, findBlock } from '../core/ops.js';
+import { cloneBlock, cloneWithNewIds, findBlock } from '../core/ops.js';
 import { sanitizeRichText } from '../core/sanitize.js';
 import type { HistoryLabel, Selection } from '../core/store.js';
 import type { Block, Design, Row } from '../core/types.js';
@@ -62,7 +62,7 @@ export function parseClip(text: unknown): ClipParseResult {
       const b = validateDesign({ version: 1, rows: [{ columns: [{ blocks: [data] }] }] }).design?.rows[0]?.columns[0]?.blocks[0];
       if (!b) return { ok: false, reason: 'invalid' };
       harden(b);
-      return { ok: true, clip: { kind: 'block', item: cloneWithNewIds(b) } };
+      return { ok: true, clip: { kind: 'block', item: cloneBlock(b) } };
     }
     const r = validateDesign({ version: 1, rows: [data] }).design?.rows[0];
     if (!r) return { ok: false, reason: 'invalid' };

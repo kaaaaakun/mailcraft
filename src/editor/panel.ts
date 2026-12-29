@@ -3,7 +3,7 @@ import { CONTENT_KEYS, effectiveEdit, type Lock, type LockMode } from '../core/l
 import type { StyleVariation } from '../core/style-variations.js';
 import { styleVariationsPicker } from './style-variations.js';
 import { canEditSrc } from './image-edit.js';
-import { blockDefs } from '../core/blocks/registry.js';
+import { blockDefs, isForeignType } from '../core/blocks/registry.js';
 import { FONT_FAMILIES } from '../core/defaults.js';
 import { restyleDesign, type RestyleResult } from '../core/restyle.js';
 import { isSafeFontName, STYLE_LIMITS, stylesOf, webFontUrl } from '../core/styles.js';
@@ -99,7 +99,7 @@ function lockSection(ctx: PanelContext, kind: 'row' | 'block', id: string, lock:
   const set = (patch: Partial<Record<keyof Lock, unknown>>) => store.change((d) => {
     const item = kind === 'row' ? findRow(d, id) : findBlock(d, id)?.block;
     if (!item) return;
-    const next = Object.fromEntries(Object.entries({ ...item.lock, ...patch }).filter(([, v]) => v !== undefined && v !== false)) as Lock;
+    const next = Object.fromEntries(Object.entries({ ...item.lock, ...patch }).filter(([k, v]) => !(k in patch) || (v !== undefined && v !== false))) as Lock;
     if (Object.keys(next).length) item.lock = next;
     else delete item.lock;
   }, { label: t('secLock') });
@@ -424,7 +424,7 @@ export function renderPanel(pctx: PanelContext, view: 'props' | 'body'): HTMLEle
     const [note, noteId] = fixed ? lockNote(t(fixed === 'none' ? 'lockNoteNone' : 'lockNoteContent')) : [null, ''];
     if (note) root.append(note);
     // content-only: the fields that are not content are disabled (a plugin block's attrs are its content); frozen: all
-    const custom = b.type.includes('/');
+    const custom = isForeignType(b.type);
     const sections = custom ? customBlockFields(ctx, b as CustomBlock) : blockFields(ctx, b as BuiltinBlock, setBlock, fixed === 'content' ? { keys: CONTENT_KEYS[b.type] ?? [], noteId } : undefined);
     root.append(...(fixed === 'none' ? sections.map((n) => fixSection(n, noteId)) : sections));
     const spacing = section(ctx, 'spacing', t('secSpacing'), paddingFields(ctx, b.padding, (k, v) => setBlockPad(id, k, v)));
@@ -540,7 +540,9 @@ function stylesSection(ctx: PanelContext): HTMLElement {
     const b = d.body;
     const s: DesignStyles = b.styles ?? {};
     fn(s);
-    const kept = Object.fromEntries(Object.entries(s).filter(([, v]) => (Array.isArray(v) ? v.length > 0 : Object.values(v as object).some((x) => x !== undefined && x !== ''))));
+    const known: Record<keyof DesignStyles, true> = { palette: true, text: true, heading: true, button: true, fonts: true };
+    // (a setting of a newer version stays, whatever its value: core/keep.ts)
+    const kept = Object.fromEntries(Object.entries(s).filter(([k, v]) => !Object.hasOwn(known, k) || (Array.isArray(v) ? v.length > 0 : Object.values(v as object).some((x) => x !== undefined && x !== ''))));
     if (Object.keys(kept).length) b.styles = kept; else delete b.styles;
   }, { render: opts.all ? 'all' : 'canvas', ...(opts.key ? { coalesceKey: `styles:${opts.key}` } : {}) });
   const setIn = (g: 'text' | 'heading' | 'button', key: string, v: string | number) =>
@@ -582,7 +584,7 @@ function stylesSection(ctx: PanelContext): HTMLElement {
   const saveFont = () => {
     if (!checkFont()) return;
     const fam = famIn.value.trim(), url = urlIn.value.trim();
-    change((s) => { if (fam && url) s.fonts = [{ family: fam, url }, ...(s.fonts ?? []).slice(1)]; else s.fonts = (s.fonts ?? []).slice(1); }, { all: true });
+    change((s) => { if (fam && url) s.fonts = [{ ...s.fonts?.[0], family: fam, url }, ...(s.fonts ?? []).slice(1)]; else s.fonts = (s.fonts ?? []).slice(1); }, { all: true });
   };
   famIn.addEventListener('change', saveFont);
   urlIn.addEventListener('change', saveFont);
@@ -663,7 +665,7 @@ function panelControl(ctx: PanelContext, id: string, values: Record<string, unkn
 /**
  * Properties of a custom (plugin) block: its declarative `panel` sections, built with the same controls as the built-ins.
  * Values shown are the normalized attrs; edits write `attrs[key]` (one coalesced undo step per field, like built-ins).
- * A plugin block whose plugin is not loaded only gets an explanation (its data is kept as it is).
+ * A block that cannot be edited here (plugin not loaded, or made by a newer version) only gets an explanation (its data is kept as it is).
  */
 /** A panel field may name a key its definition does not declare (plugin code is untyped at runtime). */
 const isEmptyOk = (spec: { type: string; allowEmpty?: boolean } | undefined) => spec?.type === 'color' && !!spec.allowEmpty;
@@ -672,7 +674,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   const { locale } = ctx.i18n;
   const t = ctx.i18n.t.bind(ctx.i18n);
   const def = ctx.blocks.custom(b.type);
-  if (!def) return [h('p', { class: 'mc-hint mc-cb-missing', role: 'note' }, icon('warn', 14), h('span', {}, t('cbMissingPanel', { type: b.type })))];
+  if (!def) return [h('p', { class: 'mc-hint mc-cb-missing', role: 'note' }, icon('warn', 14), h('span', {}, t(ctx.blocks.missing(b.type) === 'newer' ? 'cbNewerPanel' : 'cbMissingPanel', { type: b.type })))];
   // normalized with the editor's delimiters: an over-long value is cut before a merge tag, whatever its syntax (#115)
   const norm = (blk: CustomBlock) => { const md = ctx.mergeDelims?.(); return def.attrs(blk, md ? { ...newCtx(), mergeDelims: md } : undefined); };
   const values = norm(b);

@@ -144,7 +144,8 @@ describe('dark mode (2-5)', () => {
     (t as any).dark = { color: 'red;}</style><script>', backgroundColor: '#fff' };
     const r = validateDesign(withBlock(t));
     expect(r.errors.map((e) => e.path)).toContain('rows[0].columns[0].blocks[0].dark.color');
-    expect((r.design!.rows[0].columns[0].blocks[0] as any).dark).toBeUndefined();
+    // (a text block has no dark background here: kept as a setting of a newer version, NFR-1, and never rendered)
+    expect((r.design!.rows[0].columns[0].blocks[0] as any).dark).toEqual({ backgroundColor: '#fff' });
     (t as any).dark = { color: '#abc' };
     expect((normalizeDesign(withBlock(t)).rows[0].columns[0].blocks[0] as any).dark).toEqual({ color: '#abc' });
   });

@@ -139,9 +139,10 @@ export function createCanvas(ctx: EditorCtx, deps: {
       // mouse / touch entry point (tabindex -1 like the `+` buttons: keyboard users get the same button in the properties panel)
       if (!pending && deps.openMedia) ph.append(h('button', { type: 'button', class: 'mc-img-ph-lib', tabindex: '-1', 'data-media-open': b.id, 'on:click': () => queueMicrotask(() => deps.openMedia!(b.id)) }, t('mediaChoose')));
       content.append(ph);
-    } else if (b.type.includes('/') && !ctx.blocks.custom(b.type)) {
-      // a plugin block whose plugin is not loaded: kept in the design, shown as a placeholder, never exported
-      content.append(h('div', { class: 'mc-cb-missing', role: 'note' }, h('strong', {}, icon('warn', 16), t('cbMissing', { type: b.type })), h('span', {}, t('cbMissingHint'))));
+    } else if (ctx.blocks.missing(b.type)) {
+      // a plugin block whose plugin is not loaded, or a block of a newer version: kept in the design, shown as a placeholder, never exported
+      const newer = ctx.blocks.missing(b.type) === 'newer';
+      content.append(h('div', { class: 'mc-cb-missing', role: 'note' }, h('strong', {}, icon('warn', 16), t(newer ? 'cbNewer' : 'cbMissing', { type: b.type })), h('span', {}, t(newer ? 'cbNewerHint' : 'cbMissingHint'))));
     } else if (b.type === 'image' && (!safeImgSrc(b.src) || (tagSpans(b.src).length && !/^data:/i.test(b.src)))) {
       // a URL the export drops, or one the sending system fills in: say so instead of an empty block (never silent)
       content.append(imageNote(b.src, safeImgSrc(b.src) ? 'merge' : 'bad'));

@@ -7,7 +7,7 @@
  * allow-list) and web-font URLs are only ever emitted as a `<link href>` (never `@import` / `url()`), https only, on an
  * allow-listed host. DOM-free.
  */
-import { err, fColor, fNum, isObj, LIMITS, type Ctx, type Obj } from './blocks/fields.js';
+import { err, fColor, fNum, isObj, keeper, LIMITS, type Ctx, type Obj } from './blocks/fields.js';
 import { isSafeColor, isSafeFontFamily } from './safe.js';
 import type { Block, Design, DesignStyles, WebFont } from './types.js';
 
@@ -46,36 +46,38 @@ const GROUPS = { text: 'color fontSize lineHeight', heading: 'color', button: 'b
  * Normalize `body.styles` (validate.ts) with the block field helpers: an invalid color / entry is dropped and a number
  * clamped, with an error. Returns undefined when nothing valid is left, so a design without styles keeps the same JSON.
  */
-export function normalizeStyles(raw: unknown, c: Ctx, path = 'body.styles'): DesignStyles | undefined {
-  if (raw === undefined) return undefined;
+export function normalizeStyles(input: unknown, c: Ctx, path = 'body.styles'): DesignStyles | undefined {
+  if (input === undefined) return undefined;
   const bad = (p: string, why = 'invalid; ignored') => err(c, `${path}.${p}`, why);
-  if (!isObj(raw)) { err(c, path, 'invalid; ignored'); return undefined; }
+  if (!isObj(input)) { err(c, path, 'invalid; ignored'); return undefined; }
+  const [raw, kept] = keeper(c)(input);
   const out: Obj = {};
   for (const [g, keys] of Object.entries(GROUPS)) {
-    const o = raw[g];
-    if (o === undefined) continue;
-    if (!isObj(o)) { bad(g); continue; }
+    const group = raw[g];
+    if (group === undefined) continue;
+    if (!isObj(group)) { bad(g); continue; }
+    const [o, keptGroup] = keeper(c)(group);
     const r: Obj = {};
     for (const k of keys.split(' ')) {
       const range = (LIMITS as Partial<Record<string, readonly [number, number]>>)[k];
       const v = range ? fNum(c, o, k, `${path}.${g}`, range, NaN, k !== 'lineHeight') : fColor(c, o, k, `${path}.${g}`, '');
       if (v === v && v !== '') r[k] = v; // (NaN / '': absent or invalid)
     }
-    if (Object.keys(r).length) out[g] = r;
+    if (Object.keys(keptGroup(r)).length) out[g] = r;
   }
   const list = (key: 'palette' | 'fonts', max: number, read: (o: Obj) => object | false) => {
     const v = raw[key];
     if (v === undefined) return;
     if (!Array.isArray(v)) { bad(key); return; }
     if (v.length > max) bad(key, `at most ${max}; the rest ignored`);
-    const r = v.slice(0, max).filter((x, i) => (isObj(x) && read(x)) || bad(`${key}[${i}]`)).map((x: Obj) => read(x));
+    const r = v.slice(0, max).filter((x, i) => (isObj(x) && read(x)) || bad(`${key}[${i}]`)).map((x: Obj) => { const [o, keptItem] = keeper(c)(x); return keptItem(read(o) as object); });
     if (r.length) out[key] = r;
   };
   const str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, STYLE_LIMITS.name) : '');
   list('palette', STYLE_LIMITS.palette, (p) => isSafeColor(p.color) && { name: str(p.name), color: p.color.trim() });
   // (the URL host is checked at render time against RenderOptions.fontHosts; here only its shape)
   list('fonts', STYLE_LIMITS.fonts, (f) => fontOk(f) && webFont(f));
-  return Object.keys(out).length ? out : undefined;
+  return Object.keys(kept(out)).length ? out : undefined;
 }
 
 const fontOk = (f: unknown): f is WebFont => isObj(f) && isSafeFontName(f.family) && typeof f.url === 'string' && FONT_URL.test(f.url.trim());
