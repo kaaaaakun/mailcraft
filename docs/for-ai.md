@@ -155,7 +155,7 @@ The renderer never emits a field from the JSON without validation or escaping:
 - Colors and `fontFamily` are validated against the patterns above, else replaced by defaults.
 - Text, `alt`, `title`, `preheader` are HTML-escaped; URLs are scheme-allow-listed.
 - `text.html` and the `html` block go through a DOM-free allowlist sanitizer (unless the host passes `trustedHtml: true`).
-- Unknown block types are skipped; broken structure (no `body`, `rows` not an array, mismatched ratios) is repaired, never thrown.
+- Unknown block types and keys are never rendered (`normalizeDesign` keeps them as data, for designs made with a newer version); broken structure (no `body`, `rows` not an array, mismatched ratios) is repaired, never thrown.
 
 These guarantees concern output safety, not correctness: a design can be valid and still look bad. Validate then iterate.
 
@@ -181,7 +181,7 @@ links), the preheader and the dark-mode colors, and replace the copy.
 import { validateDesign, normalizeDesign, renderHtml, designJsonSchema } from 'mailcraft';
 
 const { ok, errors, design } = validateDesign(JSON.parse(llmOutput));
-// errors: [{ path: 'rows[0].columns[0].blocks[1].type', message: 'unknown block type "video"; skipped' }, ...]
+// errors: [{ path: 'rows[0].columns[0].blocks[1].type', message: 'unknown block type "video"; kept, but not editable or exported here' }, ...]
 // design: the normalized design (always present), usable even when ok === false
 
 const html = renderHtml(normalizeDesign(untrusted));   // renderHtml normalizes internally too

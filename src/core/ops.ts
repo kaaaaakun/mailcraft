@@ -25,14 +25,18 @@ export function findColumn(d: Design, id: string): { row: Row; column: Column } 
   return null;
 }
 
-/** Deep-clone with fresh ids so duplicates never collide. */
-export function cloneWithNewIds<T extends Block | Row>(item: T): T {
-  // the fields touched here, for blocks and rows alike (a block has `type`, a row `columns`)
-  const copy = structuredClone(item) as T & { id: string; type?: string; columns?: { id: string; blocks: { id: string }[] }[] };
-  copy.id = uid(copy.type ? 'blk' : 'row');
-  if (copy.columns) for (const c of copy.columns) { c.id = uid('col'); for (const b of c.blocks) b.id = uid('blk'); }
+/** Deep-clone a row with fresh ids (its columns' and blocks' too) so duplicates never collide. */
+export function cloneWithNewIds(row: Row): Row {
+  const copy = structuredClone(row);
+  copy.id = uid('row');
+  for (const c of copy.columns) { c.id = uid('col'); for (const b of c.blocks) b.id = uid('blk'); }
   return copy;
 }
+/**
+ * The same for a block. Only its own id changes: whatever else it holds is its content. (Two functions, not a look at the
+ * item's keys: a block of a newer version may have `columns` of its own, core/keep.ts.)
+ */
+export const cloneBlock = <T extends Block>(block: T): T => ({ ...structuredClone(block), id: uid('blk') });
 
 export function insertBlock(d: Design, columnId: string, index: number, block: Block): boolean {
   const loc = findColumn(d, columnId);
@@ -71,7 +75,7 @@ export function shiftBlock(d: Design, id: string, delta: -1 | 1): void {
 export function duplicateBlock(d: Design, id: string): Block | null {
   const loc = findBlock(d, id);
   if (!loc) return null;
-  const copy = cloneWithNewIds(loc.block);
+  const copy = cloneBlock(loc.block);
   loc.column.blocks.splice(loc.index + 1, 0, copy);
   return copy;
 }

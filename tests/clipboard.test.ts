@@ -70,7 +70,9 @@ describe('parseClip / serializeClip', () => {
     expect(parseClip('{"mailcraft":1.5,"kind":"block","data":{"type":"text"}}')).toEqual({ ok: false, reason: 'invalid' });
     expect(parseClip('{"mailcraft":1,"kind":"design","data":{}}')).toEqual({ ok: false, reason: 'invalid' });
     expect(parseClip('{"mailcraft":1,"kind":"block","data":[]}')).toEqual({ ok: false, reason: 'invalid' });
-    expect(parseClip('{"mailcraft":1,"kind":"block","data":{"type":"video"}}')).toEqual({ ok: false, reason: 'invalid' });
+    expect(parseClip('{"mailcraft":1,"kind":"block","data":{"type":"no type"}}')).toEqual({ ok: false, reason: 'invalid' });
+    // a block of a newer version can be moved by cut and paste like any other (NFR-1)
+    expect(parseClip('{"mailcraft":1,"kind":"block","data":{"type":"video","url":"u"}}')).toMatchObject({ ok: true, clip: { item: { type: 'video', url: 'u' } } });
     expect(parseClip('{"mailcraft":1,"kind":"block"}')).toEqual({ ok: false, reason: 'invalid' });
     const huge = '{"mailcraft":1,"kind":"block","data":{"type":"text","html":"' + 'a'.repeat(MAX_CLIPBOARD_CHARS) + '"}}';
     expect(parseClip(huge)).toEqual({ ok: false, reason: 'tooLarge' });
@@ -275,7 +277,7 @@ describe('editor: copy / cut / paste via clipboard events', () => {
     const before = JSON.stringify(ed.getDesign());
     const sel = focusBlock(1);
     for (const [payload, msg] of [
-      ['{"mailcraft":1,"kind":"block","data":{"type":"video"}}', en.pasteErrInvalid],
+      ['{"mailcraft":1,"kind":"block","data":{"type":"no type"}}', en.pasteErrInvalid],
       ['{"mailcraft":1,"kind":"block","data":', en.pasteErrInvalid],
       ['{"mailcraft":9,"kind":"block","data":{"type":"text"}}', en.pasteErrVersion],
       ['{"mailcraft":1,"kind":"block","data":{"type":"text","html":"' + 'x'.repeat(MAX_CLIPBOARD_CHARS) + '"}}', en.pasteErrTooLarge],

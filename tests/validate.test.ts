@@ -4,6 +4,7 @@ import { createSampleDesign } from '../src/templates/sample';
 import { renderHtml } from '../src/core/render';
 import { designJsonSchema, normalizeDesign, validateDesign } from '../src';
 import { createEditor } from '../src';
+import { blockTypes } from '../src/core/blocks/registry';
 import { starterTemplates } from '../src/templates';
 import { ALL_HOSTILE } from './helpers/hostile';
 import forAiMd from '../docs/for-ai.md?raw';
@@ -160,7 +161,10 @@ describe('normalizeDesign / validateDesign', () => {
         node[key] = ALL_HOSTILE[Math.floor(r() * ALL_HOSTILE.length)];
       }
       const out = normalizeDesign(d);
-      expect(schemaErrors(out), `iteration ${n}`).toEqual([]);
+      // (a corrupted type can be a name, "NaN": such a block is kept as it is, and the schema only describes the known ones)
+      const known = structuredClone(out);
+      for (const row of known.rows) for (const col of row.columns) col.blocks = col.blocks.filter((b) => (blockTypes() as string[]).includes(b.type));
+      expect(schemaErrors(known), `iteration ${n}`).toEqual([]);
       // idempotent
       expect(normalizeDesign(out)).toEqual(out);
       expect(() => renderHtml(d)).not.toThrow();
@@ -188,11 +192,15 @@ describe('normalizeDesign / validateDesign', () => {
     expect(btn.id).toMatch(/^blk_/);
   });
 
-  it('skips unknown block types and reports them', () => {
-    const v = validateDesign({ rows: [{ columns: [{ blocks: [{ type: 'video' }, { type: 'spacer' }, null] }] }] });
+  it('reports unknown block types: a name is kept as it is (NFR-1), anything else is skipped', () => {
+    const v = validateDesign({ rows: [{ columns: [{ blocks: [{ type: 'video' }, { type: 'spacer' }, null, {}, { type: 'no type' }] }] }] });
     expect(v.ok).toBe(false);
-    expect(v.design!.rows[0].columns[0].blocks.map((b) => b.type)).toEqual(['spacer']);
-    expect(v.errors.some((e) => e.path.endsWith('.type') && /unknown block type/.test(e.message))).toBe(true);
+    expect(v.design!.rows[0].columns[0].blocks.map((b) => b.type)).toEqual(['video', 'spacer']);
+    expect(v.errors.filter((e) => /unknown block type/.test(e.message)).map((e) => `${e.path}: ${e.message}`)).toEqual([
+      'rows[0].columns[0].blocks[0].type: unknown block type "video"; kept, but not editable or exported here',
+      'rows[0].columns[0].blocks[3].type: unknown block type undefined; skipped',
+      'rows[0].columns[0].blocks[4].type: unknown block type "no type"; skipped',
+    ]);
   });
 
   it('de-duplicates and repairs ids', () => {

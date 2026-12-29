@@ -57,6 +57,7 @@ Design
 | `src/core/audit.ts` / `audit-messages.ts` | `auditDesign`: 送信前チェック(alt 不足・空リンク・プリヘッダー・102KB・配信停止リンク・WCAG コントラスト・ダークモードの色など)。メッセージは en / ja(プレーンテキスト。UI は `textContent` で表示する)。初期文言の一覧は core 内に固定で持ち、i18n には依存しない。差し込みタグの未登録 / 区切り不一致(`merge-tag-unknown` / `merge-tag-unbalanced`。判定は `core/merge-tags.ts` の `findMergeTagProblems`、修正案は `fix`) |
 | `src/core/color.ts` | 色のパース(アルファ付き)と WCAG 2.x のコントラスト比。**唯一の実装**で、`auditDesign` とエディタの `editor/color.ts`(再 export)が共有する |
 | `src/core/validate.ts` | `validateDesign` / `normalizeDesign`。部分的・不正な JSON を既定値補完・clamp・allow-list で正規化する(throw しない)。`renderHtml` / `createEditor({design})` / `loadDesign` が通す |
+| `src/core/keep.ts` | この版が知らないブロックの種類と設定を、読まずに JSON のまま残す([NFR-1](requirements/non-functional.md))。「知らない」は、正規化が一度も読まなかったキー(`Ctx.keep` が渡す Proxy で記録する)なので、新しい設定を足すときに一覧へ書く必要はない。`normalizeDesign` / `validateDesign` だけが使い、書き出し(`normalizeForExport`)は残さない。送信前チェックは、知らない設定を除いて読む(`normalizeKnown`)。知っている設定の不正な値は、残さず既定値に直す。行の条件の `before` / `after` は、ホストのコードなので残さない |
 | `src/core/schema.ts` | `designJsonSchema`(JSON Schema draft 2020-12。範囲は `validate.ts` の `LIMITS` と共通) |
 | `src/core/styles.ts` | グローバルスタイル(4-1、`body.styles`。型は `types.ts` の `BodySettings.styles` / `DesignStyles`): パレット・新規ブロックの既定値・Web フォントの型と正規化(`normalizeStyles`。不正値は捨てて報告)、新規ブロックへの適用(`applyStyles`)、既存ブロックへの一括適用(`restyleDesign`。WCAG AA を下回る色は元のまま)、Web フォントの `<link>`(`webFontLinks`: https・許可ホストのみ、`<!--[if !mso]>` の中、`@import` / `url()` は使わない)と Outlook 用フォントスタックからの除外(`withoutWebFonts`)。書き出し(`renderHtml`)は `validate.ts` の `normalizeForExport` 経由で `exportStyles`(Web フォントだけを同じ規則で検証)を使い、パレットや既定値の検証コードはサーバー側レンダラーに入れない(既定値はブロック挿入時にブロックへ書き込む) |
 | `src/core/style-variations.ts` | スタイルバリエーション(4-5): `StyleVariation`(`{ id, title, styles }`)の検証(`normalizeStyleVariations`: id の形式と重複、タイトル、`normalizeStyles` を通した styles、12 件まで)と適用(`applyStyleVariation`: `body.styles` を置き換えて `restyleDesign`。`keepLocked` ではコンテンツロック(`edit` が content / none)のブロックを飛ばして `locked` に数える。エディタは 'enforce' のとき指定し、ロックされた見出しがあっても切り替え全体が拒否されない)。UI は `src/editor/style-variations.ts`(「スタイル」セクションの先頭のボタン列。1 回の undo)、組み込み 6 種は `src/templates/style-variations.ts`(`starterStyleVariations`)。`renderHtml` からは読まない |
@@ -202,8 +203,8 @@ Design
   読み上げ、その欄のノードだけを保存値から作り直して差し替える(`nodes`。注意・文字数・チップ・画像の確認も新しい値に合う。
   捨てた URL の記憶 `rememberDropped` は消す)。パネル全体は作り直さない(入力中の欄のフォーカスと、blur の直後のクリックを
   失わないため。例外: blur で保存する欄から、その編集で作り直される欄そのものをクリックしたときは、そのクリックが失われることがある。PLUGINS.md 参照)。読み込み・ブロックの貼り付け・undo・リスト項目・API では呼ばない。
-- **プラグイン無し**: キャンバスはプレースホルダ(`.mc-cb-missing`)、書き出しは出力しない + 監査 `block-unknown`、
-  埋め込み SDK の警告 `custom-block-missing`。
+- **プラグイン無し、新しい版のブロック**: キャンバスはプレースホルダ(`.mc-cb-missing`)、書き出しは出力しない + 監査 `block-unknown`、
+  埋め込み SDK の警告 `custom-block-missing`。組み込みでない種類かどうかは `isForeignType`(registry.ts)、文言の使い分けは `EditorBlocks.missing`。
 - **埋め込み**: inline は `init({ blocks })`、iframe はフレーム側の `startFrame({ blocks })`(関数は postMessage を越えられない)。
 - **公式ブロック** (`src/blocks/*.ts`、エントリ `mailcraft/blocks`、ROADMAP 3-5): 公開 API だけで作り、コアには手を入れない。
   - `list.ts`: 箇条書きと番号付き。マークだけに色を付けるため、`<ul>` ではなく 1 項目 = 1 行の表で書き出す。要件は `docs/requirements/list-block.md`。

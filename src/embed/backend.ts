@@ -5,6 +5,7 @@
 import { normalizeSpecialLinks } from '../core/special-links.js';
 import { normalizeStyleVariations } from '../core/style-variations.js';
 import type { BlockRegistry } from '../core/blocks/custom-types.js';
+import { isForeignType } from '../core/blocks/registry.js';
 import { fontHostsOf } from '../core/styles.js';
 import { createEditor, type EditorInstance } from '../editor/editor.js';
 import { darkTheme, defaultTheme, type MailcraftTheme } from '../editor/theme.js';
@@ -84,8 +85,8 @@ export function collectExportWarnings(design: Design, opts: ExportHtmlOptions = 
   if (design.rows.length === 0) out.push({ code: 'empty-design', message: 'The design has no rows.' });
   design.rows.forEach((row, r) => row.columns.forEach((col, c) => col.blocks.forEach((b, i) => {
     const path = `rows[${r}].columns[${c}].blocks[${i}]`;
-    if (b.type.includes('/') && !blocks?.get(b.type)) {
-      out.push({ code: 'custom-block-missing', path, message: `Block "${b.type}" comes from a plugin that is not registered; it was left out of the HTML.` });
+    if (isForeignType(b.type) && !blocks?.get(b.type)) {
+      out.push({ code: 'custom-block-missing', path, message: `Block "${b.type}" ${b.type.includes('/') ? 'comes from a plugin that is not registered' : 'was made by a newer version'}; it was left out of the HTML.` });
     }
     if (b.type === 'image' && /^data:/i.test(b.src)) {
       out.push({ code: 'data-image', path: `${path}.src`, message: 'Image is embedded as a base64 data URL; many email clients block these. Register an image callback to upload instead.' });

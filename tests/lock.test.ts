@@ -168,7 +168,7 @@ describe('content locking (ROADMAP 4-6)', () => {
     expect(b.rows[0].lock).toEqual(a.rows[0].lock);
   });
 
-  it('validate: known flags kept, anything else reported and dropped; the schema describes the same', () => {
+  it('validate: known flags kept, an invalid one dropped, one of a newer version kept as it is; the schema describes the same', () => {
     expect(normalizeLock({ move: true, remove: false, edit: 'content' }, () => {})).toEqual({ move: true, edit: 'content' });
     expect(normalizeLock({}, () => {})).toBeUndefined();
     const errors: string[] = [];
@@ -178,7 +178,7 @@ describe('content locking (ROADMAP 4-6)', () => {
     expect(r.errors.map((e) => e.path).sort()).toEqual(['rows[0].columns[0].blocks[0].lock', 'rows[0].columns[0].blocks[1].lock', 'rows[0].lock']);
     expect(r.design?.rows[0].lock).toBeUndefined();
     expect(r.design?.rows[0].columns[0].blocks[0].lock).toEqual({ remove: true });
-    expect(r.design?.rows[0].columns[0].blocks[1].lock).toEqual({ move: true }); // plugin blocks too
+    expect(r.design?.rows[0].columns[0].blocks[1].lock).toEqual({ move: true, y: 2 }); // plugin blocks too; `y` is not known here: kept (NFR-1), without effect
     const s = designJsonSchema.$defs as unknown as Record<string, { properties: Record<string, unknown> }>;
     expect(s.row.properties.lock).toMatchObject({ additionalProperties: false });
     expect(JSON.stringify(designJsonSchema)).toContain('"edit":{"enum":["content","none"]}');

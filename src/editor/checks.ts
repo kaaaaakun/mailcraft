@@ -156,8 +156,7 @@ export function createChecks(ctx: EditorCtx, deps: {
     if (r < 0) return ctx.t('ckWholeEmail');
     if (!i.blockId) return ctx.t('ckLocRow', { n: r + 1 });
     const b = d.rows[r].columns.flatMap((c) => c.blocks).find((x) => x.id === i.blockId);
-    const names: Record<string, MessageKey> = { text: 'blockText', heading: 'blockHeading', image: 'blockImage', button: 'blockButton', divider: 'blockDivider', spacer: 'blockSpacer', html: 'blockHtml' };
-    return ctx.t('ckLocBlock', { row: r + 1, block: b ? ctx.t(names[b.type] ?? 'blockText') : '?' });
+    return ctx.t('ckLocBlock', { row: r + 1, block: b ? ctx.blocks.name(b.type) : '?' });
   }
   const canGo = (i: AuditIssue) => !!(i.blockId || i.rowId || i.path === 'body.preheader');
 
