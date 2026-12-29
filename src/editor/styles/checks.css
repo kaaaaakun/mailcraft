@@ -38,6 +38,8 @@ button.mc-ck-item:focus-visible{outline:2px solid var(--mc-accent-outline);outli
 /* stacked: the canvas area is as tall as the email and the whole area scrolls, so the badge is sticky at the top-right
    of the visible part of the canvas, below the palette strip when that is sticky too (checks.ts sets
    --mc-ck-sticky-top) (first in the column via order, negative margin so it takes no space) */
+/* the draft bar stays above the badge, so that the badge starts below it and never covers its buttons */
+.mc-root[data-layout=stacked] .mc-center>.mc-draft{order:-2}
 .mc-root[data-layout=stacked] .mc-center>.mc-ck-badge{position:sticky;top:var(--mc-ck-sticky-top,12px);bottom:auto;right:auto;order:-1;align-self:flex-end;margin:12px 14px -42px 0}
 /* one-step fix (merge tags): below the item, aligned with its text */
 .mc-ck-apply{margin:-4px 14px 10px;padding:4px 10px;min-height:28px;border:1px solid var(--mc-accent-line);border-radius:6px;background:var(--mc-accent-soft);color:var(--mc-accent-ink);font:inherit;font-size:12px;font-weight:600;cursor:pointer;max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

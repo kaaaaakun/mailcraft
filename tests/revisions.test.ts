@@ -229,6 +229,18 @@ describe('autosave in the editor', () => {
     expect(el.querySelector('.mc-draft')).toBeNull();
   });
 
+  it('in the stacked layout the draft bar comes before the floating checks badge, which would cover its buttons', async () => {
+    const draft = withText(sample(), 'drafted');
+    ed = createEditor(el, { locale: 'en', design: sample(), layout: { mode: 'stacked' }, autosave: { save: () => {}, recover: async () => ({ design: draft }) } });
+    await tick();
+    const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as { readFileSync(p: string, e: string): string };
+    el.append(Object.assign(document.createElement('style'), { textContent: fs.readFileSync('src/editor/styles/checks.css', 'utf8') })); // style sheets are empty in tests
+    const order = (sel: string) => Number(getComputedStyle(q(sel)).order || 0);
+    expect(q('.mc-draft').parentElement).toBe(q('.mc-ck-badge').parentElement);
+    expect(order('.mc-draft')).toBeLessThan(order('.mc-ck-badge'));
+    expect(order('.mc-ck-badge')).toBeLessThan(order('.mc-canvas-wrap'));
+  });
+
   it('draft recovery: a different stored draft is offered; Restore is one undo step; Discard calls discard()', async () => {
     const draft = withText(sample(), 'From the draft');
     const discard = vi.fn();
