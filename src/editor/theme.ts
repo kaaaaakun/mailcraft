@@ -134,6 +134,9 @@ export const darkTheme: MailcraftTheme = {
  *  Chosen for the presets' own surfaces, so it is written only while those are in use. */
 const PRESET_INK = { light: '#2a5cbe', dark: '#7ea3fb' } as const;
 
+/** The slightly weaker grays from before: still the more readable choice on some panels / backgrounds of a host. */
+const SOFTER_MUTED = { light: '#6b7280', dark: '#9aa3b2' } as const;
+
 const ALL_VARS = [
   '--mc-accent', '--mc-accent-contrast', '--mc-accent-soft', '--mc-accent-line', '--mc-accent-hover', '--mc-accent-active', '--mc-accent-ink', '--mc-accent-outline',
   '--mc-focus-ring', '--mc-secondary-outline', '--mc-secondary', '--mc-secondary-contrast', '--mc-secondary-soft', '--mc-secondary-line', '--mc-secondary-hover',
@@ -260,8 +263,15 @@ export function deriveTheme(input: Partial<MailcraftTheme> = {}): ResolvedTheme 
     warnings.push({ code: 'invalidColor', ratio: NaN, message: `${k} "${v}" is not a valid/safe CSS color and was ignored.` });
     return neutrals[k];
   };
-  const background = pick('background'), panel = pick('panel'), border = pick('border'), text = pick('text'), muted = pick('muted');
+  const background = pick('background'), panel = pick('panel'), border = pick('border'), text = pick('text');
   const panelRgb = parseColor(panel) ?? parseColor(preset.panel)!;
+  // A host that changes only the surfaces keeps the gray that is easier to read on both of them.
+  if (!bNormal && (panel !== preset.panel || background !== preset.background)) {
+    const worst = (c: string) => Math.min(...[panelRgb, parseColor(background) ?? panelRgb].map((bg) => contrastRatio(c, bg)));
+    const softer = SOFTER_MUTED[dark ? 'dark' : 'light'];
+    if (worst(softer) > worst(neutrals.muted)) neutrals.muted = softer;
+  }
+  const muted = pick('muted');
   const textRgb = parseColor(text) ?? parseColor(preset.text)!;
 
   // primary: brand.primary (or `accent` once brand mode is on) is adapted to the mode; a bare `accent` is verbatim.

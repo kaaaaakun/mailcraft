@@ -6,6 +6,9 @@ import { destroyLiveEditors } from './setup/editor-registry';
 
 afterEach(destroyLiveEditors); // editors left alive keep timers that can fire after the jsdom teardown
 
+/** Sizes written by the editor's scripts, not by the theme. */
+const SET_BY_SCRIPT = ['sheet-h', 'ck-sticky-top', 'gl-ts', 'right-w', 'lv-depth', 'pv-min', 'left-w'].map((k) => `--mc-${k}`);
+
 const BRANDS: Array<[string, string, string]> = [
   ['#4f46e5', '#0ea5e9', '#475467'], // indigo
   ['#10b981', '#f59e0b', '#44403c'], // green
@@ -110,9 +113,17 @@ describe('deriveTheme', () => {
       if (mode === 'light') expect(css).toContain(`--mc-muted:${v['--mc-muted']};`);
     }
     // a host's own accent stays verbatim as text, too, and the preset ink is not put on surfaces it was not chosen for
-    for (const own of [{ accent: '#e11d48' }, { accent: 'oklch(60% 0.2 30)' }, { panel: '#181818', background: '#101010', text: '#eeeeee' }, { mode: 'dark', panel: '#ffffff' }, { accentSoft: '#1e3a8a' }] as Partial<MailcraftTheme>[]) {
+    for (const own of [{ accent: '#e11d48' }, { accent: 'oklch(60% 0.2 30)' }, { panel: '#181818', background: '#101010', text: '#eeeeee' }, { mode: 'dark', panel: '#ffffff' }, { background: '#101010' }, { text: '#000000' }, { accentSoft: '#1e3a8a' }] as Partial<MailcraftTheme>[]) {
       expect(deriveTheme(own).vars['--mc-accent-ink'], JSON.stringify(own)).toBeUndefined();
     }
+    // a host that changes only the surfaces gets the easier gray of the two, so none got harder to read than before
+    const before = { light: '#6b7280', dark: '#9aa3b2' };
+    for (const own of [{ panel: '#181818' }, { panel: '#181818', background: '#101010', text: '#eeeeee' }, { background: '#101010' }, { mode: 'dark', panel: '#ffffff' }, { panel: '#e8eef8' }] as Partial<MailcraftTheme>[]) {
+      const { vars: v } = deriveTheme(own);
+      const worst = (gray: string) => Math.min(...['panel', 'bg'].map((k) => contrastRatio(gray, parseColor(v[`--mc-${k}`])!)));
+      expect(worst(v['--mc-muted']), JSON.stringify(own)).toBe(Math.max(worst(before[own.mode ?? 'light']), worst(deriveTheme({ mode: own.mode }).vars['--mc-muted'])));
+    }
+    expect(deriveTheme({ panel: '#181818', muted: '#abcdef' }).vars['--mc-muted']).toBe('#abcdef');
     // ... also when switching at runtime: nothing of the preset ink stays behind, and it comes back with the preset
     const root = document.createElement('div'), ink = () => root.style.getPropertyValue('--mc-accent-ink');
     const applied = (t: Partial<MailcraftTheme>) => { applyTheme(root, t as MailcraftTheme); return ink(); };
@@ -120,6 +131,14 @@ describe('deriveTheme', () => {
     expect(first).not.toBe('');
     expect(applied({ mode: 'light', accent: '#e11d48' })).toBe('');
     expect(applied({ mode: 'light' })).toBe(first);
+  });
+
+  it('the style sheets use only theme variables that exist', async () => {
+    const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as { readFileSync(p: string, e: string): string; readdirSync(p: string): string[] };
+    const dir = 'src/editor/styles/';
+    const css = fs.readdirSync(dir).filter((f) => f.endsWith('.css')).map((f) => fs.readFileSync(dir + f, 'utf8')).join('\n');
+    const known = new Set([...css.matchAll(/(--mc-[\w-]+)\s*:/g)].map((m) => m[1]).concat(Object.keys(deriveTheme({ brand: { primary: '#4f46e5' } }).vars), SET_BY_SCRIPT));
+    expect([...new Set([...css.matchAll(/var\((--mc-[\w-]+)/g)].map((m) => m[1]))].filter((v) => !known.has(v))).toEqual([]);
   });
 
   it('exposes the palette with tints and never throws on garbage', () => {

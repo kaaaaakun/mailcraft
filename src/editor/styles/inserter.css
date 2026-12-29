@@ -121,3 +121,4 @@ button.mc-empty-col:focus-visible{outline:2px solid var(--mc-accent-outline);out
 .mc-ins-opt-text{display:flex;flex-direction:column;min-width:0}
 .mc-ins-opt-row .mc-ins-opt-label{font-size:13px;font-weight:600}
 .mc-ins-opt-hint{font-size:11.5px;color:var(--mc-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc-ins-opt-row.on .mc-ins-opt-hint{color:inherit}
