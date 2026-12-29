@@ -197,7 +197,7 @@ describe('normalizeDesign / validateDesign', () => {
     expect(v.ok).toBe(false);
     expect(v.design!.rows[0].columns[0].blocks.map((b) => b.type)).toEqual(['video', 'spacer']);
     expect(v.errors.filter((e) => /unknown block type/.test(e.message)).map((e) => `${e.path}: ${e.message}`)).toEqual([
-      'rows[0].columns[0].blocks[0].type: unknown block type "video"; kept as it is (not editable, not exported)',
+      'rows[0].columns[0].blocks[0].type: unknown block type "video"; kept, but not editable or exported here',
       'rows[0].columns[0].blocks[3].type: unknown block type undefined; skipped',
       'rows[0].columns[0].blocks[4].type: unknown block type "no type"; skipped',
     ]);

@@ -181,7 +181,7 @@ links), the preheader and the dark-mode colors, and replace the copy.
 import { validateDesign, normalizeDesign, renderHtml, designJsonSchema } from 'mailcraft';
 
 const { ok, errors, design } = validateDesign(JSON.parse(llmOutput));
-// errors: [{ path: 'rows[0].columns[0].blocks[1].type', message: 'unknown block type "video"; kept as it is (not editable, not exported)' }, ...]
+// errors: [{ path: 'rows[0].columns[0].blocks[1].type', message: 'unknown block type "video"; kept, but not editable or exported here' }, ...]
 // design: the normalized design (always present), usable even when ok === false
 
 const html = renderHtml(normalizeDesign(untrusted));   // renderHtml normalizes internally too

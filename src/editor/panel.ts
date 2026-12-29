@@ -99,7 +99,7 @@ function lockSection(ctx: PanelContext, kind: 'row' | 'block', id: string, lock:
   const set = (patch: Partial<Record<keyof Lock, unknown>>) => store.change((d) => {
     const item = kind === 'row' ? findRow(d, id) : findBlock(d, id)?.block;
     if (!item) return;
-    const next = Object.fromEntries(Object.entries({ ...item.lock, ...patch }).filter(([, v]) => v !== undefined && v !== false)) as Lock;
+    const next = Object.fromEntries(Object.entries({ ...item.lock, ...patch }).filter(([k, v]) => !(k in patch) || (v !== undefined && v !== false))) as Lock;
     if (Object.keys(next).length) item.lock = next;
     else delete item.lock;
   }, { label: t('secLock') });

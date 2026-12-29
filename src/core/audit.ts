@@ -23,7 +23,7 @@ import type { BlockRegistry } from './blocks/custom-types.js';
 import { isForeignType } from './blocks/registry.js';
 import { pickText } from './localize.js';
 import { normalizeSpecialLinks, specialLinkKey, specialLinkLabel, type SpecialLink } from './special-links.js';
-import { normalizeDesign } from './validate.js';
+import { normalizeKnown } from './validate.js';
 import { conditionsById } from './conditions.js';
 
 export type { AuditCode } from './audit-messages.js';
@@ -309,7 +309,7 @@ const round2 = (n: number) => Math.floor(n * 100) / 100;
 
 /** Run every check. Never throws: hostile / partial input is normalized first. */
 export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[] {
-  const d = normalizeDesign(input);
+  const d = normalizeKnown(input);
   const lang: 'en' | 'ja' = typeof opts.locale === 'string' && opts.locale.toLowerCase().startsWith('ja') ? 'ja' : 'en';
   const ro = opts.renderOptions ?? {};
   const unloaded = new Set((Array.isArray(opts.unloadedImages) ? opts.unloadedImages : []).filter((s): s is string => typeof s === 'string').map((s) => safeImgSrc(s)));

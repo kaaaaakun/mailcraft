@@ -196,14 +196,10 @@ export function dropNewLocks(before: Design, after: Design): void {
 
 /** Remove every lock of `d` (content that arrived in a design that had none). */
 export function dropAllLocks(d: Design): void {
-  for (const r of d.rows) stripLocks(r);
-}
-
-/** Remove every lock (a row / block copied to the clipboard or saved as a section, when the editor is not an author's). */
-export function stripLocks<T extends Row | Block>(item: T): T {
-  delete item.lock;
-  if ('columns' in item) for (const c of item.columns) for (const x of c.blocks) delete x.lock;
-  return item;
+  for (const r of d.rows) {
+    delete r.lock;
+    for (const c of r.columns) for (const x of c.blocks) delete x.lock;
+  }
 }
 
 /** True when some row or block of `d` is locked. */
@@ -249,6 +245,8 @@ const NO_LOCK: ItemLock = { move: false, up: null, down: null, remove: false, du
 /** `ItemLock` of every row and block of `d`, in one pass (the canvas and the list view render from it). */
 export function lockIndex(d: Design): Map<string, ItemLock> {
   const out = new Map<string, ItemLock>();
+  /** (a lock with only flags of a newer version, core/keep.ts, locks nothing here: not shown as locked) */
+  const own = (l: Lock | undefined): boolean => !!(l?.move ?? l?.remove ?? l?.edit);
   /** Up / down for item `i` of `items`: itself when locked in place, else a neighbour that is. */
   const dir = (items: readonly { id: string; lock?: Lock }[], i: number, self: boolean, k: -1 | 1): string | null =>
     self ? items[i].id : items[i + k]?.lock?.move ? items[i + k].id : null;
@@ -256,11 +254,11 @@ export function lockIndex(d: Design): Map<string, ItemLock> {
     const rowEdit = row.lock?.edit;
     const holdsRemoveLocked = row.columns.some((c) => c.blocks.some((b) => b.lock?.remove));
     const rowMove = !!row.lock?.move;
-    out.set(row.id, { move: rowMove, up: dir(d.rows, ri, rowMove, -1), down: dir(d.rows, ri, rowMove, 1), remove: !!row.lock?.remove || holdsRemoveLocked, duplicate: false, edit: rowEdit, own: !!row.lock });
+    out.set(row.id, { move: rowMove, up: dir(d.rows, ri, rowMove, -1), down: dir(d.rows, ri, rowMove, 1), remove: !!row.lock?.remove || holdsRemoveLocked, duplicate: false, edit: rowEdit, own: own(row.lock) });
     const fixed = !!rowEdit; // a content-only / frozen row: its blocks are not added, removed or moved
     for (const c of row.columns) c.blocks.forEach((b, bi) => {
       const move = !!b.lock?.move || fixed;
-      out.set(b.id, { move, up: dir(c.blocks, bi, move, -1), down: dir(c.blocks, bi, move, 1), remove: !!b.lock?.remove || fixed, duplicate: fixed, edit: effectiveEdit(b, row), own: !!b.lock });
+      out.set(b.id, { move, up: dir(c.blocks, bi, move, -1), down: dir(c.blocks, bi, move, 1), remove: !!b.lock?.remove || fixed, duplicate: fixed, edit: effectiveEdit(b, row), own: own(b.lock) });
     });
   });
   return out;

@@ -52,7 +52,7 @@ export function normalizeBlock(input: unknown, c: Ctx = newCtx(), path = 'block'
   }
   if (!def) {
     const keep = c.unknownBlock?.(type, input);
-    err(c, `${path}.type`, `unknown block type ${JSON.stringify(typeof type === 'string' ? type.slice(0, 40) : type)}; ${keep ? 'kept as it is (not editable, not exported)' : 'skipped'}`);
+    err(c, `${path}.type`, `unknown block type ${JSON.stringify(typeof type === 'string' ? type.slice(0, 40) : type)}; ${keep ? 'kept, but not editable or exported here' : 'skipped'}`);
     // (typed as a plugin block: like one whose plugin is not loaded, it has no definition here)
     return keep ? withLock(c, raw, path, { ...keep, id: fId(c, raw, path, 'blk'), padding: fPadding(c, raw.padding, `${path}.padding`, pad(10, 20, 10, 20)) } as unknown as CustomBlock) : null;
   }
@@ -180,6 +180,10 @@ const stored: Extras = (c) => {
     return Object.keys(lock).length ? lock : undefined;
   };
   c.keep = keepUnknown;
+  knownOnly(c);
+};
+/** Only what this version knows, for the checks (core/audit.ts): a kept setting has no effect, so there is nothing to report. */
+const knownOnly: Extras = (c) => {
   c.unknownBlock = (type, raw) => {
     const copy = isBlockName(type) ? jsonCopy(raw) : undefined;
     return isObj(copy) ? copy : undefined;
@@ -208,6 +212,11 @@ function run(input: unknown, styles: StylesReader, extras?: Extras): { design: D
  */
 export function normalizeDesign(input: unknown): Design {
   return normalizeWith(input, normalizeStyles, stored);
+}
+
+/** `normalizeDesign` without the settings this version does not know (its unknown blocks are listed, to report them). */
+export function normalizeKnown(input: unknown): Design {
+  return normalizeWith(input, normalizeStyles, knownOnly);
 }
 
 /** `normalizeDesign` for the export: `body.styles` keeps only what renderHtml uses (core/styles.ts `exportStyles`). */

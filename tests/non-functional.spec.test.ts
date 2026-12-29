@@ -5,9 +5,10 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import doc from '../docs/requirements/non-functional.md?raw';
-import { createBlock, createEditor, renderPlainText, type Block, type Design, type EditorInstance } from '../src';
+import { createBlock, createEditor, normalizeDesign, renderPlainText, type Block, type Design, type EditorInstance } from '../src';
 import { blockTypes } from '../src/core/blocks/registry';
 import { createDesign, createRow } from '../src/core/defaults';
+import { duplicateBlock } from '../src/core/ops';
 import { parseClip, serializeClip } from '../src/editor/clipboard';
 import { sanitizeStoredDesign } from '../src/editor/revisions';
 import { sanitizeSectionRows } from '../src/editor/sections';
@@ -63,6 +64,14 @@ const withFuture = (v: unknown): unknown => (Array.isArray(v) ? v.map(withFuture
 const futurePaths = (v: unknown, path = '$'): string[] => (v && typeof v === 'object'
   ? Object.entries(v).flatMap(([k, x]) => (k === 'futureSetting' ? [`${path}: ${JSON.stringify(x)}`] : futurePaths(x, `${path}.${k}`))).sort() : []);
 
+/** `block` after each way to copy it: pasted (after a cut, the only one left) and duplicated; the new id is taken out. */
+const copies = (block: Json): Record<string, unknown> => {
+  const same = (b: unknown) => ({ ...(b as Json), id: block.id });
+  const clip = parseClip(serializeClip('block', block as unknown as Block));
+  const d = normalizeDesign(holding(block, 2));
+  return { pasted: clip.ok && same(clip.clip.item), duplicated: same(duplicateBlock(d, block.id as string)) };
+};
+
 /** A one-column design holding `block` after a heading, as `version` stored it. */
 const holding = (block: Json, version: unknown): Json => {
   const d = createDesign() as unknown as Json;
@@ -95,11 +104,10 @@ const examples: Record<string, (...row: Cell[]) => void> = {
         }
       },
       この版が知らない種類のブロック: () => {
-        const block = { id: 'new', type: 'countdown', padding: { top: 1, right: 2, bottom: 3, left: 4 }, until: '2030-01-01', html: '<p>FIND-ME</p>', items: [{ a: 1 }, null, 'x'], lock: { move: true } };
+        const block = { id: 'new', type: 'countdown', padding: { top: 1, right: 2, bottom: 3, left: 4 }, until: '2030-01-01', html: '<p>FIND-ME</p>', items: [{ a: 1 }, null, 'x'], columns: [{ id: 'mine', blocks: [{ id: 'mine-too' }] }], rows: 2, lock: { move: true } };
         const d = holding(block, version);
         for (const [way, save] of Object.entries(ways)) expect(blocksOf(save(d)).filter((b) => b.type === 'countdown'), way).toEqual(stays ? [block] : []);
-        const clip = parseClip(serializeClip('block', block as unknown as Block)); // cut and paste
-        expect(clip.ok && clip.clip.item, 'pasted').toEqual({ ...block, id: expect.any(String) });
+        expect(copies(block)).toEqual({ pasted: block, duplicated: block });
         const e = open(d);
         const notice = canvasBlock('new')?.textContent.includes('この版では編集できないブロックです: countdown') && panelOf('new').textContent.includes('ここでは編集できません');
         expect(notice ? 'notice' : 'other').toBe(screenSays);
@@ -114,10 +122,23 @@ const examples: Record<string, (...row: Cell[]) => void> = {
         const all = futurePaths(d);
         expect(all.length).toBeGreaterThan(30);
         for (const [way, save] of Object.entries(ways)) expect(futurePaths(save(d)), way).toEqual(stays ? all : []);
+        // whatever its name: also one that means something elsewhere in a design
+        const names = { columns: 2, blocks: 'x', rows: [1], ratios: [1], attrs: { a: 1 }, body: {}, version: 3, styles: null };
+        for (const b of (known.rows as Design['rows'])[0].columns[0].blocks) {
+          const block = { ...b, ...names } as unknown as Json;
+          expect(copies(block), b.type).toEqual({ pasted: block, duplicated: block });
+          expect(blocksOf(ways['saved and opened twice'](holding(block, version))), b.type).toContainEqual(block);
+        }
+        // a lock flag of a newer version locks nothing here, and its colours and texts are not checked: nothing to show
+        const image = { id: 'new', type: 'image', src: 'https://example.com/a.png', alt: 'a' };
+        const checks = (block: Json) => open(holding(block, version)).audit().map((i) => `${i.code} ${i.path}`);
+        const plain = checks(image);
+        expect(checks({ ...image, lock: { future: true }, dark: { src: 'x' }, text: '{{open' })).toEqual(plain);
+        expect(canvasBlock('new')!.classList.contains('mc-locked') ? 'shown' : 'nothing').toBe(screenSays);
         const e = open(d);
         for (const t of blockTypes()) expect(panelOf(`b-${t}`).textContent).not.toMatch(/futureSetting/);
         expect(el.innerHTML.includes(MARK) ? 'shown' : 'nothing').toBe(screenSays);
-        expect(e.exportHtml().includes(MARK)).toBe(exported);
+        for (const out of [e.exportHtml(), renderPlainText(e.getDesign())]) expect(out.includes(MARK)).toBe(exported);
         expect(e.exportHtml(), 'the mail is the same as without them').toBe(open(known).exportHtml());
       },
       種類の書かれていない壊れたブロック: () => {

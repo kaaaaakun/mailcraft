@@ -14,12 +14,17 @@ import type { Keeper } from './blocks/fields.js';
  */
 export const isBlockName = (type: unknown): type is string => typeof type === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(type) && !(type in {});
 
-/** A copy of a JSON value; `undefined` for what JSON cannot hold (functions, cycles, too deep). */
+/** Unknown data nested deeper is dropped (real settings are a few levels deep): `structuredClone` and recursion have a limit. */
+const MAX_DEPTH = 100;
+const deeper = (v: unknown, max: number): boolean => typeof v === 'object' && v !== null && (max === 0 || Object.values(v).some((x) => deeper(x, max - 1)));
+
+/** A copy of a JSON value; `undefined` for what JSON cannot hold (functions, cycles) and what is nested too deep. */
 export function jsonCopy(v: unknown): unknown {
   if (typeof v === 'string' || typeof v === 'boolean' || v === null) return v;
   try {
     const s = JSON.stringify(v) as string | undefined;
-    return s === undefined ? undefined : (JSON.parse(s) as unknown);
+    const copy = s === undefined ? undefined : (JSON.parse(s) as unknown);
+    return deeper(copy, MAX_DEPTH) ? undefined : copy;
   } catch { return undefined; }
 }
 

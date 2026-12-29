@@ -46,6 +46,14 @@ describe('custom blocks: core', () => {
     }
   });
 
+  it('unknown data nested too deep to copy is dropped, the design still opens', () => {
+    const deep = (n: number) => { let v: unknown = 1; for (let i = 0; i < n; i++) v = [v]; return v; };
+    const b = (n: number) => normalizeDesign(withBlock({ type: 'spacer', future: deep(n) } as never)).rows[0].columns[0].blocks[0] as unknown as Record<string, unknown>;
+    expect(b(100).future).toEqual(deep(100));
+    for (const n of [101, 5000]) expect(b(n)).not.toHaveProperty('future');
+    expect(normalizeDesign(withBlock({ type: 'video', future: deep(5000) } as never)).rows[0].columns[0].blocks).toHaveLength(0);
+  });
+
   it('attrs are normalized from the declaration; migrate runs for older versions', () => {
     const def = blocks.get('acme/product-card')!;
     const a = def.attrs({ id: 'x', type: 'acme/product-card', padding: { top: 0, right: 0, bottom: 0, left: 0 }, attrs: { priceCents: 1250, accent: 'url(javascript:x)', layout: 'zigzag', href: 'javascript:alert(1)', showBadge: 'yes' } });
