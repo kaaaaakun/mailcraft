@@ -14,7 +14,7 @@ A source-available, embeddable **drag & drop email editor** — free for noncomm
 - 🎨 Themeable editor chrome (CSS variables, light / dark presets) and 🌐 i18n (English and Japanese built in, bring your own)
 - 📤 Exports **email-safe HTML** (tables, inline styles, responsive stacking, preheader, bulletproof buttons) and a portable **design JSON**
 - 🔒 Escapes text, allow-lists URL schemes, sanitizes rich text
-- 📦 Zero runtime dependencies (~16 KB gzip JS + ~3 KB CSS)
+- 📦 Zero runtime dependencies (editor: ~195 KB gzip JS + ~17 KB CSS; `renderHtml` only, without the editor: ~17 KB gzip JS)
 
 > Status: early (v0.1). The design JSON schema may still change.
 
