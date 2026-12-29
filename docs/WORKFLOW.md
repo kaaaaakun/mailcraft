@@ -157,7 +157,7 @@ GitHub Issue(label: `design` / `discussion`)で議論し、オーナーの決定
   `git -c "credential.helper=!gh auth git-credential" push https://github.com/kaaaaakun/mailcraft.git HEAD:refs/heads/<branch>`
 - `pkill -f` はシェルごと巻き込むことがある。ポート指定で `fuser -k <port>/tcp` を使う。
 - プレビュー(`vite preview`)のポートはエージェントごとに分ける。
-- 実ブラウザ検証は `playwright-core`(Chromium)。`package.json` には含まれないので、必要なときだけ `npm i --no-save playwright-core` で入れる。
+- 実ブラウザ検証は `playwright-core`(ほとんどは Chromium。3 つのブラウザで動かすのは `browsers-real.mjs`、§9)。`package.json` には含まれないので、必要なときだけ `npm i --no-save playwright-core` で入れる。
   `tests/e2e/*.mjs` は Chromium の `executablePath` をスクリプト内で指定している(例: `~/.cache/ms-playwright/…`)ため、環境に合わせて書き換える。使い方は各スクリプト冒頭のコメントを参照。
 
 ## 9. lint / 整形 / 未使用コードの検出
@@ -173,15 +173,60 @@ GitHub Issue(label: `design` / `discussion`)で議論し、オーナーの決定
 - **HTML シンク**: `innerHTML` / `outerHTML` への代入、`insertAdjacentHTML`、`document.write` は禁止(`no-restricted-syntax`)。許可するのは `eslint.config.js` の許可リストに理由付きで載せたファイルだけ(サニタイザ / レンダラの出力、静的な SVG)。許可リストを増やすときはレビューで理由を確認する。
 - **ベースラインの扱い**: 違反を直したら `npm run lint -- --prune-suppressions` で件数を減らしてコミットする(直した分が残っているとエラーになる)。新しいコードの違反をベースラインに足す(`--suppress-all`)のは禁止。修正 PR は領域ごとに小さく分け、進行中の PR がマージされてから出す。
 - **tsconfig**: `noImplicitOverride` / `noImplicitReturns` / `noFallthroughCasesInSwitch` を有効化済み(違反 0)。`noUncheckedIndexedAccess`(現状 約 850 件、src 166 件。#87)は src を `!` で埋めず、ガード・`.at()` での絞り込みで直す後続 PR で有効化する。`exactOptionalPropertyTypes`(67 件)は公開オプション型に `| undefined` を足す必要があり(`setOptions({ x: undefined })` で既定に戻す仕様など)、`.d.ts` が変わる API 変更なので別 PR で判断する。`noPropertyAccessFromIndexSignature` は `dot-notation` と衝突するため採用しない。
-- **CI への追加**(オーナー作業。トークンに `workflow` 権限が無い。#52): `npm ci` の後に次を足す。
+- **CI への追加**(オーナー作業。トークンに `workflow` 権限が無い。#52): 今の `ci.yml` は変えず、次の内容で `.github/workflows/quality.yml` を新しく作る。lint、knip、型定義の確認(`npm run check:types`)と、下の対応ブラウザの確認が入る。main へ直接ではなく PR で足し、その PR の CI が緑になってからマージする。整形コミット(#87)の後で、`static` に `npm run format:check` も足す。
 
   ```yaml
-      - run: npm run lint:install
-      - run: npm run lint
-      - run: npm run knip
-      # 整形コミットの後で:
-      # - run: npm run format:check
+  name: Quality
+  on:
+    push: { branches: [main] }
+    pull_request:
+  permissions:
+    contents: read
+  jobs:
+    static:
+      runs-on: ubuntu-latest
+      timeout-minutes: 15
+      steps:
+        - uses: actions/checkout@v4
+        - uses: actions/setup-node@v4
+          with: { node-version: 22, cache: npm }
+        - run: npm ci
+        - run: npm run lint:install
+        - run: npm run lint
+        - run: npm run knip
+        - run: npm run check:types
+    versions:
+      runs-on: ubuntu-latest
+      timeout-minutes: 5
+      outputs:
+        list: ${{ steps.read.outputs.list }}
+      steps:
+        - uses: actions/checkout@v4
+        - id: read
+          run: echo "list=$(jq -c . tests/e2e/browser-versions.json)" >> "$GITHUB_OUTPUT"
+    browsers:
+      needs: versions
+      runs-on: ubuntu-latest
+      timeout-minutes: 20
+      strategy:
+        fail-fast: false
+        matrix:
+          include: ${{ fromJSON(needs.versions.outputs.list) }}
+      container:
+        image: mcr.microsoft.com/playwright:v${{ matrix.playwright }}-noble
+        options: --user 1001
+      env:
+        PLAYWRIGHT: ${{ matrix.playwright }}
+      steps:
+        - uses: actions/checkout@v4
+        - uses: actions/setup-node@v4
+          with: { node-version: 22 }
+        - run: npm ci
+        - run: npm run build
+        - run: npm i --no-save "playwright-core@$PLAYWRIGHT"
+        - run: node tests/e2e/browsers-real.mjs
   ```
 
+- **対応ブラウザの確認**(NFR-5): `tests/e2e/browsers-real.mjs` が、ブロックを足す、文字を打つ、書き出す、取り消すを、Chromium(Chrome と Edge の代わり)、Firefox、WebKit(Safari の代わり。Linux で動くもので、本物の Safari ではない)で試す。使うブラウザの版は `tests/e2e/browser-versions.json` にある playwright-core の版で決まる(1.45.0 は Chromium 127、Firefox 127、WebKit 17.4)。古いほうは「出てから 30 か月以上たった版のうち、いちばん新しいもの」、新しいほうは「最新の版」で、上げるときは、このファイルとこの段落の版を普通の PR で直す(ワークフローは変えなくてよい)。古いほうは、上げないでいても条件が厳しくなるだけなので、急がなくてよい。
 - **CI に入るまでの確認**(#52 が入るまで): lint / knip は CI で走らないため、レビュアーは承認前に **PR を現在の `origin/main` へマージした状態(merge-tree)** で `npm run lint` と `npm run knip` を実行し、結果をレビューに書く。PR 単体で通っていても、先にマージされた PR との組み合わせで赤になることがある(#80 / #74 のマージ後に main で 57 件)。
 
