@@ -116,13 +116,13 @@ describe('deriveTheme', () => {
     for (const own of [{ accent: '#e11d48' }, { accent: 'oklch(60% 0.2 30)' }, { panel: '#181818', background: '#101010', text: '#eeeeee' }, { mode: 'dark', panel: '#ffffff' }, { background: '#101010' }, { text: '#000000' }, { accentSoft: '#1e3a8a' }] as Partial<MailcraftTheme>[]) {
       expect(deriveTheme(own).vars['--mc-accent-ink'], JSON.stringify(own)).toBeUndefined();
     }
-    // a host that changes only the surfaces gets the easier gray of the two, so none got harder to read than before
-    const before = { light: '#6b7280', dark: '#9aa3b2' };
-    for (const own of [{ panel: '#181818' }, { panel: '#181818', background: '#101010', text: '#eeeeee' }, { background: '#101010' }, { mode: 'dark', panel: '#ffffff' }, { panel: '#e8eef8' }] as Partial<MailcraftTheme>[]) {
-      const { vars: v } = deriveTheme(own);
-      const worst = (gray: string) => Math.min(...['panel', 'bg'].map((k) => contrastRatio(gray, parseColor(v[`--mc-${k}`])!)));
-      expect(worst(v['--mc-muted']), JSON.stringify(own)).toBe(Math.max(worst(before[own.mode ?? 'light']), worst(deriveTheme({ mode: own.mode }).vars['--mc-muted'])));
+    // a host that changes the surfaces, maybe to colors that cannot be read here, keeps the gray it always had
+    const surfaces: Partial<MailcraftTheme>[] = [{ panel: '#181818' }, { background: '#101010' }, { panel: 'var(--host-panel)' }, { background: 'oklch(20% 0 0)' }, { accentSoft: '#1e3a8a' }];
+    for (const own of surfaces) for (const [mode, gray] of [['light', '#6b7280'], ['dark', '#9aa3b2']] as const) {
+      expect(deriveTheme({ ...own, mode }).vars['--mc-muted'], JSON.stringify(own)).toBe(gray);
     }
+    const normal = { brand: { normal: '#0f766e' } };
+    expect(deriveTheme({ ...normal, panel: '#181818' }).vars['--mc-muted']).toBe(deriveTheme(normal).vars['--mc-muted']);
     expect(deriveTheme({ panel: '#181818', muted: '#abcdef' }).vars['--mc-muted']).toBe('#abcdef');
     // ... also when switching at runtime: nothing of the preset ink stays behind, and it comes back with the preset
     const root = document.createElement('div'), ink = () => root.style.getPropertyValue('--mc-accent-ink');
