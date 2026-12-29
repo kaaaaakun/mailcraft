@@ -256,6 +256,29 @@ describe('custom blocks in the editor', () => {
     expect(new Set(seen)).toEqual(new Set(['heading', 'note']));
   });
 
+  it('a derive that returns every attribute as it was changes nothing else: item settings stay, no field is rebuilt', () => {
+    const listed = (derive: (a: Record<string, unknown>) => unknown) => defineBlocks([{
+      type: 'acme/hdr', title: 'Hdr',
+      attributes: { heading: { type: 'string', default: '' }, note: { type: 'string', default: '' }, items: { type: 'list', item: { t: { type: 'string', default: '' } } } },
+      derive,
+      panel: [{ id: 'c', title: 'C', fields: [{ kind: 'text', key: 'heading', label: 'H' }, { kind: 'list', key: 'items', label: 'Items', fields: [{ kind: 'text', key: 't', label: 'T' }] }] }],
+      render: (a: { heading: string }, c: { html: (s: TemplateStringsArray, ...v: unknown[]) => never }) => c.html`<p>${a.heading}</p>`,
+    }] as never);
+    const items = [{ t: 'a', future: 'F' }];
+    const edited = (derive: (a: Record<string, unknown>) => unknown) => {
+      ed?.destroy();
+      const el = mount({ design: design('acme/hdr', { heading: 'old', items }), blocks: listed(derive), locale: 'en' });
+      el.querySelector<HTMLElement>('.mc-block[data-id="b1"]')!.click();
+      const list = el.querySelector('.mc-panel .mc-list-item');
+      typeIn(el.querySelector<HTMLInputElement>('.mc-panel input[data-attr="heading"]')!, 'new');
+      return { attrs: (ed!.getDesign().rows[0].columns[0].blocks[0] as unknown as { attrs: Record<string, unknown> }).attrs, rebuilt: el.querySelector('.mc-panel .mc-list-item') !== list, said: el.textContent.includes('Also updated') };
+    };
+    expect(edited((a) => ({ ...a }))).toEqual({ attrs: { heading: 'new', note: '', items }, rebuilt: false, said: false });
+    expect(edited((a) => ({ ...a, note: 'n' }))).toEqual({ attrs: { heading: 'new', note: 'n', items }, rebuilt: false, said: false });
+    // a list it did change is taken as returned
+    expect(edited((a) => ({ ...a, items: [{ t: 'z' }] }))).toEqual({ attrs: { heading: 'new', note: '', items: [{ t: 'z' }] }, rebuilt: true, said: true });
+  });
+
   it('a throwing migrate result does not break the panel (defaults are shown)', () => {
     const bad = defineBlocks([{
       type: 'acme/bad', title: 'Bad', version: 2,

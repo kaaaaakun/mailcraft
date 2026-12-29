@@ -713,7 +713,8 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
       const inShape = (attrs: Attrs): CustomBlock => ({ ...blk, ...(v > 1 ? { v } : {}), attrs });
       const shaped = (attrs: Attrs) => norm(inShape(attrs), { keep: keepUnknown });
       let next = shaped(a);
-      const patch = key === undefined ? null : def.derive(norm(inShape(next)), before, key);
+      const known = norm(inShape(next));
+      const patch = key === undefined ? null : def.derive(known, before, key);
       if (patch) {
         // a value the normalizer reports an error for (unsafe URL, wrong type, too long) is dropped: normalizing would put
         // the attribute's default there and wipe what the person entered (PR #151 review)
@@ -721,9 +722,12 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
         const kept: Attrs = {};
         for (const [k, val] of Object.entries(patch)) {
           const c = newCtx();
-          def.attrs(inShape({ ...next, [k]: val }), c);
+          const as = def.attrs(inShape({ ...next, [k]: val }), c)[k];
           const at = `block.attrs.${k}`;
-          if (!c.errors.some((e) => e.path === at || e.path.startsWith(`${at}[`) || e.path.startsWith(`${at}.`))) kept[k] = val;
+          if (!c.errors.some((e) => e.path === at || e.path.startsWith(`${at}[`) || e.path.startsWith(`${at}.`))) {
+            // (returned as it was: not an edit, and a list's items keep what the plugin does not see)
+            if (JSON.stringify(as) !== JSON.stringify(known[k])) kept[k] = val;
+          }
           // eslint-disable-next-line no-console -- a plugin bug is reported to the developer
           else console.error(`mailcraft: derive of "${b.type}" returned an invalid value for "${k}"; ignored`);
         }
