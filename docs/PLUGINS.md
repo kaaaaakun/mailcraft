@@ -325,6 +325,8 @@ renderHtml(design, { blocks });
 
 ## 確認方法 🧪
 
+- 共通の要件: 組み込みと同梱のブロックは、すべて [requirements/blocks.md](requirements/blocks.md) の要件を守ります(`tests/blocks.spec.test.ts`)。
+  mailcraft に同梱するブロックを増やすときは、同じテストの一覧に 1 件足します。足し忘れると赤になります。
 - 単体: `tests/custom-blocks.test.ts`(描画・島・VML・往復保持・migrate・プレーンテキスト・監査・サニタイズ / trusted・トークン偽造・
   定義エラー・アイコン・レジストリの独立性・inheritsColor)、`tests/custom-blocks-editor.test.ts`(パレット・キャンバス・書き出し・差し込みタグの `{ }` ボタン・
   プラグイン無し・「+」検索・埋め込みの警告・スキーマ)、`tests/shortcuts.test.ts`(⌘K に出る・組み込みの後・Enter で挿入)。
