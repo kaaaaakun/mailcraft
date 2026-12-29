@@ -106,7 +106,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'merge-tag-unknown': 'The merge tag "{tag}" is not one of the merge tags set up for this editor: your sending platform may not replace it and send it as is.',
     'merge-tag-unbalanced': 'The merge tag "{text}" is missing its {open} or {close}: it will not be replaced and is sent as is.',
     'block-custom': '{name}: {message}',
-    'block-unknown': 'The block "{type}" comes from a plugin that is not loaded here; it is kept in the design but left out of the export.',
+    'block-unknown': 'The block "{type}" is not known here (its plugin is not loaded, or a newer version made it); it is kept in the design but left out of the export.',
     'condition-unknown': 'This row has the display condition "{label}", which is not available here: it is sent to every recipient.',
   },
   ja: {
@@ -147,7 +147,7 @@ export const AUDIT_MESSAGES: Record<'en' | 'ja', Record<AuditCode, string>> = {
     'merge-tag-unknown': '差し込みタグ「{tag}」は、このエディタに設定された差し込みタグにありません。配信サービスが置き換えられず、そのまま届くおそれがあります。',
     'merge-tag-unbalanced': '差し込みタグ「{text}」の区切り({open}…{close})が閉じていません(または開いていません)。置き換えられずにそのまま届きます。',
     'block-custom': '{name}: {message}',
-    'block-unknown': 'ブロック「{type}」のプラグインが読み込まれていません。デザインには残りますが、書き出しには含まれません。',
+    'block-unknown': 'ブロック「{type}」はここでは扱えません(プラグインが読み込まれていないか、新しい版で作られています)。デザインには残りますが、書き出しには含まれません。',
     'condition-unknown': 'この行の表示条件「{label}」はここでは使えません。全員に送られます。',
   },
 };

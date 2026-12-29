@@ -50,11 +50,11 @@ export interface LockViolation {
   id: string;
 }
 
-/** `lock` as read from JSON (validate.ts): the known flags only, or nothing. */
+/** `lock` as read from JSON (validate.ts): the known flags only, or nothing. The caller keeps the others (a newer version's) as they are. */
 export function normalizeLock(raw: unknown, onError: (message: string) => void): Lock | undefined {
   if (raw === undefined) return undefined;
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) { onError('expected an object; removed'); return undefined; }
-  const { move, remove, edit, ...rest } = raw as Record<string, unknown>;
+  const { move, remove, edit } = raw as Record<string, unknown>;
   const lock: Lock = {};
   if (move === true) lock.move = true;
   else if (move !== undefined && move !== false) onError('move: expected true; ignored');
@@ -62,7 +62,8 @@ export function normalizeLock(raw: unknown, onError: (message: string) => void):
   else if (remove !== undefined && remove !== false) onError('remove: expected true; ignored');
   if (edit === 'content' || edit === 'none') lock.edit = edit;
   else if (edit !== undefined) onError("edit: expected 'content' or 'none'; ignored");
-  if (Object.keys(rest).length) onError(`unknown keys ignored: ${Object.keys(rest).slice(0, 5).join(', ')}`);
+  const unknown = Object.keys(raw).filter((k) => !['move', 'remove', 'edit'].includes(k));
+  if (unknown.length) onError(`unknown keys have no effect: ${unknown.slice(0, 5).join(', ')}`);
   return Object.keys(lock).length ? lock : undefined;
 }
 

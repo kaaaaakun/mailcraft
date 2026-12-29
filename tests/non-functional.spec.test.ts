@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+/**
+ * docs/requirements/non-functional.md, run as tests (docs/spec-as-test.md). The examples go through the public API:
+ * open a stored design in an editor, save it again, look at the screen and at the exported mail.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import doc from '../docs/requirements/non-functional.md?raw';
+import { createBlock, createEditor, renderPlainText, type Block, type Design, type EditorInstance } from '../src';
+import { blockTypes } from '../src/core/blocks/registry';
+import { createDesign, createRow } from '../src/core/defaults';
+import { parseClip, serializeClip } from '../src/editor/clipboard';
+import { sanitizeStoredDesign } from '../src/editor/revisions';
+import { sanitizeSectionRows } from '../src/editor/sections';
+import { pairUp, parseRequirements, type Cell } from './spec/requirements';
+
+const reqs = parseRequirements(doc);
+
+function meaning<T>(word: Cell, words: Record<string, T>): T {
+  if (typeof word !== 'string' || !Object.hasOwn(words, word)) throw new Error(`"${String(word)}" is not one of: ${Object.keys(words).join(', ')}`);
+  return words[word];
+}
+
+let ed: EditorInstance | null = null;
+let el: HTMLElement;
+afterEach(() => { ed?.destroy(); ed = null; document.body.replaceChildren(); });
+const open = (design: unknown): EditorInstance => {
+  ed?.destroy();
+  document.body.replaceChildren(el = document.createElement('div'));
+  return (ed = createEditor(el, { design: structuredClone(design) as Design, locale: 'ja' }));
+};
+
+type Json = Record<string, unknown>;
+/** Every way a stored design comes back into the editor; each gives what is saved afterwards. */
+const ways: Record<string, (d: Json) => Design> = {
+  'opened in a new editor': (d) => open(d).getDesign(),
+  'loaded into an open editor': (d) => { const e = open(createDesign()); e.loadDesign(structuredClone(d) as unknown as Design); return e.getDesign(); },
+  'edited, undone, redone': (d) => {
+    const e = open(d);
+    el.querySelector<HTMLElement>('.mc-palette [data-block-type="spacer"]')!.click();
+    e.undo(); e.redo(); e.undo();
+    return e.getDesign();
+  },
+  'saved and opened twice': (d) => open(JSON.parse(JSON.stringify(open(d).getDesign()))).getDesign(),
+  'restored from a stored revision or draft': (d) => sanitizeStoredDesign(d)!,
+  'rows from a saved section': (d) => ({ ...d, rows: sanitizeSectionRows(d.rows) }) as unknown as Design,
+};
+
+const MARK = '未来の設定';
+/** A design with every built-in block and every optional group, so that a setting can be added to each object of it. */
+function everything(): Json {
+  const d = createDesign() as unknown as Json;
+  const colors = { color: '#eeeeee' };
+  d.body = { ...(d.body as Json), dark: { backgroundColor: '#111111' }, styles: { palette: [{ name: 'a', color: '#123456' }], text: { color: '#222222' }, heading: { color: '#333333' }, button: { color: '#ffffff' } } };
+  const row = createRow([1]);
+  row.columns[0].blocks = blockTypes().map((t) => ({ ...createBlock(t), id: `b-${t}`, lock: { move: true }, ...(t === 'text' || t === 'heading' ? { dark: colors } : {}), ...(t === 'image' ? { src: 'https://example.com/a.png' } : {}) }));
+  d.rows = [{ ...row, dark: { backgroundColor: '#111111' }, condition: { id: 'vip', label: 'VIP' }, lock: { remove: true } }];
+  return d;
+}
+/** `futureSetting` added to every object of `v`, however deep. */
+const withFuture = (v: unknown): unknown => (Array.isArray(v) ? v.map(withFuture)
+  : v && typeof v === 'object' ? { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withFuture(x)])), futureSetting: { note: MARK, list: [1, { deep: true }] } } : v);
+/** The path of every `futureSetting` in `v`. */
+const futurePaths = (v: unknown, path = '$'): string[] => (v && typeof v === 'object'
+  ? Object.entries(v).flatMap(([k, x]) => (k === 'futureSetting' ? [`${path}: ${JSON.stringify(x)}`] : futurePaths(x, `${path}.${k}`))).sort() : []);
+
+/** A one-column design holding `block` after a heading, as `version` stored it. */
+const holding = (block: Json, version: unknown): Json => {
+  const d = createDesign() as unknown as Json;
+  const row = createRow([1]);
+  row.columns[0].blocks = [{ ...createBlock('heading'), id: 'before' }, block as unknown as Block];
+  return { ...d, version, rows: [row] };
+};
+const blocksOf = (d: Design) => d.rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)) as unknown as Json[];
+const canvasBlock = (id: string) => el.querySelector<HTMLElement>(`.mc-block[data-id="${id}"]`);
+const panelOf = (id: string) => { canvasBlock(id)!.click(); return el.querySelector<HTMLElement>('.mc-panel')!; };
+
+const examples: Record<string, (...row: Cell[]) => void> = {
+  'NFR-1': (from, what, saved, screen, mail) => {
+    const version = meaning(from, { 古い版: 1, 新しい版: 2, 不明: undefined });
+    const stays = meaning(saved, { 残る: true, 捨てる: false });
+    const screenSays = meaning(screen, { 編集できる: 'editable', 編集できないと知らせる: 'notice', 見えない: 'nothing' } as const);
+    const exported = meaning(mail, { 出る: true, 出ない: false });
+
+    meaning(what, {
+      今もある種類のブロック: () => {
+        // stored before most settings existed: only the type and its content
+        const content: Record<string, Json> = { text: { html: '<p>FIND-ME</p>' }, heading: { text: 'FIND-ME' }, button: { text: 'FIND-ME', href: 'https://example.com' }, image: { src: 'https://example.com/FIND-ME.png' }, html: { html: '<p>FIND-ME</p>' }, divider: { color: '#abcdef' }, spacer: { height: 77 } };
+        for (const type of blockTypes()) {
+          const block = { id: 'old', type, ...content[type] };
+          const d = holding(block, version);
+          for (const [way, save] of Object.entries(ways)) expect(blocksOf(save(d)).some((b) => b.id === 'old' && Object.entries(block).every(([k, v]) => b[k] === v)), `${type}, ${way}`).toBe(stays);
+          const e = open(d);
+          expect(!panelOf('old').querySelector('.mc-cb-missing') && !!el.querySelector('.mc-panel input, .mc-panel textarea') ? 'editable' : 'other', type).toBe(screenSays);
+          expect(/FIND-ME|#abcdef|height:77px/.test(e.exportHtml()), type).toBe(exported);
+        }
+      },
+      この版が知らない種類のブロック: () => {
+        const block = { id: 'new', type: 'countdown', padding: { top: 1, right: 2, bottom: 3, left: 4 }, until: '2030-01-01', html: '<p>FIND-ME</p>', items: [{ a: 1 }, null, 'x'], lock: { move: true } };
+        const d = holding(block, version);
+        for (const [way, save] of Object.entries(ways)) expect(blocksOf(save(d)).filter((b) => b.type === 'countdown'), way).toEqual(stays ? [block] : []);
+        const clip = parseClip(serializeClip('block', block as unknown as Block)); // cut and paste
+        expect(clip.ok && clip.clip.item, 'pasted').toEqual({ ...block, id: expect.any(String) });
+        const e = open(d);
+        const notice = canvasBlock('new')?.textContent.includes('この版では編集できないブロックです: countdown') && panelOf('new').textContent.includes('ここでは編集できません');
+        expect(notice ? 'notice' : 'other').toBe(screenSays);
+        expect(e.audit().some((i) => i.code === 'block-unknown'), 'the check says that it is left out').toBe(true);
+        el.querySelector<HTMLElement>('[data-checks-badge]')!.click();
+        expect([...el.querySelectorAll('.mc-ck-loc')].map((x) => x.textContent).some((x) => x.includes('countdown')), 'the check names the block').toBe(true);
+        for (const out of [e.exportHtml(), renderPlainText(e.getDesign())]) expect(/FIND-ME|countdown/.test(out)).toBe(exported);
+      },
+      この版が知らない設定: () => {
+        const known = everything();
+        const d = { ...(withFuture(known) as Json), version };
+        const all = futurePaths(d);
+        expect(all.length).toBeGreaterThan(30);
+        for (const [way, save] of Object.entries(ways)) expect(futurePaths(save(d)), way).toEqual(stays ? all : []);
+        const e = open(d);
+        for (const t of blockTypes()) expect(panelOf(`b-${t}`).textContent).not.toMatch(/futureSetting/);
+        expect(el.innerHTML.includes(MARK) ? 'shown' : 'nothing').toBe(screenSays);
+        expect(e.exportHtml().includes(MARK)).toBe(exported);
+        expect(e.exportHtml(), 'the mail is the same as without them').toBe(open(known).exportHtml());
+      },
+      種類の書かれていない壊れたブロック: () => {
+        for (const broken of [{ id: 'bad', html: 'FIND-ME' }, { id: 'bad', type: '', html: 'FIND-ME' }, { id: 'bad', type: 7, html: 'FIND-ME' }, { id: 'bad', type: '<b>', html: 'FIND-ME' }]) {
+          const d = holding(broken, version);
+          for (const [way, save] of Object.entries(ways)) expect(blocksOf(save(d)).some((b) => JSON.stringify(b).includes('FIND-ME')), way).toBe(stays);
+          const e = open(d);
+          expect(canvasBlock('bad') ? 'shown' : 'nothing').toBe(screenSays);
+          expect(e.exportHtml().includes('FIND-ME')).toBe(exported);
+        }
+      },
+    })();
+  },
+};
+
+describe('非機能要件', () => {
+  it('every requirement is checked, and every check is written down', () => {
+    expect(pairUp(reqs, 'examples', examples)).toEqual({ missing: [], unwritten: [] });
+  });
+
+  for (const r of reqs) if (r.todo) it.todo(`${r.id} ${r.title}`); else describe(`${r.id} ${r.title}`, () => {
+    for (const row of r.rows) it(row.map((c) => JSON.stringify(c)).join(' → '), () => examples[r.id](...row));
+  });
+});

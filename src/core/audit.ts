@@ -20,6 +20,7 @@ import { safeImgSrc, safeUrl, urlRejection } from './safe.js';
 import { decodeAttrEntities, sanitizeHtml } from './sanitize-html.js';
 import type { Block, CustomBlock, Design, Row } from './types.js';
 import type { BlockRegistry } from './blocks/custom-types.js';
+import { isForeignType } from './blocks/registry.js';
 import { pickText } from './localize.js';
 import { normalizeSpecialLinks, specialLinkKey, specialLinkLabel, type SpecialLink } from './special-links.js';
 import { normalizeDesign } from './validate.js';
@@ -389,7 +390,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const href = (u: string) => hrefs.add(specialLinkKey(u));
   for (const b of blocks) {
     const c = clean.get(b);
-    if (b.type.includes('/')) {
+    if (isForeignType(b.type)) {
       // plugin block: only its `url` attributes (also inside list items) are links, and only when the plugin is registered
       // here (an unregistered block is not exported). Free text such as a label '{{prefs}}' is not a link.
       const def = opts.blocks?.get(b.type);
@@ -443,7 +444,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   const scheme = (SCHEMES as readonly unknown[]).includes(ro.colorScheme) ? (ro.colorScheme as string) : bodyDark ? 'light dark' : 'light';
   const darkOn = scheme === 'light dark';
   // plugin blocks keep unknown top-level keys as data (PR #62): only built-in blocks' `dark` means dark-mode colors
-  const builtInDark = (b: Block) => !b.type.includes('/') && 'dark' in b && !!b.dark;
+  const builtInDark = (b: Block) => !isForeignType(b.type) && 'dark' in b && !!b.dark;
   const hasBlockDark = d.rows.some((r) => r.dark || r.columns.some((c) => c.blocks.some((b) => builtInDark(b))));
   if (!darkOn && (hasBlockDark || bodyDark)) {
     const r = d.rows.findIndex((row) => row.dark || row.columns.some((c) => c.blocks.some((b) => builtInDark(b))));
@@ -497,7 +498,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
       c.blocks.forEach((b, bi) => {
         const path = `rows[${ri}].columns[${ci}].blocks[${bi}]`;
         const ids = { rowId: row.id, columnId: c.id, blockId: b.id };
-        if (b.type.includes('/')) { // plugin block (Phase 3): its own hook, or "not loaded"
+        if (isForeignType(b.type)) { // plugin block (Phase 3): its own hook, or "not loaded" (also a block of a newer version)
           const def = opts.blocks?.get(b.type);
           if (!def) add('block-unknown', path, { type: b.type }, ids);
           else {

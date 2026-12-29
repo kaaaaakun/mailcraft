@@ -39,8 +39,11 @@ describe('custom blocks: core', () => {
     expect(issues.find((i) => i.code === 'block-unknown')?.params.type).toBe('other/thing');
   });
 
-  it('non-namespaced unknown types are still dropped (unchanged behaviour)', () => {
-    expect(normalizeDesign(withBlock({ type: 'video' as never })).rows[0].columns[0].blocks).toHaveLength(0);
+  it('non-namespaced unknown types are kept as they are (a newer version made them, NFR-1); a type that is no name is dropped', () => {
+    expect(normalizeDesign(withBlock({ type: 'video' as never })).rows[0].columns[0].blocks).toMatchObject([{ type: 'video' }]);
+    for (const type of ['', 'no type', 'a/b/c', '<b>', 'constructor', 'toString', 'x'.repeat(49), 7, null]) {
+      expect(normalizeDesign(withBlock({ type: type as never })).rows[0].columns[0].blocks, String(type)).toHaveLength(0);
+    }
   });
 
   it('attrs are normalized from the declaration; migrate runs for older versions', () => {

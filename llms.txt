@@ -12,7 +12,7 @@ Full guide for generating designs: docs/for-ai.md (in the repository). Machine-r
 - Block `type`: text (html), heading (text, level 1-3), image (src, alt, href, widthPercent 1-100), button (text, href, backgroundColor, color, borderRadius, fontSize, innerPaddingY/X), divider (color, thickness 1-50), spacer (height 0-600), html (custom markup).
 - `align` is left | center | right. Colors: #hex, rgb(), rgba(), hsl(), hsla() or a basic color name. Padding values are integers 0-200.
 - URLs: https, http, mailto, tel, #anchor, /path or {{merge_tag}}. `javascript:` is dropped.
-- `text.html` and `html` blocks are sanitized with an allowlist on render; unknown block types are skipped.
+- `text.html` and `html` blocks are sanitized with an allowlist on render; unknown block types are not rendered.
 
 ```json
 {

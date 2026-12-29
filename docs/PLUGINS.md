@@ -206,7 +206,9 @@ derive(attrs, { key, previous }) {
 - エディタ: キャンバスに「プラグインがありません」のプレースホルダ、パネルに説明が出ます。移動・複製・削除はできます。
 - 書き出し: そのブロックは **出力しません**。`auditDesign` は `block-unknown` の警告、埋め込み SDK の `exportHtml` は
   `custom-block-missing` の警告を返します。
-- `vendor/name` でない未知の type(`video` など)は、これまでどおり正規化で取り除きます。
+- `vendor/name` でない未知の type(`video` など)も、新しい版の mailcraft が作ったブロックとして同じように保持します
+  ([NFR-1](requirements/non-functional.md))。プレースホルダは「この版では編集できないブロックです」と出ます。
+  名前として読めない type(空、空白や記号入りなど)のブロックは、これまでどおり取り除きます。
 
 ## スキーマ
 

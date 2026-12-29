@@ -175,7 +175,7 @@ export type DesignUpdateType = 'content:added' | 'content:removed' | 'content:mo
 
 export interface ExportWarning {
   /** Stable machine-readable code. */
-  /** `custom-block-missing`: a plugin block whose plugin is not registered here; left out of the HTML. */
+  /** `custom-block-missing`: a plugin block whose plugin is not registered here, or a block of a newer version; left out of the HTML. */
   code: 'data-image' | 'html-sanitized' | 'empty-design' | 'custom-block-missing';
   path?: string;
   message: string;

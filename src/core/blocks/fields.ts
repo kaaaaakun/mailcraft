@@ -40,7 +40,19 @@ export interface Ctx {
   mergeDelims?: Delims;
   /** Reads `lock` (core/lock.ts) when set: normalizeDesign keeps locks, the export (normalizeForExport) drops them. */
   lock?: (raw: unknown, path: string) => Lock | undefined;
+  /** Keeps what this version does not know (core/keep.ts) when set: normalizeDesign keeps it, the export drops it. */
+  keep?: Keeper;
+  /** Set with `keep`: the copy of a block whose type this version does not know, or undefined for a broken block. */
+  unknownBlock?: (type: unknown, raw: Obj) => Obj | undefined;
 }
+/**
+ * Read `raw` through the returned object; `[1](out)` then adds the settings nobody asked for (written by a newer
+ * version) to the normalized `out`, except the ones named in `never`.
+ */
+export type Keeper = (raw: Obj, never?: readonly string[]) => [Obj, <T extends object>(out: T) => T];
+const drop: Keeper = (raw) => [raw, (out) => out];
+/** The context's `keep`, or one that keeps nothing. */
+export const keeper = (c: Ctx): Keeper => c.keep ?? drop;
 export const newCtx = (): Ctx => ({ errors: [], ids: new Set() });
 export const err = (c: Ctx, path: string, message: string) => { c.errors.push({ path, message }); };
 
@@ -95,12 +107,13 @@ export function fPadding(c: Ctx, raw: unknown, path: string, def: Padding): Padd
   if (typeof raw === 'number') raw = { top: raw, right: raw, bottom: raw, left: raw };
   if (!isObj(raw)) { err(c, path, 'expected an object {top,right,bottom,left}'); return { ...def }; }
   const r = LIMITS.padding;
-  return {
-    top: fNum(c, raw, 'top', path, r, def.top),
-    right: fNum(c, raw, 'right', path, r, def.right),
-    bottom: fNum(c, raw, 'bottom', path, r, def.bottom),
-    left: fNum(c, raw, 'left', path, r, def.left),
-  };
+  const [o, kept] = keeper(c)(raw);
+  return kept({
+    top: fNum(c, o, 'top', path, r, def.top),
+    right: fNum(c, o, 'right', path, r, def.right),
+    bottom: fNum(c, o, 'bottom', path, r, def.bottom),
+    left: fNum(c, o, 'left', path, r, def.left),
+  });
 }
 
 /**
@@ -108,9 +121,9 @@ export function fPadding(c: Ctx, raw: unknown, path: string, def: Padding): Padd
  * (so designs without dark colors normalize to exactly the same JSON as before).
  */
 export function fDark<K extends string>(c: Ctx, o: Obj, path: string, keys: readonly K[]): { dark?: Partial<Record<K, string>> } {
-  const raw = o.dark;
-  if (raw === undefined) return {};
-  if (!isObj(raw)) { err(c, `${path}.dark`, 'expected an object; ignored'); return {}; }
+  if (o.dark === undefined) return {};
+  if (!isObj(o.dark)) { err(c, `${path}.dark`, 'expected an object; ignored'); return {}; }
+  const [raw, kept] = keeper(c)(o.dark);
   const out: Partial<Record<K, string>> = {};
   for (const k of keys) {
     const v = raw[k];
@@ -118,9 +131,9 @@ export function fDark<K extends string>(c: Ctx, o: Obj, path: string, keys: read
     if (isSafeColor(v)) out[k] = v.trim();
     else err(c, `${path}.dark.${k}`, 'invalid color; ignored');
   }
+  kept(out);
   return Object.keys(out).length ? { dark: out } : {};
 }
-
 
 // eslint-disable-next-line no-control-regex -- matching control characters is the point (they are refused)
 const CONTROL = /[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/;

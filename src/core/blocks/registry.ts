@@ -32,5 +32,8 @@ export function getBlockDef(type: string): BlockDefinition | undefined {
   return registry.get(type);
 }
 
+/** Not built in: a plugin's block (`vendor/name`), or a type of a newer version that a design brought (core/keep.ts). */
+export const isForeignType = (type: string): boolean => !registry.has(type);
+
 /** Definitions in registration order. */
 export const blockDefs = (): readonly BlockDefinition[] => [...registry.values()];

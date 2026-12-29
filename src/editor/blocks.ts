@@ -19,7 +19,9 @@ export interface EditorBlocks {
   /** A custom (plugin) type, registered here or not. */
   isCustom(type: string): boolean;
   custom(type: string): CompiledBlock | undefined;
-  /** Display name in the editor language. Unknown plugin types show their type id. */
+  /** Why a block of this type cannot be edited here: its plugin is not loaded, or a newer version made it ('' = it can). */
+  missing(type: string): '' | 'plugin' | 'newer';
+  /** Display name in the editor language. Unknown types show their type id. */
   name(type: string): string;
   /** Names in every built-in language (search). */
   names(type: string): string[];
@@ -43,6 +45,7 @@ export function createEditorBlocks(registry: BlockRegistry | undefined, getI18n:
     types: () => [...builtin, ...(registry?.types() ?? [])],
     isCustom,
     custom,
+    missing: (type) => (builtin.has(type) || custom(type) ? '' : isCustom(type) ? 'plugin' : 'newer'),
     name(type) {
       const i18n = getI18n();
       const k = label(type);
