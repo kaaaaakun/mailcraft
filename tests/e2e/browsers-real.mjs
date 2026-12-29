@@ -23,7 +23,16 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
     await page.route((url) => url.origin !== new URL(base).origin && url.protocol.startsWith('http'), (route) => route.abort());
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const check = (what, ok) => { console.log(ok ? '  PASS' : '  FAIL', what); if (!ok) fails++; };
+    // A failure on CI is all there is to go by: show the block, its saved text and the undo steps with it.
+    const seen = () => page.evaluate(() => {
+      const el = document.querySelector('.mc-canvas .mc-block.selected');
+      const saved = window.mailcraftEditor.getDesign().rows.flatMap((r) => r.columns.flatMap((c) => c.blocks)).at(-1);
+      return JSON.stringify({ selected: el?.outerHTML.slice(0, 600), saved, history: window.mailcraftEditor.getHistory() });
+    });
+    const check = async (what, ok) => {
+      console.log(ok ? '  PASS' : '  FAIL', what);
+      if (!ok) { fails++; console.log('      ', await seen()); }
+    };
     const design = () => page.evaluate(() => JSON.stringify(window.mailcraftEditor.getDesign()));
     const exported = async () => {
       await page.click('#btn-html');
@@ -40,22 +49,22 @@ for (const name of (process.env.BROWSERS ?? 'chromium,firefox,webkit').split(','
 
     await page.click('.mc-palette [data-block-type="text"]');
     const added = await design();
-    check('a click in the palette adds a block', (await blocks.count()) === count + 1 && added !== before);
+    await check('a click in the palette adds a block', (await blocks.count()) === count + 1 && added !== before);
 
     await page.click('.mc-canvas .mc-block.selected [data-editable]');
     await page.keyboard.type(TEXT);
-    check('typed text is on the canvas', (await page.innerText('.mc-canvas .mc-block.selected')).includes(TEXT));
-    check('typed text is in the design', (await design()).includes(TEXT));
+    await check('typed text is on the canvas', (await page.innerText('.mc-canvas .mc-block.selected')).includes(TEXT));
+    await check('typed text is in the design', (await design()).includes(TEXT));
 
     const html = await exported();
-    check('the exported mail is a whole document with the typed text', /^<!doctype html/i.test(html) && html.trimEnd().endsWith('</html>') && html.includes(TEXT));
+    await check('the exported mail is a whole document with the typed text', /^<!doctype html/i.test(html) && html.trimEnd().endsWith('</html>') && html.includes(TEXT));
 
     await page.click('[data-action="undo"]');
-    check('undo takes the typing back', (await design()) === added);
+    await check('undo takes the typing back', (await design()) === added);
     await page.click('[data-action="undo"]');
-    check('undo again takes the block back', (await design()) === before && (await blocks.count()) === count);
-    check('the exported mail follows', !(await exported()).includes(TEXT));
-    check(`no script error${errors.length ? `: ${errors.join(' / ')}` : ''}`, !errors.length);
+    await check('undo again takes the block back', (await design()) === before && (await blocks.count()) === count);
+    await check('the exported mail follows', !(await exported()).includes(TEXT));
+    await check(`no script error${errors.length ? `: ${errors.join(' / ')}` : ''}`, !errors.length);
   } catch (e) {
     console.log(`  FAIL ${name} stopped: ${e.message}`);
     fails++;
