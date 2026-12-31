@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import doc from '../docs/requirements/non-functional.md?raw';
 import { createBlock, createEditor, normalizeDesign, renderPlainText, type Block, type CustomBlockDefinition, type Design, type EditorInstance, type EditorOptions } from '../src';
-import { starterTemplates } from '../src/templates';
+import { starterPatterns, starterTemplates } from '../src/templates';
+import * as firstParty from '../src/blocks';
 import { createListBlock } from '../src/blocks/list';
 import { blockTypes } from '../src/core/blocks/registry';
 import { createDesign, createRow } from '../src/core/defaults';
@@ -14,6 +15,7 @@ import { duplicateBlock } from '../src/core/ops';
 import { parseClip, serializeClip } from '../src/editor/clipboard';
 import { sanitizeStoredDesign } from '../src/editor/revisions';
 import { sanitizeSectionRows } from '../src/editor/sections';
+import { lintEmail, RULES } from '../scripts/email-lint.mjs';
 import { pairUp, parseRequirements, type Cell } from './spec/requirements';
 
 const reqs = parseRequirements(doc);
@@ -133,6 +135,22 @@ function undoable(): Design {
   return { ...d, rows: [row] };
 }
 
+/** Something to see in every built-in block. */
+const content: Record<string, Json> = { text: { html: '<p>FIND-ME</p>' }, heading: { text: 'FIND-ME' }, button: { text: 'FIND-ME', href: 'https://example.com' }, image: { src: 'https://example.com/FIND-ME.png' }, html: { html: '<p>FIND-ME</p>' }, divider: { color: '#abcdef' }, spacer: { height: 77 } };
+const SHOWN = /FIND-ME|#abcdef|height:77px/;
+
+/** What breaks in Outlook for Windows: the rules of scripts/email-lint.mjs that NFR-2 names. */
+const OUTLOOK_RULES = ['tag-balance', 'conditional-comment', 'css-unsupported', 'img-width', 'img-display', 'table-attrs', 'bgcolor', 'vml-button', 'vml-merge-label'];
+/** Every block that mailcraft has, also the ones of `mailcraft/blocks` (found by their shape, so that a new one is included). */
+const ownBlocks = (Object.values(firstParty) as unknown[]).filter((b): b is CustomBlockDefinition => typeof b === 'object' && b !== null && 'type' in b && 'render' in b);
+function oneOfEach(): Design {
+  const blocks = [
+    ...blockTypes().map((type) => ({ ...createBlock(type), id: `b-${type}`, ...content[type] })),
+    ...ownBlocks.map(({ type }) => ({ id: `b-${type}`, type, padding: { top: 10, right: 20, bottom: 10, left: 20 }, attrs: type === 'mailcraft/video' ? { url: 'https://example.com/film', thumbnail: 'https://example.com/film.png', alt: 'A film' } : {} })),
+  ];
+  return { ...createDesign(), rows: blocks.map((b) => { const row = createRow([1]); row.columns[0].blocks = [b as unknown as Block]; return row; }) };
+}
+
 const examples: Record<string, (...row: Cell[]) => void> = {
   'NFR-1': (from, what, saved, screen, mail) => {
     const version = meaning(from, { 古い版: 1, 新しい版: 2, 不明: undefined });
@@ -143,14 +161,13 @@ const examples: Record<string, (...row: Cell[]) => void> = {
     meaning(what, {
       今もある種類のブロック: () => {
         // stored before most settings existed: only the type and its content
-        const content: Record<string, Json> = { text: { html: '<p>FIND-ME</p>' }, heading: { text: 'FIND-ME' }, button: { text: 'FIND-ME', href: 'https://example.com' }, image: { src: 'https://example.com/FIND-ME.png' }, html: { html: '<p>FIND-ME</p>' }, divider: { color: '#abcdef' }, spacer: { height: 77 } };
         for (const type of blockTypes()) {
           const block = { id: 'old', type, ...content[type] };
           const d = holding(block, version);
           for (const [way, save] of Object.entries(ways)) expect(blocksOf(save(d)).some((b) => b.id === 'old' && Object.entries(block).every(([k, v]) => b[k] === v)), `${type}, ${way}`).toBe(stays);
           const e = open(d);
           expect(!panelOf('old').querySelector('.mc-cb-missing') && !!el.querySelector('.mc-panel input, .mc-panel textarea') ? 'editable' : 'other', type).toBe(screenSays);
-          expect(/FIND-ME|#abcdef|height:77px/.test(e.exportHtml()), type).toBe(exported);
+          expect(SHOWN.test(e.exportHtml()), type).toBe(exported);
         }
       },
       この版が知らない種類のブロック: () => {
@@ -228,6 +245,26 @@ const examples: Record<string, (...row: Cell[]) => void> = {
     })();
   },
 
+  'NFR-2': (what, count) => {
+    const inBoth = (make: (locale: 'en' | 'ja') => Record<string, Design>) => (['en', 'ja'] as const).flatMap((locale) => Object.entries(make(locale)).map(([name, d]) => [`${name} (${locale})`, d] as const));
+    const mails = meaning(what, {
+      最初から入っているテンプレートすべて: () => inBoth((locale) => Object.fromEntries(starterTemplates.map((t) => [t.id, t.create({ locale })]))),
+      最初から入っているパターンすべて: () => inBoth((locale) => Object.fromEntries(starterPatterns.map((p) => [p.id, { ...createDesign(), rows: p.create({ locale }) }]))),
+      'すべての種類のブロックを 1 つずつ入れたメール': () => {
+        const d = oneOfEach();
+        const shows: Record<string, RegExp> = { ...Object.fromEntries(blockTypes().map((t) => [t, SHOWN])), 'mailcraft/list': /First item/, 'mailcraft/menu': />Shop</, 'mailcraft/social': />Instagram</, 'mailcraft/video': /film\.png/ };
+        for (const row of d.rows) {
+          const { type } = row.columns[0].blocks[0];
+          expect(open({ ...d, rows: [row] }, ownBlocks).exportHtml(), `${type} is in the mail`).toMatch(shows[type]);
+        }
+        return [['one of each', d] as const];
+      },
+    })();
+    expect(mails.length).toBeGreaterThan(0);
+    const found = mails.flatMap(([name, d]) => lintEmail(open(d, ownBlocks).exportHtml()).findings.filter((f) => OUTLOOK_RULES.includes(f.rule)).map((f) => `${name}: ${f.rule}: ${f.message}`));
+    expect(found, found.join('\n')).toHaveLength(count as number);
+  },
+
   'NFR-4': (what, undone, redone) => {
     const [before, after] = [[undone, 'する前と同じ'], [redone, 'したあとと同じ']].map(([word, same]) => meaning(word, { [same as string]: true }));
     for (const [way, edit] of Object.entries(meaning(what, edits))) {
@@ -249,6 +286,11 @@ const examples: Record<string, (...row: Cell[]) => void> = {
 describe('非機能要件', () => {
   it('every requirement is checked, and every check is written down', () => {
     expect(pairUp(reqs, 'examples', examples)).toEqual({ missing: [], unwritten: [] });
+  });
+  it('NFR-2 counts the rules it names, and they exist', () => {
+    const named = /^`tag-balance`.*。$/m.exec(doc)?.[0].match(/[a-z-]+/g);
+    expect(named).toEqual(OUTLOOK_RULES);
+    expect(Object.keys(RULES)).toEqual(expect.arrayContaining(OUTLOOK_RULES));
   });
   it('NFR-4 has a row for every kind of edit tried here', () => {
     expect(reqs.find((r) => r.id === 'NFR-4')?.rows.map((r) => r[0]).sort()).toEqual(Object.keys(edits).sort());
