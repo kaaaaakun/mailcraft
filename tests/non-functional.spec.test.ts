@@ -143,9 +143,14 @@ const SHOWN = /FIND-ME|#abcdef|height:77px/;
 const OUTLOOK_RULES = ['tag-balance', 'conditional-comment', 'css-unsupported', 'img-width', 'img-display', 'table-attrs', 'bgcolor', 'vml-button', 'vml-merge-label'];
 /** Every block that mailcraft has, also the ones of `mailcraft/blocks` (found by their shape, so that a new one is included). */
 const ownBlocks = (Object.values(firstParty) as unknown[]).filter((b): b is CustomBlockDefinition => typeof b === 'object' && b !== null && 'type' in b && 'render' in b);
+/** What each block of `oneOfEach` leaves in a mail. */
+const SHOWS: Record<string, RegExp> = {
+  text: /<p[^>]*>TEXT</, heading: /<h1[^>]*>FIND-ME</, button: /<a [^>]*>FIND-ME</, image: /FIND-ME\.png/, html: /<p[^>]*>HTML</, divider: /#abcdef/, spacer: /height:77px/,
+  'mailcraft/list': />First item</, 'mailcraft/menu': />Shop</, 'mailcraft/social': />Instagram</, 'mailcraft/video': /film\.png/,
+};
 function oneOfEach(): Design {
   const blocks = [
-    ...blockTypes().map((type) => ({ ...createBlock(type), id: `b-${type}`, ...content[type] })),
+    ...blockTypes().map((type) => ({ ...createBlock(type), id: `b-${type}`, ...content[type], ...(type === 'text' || type === 'html' ? { html: `<p>${type.toUpperCase()}</p>` } : {}) })),
     ...ownBlocks.map(({ type }) => ({ id: `b-${type}`, type, padding: { top: 10, right: 20, bottom: 10, left: 20 }, attrs: type === 'mailcraft/video' ? { url: 'https://example.com/film', thumbnail: 'https://example.com/film.png', alt: 'A film' } : {} })),
   ];
   return { ...createDesign(), rows: blocks.map((b) => { const row = createRow([1]); row.columns[0].blocks = [b as unknown as Block]; return row; }) };
@@ -250,18 +255,24 @@ const examples: Record<string, (...row: Cell[]) => void> = {
     const mails = meaning(what, {
       最初から入っているテンプレートすべて: () => inBoth((locale) => Object.fromEntries(starterTemplates.map((t) => [t.id, t.create({ locale })]))),
       最初から入っているパターンすべて: () => inBoth((locale) => Object.fromEntries(starterPatterns.map((p) => [p.id, { ...createDesign(), rows: p.create({ locale }) }]))),
-      'すべての種類のブロックを 1 つずつ入れたメール': () => {
-        const d = oneOfEach();
-        const shows: Record<string, RegExp> = { ...Object.fromEntries(blockTypes().map((t) => [t, SHOWN])), 'mailcraft/list': /First item/, 'mailcraft/menu': />Shop</, 'mailcraft/social': />Instagram</, 'mailcraft/video': /film\.png/ };
-        for (const row of d.rows) {
-          const { type } = row.columns[0].blocks[0];
-          expect(open({ ...d, rows: [row] }, ownBlocks).exportHtml(), `${type} is in the mail`).toMatch(shows[type]);
-        }
-        return [['one of each', d] as const];
-      },
+      'すべての種類のブロックを 1 つずつ入れたメール': () => [['one of each', oneOfEach()] as const],
     })();
+    const found = mails.flatMap(([name, d]) => {
+      const blocks = blocksOf(d);
+      for (const b of blocks) if (b.type === 'image' && !b.src) b.src = 'https://example.com/FIND-ME.png'; // as when a photo has been chosen
+      const html = open(d, ownBlocks).exportHtml();
+      // nothing may be missing from the mail that is looked at
+      const shown = new DOMParser().parseFromString(html, 'text/html');
+      expect(shown.querySelectorAll('img[src*="FIND-ME"]'), name).toHaveLength(blocks.filter((b) => b.type === 'image').length);
+      for (const b of blocks) {
+        if (b.type === 'heading' || b.type === 'button') expect(shown.body.textContent, name).toContain(b.text);
+        if (name !== 'one of each') continue;
+        expect(SHOWS[b.type as string], `${String(b.type)}: say in SHOWS what it looks like in a mail`).toBeDefined();
+        expect(SHOWS[b.type as string].test(html), `${String(b.type)} is in the mail`).toBe(true);
+      }
+      return lintEmail(html).findings.filter((f) => OUTLOOK_RULES.includes(f.rule)).map((f) => `${name}: ${f.rule}: ${f.message}`);
+    });
     expect(mails.length).toBeGreaterThan(0);
-    const found = mails.flatMap(([name, d]) => lintEmail(open(d, ownBlocks).exportHtml()).findings.filter((f) => OUTLOOK_RULES.includes(f.rule)).map((f) => `${name}: ${f.rule}: ${f.message}`));
     expect(found, found.join('\n')).toHaveLength(count as number);
   },
 
