@@ -16,11 +16,11 @@
 - 書き出しとチェックの部品は `document` や `window` に触りません(`render.ts` と `render/report.ts` に見える `document` は、同じフォルダの `document.ts` を読み込んでいるだけです)。
 - 書き出すだけのアプリの大きさは、今もテストで見張っています(HTML の書き出しだけで 17,012 B + 3%)。この入口の上限は、それとは別に決めます。
 
-**まだ決めていないこと**(PR で質問しています。決まるまで作りません)
+**決めたこと**(オーナーが 2026-12-31 に PR #174 で決めました)
 
-- 大きさの上限(CORE-8 の値): 案は「今測った 39 KB に余裕を少し足して 40 KB」。
-- どの実行環境まで約束するか(CORE-1 の表の行): 案は「Node の今の LTS 版と、Node の組み込み機能が無い環境(Cloudflare Workers、Deno、Bun)」。
-- 入口の名前: 案は ROADMAP どおり `mailcraft/core`。
+- 入口の名前は `mailcraft/core` です。
+- 約束する実行環境は、Node の今の LTS 版と、Node の組み込み機能が無い環境(Cloudflare Workers、Deno、Bun)です(CORE-1)。
+- 大きさの上限は、この入口だけで 40 KB、`mailcraft/blocks` 込みで 49 KB(gzip)です(CORE-8)。
 
 ## CORE-1 画面の無い環境で読み込んでも、エラーにならない
 
@@ -30,9 +30,9 @@
 
 | 環境 | 読み込みと書き出しができる |
 | --- | --- |
-| `"Node(import で読み込む)"` | `true` |
-| `"Node(require で読み込む)"` | `true` |
-| `"Node の組み込み機能も無い環境(ワーカーと同じ条件)"` | `true` |
+| `"Node の今の LTS 版(import で読み込む)"` | `true` |
+| `"Node の今の LTS 版(require で読み込む)"` | `true` |
+| `"Node の組み込み機能も無い環境(Cloudflare Workers、Deno、Bun と同じ条件)"` | `true` |
 | `"document や window に触ると止まる環境"` | `true` |
 
 ## CORE-2 同じ保存データと同じ設定なら、編集画面で書き出したものと同じ HTML とプレーンテキスト版になる
