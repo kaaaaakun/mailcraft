@@ -143,7 +143,7 @@ export function tableField(o: TableFieldOptions): HTMLElement {
     h('legend', { class: 'mc-field-label mc-list-legend' }, h('span', {}, o.label), h('span', { class: 'mc-list-count' }, t('tableSize', { rows: allRows, columns: allColumns }))),
     h('div', { class: 'mc-table-tools' }, ...acts.map((a) => a.btn), tags),
     h('div', { class: 'mc-table-scroll' }, grid),
-    h('p', { class: 'mc-hint', id: hint }, `${t(over ? 'tableOver' : 'tableLimits', { rows: o.maxRows, columns: o.maxColumns })} ${t('tableKeys')}`),
+    h('p', { class: 'mc-hint', id: hint }, t(over ? 'tableOver' : 'tableLimits', { rows: o.maxRows, columns: o.maxColumns }), h('br'), t('tableKeys')),
   );
   return fs;
 }

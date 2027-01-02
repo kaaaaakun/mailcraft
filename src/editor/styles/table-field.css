@@ -5,9 +5,12 @@
 .mc-table-btn:hover:not(:disabled){background:var(--mc-hover)}
 .mc-table-btn:disabled{color:var(--mc-disabled-text);background:var(--mc-disabled-bg);cursor:not-allowed}
 .mc-table-btn:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
-.mc-table-scroll{overflow-x:auto;padding:2px}
+.mc-table-tag{display:flex;min-height:28px} /* the { } button is as high as the others, also alone on a line */
+.mc-table-tag:empty{display:none}
+/* relative: the cells' visually hidden hints (.mc-vh) scroll with the grid instead of widening the host page */
+.mc-table-scroll{position:relative;overflow-x:auto;padding:2px}
 .mc-table-grid{display:grid;gap:4px}
 .mc-table-cell{min-width:0}
 .mc-table-grid input{min-width:0;width:100%;border:1px solid var(--mc-border);border-radius:var(--mc-radius);padding:6px 8px;font:inherit;background:var(--mc-input);color:var(--mc-text)}
 .mc-table-grid .mc-table-cur{border-color:var(--mc-accent)}
-@media (pointer:coarse){.mc-table-btn{height:36px}.mc-table-grid input{min-height:44px}}
+@media (pointer:coarse){.mc-table-btn{height:36px}.mc-table-tag{min-height:36px}.mc-table-grid input{min-height:44px}}

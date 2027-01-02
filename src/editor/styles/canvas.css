@@ -1,7 +1,10 @@
 /* Canvas (canvas.ts), floating block / row toolbar (chrome.ts), drop indicator (dnd.ts). */
 .mc-canvas-wrap{flex:1;overflow:auto;padding:44px 28px 56px;display:flex;justify-content:center;align-items:flex-start;min-width:0}
 .mc-page{max-width:100%;padding:28px 28px 36px;border-radius:4px;flex:none;box-shadow:0 1px 3px rgba(16,24,40,.08)}
-.mc-canvas{max-width:100%;margin:0 auto;min-height:200px;box-shadow:0 1px 2px rgba(16,24,40,.08),0 6px 20px rgba(16,24,40,.08);flex:none;border-radius:2px;transition:width .2s}
+/* The email's default text color (LIGHT_TEXT in core/render/dark.ts) and, in the blocks, the browser's light link color:
+   not the ones of the editor's theme */
+.mc-block-content{color-scheme:light}
+.mc-canvas{color:#000;max-width:100%;margin:0 auto;min-height:200px;box-shadow:0 1px 2px rgba(16,24,40,.08),0 6px 20px rgba(16,24,40,.08);flex:none;border-radius:2px;transition:width .2s}
 .mc-empty-canvas{display:flex;flex-direction:column;align-items:center;gap:6px;padding:72px 28px;text-align:center;color:#5b6270;border:2px dashed #cfd4dc;margin:20px;border-radius:var(--mc-radius);background:#fafbfc;font-size:13px}
 .mc-empty-canvas strong{color:#1d2330;font-size:15px}
 .mc-empty-ico{width:52px;height:52px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#eef3ff;color:var(--mc-accent);margin-bottom:6px}

@@ -2,6 +2,7 @@
 // The `table` attribute of custom blocks and its panel field (src/editor/table-field.ts), for any plugin.
 import { afterEach, describe, expect, it } from 'vitest';
 import { createEditor, defineBlocks, getDesignJsonSchema, normalizeCustomBlock, type CustomBlock, type CustomBlockDefinition, type CustomRenderCtx, type Design, type EditorInstance } from '../src';
+import { LIGHT_TEXT } from '../src/core/render/dark';
 import { editTable, setCell } from '../src/editor/table-field';
 
 // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- attrs need the index signature of a type alias
@@ -102,6 +103,7 @@ describe('table field (panel)', () => {
     const t = mount([['1', '2', '3'], ['4'], ['5'], ['6']]);
     expect(t.el.querySelectorAll('.mc-table [data-cell]')).toHaveLength(6);
     expect(t.el.querySelector('.mc-table .mc-hint')!.textContent).toContain('stays in the saved design');
+    expect(t.el.querySelector('.mc-table .mc-hint')!.textContent).toContain('arrow keys');
     t.cell(0, 0).focus();
     t.button('Remove row 1')!.click();
     expect(t.cell(2, 0).value).toBe('6');
@@ -121,7 +123,9 @@ describe('table field (panel)', () => {
     expect([...t.el.querySelectorAll<HTMLElement>('.mc-table input')].filter((x) => x.tabIndex >= 0)).toEqual([t.cell(0, 0)]);
     expect(t.button('Add a row below row 2')).not.toBeNull();
     const fs = t.el.querySelector('.mc-table')!;
-    expect(document.getElementById(fs.getAttribute('aria-describedby')!)!.textContent).toContain('arrow keys');
+    const hint = document.getElementById(fs.getAttribute('aria-describedby')!)!;
+    expect(hint.textContent).toContain('arrow keys');
+    expect(hint.querySelector('br')).not.toBeNull(); // (one sentence a line)
   });
   it('by keyboard: arrow keys and Enter move between the cells, sideways only from the end of the text', () => {
     const t = mount([['ab', 'b'], ['c', 'd']]);
@@ -137,7 +141,7 @@ describe('table field (panel)', () => {
     expect([key('Enter', { keyCode: 229 }), at()]).toEqual([false, '0:1']); // the same in Safari
     expect([key('Enter'), at()]).toEqual([true, '1:1']);
     t.cell(1, 1).setSelectionRange(0, 0);
-    expect([key('ArrowLeft'), at()]).toEqual([true, '1:0']);
+    expect([key('ArrowLeft'), at(), t.cell(1, 0).selectionStart]).toEqual([true, '1:0', 1]); // (the end of "c")
     expect([key('ArrowUp'), at()]).toEqual([true, '0:0']);
     expect([key('ArrowUp'), at()]).toEqual([true, '0:0']);
   });
@@ -163,5 +167,15 @@ describe('table field (panel)', () => {
     t.el.querySelector<HTMLElement>('.mc-mt-opt')!.click();
     expect(t.saved()[0][0]).toContain('{{name}}');
     expect(t.saved()[0][1]).toBe('b');
+  });
+  it('styles: the email keeps its own default text color in the dark editor theme, and the hidden hints stay inside the scrolling grid', async () => {
+    const t = mount([['a', 'b']], { theme: { mode: 'dark' } });
+    const fs = (await import(/* @vite-ignore */ 'node:' + 'fs')) as { readFileSync(p: string, e: string): string };
+    const css = ['base', 'canvas', 'table-field'].map((f) => fs.readFileSync(`src/editor/styles/${f}.css`, 'utf8')).join('\n'); // style sheets are empty in tests
+    t.el.append(Object.assign(document.createElement('style'), { textContent: css }));
+    expect(getComputedStyle(t.el.querySelector('.mc-canvas p')!).color).toBe('rgb(0, 0, 0)');
+    expect(getComputedStyle(t.el.querySelector('.mc-canvas p')!.parentElement!).getPropertyValue('color-scheme')).toBe('light'); // (links)
+    expect(LIGHT_TEXT).toBe('#000000'); // what the exported email uses
+    expect(getComputedStyle(t.el.querySelector('.mc-table-scroll')!).position).toBe('relative');
   });
 });
