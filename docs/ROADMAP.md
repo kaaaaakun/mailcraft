@@ -16,9 +16,9 @@
 | ✅ Phase 4 の大半 | 4-1 グローバルスタイル(#93)/ 4-2 保存セクション(#76)+ 組み込みパターン(#81、#100)/ スターターテンプレート 8 種(#34、#45)/ 4-4 テンプレートギャラリー(#57)/ 4-5 スタイルバリエーション(#141)/ 4-6 ロック(コア #137、編集画面 #143) |
 | ✅ Phase 5 | 5-1 メディアライブラリ(#64、第 2 段 #82)/ 5-2 参考サーバー `server/` + MinIO E2E(#86、#109)/ 5-5 画像の簡易編集(#101、#108)。5-4 の CI ジョブは #52 待ち(YAML は `server/README.md`) |
 | ✅ Phase 6 の大半 | 6-1 差し込みタグ UI(#68、ボタンのラベル・リンク URL・タグの検出 #89)/ 6-2 特殊リンク(#125、`sms:` #132)/ 6-3 行の表示条件(#130)/ 6-4 テスト送信(#99、#112) |
-| ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21)/ 7-1 React ラッパー `mailcraft/react`(#66、#78) |
+| ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21)/ 7-1 React ラッパー `mailcraft/react`(#66、#78)/ 7-2 画面なしの入口 `mailcraft/core` |
 | ✅ 品質 | #40 #46 #56 #83 #126(テストの安定化・no-op の移動を履歴に残さない) |
-| ⏳ 未着手 | 0-2 ts-stricter / 0-4 ci-lint-e2e(ワークフローの変更はオーナー作業)/ 3-2〜3-4 / 3-5 の残り(`columns-image-text` など)/ 4-3 同期ブロック / 5-4 MinIO E2E の CI ジョブ(#52 待ち)/ 6-5 / 7-2〜7-5 |
+| ⏳ 未着手 | 0-2 ts-stricter / 0-4 ci-lint-e2e(ワークフローの変更はオーナー作業)/ 3-2〜3-4 / 3-5 の残り(`columns-image-text` など)/ 4-3 同期ブロック / 5-4 MinIO E2E の CI ジョブ(#52 待ち)/ 6-5 / 7-3〜7-5 |
 
 > 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。2026-12-13 時点でレビュー中の PR は無い。
 
@@ -447,7 +447,7 @@ registerControl('acme/date', (ctx, value, onChange) => /* HTMLElement */);   // 
 | --- | --- | --- | --- | --- | --- | --- |
 | 7-0 ✅ #16 #21 | `feat/embed-sdk` | Unlayer 互換の初期化 API(`init` 相当)、iframe 埋め込み、postMessage ブリッジ(`loadDesign` / `exportHtml` / イベント) | SDK の新規ファイル(詳細は当該 PR) | — | 当該 PR の受け入れ条件に従う。7-1 はこの SDK の上に乗せる | 単独 |
 | 7-1 ✅ #66 #78 | `feat/react-wrapper` | `mailcraft/react`: `<MailcraftEditor ref onReady onChange design … />`。React は **peerDependency**(コアは依存 0 のまま) | `packages/react/*`(新) または `src/react/*` + 別エントリ, `vite.config.ts`, `package.json` exports | 3-4, 7-0 | StrictMode の二重マウントで二重生成しない。SSR で import しても落ちない | G7-A |
-| 7-2 | `feat/headless-entry` | `mailcraft/core`(DOM 不要: `renderHtml` / `renderText` / `validateDesign` / `auditDesign` / registry)を別エントリで | `package.json` exports, `vite.config.ts` | 2-4 | Node 単体で import でき、`document` を参照しない(テストで保証) | G7-A(7-1 と exports を共有するので順番) |
+| 7-2 ✅ | `feat/headless-core` | `mailcraft/core`(DOM 不要: `renderHtml` / `renderPlainText` / `validateDesign` / `auditDesign` / `defineBlocks` / `getBlockList`)を別エントリで。要件は [headless-core.md](requirements/headless-core.md) | `package.json` exports, `vite.config.ts` | 2-4 | Node 単体で import でき、`document` を参照しない(テストで保証) | G7-A(7-1 と exports を共有するので順番) |
 | 7-3 | `feat/mcp-server` | MCP サーバー(`tools/mcp/`): `create_design` / `add_block` / `update_block` / `render_html` / `audit_design` / `list_blocks`。`designJsonSchema` と `docs/for-ai.md` を流用 | `tools/mcp/*`(新) | 7-2 | Claude 等から「ニュースレターを作って」→ 監査 0 エラーの HTML まで到達。サーバーはキー等を持たない | G7-B |
 | 7-4 | `feat/ai-hooks` | エディタ内 AI は **ホスト提供のコールバック** で: `ai: { rewrite(text, tone), altText(imageUrl), generateSection(prompt) }`。ベンダー非依存 | `src/editor/ai.ts`(新), `text-toolbar.ts`(メニュー追加) | 1-4 | 未指定なら UI を出さない。生成結果は必ず `normalizeDesign` / サニタイザを通る | G7-B |
 | 7-5 | (将来)`feat/collab` | コメント・共同編集(CRDT)・権限ロール | 別途設計 | — | 別ロードマップ | — |

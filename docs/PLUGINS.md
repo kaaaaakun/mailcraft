@@ -60,7 +60,7 @@ flowchart LR
 
 - **登録はエディタごと・レンダリングごと** です。`registerBlock` のようなグローバル登録はありません。同じページの 2 つのエディタ(テナント)で、
   別々のブロック集合を使えます。
-- 書き出しに使うのは **同じ `BlockRegistry`** です。エディタで見えたものと、サーバーで `renderHtml` したものが一致します。
+- 書き出しに使うのは **同じ `BlockRegistry`** です(サーバーでは `mailcraft/core` から `defineBlocks` と `renderHtml` を読み込めます)。エディタで見えたものと、サーバーで `renderHtml` したものが一致します。
 
 ## ブロックの定義
 

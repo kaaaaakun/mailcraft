@@ -11,7 +11,7 @@
  * its text, and giving the text its color back would pin it in dark mode. The table also lines up the second line of a
  * long item with the first, in Outlook too. Without a mark color, mark and text inherit the email's color.
  */
-import type { CustomBlockDefinition, CustomRenderCtx, LocalizedText } from '../index.js';
+import type { CustomBlockDefinition, CustomRenderCtx, LocalizedText } from '../core/index.js';
 import { hasText } from './has-text.js';
 
 /** Most items in one list. */

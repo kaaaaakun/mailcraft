@@ -2,6 +2,7 @@ import { stylesOf, withoutWebFonts } from '../styles.js';
 import { esc } from '../safe.js';
 import type { Design, Row } from '../types.js';
 import type { BlockRegistry } from '../blocks/custom-types.js';
+import { getBlockDef } from '../blocks/registry.js';
 import { renderNormalizedBlock } from './blocks/index.js';
 import { backdrops, classAttr, darkDefaults, isDarkBg, rowBackdrop, type DarkSink } from './dark.js';
 import { inherits } from './inherits.js';
@@ -32,6 +33,7 @@ export function renderRow(row: Row, d: Design, trustedHtml: boolean, dark: DarkS
   const wrapLong = (b: Row['columns'][number]['blocks'][number], html: string) => (trustedHtml && b.type === 'html' ? html : breakLongRuns(html, delims));
   const colTable = (ci: number) => {
     const blocks = row.columns[ci].blocks
+      .filter((b) => getBlockDef(b.type as string) ?? reg?.get(b.type)) // (a block nobody can render here leaves no gap either)
       .map((b) => {
         const width = Math.max(1, colPx[ci] - b.padding.left - b.padding.right);
         // long URLs / words wrap instead of widening the column (issue #70): only the long runs get a breakable span

@@ -16,7 +16,7 @@
  *   elsewhere), the checks show the exact URL to paste. Hosts that want neither use
  *   `createVideoBlock({ youtubeThumbnails: false })`.
  */
-import type { CustomAuditCtx, CustomBlockDefinition, CustomRenderCtx, SafeHtml } from '../index.js';
+import type { CustomAuditCtx, CustomBlockDefinition, CustomRenderCtx, SafeHtml } from '../core/index.js';
 // a leaf module (no imports): the same alt-text check as the image block's (file names, camera names, generic words)
 import { altLooksUnhelpful } from '../core/alt-text.js';
 

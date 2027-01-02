@@ -111,6 +111,7 @@ interface EditorInstance {
 ```
 
 Also exported: `defaultTheme`, `darkTheme`, `defaultLayout`, `locales`, `createI18n`, `renderHtml`, `renderHtmlWithReport`, `GMAIL_CLIP_BYTES`, `createDesign`, `createSampleDesign(locale?)`, `createBlock`, `createRow`, and the types `MailcraftTheme`, `EditorHistory`, `HistoryLabel`, `MailcraftLayout`, `MailcraftLayoutInput`, `Messages`, `MessageKey`, `Design` & co.
+On a server, import from `mailcraft/core` instead ([below](#server-side-node-no-dom-needed)).
 Starter templates are a separate entry: `import { starterTemplates, createFromTemplate, getStarterTemplate, TEMPLATE_MERGE_TAGS } from 'mailcraft/templates'` (see below).
 
 ### Undo history
@@ -245,9 +246,25 @@ The editor needs a DOM (browser, or jsdom in tests). Both ESM (`import`) and Com
 ### Server side (Node, no DOM needed)
 
 ```js
-import { renderHtml, createSampleDesign } from 'mailcraft';   // or: const { renderHtml } = require('mailcraft');
-const html = renderHtml(designJson);                          // or renderHtml(createSampleDesign())
+import { auditDesign, renderHtml, renderPlainText, validateDesign } from 'mailcraft/core';   // or require('mailcraft/core')
+
+const { ok, errors, design } = validateDesign(storedJson);   // never throws; `design` is the repaired one
+const html = renderHtml(design);                             // the same as the editor's exportHtml()
+const text = renderPlainText(design);
+const issues = auditDesign(design, { subject, locale: 'ja' });
 ```
+
+`mailcraft/core` is everything that works without a screen, for servers, batch jobs and workers: exporting, checking and
+repairing a stored design, the pre-send checks, and the list of usable blocks. It uses no DOM and no Node built-ins, and
+loading it registers nothing.
+
+- **Same mail as the editor:** pass the settings you give the editor (`blocks`, `displayConditions`, `mergeTagSyntax`, `fontHosts`) to `renderHtml` and `renderPlainText`.
+- **Custom blocks:** `defineBlocks` is in this entry too. A block you did not pass is left out of the mail, stays in the design, and is named by `auditDesign`.
+- **Block list:** `getBlockList({ blocks, locale: 'ja' })` returns `{ type, name, custom }` for every usable block, in the order of the editor's palette.
+- **Only what you use:** the editor and the starter templates are never in it, and neither are the blocks of `mailcraft/blocks` that an app built with a bundler does not import.
+- **What it promises** is in [docs/requirements/headless-core.md](docs/requirements/headless-core.md), which runs as tests. Node is tested as it is; for Cloudflare Workers, Deno and Bun the tests only make sure that no Node built-in is used.
+
+The same functions are also in `mailcraft`, which brings the editor with it.
 
 ### Plain-text version (multipart)
 
