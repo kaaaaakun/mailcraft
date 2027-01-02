@@ -123,7 +123,9 @@ describe('table field (panel)', () => {
     expect([...t.el.querySelectorAll<HTMLElement>('.mc-table input')].filter((x) => x.tabIndex >= 0)).toEqual([t.cell(0, 0)]);
     expect(t.button('Add a row below row 2')).not.toBeNull();
     const fs = t.el.querySelector('.mc-table')!;
-    expect(document.getElementById(fs.getAttribute('aria-describedby')!)!.textContent).toContain('arrow keys');
+    const hint = document.getElementById(fs.getAttribute('aria-describedby')!)!;
+    expect(hint.textContent).toContain('arrow keys');
+    expect(hint.querySelector('br')).not.toBeNull(); // (one sentence a line)
   });
   it('by keyboard: arrow keys and Enter move between the cells, sideways only from the end of the text', () => {
     const t = mount([['ab', 'b'], ['c', 'd']]);
@@ -172,6 +174,7 @@ describe('table field (panel)', () => {
     const css = ['base', 'canvas', 'table-field'].map((f) => fs.readFileSync(`src/editor/styles/${f}.css`, 'utf8')).join('\n'); // style sheets are empty in tests
     t.el.append(Object.assign(document.createElement('style'), { textContent: css }));
     expect(getComputedStyle(t.el.querySelector('.mc-canvas p')!).color).toBe('rgb(0, 0, 0)');
+    expect(getComputedStyle(t.el.querySelector('.mc-canvas')!).getPropertyValue('color-scheme')).toBe('light'); // (links)
     expect(LIGHT_TEXT).toBe('#000000'); // what the exported email uses
     expect(getComputedStyle(t.el.querySelector('.mc-table-scroll')!).position).toBe('relative');
   });
