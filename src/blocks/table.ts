@@ -48,13 +48,12 @@ function shown(a: TableAttrs): { header: string[] | null; body: string[][] } {
 }
 const leftOut = (a: TableAttrs) => a.cells.some((r, i) => r.some((t, j) => (i >= TABLE_ROWS || j >= TABLE_COLUMNS) && hasText(t)));
 
-/** A row of the plain-text version: "a / b / c". `ctx.line` joins neighbouring spaces, so those around an empty cell are marked. */
+/** A row of the plain-text version: "a / b / c". `ctx.line` joins neighbouring spaces, so the one after an empty cell is marked. */
 const GAP = '\ue000';
 const textRow = (cells: readonly string[]) => {
   const texts = cells.map((t) => t.split(/[\r\n]+/).map((x) => x.trim()).join(' ').trim());
-  return texts.map((t, i) => (i ? `${texts[i - 1] ? ' ' : GAP}/${t ? ' ' : GAP}${t}` : t)).join('');
+  return texts.map((t, i) => (i ? `${texts[i - 1] ? ' ' : GAP}/ ${t}` : t)).join('');
 };
-const unmark = (line: string) => line.replace(/\ue000\//g, ' /').replace(/\/\ue000/g, '/ ').trimEnd();
 
 export function createTableBlock(opts: TableBlockOptions = {}): CustomBlockDefinition<TableAttrs> {
   return {
@@ -106,7 +105,7 @@ export function createTableBlock(opts: TableBlockOptions = {}): CustomBlockDefin
     },
     plainText(a, ctx) {
       const { header, body } = shown(a);
-      return [...(header ? [header] : []), ...body].flatMap((r) => ctx.line(textRow(r)).map(unmark));
+      return [...(header ? [header] : []), ...body].flatMap((r) => ctx.line(textRow(r)).map((l) => l.replaceAll(`${GAP}/`, ' /')));
     },
     audit(a, ctx) {
       const { header, body } = shown(a);
