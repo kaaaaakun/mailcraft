@@ -124,7 +124,7 @@ export function createSocialBlock(opts: SocialBlockOptions = {}): CustomBlockDef
 }
 
 /** The default block: text buttons (no icons). */
-export const socialBlock: CustomBlockDefinition<SocialAttrs> = createSocialBlock();
+export const socialBlock: CustomBlockDefinition<SocialAttrs> = /* @__PURE__ */ createSocialBlock();
 
 const COLORS = { black: { bg: '#111111', fg: '#ffffff', border: '' }, white: { bg: '#ffffff', fg: '#111111', border: '#d1d5db' } } as const;
 

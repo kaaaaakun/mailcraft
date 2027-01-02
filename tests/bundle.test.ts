@@ -6,7 +6,8 @@
  * pull editor-only data (panel declarations, JSON Schema text) into server-side renderers (see RENDER_ONLY_GZIP_BASELINE).
  */
 import { describe, expect, it } from 'vitest';
-import { build, minifySync } from 'vite';
+import { build, minifySync, type Plugin } from 'vite';
+import * as blocksEntry from '../src/blocks';
 
 async function gzipSize(s: string): Promise<number> {
   const stream = new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -117,5 +118,33 @@ describe('bundle size: starter templates tree-shake', () => {
   it('positive control: the templates entry contains them', async () => {
     const code = await bundle('templates');
     for (const c of COPY) expect(code, c).toContain(c);
+  }, 60_000);
+});
+
+// What npm gets is already one built file, in which a bundler sees a call at the top level (`createListBlock()`) as
+// something that may have effects, unless it is marked `/* @__PURE__ */`. So this builds twice: as `npm run build:lib`
+// does, then an app that imports one block from the result.
+describe('bundle size: mailcraft/blocks tree-shakes from the built package', () => {
+  const NAMES = Object.entries(blocksEntry).flatMap(([name, v]) => (typeof v === 'object' && 'render' in v ? [[name, v.type] as const] : []));
+  const code = async (entry: string, plugins: Plugin[] = []): Promise<string> => {
+    const out = await build({ root, configFile: false, logLevel: 'silent', plugins, build: { write: false, minify: plugins.length > 0, lib: { entry, formats: ['es'], fileName: 'x' } } });
+    const res = (Array.isArray(out) ? out[0] : out) as { output: { type: string; code?: string }[] };
+    return res.output.map((o) => o.code ?? '').join('\n');
+  };
+
+  it('importing one block leaves the others out', async () => {
+    const built = await code(`${root}src/blocks/index.ts`);
+    expect(NAMES.length).toBeGreaterThan(1);
+    for (const [, t] of NAMES) expect(built).toContain(t);
+    for (const [name] of NAMES) {
+      // (the app's file is a stand-in: its content is given here)
+      const file = `${root}tests/fixtures/bundle/render-only.ts`;
+      const app = await code(file, [{
+        name: 'app', enforce: 'pre',
+        resolveId: (id) => (id === 'built-blocks' ? '\0built-blocks' : null),
+        load: (id) => (id === file ? `export { ${name} } from 'built-blocks';` : id === '\0built-blocks' ? built : null),
+      }]);
+      expect(NAMES.filter(([, t]) => app.includes(t)).map(([n]) => n), name).toEqual([name]);
+    }
   }, 60_000);
 });

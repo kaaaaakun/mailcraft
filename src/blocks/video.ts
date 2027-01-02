@@ -119,7 +119,7 @@ export function createVideoBlock(opts: VideoBlockOptions = {}): CustomBlockDefin
 }
 
 /** The default block (with the YouTube thumbnail hint). */
-export const videoBlock: CustomBlockDefinition<VideoAttrs> = createVideoBlock();
+export const videoBlock: CustomBlockDefinition<VideoAttrs> = /* @__PURE__ */ createVideoBlock();
 
 /**
  * The thumbnail after the video link changed: YouTube's own when the thumbnail is empty or is the previous link's YouTube

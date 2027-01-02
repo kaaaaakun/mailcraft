@@ -100,4 +100,4 @@ export function createListBlock(opts: ListBlockOptions = {}): CustomBlockDefinit
 }
 
 /** The default block. */
-export const listBlock: CustomBlockDefinition<ListAttrs> = createListBlock();
+export const listBlock: CustomBlockDefinition<ListAttrs> = /* @__PURE__ */ createListBlock();
