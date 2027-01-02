@@ -65,10 +65,10 @@ const CASES: Record<string, Case> = {
     )],
   },
   表示条件と差し込みタグが入ったもの: {
-    settings: { mergeTagSyntax: { open: '<<', close: '>>' }, mergeTags: [{ name: 'Name', value: '<<name>>' }], displayConditions: [VIP], fontHosts: ['fonts.example.com'] },
+    settings: { mergeTagSyntax: { open: '[[', close: ']]' }, mergeTags: [{ name: 'Name', value: '[[name]]' }], displayConditions: [VIP], fontHosts: ['fonts.example.com'] },
     designs: [(() => {
       // (every built-in block too: the templates have no image, spacer or custom HTML)
-      const d = design([text(`<p>&lt;&lt;name&gt;&gt; さん ${LONG}&lt;&lt;${'long_name_'.repeat(8)}&gt;&gt;</p>`)], [text('<p>{{other}} 会員だけ</p>')], [text('<p>知らない条件</p>')], BUILTIN);
+      const d = design([text(`<p>[[name]] さん ${LONG}[[${'long_name_'.repeat(8)}]] [[typo]]</p>`)], [text('<p>{{other}} 会員だけ</p>')], [text('<p>知らない条件</p>')], BUILTIN);
       d.rows[1].condition = { id: 'vip', label: 'VIP' };
       d.rows[2].condition = { id: 'gone', label: '無い条件' };
       d.body.styles = { fonts: [{ family: 'Example', url: 'https://fonts.example.com/css?family=Example' }, { family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter' }] };
@@ -360,6 +360,14 @@ describe('CORE-8: the size of an app (minified, gzip) is watched', () => {
 });
 
 describe('the checks above can fail', () => {
+  it('the design that CORE-1 and CORE-2 export uses every setting: without one of them, something changes', () => {
+    const { designs: [d], settings: all } = CASES.表示条件と差し込みタグが入ったもの;
+    const made = (s: Settings) => JSON.stringify([renderHtml(d, exportOptions(s)), renderPlainText(d, exportOptions(s)), auditDesign(d, auditOptions(s, 'ja'))]);
+    expect(Object.keys(all)).toHaveLength(4);
+    for (const key of Object.keys(all) as (keyof Settings)[]) expect(made({ ...all, [key]: undefined }) === made(all), key).toBe(false);
+    for (const key of ['mergeTagSyntax', 'displayConditions', 'fontHosts'] as const) expect(renderHtml(d, exportOptions({ ...all, [key]: undefined })) === renderHtml(d, exportOptions(all)), key).toBe(false);
+  });
+
   it('the environments of CORE-1 stop a program that touches what they have not got', async () => {
     const print = (js: string) => `${js}; console.log('went on');`;
     for (const [file, js, before] of [
