@@ -124,4 +124,4 @@ export function createTableBlock(opts: TableBlockOptions = {}): CustomBlockDefin
 }
 
 /** The default block. */
-export const tableBlock: CustomBlockDefinition<TableAttrs> = createTableBlock();
+export const tableBlock: CustomBlockDefinition<TableAttrs> = /* @__PURE__ */ createTableBlock();
