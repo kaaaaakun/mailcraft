@@ -41,7 +41,7 @@ WCAG 2.2 の AA に合わせることは、全体が決まっています。NFR-
 
 ## NFR-2 書き出したメールに、古い Windows 版 Outlook で崩れると分かっている書き方を使わない
 
-確かめ方: 例(未実装)
+確かめ方: 例
 
 今ある見本の自動チェックでは、下の規則に当たるものは 0 件です(メニューのブロックは、まだ見本に入っていません)。「崩れる書き方」は、`scripts/email-lint.mjs` の規則のうち Outlook に関わる次のもので、エラーも警告も数えます:
 `tag-balance`、`conditional-comment`、`css-unsupported`、`img-width`、`img-display`、`table-attrs`、`bgcolor`、`vml-button`、`vml-merge-label`。
