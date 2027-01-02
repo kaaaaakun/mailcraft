@@ -14,9 +14,10 @@ export default defineConfig(({ mode }) => ({
   build:
     mode === 'lib'
       ? {
-          // ES: one build with both entries, so the code they share (core/defaults, the sample template and its kit) is a
-          // single chunk (`dist/shared-<name>.js`, named after its first module; not a fixed name so that a second shared chunk cannot collide) instead of a copy inside each entry file.
-          lib: { entry: { mailcraft: 'src/index.ts', templates: 'src/templates/index.ts', blocks: 'src/blocks/index.ts' }, formats: ['es'], fileName: (_format: string, name: string) => `${name}.js`, cssFileName: 'mailcraft' },
+          // ES: one build with all entries, so the code they share (the core, the sample template and its kit) is in shared
+          // chunks (`dist/shared-<name>.js`, named after their first module) instead of a copy inside each entry file. Each
+          // chunk holds what the same entries use, so `mailcraft/core` never loads editor or template code with it.
+          lib: { entry: { mailcraft: 'src/index.ts', templates: 'src/templates/index.ts', blocks: 'src/blocks/index.ts', core: 'src/core/index.ts' }, formats: ['es'], fileName: (_format: string, name: string) => `${name}.js`, cssFileName: 'mailcraft' },
           emptyOutDir: true,
           rollupOptions: { output: { chunkFileNames: 'shared-[name].js' } },
         }
@@ -43,6 +44,12 @@ export default defineConfig(({ mode }) => ({
       ? {
           // CJS `require('mailcraft/templates')`: self-contained (it cannot share a chunk with the UMD file).
           lib: { entry: 'src/templates/index.ts', fileName: () => 'templates.cjs', formats: ['cjs'] },
+          emptyOutDir: false,
+        }
+      : mode === 'lib-core'
+      ? {
+          // CJS `require('mailcraft/core')`: what works without a screen (src/core/index.ts), self-contained.
+          lib: { entry: 'src/core/index.ts', fileName: () => 'core.cjs', formats: ['cjs'] },
           emptyOutDir: false,
         }
       : mode === 'lib-blocks'

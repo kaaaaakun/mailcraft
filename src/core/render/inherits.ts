@@ -16,7 +16,7 @@ export function inherits(rows: Row[], blocks?: BlockRegistry): Required<Inherite
   let link = false;
   for (const r of rows) for (const c of r.columns) for (const b of c.blocks) {
     let v = cache.get(b);
-    if (!v) cache.set(b, (v = (getBlockDef(b.type as string) ?? blocks?.get(b.type))?.inheritsColor(b as never) ?? { text: true, link: true }));
+    if (!v) cache.set(b, (v = (getBlockDef(b.type as string) ?? blocks?.get(b.type))?.inheritsColor(b as never) ?? {}));
     text ||= !!v.text;
     link ||= !!v.link;
   }

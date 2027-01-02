@@ -635,7 +635,7 @@ describe('auditDesign: the Gmail clip estimate counts loaded plugin blocks (issu
     const { d: near } = nearLimit(extra, blocks, GMAIL_CLIP_BYTES);
     const before = bytesOf(near, blocks);
     push(near, plugin('acme/not-loaded', { body: 'x'.repeat(5000) }, 9));
-    // an unloaded plugin's content is left out of the export (only its empty cell stays), and so of the estimate
+    // an unloaded plugin's block is left out of the export, and so of the estimate
     const exported = new TextEncoder().encode(renderHtml(near, { blocks })).length;
     expect(exported - before).toBeLessThan(300);
     expect(auditDesign(near, { blocks }).find((i) => i.code === 'size-gmail-clip')?.params.bytes).toBe(exported);

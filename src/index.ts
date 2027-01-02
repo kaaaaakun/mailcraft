@@ -29,6 +29,8 @@ export type { BlockRegistry, CompiledBlock, IconShape } from './core/blocks/cust
 export { pickText } from './core/localize.js';
 export type { LocalizedText } from './core/localize.js';
 export { getBlockTypes } from './core/validate.js';
+export { getBlockList } from './core/block-list.js';
+export type { BlockListItem, BlockListOptions } from './core/block-list.js';
 // The sample is built from a starter template; the full template registry is the `mailcraft/templates` entry.
 export { createSampleDesign } from './templates/sample.js';
 export type * from './core/types.js';

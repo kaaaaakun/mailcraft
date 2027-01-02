@@ -11,7 +11,7 @@
  * in. The columns are equally wide and every text may break anywhere: that is what keeps six columns on a phone without
  * any media query. What is the same for every cell sits on the table, because 300 cells soon reach Gmail's 102 KB.
  */
-import type { CustomBlockDefinition, CustomRenderCtx, LocalizedText } from '../index.js';
+import type { CustomBlockDefinition, CustomRenderCtx, LocalizedText } from '../core/index.js';
 import { hasText } from './has-text.js';
 
 /** Most rows and columns in an email. What is stored past them stays stored. */

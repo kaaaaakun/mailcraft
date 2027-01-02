@@ -15,7 +15,7 @@
  *   ships no logos. The image has the service name (or the item's label) as its alt text and a fixed width / height.
  * - The design JSON is the same in both modes: the host picks the mode per editor / per render.
  */
-import type { CustomAuditCtx, CustomBlockDefinition, CustomRenderCtx, LocalizedText, SafeHtml } from '../index.js';
+import type { CustomAuditCtx, CustomBlockDefinition, CustomRenderCtx, LocalizedText, SafeHtml } from '../core/index.js';
 
 /** Most links in one block. */
 export const SOCIAL_ITEMS = 12;

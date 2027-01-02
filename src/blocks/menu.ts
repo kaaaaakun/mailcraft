@@ -14,7 +14,7 @@
  * without media queries. Link and separator colors are optional: empty = the email's default colors, which the export
  * keeps readable in dark mode.
  */
-import type { CustomBlockDefinition, CustomRenderCtx, SafeHtml } from '../index.js';
+import type { CustomBlockDefinition, CustomRenderCtx, SafeHtml } from '../core/index.js';
 
 /** Most links in one menu. */
 export const MENU_ITEMS = 12;

@@ -34,6 +34,8 @@ Design
 | パス | 役割 |
 |---|---|
 | `src/core/types.ts` | JSON スキーマ(型) |
+| `src/core/index.ts` | **`mailcraft/core`**: 画面なしで使う入口(書き出し、保存データの確認と修復、送信前チェック、使えるブロックの一覧)。公開するものを並べるだけで、同じものを `mailcraft` からも出す。守ることは [requirements/headless-core.md](requirements/headless-core.md) にあり、そのままテストとして動く(`tests/headless-core.spec.test.ts`。配る形に組み立てて Node で動かす部品は `tests/helpers/package.ts`) |
+| `src/core/block-list.ts` | `getBlockList({ blocks, locale })`: 使えるブロックの種類と名前。組み込みブロックの名前は編集画面の辞書(`src/i18n`)と同じものをここにも持つ(辞書を読み込むと画面の文言が全部入るため)。食い違いは `tests/block-list.test.ts` が止める |
 | `src/core/defaults.ts` | ブロック/行の初期値、サンプル |
 | `src/core/ops.ts` | 移動・複製・削除などの純粋関数(テスト容易) |
 | `src/core/render.ts` | 書き出しの公開窓口(re-export のみ)。実装は `src/core/render/*` |
@@ -842,9 +844,10 @@ starterTemplates[i].create({ locale, brand })
 
   | ビルド | 出力 | 中身 |
   | --- | --- | --- |
-  | `--mode lib`(ES、2 入口を 1 回で) | `mailcraft.js` / `templates.js` / `shared-*.js` / `mailcraft.css` | 両方の入口が使うコード(`core/defaults`、サンプルの `product-launch` と `kit.ts`)は `shared-*.js` に 1 回だけ入る。以前は両方のファイルに同じコードが入っていた |
+  | `--mode lib`(ES、4 入口を 1 回で) | `mailcraft.js` / `templates.js` / `blocks.js` / `core.js` / `shared-*.js` / `mailcraft.css` | 2 つ以上の入口が使うコードは `shared-*.js` に 1 回だけ入る。ファイルは「どの入口が使うか」の組ごとに分かれるので、`core.js` が編集画面やテンプレートのコードを読み込むことはない |
   | `--mode lib-umd` | `mailcraft.umd.cjs` | `<script>` と `require('mailcraft')` 用。UMD は入口を 1 つしか持てないので、すべてを 1 ファイルに含む |
   | `--mode lib-templates` | `templates.cjs` | `require('mailcraft/templates')` 用。UMD のファイルとはチャンクを共有できないので、自己完結にしている(重複するのは約 15KB。CJS で両方を読む場合だけ) |
+  | `--mode lib-blocks` / `--mode lib-core` | `blocks.cjs` / `core.cjs` | `require('mailcraft/blocks')` と `require('mailcraft/core')` 用。どちらも自己完結 |
   | `tsc -p tsconfig.build.json` + `scripts/dts-dual.mjs` | `*.d.ts` と `*.d.cts` | パッケージが `"type": "module"` なので `.d.ts` は ESM として読まれる。`require` 側(`node16` / `nodenext` の CommonJS)用に、全ファイルの CJS 版 `.d.cts`(相対指定子 `./a.js` → `./a.cjs`)を作り、`exports[...].require.types` から指す。あわせて `.d.ts` から CSS の副作用 import(`import './styles/index.css'`)を取り除く(型には不要で、TS からは解決できない)。`moduleResolution: node10` は `exports` を読まないので、`typesVersions` で `mailcraft/templates` → `dist/templates/index.d.ts` を案内する。`npm run check:types`(arethetypeswrong。CI への追加はワークフローの変更が必要なので別途)で node10 / node16 の CJS・ESM / bundler を確認する |
 `renderHtml` / `createEditor` だけを使うアプリにはテンプレートの文面が入らない(`tests/bundle.test.ts` で回帰を防ぐ)。
 

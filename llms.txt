@@ -33,6 +33,7 @@ Full guide for generating designs: docs/for-ai.md (in the repository). Machine-r
 - `validateDesign(input)` returns `{ ok, errors: [{path, message}], design }` and never throws; `design` is always the normalized design.
 - `normalizeDesign(input)` returns a valid Design from partial, legacy or hostile input and never throws.
 - `renderHtml(design, { title?, trustedHtml? })` returns the email HTML. Input is normalized first; `trustedHtml: true` skips sanitizing the custom html block only.
+- On a server, import `validateDesign`, `renderHtml`, `renderPlainText`, `auditDesign` and `getBlockList` from `mailcraft/core` (no DOM, no editor code).
 - `createEditor(container, { design })`, `editor.loadDesign(design)`, `editor.getDesign()`, `editor.exportHtml()` for the browser editor.
 
 ## Email tips
