@@ -70,11 +70,11 @@ flowchart LR
 | `title` | ✅ | 文字列 または `{ en, ja, … }`。ロケールは「完全一致 → 言語部分 → `en` → 最初のもの」の順で選ぶ |
 | `description` / `keywords` | | 「+」「/」の説明行と検索語(どの言語でもヒット) |
 | `icon` | | 組み込みアイコン名、または 24×24 の SVG の中身(`path` / `circle` / `rect` / `line` / `polyline` / `polygon` / `ellipse` だけ、32 図形まで、`fill` / `stroke` は `none` / `currentColor` のみ) |
-| `attributes` | ✅ | 属性の宣言: `string`(`maxLength`)/ `number`(`min` / `max` / `integer`)/ `boolean` / `color`(`allowEmpty`)/ `url` / `enum`(`options`)/ `list`(繰り返し。下記)。**render の前に必ずこの宣言で正規化**(型変換・範囲・許可リスト)される |
-| `panel` | | プロパティパネルの宣言: セクション → フィールド(`text` / `url` / `textarea` / `number` / `color` / `toggle` / `select` / `align` / `hint` / `list`)。`text` / `url` / `textarea` には、エディタに差し込みタグ(`mergeTags`)があるとき組み込みのフィールドと同じ `{ }` ボタンが付きます(#91。フィールドごとに `mergeTags: false` で外せます) |
+| `attributes` | ✅ | 属性の宣言: `string`(`maxLength`)/ `number`(`min` / `max` / `integer`)/ `boolean` / `color`(`allowEmpty`)/ `url` / `enum`(`options`)/ `list`(繰り返し。下記)/ `table`(文の表。下記)。**render の前に必ずこの宣言で正規化**(型変換・範囲・許可リスト)される |
+| `panel` | | プロパティパネルの宣言: セクション → フィールド(`text` / `url` / `textarea` / `number` / `color` / `toggle` / `select` / `align` / `hint` / `list` / `table`)。`text` / `url` / `textarea` には、エディタに差し込みタグ(`mergeTags`)があるとき組み込みのフィールドと同じ `{ }` ボタンが付きます(#91。フィールドごとに `mergeTags: false` で外せます) |
 | `render(attrs, ctx)` | ✅ | `ctx.html\`…\`` と ctx の部品だけで組んだ `SafeHtml` を返す(ただの文字列は受け付けない) |
 | `plainText(attrs, ctx)` | | プレーンテキスト版の行(`ctx.line` / `heading` / `link` / `paragraphs`) |
-| `audit(attrs, ctx)` | | 送信前チェックに `ctx.report('warning', { en, ja })` で指摘を足す(`block-custom` として出る。先頭にブロック名が付くので、メッセージにブロック名は不要)。`ctx.darkContrast(color)` は、その色をブロックのある **行** のダークモードの背景(行のダーク背景色、無ければコンテンツの背景)に置いたときのコントラスト比(丸めない値。ダークモードが無い / 背景が変わらないときは null)。比較は丸めずに行い、丸めるのはメッセージの表示だけにしてください(4.495 を 4.5 と扱わないため)。必須のメンバーなので、プラグイン自身のテストで ctx をモックするときも `darkContrast: () => null` などを入れてください。**独自の色はダークモードでもそのまま書き出される**ので、4.5:1(大きな文字は 3:1)未満なら警告するのがおすすめ。`ctx.lightContrast?.(color)`(任意のメンバー)は、同じ行の **通常(ライト)** の背景に置いたときのコントラスト比です。自前の背景を持たない印(白いアイコンなど)の確認に使います |
+| `audit(attrs, ctx)` | | 送信前チェックに `ctx.report('warning', { en, ja })` で指摘を足す(`block-custom` として出る。先頭にブロック名が付くので、メッセージにブロック名は不要)。`ctx.darkContrast(color)` は、その色をブロックのある **行** のダークモードの背景(行のダーク背景色、無ければコンテンツの背景)に置いたときのコントラスト比(丸めない値。ダークモードが無い / 背景が変わらないときは null)。比較は丸めずに行い、丸めるのはメッセージの表示だけにしてください(4.495 を 4.5 と扱わないため)。必須のメンバーなので、プラグイン自身のテストで ctx をモックするときも `darkContrast: () => null` などを入れてください。**独自の色はダークモードでもそのまま書き出される**ので、4.5:1(大きな文字は 3:1)未満なら警告するのがおすすめ。`ctx.lightContrast?.(color)`(任意のメンバー)は、同じ行の **通常(ライト)** の背景に置いたときのコントラスト比です。自前の背景を持たない印(白いアイコンなど)の確認に使います。どちらも 2 つ目の引数に **ブロック自身の背景色** を渡すと、行の背景の上にその色を重ねた上で比べます(`ctx.darkContrast(color, background)`) |
 | `version` / `migrate` | | 属性の形を変えたら `version` を上げ、`migrate(attrs, fromVersion)` で古いデータを変換。保存データの `v` が古いと読み込み時に通す |
 | `padding` | | 新規ブロックの余白(既定 10px 20px) |
 | `inheritsColor(attrs)` | | ダークモードの既定色(issue #59)で、色を継承する文字 / リンクがあるか。省略時は `{ text: true, link: true }`(安全側) |
@@ -120,6 +120,24 @@ fieldset「Links  3 / 8」
 
 ![list フィールド(カード・件数・追加ボタン)](images/plugins/list-field.png)
 ![ドラッグ中(持ち上がったカードと挿入位置の線)](images/plugins/list-field-drag.png)
+
+### 文の表(`table`)
+
+料金表のように **行と列のある文** は、`table` 属性とパネルの `table` フィールドで宣言します。値は `string[][]`(行の並び)です。
+
+```ts
+attributes: { cells: { type: 'table', maxRows: 50, maxColumns: 6, maxLength: 200, default: [['Item', 'Price'], ['Tea', '$3']] } },
+// 既定 maxRows 50(上限 200)/ maxColumns 6(上限 12)/ maxLength 5000
+panel: [{ id: 'cells', title: 'Cells', fields: [{ kind: 'table', key: 'cells', label: { en: 'Cells', ja: 'セル' } }] }],
+```
+
+- **正規化**: 文でない値は文にするか空にします。行と列は **切り捨てません**。`maxRows` / `maxColumns` を超えた分も、長さの違う行も、そのまま `render` に渡ります。どこまで出すかは `render` が決めます。JSON Schema には上限(`maxItems`)が付くので、超えた分のある保存データは Schema に合いません。
+- **操作**: セルの入力欄と、行を足す・列を足す・行を消す・列を消すボタン。ボタンは最後にフォーカスしたセルに働き、名前もそれに合わせて変わります(「2 行目の下に行を足す」)。最後の 1 行と 1 列は消せません。ほかより短い行は、その行に無い所への列の追加では変わりません。差し込みタグの `{ }` ボタンも、そのセルに入れます。
+- **キーボード**: 格子は Tab 1 回で出入りします。中は上下の矢印キーと Enter で上下へ、文の端での左右の矢印キーで左右へ動きます。Tab でボタンへ移っても、対象のセルは変わりません。
+- **文字数**: `maxLength` を超えた分は入力欄で切り、そのことを知らせます(`text` と同じ)。
+- **型**: 属性の値の型 `Attrs` に `string[][]` が加わりました。`Array.isArray(v)` だけで `ListItem[]` とみなしている TypeScript のコードは、型の書き足しが要ります。
+- **取り消し**: ボタン 1 回で 1 ステップ。セルへの入力は、セルごとに 1 ステップにまとまります。
+- **上限を超えた分** はパネルに出ません。残っていることを説明で知らせます。
 
 ### render の ctx(安全な部品)
 
@@ -250,8 +268,8 @@ derive(attrs, { key, previous }) {
 
 ```ts
 import { createEditor, defineBlocks, renderHtml } from 'mailcraft';
-import { listBlock, menuBlock, socialBlock, videoBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([listBlock, menuBlock, socialBlock, videoBlock]);
+import { listBlock, menuBlock, socialBlock, tableBlock, videoBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([listBlock, tableBlock, menuBlock, socialBlock, videoBlock]);
 createEditor(el, { blocks });
 renderHtml(design, { blocks });
 ```
@@ -259,6 +277,7 @@ renderHtml(design, { blocks });
 | ブロック | type | 内容 |
 | --- | --- | --- |
 | リスト | `mailcraft/list` | 箇条書きと番号付きの一覧(最大 50 個)。マークの色・文字サイズ・項目の間隔 |
+| 表 | `mailcraft/table` | 料金や日程を並べる、文だけの表(6 列、50 行まで)。見出し行・見出しの色・枠線の色・文字サイズ・セルの余白 |
 | メニュー | `mailcraft/menu` | 横に並んだナビゲーションのリンク(最大 12 個)。区切り(縦線 / 中黒 / スラッシュ / なし)・揃え・文字サイズ・間隔・太字・大文字・下線・リンクと区切りの色 |
 | SNS リンク | `mailcraft/social` | SNS アカウントへのリンク(最大 12 個。X / Facebook / Instagram / LinkedIn / YouTube / TikTok / LINE / Pinterest / Threads / メール / ウェブサイト)。既定は文字のボタン。アイコンはホストが URL を渡したときだけ。揃え・形・色(ブランド / 黒 / 白)・高さ・間隔 |
 | 動画 | `mailcraft/video` | 動画へリンクするサムネイルと、その下の再生の案内(ボタン / 文字のリンク / なし)。見出し・長さ・幅・揃え・ボタンの色 |
@@ -271,6 +290,12 @@ renderHtml(design, { blocks });
 
 ![書き出したリスト(箇条書き、番号付き、色なし)](images/blocks-list/export.png)
 
+- **表**: 守ることは [requirements/table-block.md](requirements/table-block.md) にあり、そのままテストとして動きます(`tests/table-block.spec.test.ts`)。
+  - セルは「文の表」(`table`)で編集します。入れられるのは文字と差し込みタグだけです(太字、リンク、セルの結合はまだありません)。
+  - 列の幅はすべて同じです。狭い画面でも表の形のまま縮み、セルの中で折り返します。
+  - 6 列、50 行を超えた分はメールに出ませんが、保存データには残ります。超えた所に文があると、送信前チェックで知らせます。**この知らせだけを止める** には `createTableBlock({ overLimitNotice: false })` を使います(既定は `true`)。
+  - 見出しの文字色は、見出しの背景色と比べて確かめます(通常とダークモード。4.5:1)。
+  - `createTableBlock({ cells: TABLE_TEXT.ja })` で、新しいブロックの中身が日本語になります(既定は英語)。
 - **メニュー**:
   - リンクは「繰り返しの一覧」(`list`)で編集します。追加・削除・並べ替え(ボタン / キーボード / ドラッグ)ができ、それぞれ取り消し 1 回分です。文言が空のリンクは表示されません。
   - 以前の版(v1: 6 個の固定の枠 `label1`〜`label6` / `url1`〜`url6`)で保存されたメニューは、読み込み時に `migrate` で一覧(v2)に変換されます。文言のある枠だけが順番どおりに残ります。

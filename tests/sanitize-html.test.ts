@@ -135,6 +135,11 @@ describe('sanitizeHtml: allow-list behaviour', () => {
     expect(sanitizeHtml(t, 'rich')).not.toContain('<table');
     expect(sanitizeHtml(t, 'html')).toBe('<table role="presentation" width="100%"><tr><td align="center" bgcolor="#fff" style="padding:8px">x</td></tr></table>');
   });
+  it('html profile keeps what makes a data table: its role, the scope of a header, a fixed layout', () => {
+    const t = '<table role="table" style="table-layout:fixed"><tr><th scope="col">H</th></tr><tr><td>x</td></tr></table>';
+    expect(sanitizeHtml(t, 'html')).toBe(t);
+    expect(sanitizeHtml('<p role="table">a</p><table role="alert"><tr><td scope="col">x</td><th scope="x">y</th></tr></table>', 'html')).toBe('<p>a</p><table><tr><td>x</td><th>y</th></tr></table>');
+  });
   it('closes unclosed tags and drops stray end tags', () => {
     expect(sanitizeHtml('<p>a <b>b</i></p>c</div>')).toBe('<p>a <b>b</b></p>c');
     expect(sanitizeHtml('<div><p>open')).toBe('<div><p>open</p></div>');

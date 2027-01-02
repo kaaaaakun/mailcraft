@@ -54,12 +54,26 @@ export interface ListAttributeSpec {
   default?: readonly ListItem[];
 }
 
+/**
+ * A table of texts: `string[][]`, row by row. Saved data is never cut: rows and columns past `maxRows` (default 50, at most
+ * 200) and `maxColumns` (default 6, at most 12) are only not editable, and rows can have different lengths. `render` gets
+ * all of it, so it decides what to show.
+ */
+export interface TableAttributeSpec {
+  type: 'table';
+  maxRows?: number;
+  maxColumns?: number;
+  /** Most characters in one cell (default 5000). */
+  maxLength?: number;
+  default?: readonly (readonly string[])[];
+}
+
 /** Declared attribute. */
-export type AttributeSpec = ScalarAttributeSpec | ListAttributeSpec;
+export type AttributeSpec = ScalarAttributeSpec | ListAttributeSpec | TableAttributeSpec;
 
 /** One item of a list attribute. */
 export type ListItem = Record<string, string | number | boolean>;
-export type Attrs = Record<string, string | number | boolean | ListItem[]>;
+export type Attrs = Record<string, string | number | boolean | ListItem[] | string[][]>;
 
 import { listBounds } from './list-bounds.js';
 
@@ -99,8 +113,11 @@ export interface CustomListField {
   titleKey?: string;
 }
 
+/** An editor for a `table` attribute: a grid of text cells, with buttons that add or remove the row or column of the current cell. */
+export interface CustomTableField { kind: 'table'; key: string; label: LocalizedText }
+
 /** A control in the properties panel (labels are text, per language). `key` is the attribute it edits. */
-export type CustomPanelField = CustomScalarField | CustomListField;
+export type CustomPanelField = CustomScalarField | CustomListField | CustomTableField;
 
 export interface CustomPanelSection {
   /** Stable id (keeps the user's collapsed state). */
@@ -186,14 +203,16 @@ export interface CustomAuditCtx {
    * has no dark mode or dark mode does not change that background. Report below 4.5 (3 for large text) like the
    * built-in `dark-contrast-low` check; round only for the message. A required member: a mock ctx in a plugin's own
    * tests needs it too (e.g. `darkContrast: () => null`).
+   * `on`: a background of the block's own that the color sits on, over the row's (null also when it hides the row's).
    */
-  darkContrast(color: string): number | null;
+  darkContrast(color: string, on?: string): number | null;
   /**
    * Contrast ratio (unrounded) of a color on the light (normal) background of the block's row (the row's background
    * over the content's); null for an unusable color. For marks without a backdrop of their own (e.g. white icons).
    * Optional, so a mock ctx in a plugin's tests may leave it out: call it as `ctx.lightContrast?.(color)`.
+   * `on`: as for `darkContrast`.
    */
-  lightContrast?(color: string): number | null;
+  lightContrast?(color: string, on?: string): number | null;
 }
 
 export interface CustomBlockDefinition<A extends Attrs = Attrs> {
@@ -291,6 +310,7 @@ type AttrValue = Attrs[string];
 const specDefault = (s: AttributeSpec): AttrValue => {
   switch (s.type) {
     case 'list': return normList(newCtx(), {}, 'x', s, '');
+    case 'table': return normTable(newCtx(), {}, 'x', s, '');
     case 'number': return s.default ?? (s.min !== undefined && s.min > 0 ? s.min : 0);
     case 'boolean': return s.default ?? false;
     case 'enum': return s.default ?? s.options[0];
@@ -318,8 +338,22 @@ function normList(c: Ctx, raw: Obj, key: string, s: ListAttributeSpec, path: str
   return list;
 }
 
+/** Every row and cell stays, as many as there are: what the block does not show is still the person's text. */
+function normTable(c: Ctx, raw: Obj, key: string, s: TableAttributeSpec, path: string): string[][] {
+  const v = raw[key];
+  const at = `${path}.${key}`;
+  if (v !== undefined && !Array.isArray(v)) err(c, at, 'expected an array of rows; default used');
+  const rows: readonly unknown[] = Array.isArray(v) ? v : s.default ?? [];
+  const cell: ScalarAttributeSpec = { type: 'string', maxLength: s.maxLength };
+  return rows.map((r, i) => {
+    if (!Array.isArray(r)) { err(c, `${at}[${i}]`, 'expected an array of cells'); return []; }
+    return Array.from(r, (_, j) => normAttr(c, r as unknown as Obj, String(j), cell, `${at}[${i}]`) as string);
+  });
+}
+
 function normAttr(c: Ctx, raw: Obj, key: string, s: AttributeSpec, path: string): AttrValue {
   if (s.type === 'list') return normList(c, raw, key, s, path);
+  if (s.type === 'table') return normTable(c, raw, key, s, path);
   const d = specDefault(s);
   switch (s.type) {
     case 'string': {
@@ -528,8 +562,10 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
   if (!def.title || (typeof def.title !== 'string' && typeof def.title !== 'object')) fail(type, 'title is required');
   if (!isObj(def.attributes)) fail(type, 'attributes must be an object');
   const checkSpec = (k: string, s: AttributeSpec, inList: boolean) => {
-    if (!isObj(s) || !['string', 'number', 'boolean', 'color', 'url', 'enum', ...(inList ? [] : ['list'])].includes(s.type)) fail(type, `attribute "${k}": unknown type${inList ? ' (lists cannot be nested)' : ''}`);
+    if (!isObj(s) || !['string', 'number', 'boolean', 'color', 'url', 'enum', ...(inList ? [] : ['list', 'table'])].includes(s.type)) fail(type, `attribute "${k}": unknown type${inList ? ' (lists cannot be nested)' : ''}`);
     if (s.type === 'enum' && (!Array.isArray(s.options) || !s.options.length)) fail(type, `attribute "${k}": enum needs options`);
+    const rows = (s as AttributeSpec).type === 'table' ? (s as unknown as TableAttributeSpec).default : undefined;
+    if (rows !== undefined && !(Array.isArray(rows) && rows.every((r) => Array.isArray(r)))) fail(type, `attribute "${k}": default must be an array of rows`);
     if ((s as AttributeSpec).type === 'list') {
       const ls = s as unknown as ListAttributeSpec; // (narrowed by the checks above)
       if (!isObj(ls.item) || !Object.keys(ls.item).length) fail(type, `attribute "${k}": a list needs \`item\` with at least one value`);
@@ -642,8 +678,8 @@ function compile(def: CustomBlockDefinition, trusted: boolean): CompiledBlock {
       try {
         def.audit(attrsOf(b), {
           locale,
-          darkContrast: (color) => (typeof color === 'string' && env?.darkContrast ? env.darkContrast(color) : null),
-          lightContrast: (color) => (typeof color === 'string' && env?.lightContrast ? env.lightContrast(color) : null),
+          darkContrast: (color, on) => (typeof color === 'string' && env?.darkContrast ? env.darkContrast(color, on) : null),
+          lightContrast: (color, on) => (typeof color === 'string' && env?.lightContrast ? env.lightContrast(color, on) : null),
           report: (severity, message) => { if (['error', 'warning', 'info'].includes(severity)) out.push({ severity, message: pickText(message, locale).slice(0, 500) }); },
         });
       } catch { /* a failing audit hook never breaks the checks */ }

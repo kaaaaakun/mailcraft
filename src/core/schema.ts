@@ -7,7 +7,7 @@ import { STYLE_LIMITS } from './styles.js';
 import { COLOR_PATTERN } from './safe.js';
 import type { BlockRegistry } from './blocks/custom-types.js';
 import type { AttributeSpec } from './blocks/custom.js';
-import { listBounds } from './blocks/list-bounds.js';
+import { listBounds, tableBounds } from './blocks/list-bounds.js';
 import { pickText } from './localize.js';
 import { CUSTOM_TYPE_RE } from './validate.js';
 import { blockTypes, type BUILTIN_BLOCKS } from './blocks/registry.js';
@@ -128,6 +128,10 @@ const attrSchema = (s: AttributeSpec): object => {
         type: 'array', maxItems: max, ...(min ? { minItems: min } : {}),
         items: { type: 'object', properties: Object.fromEntries(Object.entries(s.item).map(([k, a]) => [k, attrSchema(a)])) },
       };
+    }
+    case 'table': {
+      const { maxRows, maxColumns } = tableBounds(s);
+      return { type: 'array', maxItems: maxRows, items: { type: 'array', maxItems: maxColumns, items: attrSchema({ type: 'string', maxLength: s.maxLength }) } };
     }
     case 'number': return { type: 'number', ...(s.min !== undefined ? { minimum: s.min } : {}), ...(s.max !== undefined ? { maximum: s.max } : {}) };
     case 'boolean': return { type: 'boolean' };

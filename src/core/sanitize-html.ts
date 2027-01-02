@@ -102,7 +102,7 @@ const STYLE_PROPS = new Set((
   'color background-color background font-family font-size font-weight font-style line-height text-align text-decoration text-transform letter-spacing word-spacing ' +
   'margin margin-top margin-right margin-bottom margin-left padding padding-top padding-right padding-bottom padding-left ' +
   'border border-top border-right border-bottom border-left border-color border-width border-style border-radius border-collapse border-spacing ' +
-  'width height max-width min-width max-height min-height display vertical-align white-space list-style-type text-indent opacity word-break overflow-wrap'
+  'width height max-width min-width max-height min-height display vertical-align white-space list-style-type text-indent opacity word-break overflow-wrap table-layout'
 ).split(' '));
 const COLOR_PROPS = new Set(['color', 'background-color', 'background', 'border-color']);
 const DISPLAY_OK = new Set(['block', 'inline', 'inline-block', 'none', 'table', 'table-cell', 'table-row']);
@@ -172,10 +172,11 @@ function attrValue(tag: string, name: string, value: string, profile: SanitizePr
   }
   if (profile === 'html') {
     if (name === 'width' || name === 'height') return DIGITS.test(v.trim()) ? v.trim() : null;
+    if (name === 'scope' && tag === 'th') return /^(col|row|colgroup|rowgroup)$/i.test(v) ? v.toLowerCase() : null;
     if (name === 'valign') return /^(top|middle|bottom|baseline)$/i.test(v) ? v.toLowerCase() : null;
     if (name === 'bgcolor') return isSafeColor(v) ? v.trim() : null;
     if (name === 'cellpadding' || name === 'cellspacing' || name === 'border' || name === 'colspan' || name === 'rowspan') return SMALL_INT.test(v.trim()) ? v.trim() : null;
-    if (name === 'role') return v.toLowerCase() === 'presentation' ? 'presentation' : null;
+    if (name === 'role') { const r = v.toLowerCase(); return r === 'presentation' || (r === 'table' && tag === 'table') ? r : null; }
   }
   return null;
 }

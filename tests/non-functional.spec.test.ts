@@ -146,7 +146,7 @@ const ownBlocks = (Object.values(firstParty) as unknown[]).filter((b): b is Cust
 /** What each block of `oneOfEach` leaves in a mail. */
 const SHOWS: Record<string, RegExp> = {
   text: /<p[^>]*>TEXT</, heading: /<h1[^>]*>FIND-ME</, button: /<a [^>]*>FIND-ME</, image: /FIND-ME\.png/, html: /<p[^>]*>HTML</, divider: /#abcdef/, spacer: /height:77px/,
-  'mailcraft/list': />First item</, 'mailcraft/menu': />Shop</, 'mailcraft/social': />Instagram</, 'mailcraft/video': /film\.png/,
+  'mailcraft/list': />First item</, 'mailcraft/menu': />Shop</, 'mailcraft/table': />Coffee</, 'mailcraft/social': />Instagram</, 'mailcraft/video': /film\.png/,
 };
 function oneOfEach(): Design {
   const blocks = [
