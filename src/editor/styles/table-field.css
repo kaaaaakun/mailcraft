@@ -6,6 +6,7 @@
 .mc-table-btn:disabled{color:var(--mc-disabled-text);background:var(--mc-disabled-bg);cursor:not-allowed}
 .mc-table-btn:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
 .mc-table-tag{display:flex;min-height:28px} /* the { } button is as high as the others, also alone on a line */
+.mc-table-tag:empty{display:none}
 /* relative: the cells' visually hidden hints (.mc-vh) scroll with the grid instead of widening the host page */
 .mc-table-scroll{position:relative;overflow-x:auto;padding:2px}
 .mc-table-grid{display:grid;gap:4px}

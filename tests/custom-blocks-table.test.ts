@@ -174,7 +174,7 @@ describe('table field (panel)', () => {
     const css = ['base', 'canvas', 'table-field'].map((f) => fs.readFileSync(`src/editor/styles/${f}.css`, 'utf8')).join('\n'); // style sheets are empty in tests
     t.el.append(Object.assign(document.createElement('style'), { textContent: css }));
     expect(getComputedStyle(t.el.querySelector('.mc-canvas p')!).color).toBe('rgb(0, 0, 0)');
-    expect(getComputedStyle(t.el.querySelector('.mc-canvas')!).getPropertyValue('color-scheme')).toBe('light'); // (links)
+    expect(getComputedStyle(t.el.querySelector('.mc-canvas p')!.parentElement!).getPropertyValue('color-scheme')).toBe('light'); // (links)
     expect(LIGHT_TEXT).toBe('#000000'); // what the exported email uses
     expect(getComputedStyle(t.el.querySelector('.mc-table-scroll')!).position).toBe('relative');
   });
