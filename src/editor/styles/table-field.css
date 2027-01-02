@@ -7,6 +7,7 @@
 .mc-table-btn:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
 .mc-table-scroll{overflow-x:auto;padding:2px}
 .mc-table-grid{display:grid;gap:4px}
+.mc-table-cell{min-width:0}
 .mc-table-grid input{min-width:0;width:100%;border:1px solid var(--mc-border);border-radius:var(--mc-radius);padding:6px 8px;font:inherit;background:var(--mc-input);color:var(--mc-text)}
 .mc-table-grid .mc-table-cur{border-color:var(--mc-accent)}
 @media (pointer:coarse){.mc-table-btn{height:36px}.mc-table-grid input{min-height:44px}}

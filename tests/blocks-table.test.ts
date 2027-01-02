@@ -56,6 +56,13 @@ describe('mailcraft/table', () => {
     expect(said({ header: false, headerColor: '#ffffff' })).toEqual([]);
   });
 
+  it('audit: a text only past the limits leaves the email without a table, which is said also when the notice about the limits is off', () => {
+    const cells = [...Array.from({ length: 50 }, () => ['']), ['x']];
+    const said = (reg: typeof blocks) => auditDesign(withTable({ cells }), { blocks: reg }).filter((i) => i.code === 'block-custom').map((i) => i.message);
+    expect(said(blocks)).toEqual([expect.stringContaining('no text within its 50 rows and 6 columns'), expect.stringContaining('are not in the email')]);
+    expect(said(defineBlocks([createTableBlock({ overLimitNotice: false })]))).toEqual([expect.stringContaining('no text within')]);
+  });
+
   it('createTableBlock({ cells }): the cells of a new block', () => {
     const reg = defineBlocks([createTableBlock({ cells: TABLE_TEXT.ja })]);
     expect(reg.get('mailcraft/table')!.create('x').attrs.cells).toEqual(TABLE_TEXT.ja);

@@ -107,6 +107,40 @@ describe('table field (panel)', () => {
     expect(t.cell(2, 0).value).toBe('6');
     expect(t.saved()).toEqual([['4'], ['5'], ['6']]);
   });
+  it('by keyboard: the grid is one Tab stop, so the buttons stay about the cell one came from', () => {
+    const t = mount([['a', 'b'], ['c', 'd'], ['e', 'f']], { mergeTags: [{ name: 'Name', value: '{{name}}' }] });
+    t.cell(1, 0).focus();
+    const stops = [...t.el.querySelectorAll<HTMLElement>('.mc-table input, .mc-table button')].filter((x) => x.tabIndex >= 0 && !(x as HTMLButtonElement).disabled);
+    expect(stops.filter((x) => x.tagName === 'INPUT')).toEqual([t.cell(1, 0)]);
+    for (const stop of stops.slice(0, -1).reverse()) stop.focus(); // Shift+Tab back to the first button
+    t.button('Remove row 2')!.click();
+    expect(t.saved()).toEqual([['a', 'b'], ['e', 'f']]);
+  });
+  it('by keyboard: arrow keys and Enter move between the cells, sideways only from the end of the text', () => {
+    const t = mount([['ab', 'b'], ['c', 'd']]);
+    const key = (k: string, init: KeyboardEventInit = {}) => { const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }); document.activeElement!.dispatchEvent(e); return e.defaultPrevented; };
+    const at = () => (document.activeElement as HTMLElement).dataset.cell;
+    t.cell(0, 0).focus();
+    t.cell(0, 0).setSelectionRange(1, 1);
+    expect([key('ArrowRight'), at()]).toEqual([false, '0:0']);
+    t.cell(0, 0).setSelectionRange(2, 2);
+    expect([key('ArrowRight'), at()]).toEqual([true, '0:1']);
+    expect([key('Enter', { isComposing: true }), at()]).toEqual([false, '0:1']); // the Enter that ends a Japanese input
+    expect([key('Enter'), at()]).toEqual([true, '1:1']);
+    t.cell(1, 1).setSelectionRange(0, 0);
+    expect([key('ArrowLeft'), at()]).toEqual([true, '1:0']);
+    expect([key('ArrowUp'), at()]).toEqual([true, '0:0']);
+    expect([key('ArrowUp'), at()]).toEqual([true, '0:0']);
+  });
+  it('a text over `maxLength` is cut in the field too, and a merge tag that does not fit is refused', () => {
+    const t = mount([['a', 'b']], { mergeTags: [{ name: 'Name', value: '{{name}}' }] });
+    t.type(0, 0, '123456789012');
+    expect([t.cell(0, 0).value, t.saved()[0][0]]).toEqual(['1234567890', '1234567890']);
+    expect(t.el.querySelector('.mc-table .mc-count:not([hidden])')!.textContent).toContain('10');
+    t.el.querySelector<HTMLButtonElement>('.mc-table-tag button')!.click();
+    t.el.querySelector<HTMLElement>('.mc-mt-opt')!.click();
+    expect([t.cell(0, 0).value, t.saved()[0][0]]).toEqual(['1234567890', '1234567890']);
+  });
   it('an empty table can be typed into', () => {
     const t = mount([]);
     t.type(0, 0, 'x');

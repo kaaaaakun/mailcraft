@@ -9,6 +9,9 @@ import { icon, type IconName } from './icons.js';
 //   ├─ div.mc-table-scroll  a grid of text inputs (scrolls sideways when the panel is narrow)
 //   └─ p.mc-hint            the limits; what is stored past them
 //
+// The grid is one Tab stop (the current cell); arrow keys and Enter move inside it. With a stop per cell, going back to the
+// buttons by keyboard would pass the other cells, and the buttons would then be about the wrong one.
+//
 // Every button press is one store change (= one undo step) and re-renders the panel; focus then goes to the cell in question.
 
 /** Where a row / column is added (after) or removed. */
@@ -47,6 +50,8 @@ export interface TableFieldOptions {
   set(row: number, column: number, text: string): void;
   /** Applies the operation as one undo step (and re-renders the panel synchronously). */
   apply(op: TableOp): void;
+  /** Keeps the text of a cell (the element around its input) within the attribute's length, and says so. */
+  limit?(cell: HTMLElement): void;
   /** The merge-tag `{ }` button of one input, when the editor has merge tags. */
   tagButton?(input: HTMLInputElement): HTMLElement | null;
   announce?: (message: string) => void;
@@ -91,13 +96,23 @@ export function tableField(o: TableFieldOptions): HTMLElement {
 
   const grid = h('div', { class: 'mc-table-grid', style: `grid-template-columns:repeat(${columns},minmax(88px,1fr))` });
   for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
-    const input = h('input', {
-      type: 'text', value: o.cells[r]?.[c] ?? '', spellcheck: 'false', 'data-cell': `${r}:${c}`, 'aria-label': t('tableCell', { row: r + 1, column: c + 1 }),
+    grid.append(h('div', { class: 'mc-table-cell' }, h('input', {
+      type: 'text', tabindex: '-1', value: o.cells[r]?.[c] ?? '', spellcheck: 'false', 'data-cell': `${r}:${c}`, 'aria-label': t('tableCell', { row: r + 1, column: c + 1 }),
       'on:input': (e: Event) => o.set(r, c, (e.target as HTMLInputElement).value),
       'on:focus': () => select(r, c),
-    });
-    grid.append(input);
+    })));
   }
+  grid.addEventListener('keydown', (e) => {
+    const el = e.target;
+    if (!(el instanceof HTMLInputElement) || e.isComposing || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    // sideways only from the end of the text: the arrow keys move the caret first
+    const caret = el.selectionStart === el.selectionEnd ? el.selectionStart : null;
+    const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], Enter: [1, 0], ...(caret === 0 ? { ArrowLeft: [0, -1] } : {}), ...(caret === el.value.length ? { ArrowRight: [0, 1] } : {}) }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    grid.querySelector<HTMLInputElement>(`[data-cell="${cur.row + step[0]}:${cur.column + step[1]}"]`)?.focus();
+  });
+  const limited = new Set<HTMLElement>();
   /** The cell that the buttons are about: named in their labels, marked in the grid. */
   function select(r: number, c: number): void {
     cur = { row: r, column: c };
@@ -105,7 +120,11 @@ export function tableField(o: TableFieldOptions): HTMLElement {
     for (const el of grid.querySelectorAll<HTMLInputElement>('input')) {
       const on = el.dataset.cell === `${r}:${c}`;
       el.classList.toggle('mc-table-cur', on);
-      if (on) tags.replaceChildren(...[o.tagButton?.(el)].filter((b): b is HTMLElement => !!b));
+      el.tabIndex = on ? 0 : -1;
+      if (!on) continue;
+      const cell = el.parentElement;
+      if (cell && !limited.has(cell)) { limited.add(cell); o.limit?.(cell); } // (only the cells that are used)
+      tags.replaceChildren(...[o.tagButton?.(el)].filter((b): b is HTMLElement => !!b));
     }
   }
   select(cur.row, cur.column);

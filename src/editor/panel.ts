@@ -852,6 +852,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     return tableField({
       i18n: ctx.i18n, name: `${b.id}:${f.key}`, label: txt(f.label), cells: vals[f.key] as string[][], ...tableBounds(spec),
       announce: ctx.announce, tagButton: ctx.mergeTagButton,
+      limit: (cell) => { limitText(cell, spec.maxLength ?? 5000, { t, delims: () => ctx.mergeDelims?.(), announce: ctx.announce }); },
       // typing in one cell is one undo step; the next cell starts another
       set: (row, column, text) => write((a) => { setCell(a[f.key] as string[][], row, column, text); }, { render: 'canvas', coalesceKey: `ba:${b.id}:${f.key}:${row}:${column}` }),
       apply: (op) => write((a) => { editTable(a[f.key] as string[][], op); }, { render: 'all' }),

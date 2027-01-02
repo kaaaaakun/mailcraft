@@ -109,7 +109,7 @@ export function createTableBlock(opts: TableBlockOptions = {}): CustomBlockDefin
     },
     audit(a, ctx) {
       const { header, body } = shown(a);
-      if (!header && !body.length) ctx.report('warning', { en: 'The table has no text to show (every cell is empty).', ja: '表に、メールに出る文がありません(セルがすべて空です)。' });
+      if (!header && !body.length) ctx.report('warning', { en: `The table has no text within its ${TABLE_ROWS} rows and ${TABLE_COLUMNS} columns, so the email shows no table.`, ja: `表に、メールに出る文がありません(${TABLE_ROWS} 行、${TABLE_COLUMNS} 列までのセルがすべて空です)。` });
       if (opts.overLimitNotice !== false && leftOut(a)) ctx.report('warning', { en: `A table shows up to ${TABLE_ROWS} rows and ${TABLE_COLUMNS} columns. The texts past that are not in the email.`, ja: `表は ${TABLE_ROWS} 行、${TABLE_COLUMNS} 列までです。超えた所の文はメールに出ません。` });
       if (!header) return;
       // read as text: 4.5:1, compared unrounded, shown rounded down

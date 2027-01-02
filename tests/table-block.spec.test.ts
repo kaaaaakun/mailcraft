@@ -60,12 +60,11 @@ const examples: Record<string, (...row: Cell[]) => void> = {
   'TBL-2': (header, looks, first, second) => {
     const read = (c: Element) => `${c.tagName} ${c.getAttribute('scope') ?? ''}`.trim();
     const kind = (word: Cell) => meaning(word, { 列の見出し: 'TH col', ふつうのセル: 'TD' });
-    const rows = [...shown({ cells: filled(2, 2), header })!.rows].map((r) => [...r.cells]);
-    for (const c of rows[0]) {
-      expect(read(c)).toBe(kind(first));
-      expect(c.style.fontWeight).toBe(meaning(looks, { 太字: 'bold', ふつう: '' }));
+    for (const headerBackground of ['#f1f3f4', '']) {
+      const rows = [...shown({ cells: filled(2, 2), header, headerBackground })!.rows].map((r) => [...r.cells]);
+      for (const c of rows[0]) expect([read(c), c.style.fontWeight]).toEqual([kind(first), meaning(looks, { 太字: 'bold', ふつう: '' })]);
+      for (const c of rows[1]) expect([read(c), c.style.fontWeight]).toEqual([kind(second), '']);
     }
-    for (const c of rows[1]) expect([read(c), c.style.fontWeight]).toEqual([kind(second), '']);
     // an empty first row that should be the header: it is left out, and the second row does not take its place
     expect([...shown({ cells: [['', ''], ['a', 'b']], header })!.rows].map((r) => [...r.cells].map(read))).toEqual([['TD', 'TD']]);
   },
@@ -91,6 +90,7 @@ const examples: Record<string, (...row: Cell[]) => void> = {
     expect([t.getAttribute('width'), t.style.width]).toEqual(['100%', '100%']);
     expect(/table-layout:\s*fixed/.test(t.getAttribute('style')!)).toBe(true);
     expect(/word-break:\s*break-word/.test(t.getAttribute('style')!)).toBe(true);
+    for (const el of [t, ...t.rows]) expect(el.getAttribute('style') ?? '').not.toMatch(/nowrap|min-width/);
     for (const c of t.rows[0].cells) {
       expect(c.getAttribute('width')).toMatch(/^\d+%$/);
       expect(c.getAttribute('style')).not.toMatch(/nowrap|(?:^|;)\s*(?:min-)?width/);
