@@ -35,6 +35,17 @@ function design(...rows: { type: string; [key: string]: unknown }[][]): Design {
   }
   return d;
 }
+/** One of each built-in block. */
+const BUILTIN = [
+  { type: 'text', html: '<p>本文 <a href="https://example.com">リンク</a></p>', color: '#333333', fontSize: 15, lineHeight: 1.6, align: 'left' },
+  { type: 'heading', text: '見出し', level: 1, color: '#111111', fontSize: 28, align: 'left' },
+  { type: 'image', src: 'https://example.com/a.png', alt: '写真の説明', href: 'https://example.com', widthPercent: 50, align: 'center' },
+  { type: 'button', text: '申し込む', href: 'https://example.com', backgroundColor: '#2f6fed', color: '#ffffff', borderRadius: 6, fontSize: 16, innerPaddingY: 12, innerPaddingX: 24, align: 'center' },
+  { type: 'divider', color: '#dddddd', thickness: 1 },
+  { type: 'spacer', height: 24 },
+  { type: 'html', html: '<table><tr><td>HTML <b>欄</b></td></tr></table>' },
+];
+const DARK = { backgroundColor: '#111111', contentBackgroundColor: '#222222' };
 const text = (html: string) => ({ type: 'text', html, color: '#333333', fontSize: 15, lineHeight: 1.6, align: 'left' });
 const custom = (def: { type: string }, attrs: Record<string, unknown> = {}) => ({ type: def.type, attrs });
 
@@ -56,11 +67,13 @@ const CASES: Record<string, Case> = {
   表示条件と差し込みタグが入ったもの: {
     settings: { mergeTagSyntax: { open: '<<', close: '>>' }, mergeTags: [{ name: 'Name', value: '<<name>>' }], displayConditions: [VIP], fontHosts: ['fonts.example.com'] },
     designs: [(() => {
-      const d = design([text(`<p>&lt;&lt;name&gt;&gt; さん ${LONG}&lt;&lt;${'long_name_'.repeat(8)}&gt;&gt;</p>`)], [text('<p>{{other}} 会員だけ</p>')], [text('<p>知らない条件</p>')]);
+      // (every built-in block too: the templates have no image, spacer or custom HTML)
+      const d = design([text(`<p>&lt;&lt;name&gt;&gt; さん ${LONG}&lt;&lt;${'long_name_'.repeat(8)}&gt;&gt;</p>`)], [text('<p>{{other}} 会員だけ</p>')], [text('<p>知らない条件</p>')], BUILTIN);
       d.rows[1].condition = { id: 'vip', label: 'VIP' };
       d.rows[2].condition = { id: 'gone', label: '無い条件' };
       d.body.styles = { fonts: [{ family: 'Example', url: 'https://fonts.example.com/css?family=Example' }, { family: 'Inter', url: 'https://fonts.googleapis.com/css2?family=Inter' }] };
       d.body.fontFamily = 'Example, Inter, sans-serif';
+      d.body.dark = DARK;
       return d;
     })()],
   },
@@ -105,18 +118,26 @@ afterAll(async () => { await (await packing)?.remove(); });
 const SLOW = 90_000; // builds the package
 
 /** Uses everything in the entry. Also runs as a program of its own (`toString()`), so it can only use its arguments. */
-function useCore(core: typeof import('../src/core'), list: typeof listBlock, d: Design): string {
-  const blocks = core.defineBlocks([list]);
+function useCore(core: typeof import('../src/core'), list: typeof listBlock, d: Design, s: Settings): string {
+  const { mergeTags, ...rest } = s;
+  const options = { ...rest, blocks: core.defineBlocks([list]) };
+  const { blocks, displayConditions, mergeTagSyntax } = options;
   const { design: repaired, errors } = core.validateDesign(d);
   return JSON.stringify({
-    html: core.renderHtml(d, { blocks }), report: core.renderHtmlWithReport(d, { blocks }).warnings, text: core.renderPlainText(d, { blocks }),
-    repaired, errors, issues: core.auditDesign(d, { blocks, locale: 'ja' }), list: core.getBlockList({ blocks, locale: 'ja' }),
+    html: core.renderHtml(d, options), report: core.renderHtmlWithReport(d, options).warnings, text: core.renderPlainText(d, options),
+    repaired, errors, issues: core.auditDesign(d, { blocks, mergeTags, mergeTagSyntax, renderOptions: { displayConditions }, locale: 'ja' }), list: core.getBlockList({ blocks, locale: 'ja' }),
   });
 }
-const program = (load: string) => `${load}\n${useCore.toString()}\nconsole.log(${useCore.name}(core, listBlock, ${JSON.stringify(stored)}));`;
+const program = (load: string) => `${load}\n${useCore.toString()}\nconsole.log(${useCore.name}(core, listBlock, ${JSON.stringify(stored)}, ${JSON.stringify(settings)}));`;
 const IMPORT = "import * as core from 'mailcraft/core'; import { listBlock } from 'mailcraft/blocks';";
 const REQUIRE = "const core = require('mailcraft/core'); const { listBlock } = require('mailcraft/blocks');";
-const stored = { ...design([text('<p>こんにちは</p>')], [custom(listBlock, { items: [{ text: 'りんご' }] })]), version: 2 } as unknown as Design;
+/** Every built-in block, a custom one and every setting (and one value to repair), so that all of the export runs there. */
+const stored = (() => {
+  const d = structuredClone(CASES.表示条件と差し込みタグが入ったもの.designs[0]);
+  d.rows.push(...design([custom(listBlock, { items: [{ text: 'りんご' }] })]).rows);
+  return { ...d, version: 2 } as unknown as Design;
+})();
+const settings = { ...CASES.表示条件と差し込みタグが入ったもの.settings, blocks: undefined };
 /** Code run first, after which the name throws when touched. */
 const trap = (names: string[]) => names.map((k) => `Object.defineProperty(globalThis, '${k}', { configurable: true, get() { throw new Error('touched: ${k}'); } });`).join('\n');
 const NO_NODE = `import { registerHooks, isBuiltin } from 'node:module';
@@ -132,7 +153,7 @@ async function run(file: string, content: string, before?: string): Promise<Ran>
 const works = async (...args: Parameters<typeof run>) => {
   const r = await run(...args);
   expect(r.err).toBe('');
-  return r.code === 0 && r.out.trim() === useCore(await import('../src/core'), listBlock, stored);
+  return r.code === 0 && r.out.trim() === useCore(await import('../src/core'), listBlock, stored, settings);
 };
 
 // what would show in an app that the editor, the templates or the JSON Schema are in it
@@ -206,6 +227,7 @@ const examples: Record<string, (...row: Cell[]) => unknown> = {
   },
   'CORE-4': (scene, result) => {
     const d = design([text('<p>前</p>'), custom(own, { name: 'セーター' }), text('<p>後</p>')]);
+    d.body.dark = DARK; // (the default dark colors are only for blocks that are in the mail)
     const without = structuredClone(d);
     without.rows[0].columns[0].blocks.splice(1, 1);
     const others = defineBlocks([listBlock]);
@@ -275,7 +297,11 @@ const examples: Record<string, (...row: Cell[]) => unknown> = {
         expect(types).toEqual(['text', 'heading', 'image', 'button', 'divider', 'spacer', 'html']);
         return ['追加ブロックは抜ける', 'はじめから入っている 7 種類のブロックだけ'];
       },
-      英語でチェック: () => (core.auditDesign(d, { subject: '', locale: 'en' }).some(isJapanese) ? [] : ['英語']),
+      英語でチェック: () => {
+        const issues = core.auditDesign(d, { subject: '', locale: 'en' });
+        expect(issues.length).toBeGreaterThan(0);
+        return issues.some(isJapanese) ? [] : ['英語'];
+      },
     });
     expect(got()).toContain(result);
   },

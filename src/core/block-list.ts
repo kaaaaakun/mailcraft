@@ -29,12 +29,13 @@ export interface BlockListOptions {
 }
 
 /** The blocks a design can use, in the order of the editor's palette: the built-in ones, then `blocks` as registered. */
-export function getBlockList({ blocks, locale = 'en' }: BlockListOptions = {}): BlockListItem[] {
-  const builtin = NAMES[locale.toLowerCase().startsWith('ja') ? 'ja' : 'en'];
+export function getBlockList({ blocks, locale }: BlockListOptions = {}): BlockListItem[] {
+  const language = typeof locale === 'string' ? locale : 'en'; // (settings read from JSON can hold null)
+  const builtin = NAMES[language.toLowerCase().startsWith('ja') ? 'ja' : 'en'];
   return [
     ...blockTypes().map((type) => ({ type, name: builtin[type], custom: false })),
     ...(blocks?.types() ?? []).map((type) => {
-      const name = pickText(blocks?.get(type)?.title, locale);
+      const name = pickText(blocks?.get(type)?.title, language);
       return { type, name: name === '' ? type : name, custom: true };
     }),
   ];

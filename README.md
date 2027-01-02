@@ -248,7 +248,7 @@ The editor needs a DOM (browser, or jsdom in tests). Both ESM (`import`) and Com
 ```js
 import { auditDesign, renderHtml, renderPlainText, validateDesign } from 'mailcraft/core';   // or require('mailcraft/core')
 
-const { ok, errors, design } = validateDesign(storedJson);   // never throws; `design` is the repaired one
+const { errors, design } = validateDesign(storedJson);       // never throws; `design` is always the repaired one (TypeScript: `design!`)
 const html = renderHtml(design);                             // the same as the editor's exportHtml()
 const text = renderPlainText(design);
 const issues = auditDesign(design, { subject, locale: 'ja' });
@@ -258,7 +258,7 @@ const issues = auditDesign(design, { subject, locale: 'ja' });
 repairing a stored design, the pre-send checks, and the list of usable blocks. It uses no DOM and no Node built-ins, and
 loading it registers nothing.
 
-- **Same mail as the editor:** pass the settings you give the editor (`blocks`, `displayConditions`, `mergeTagSyntax`, `fontHosts`) to `renderHtml` and `renderPlainText`.
+- **Same mail as the editor:** pass the settings you give the editor (`blocks`, `displayConditions`, `mergeTagSyntax`, `fontHosts`) to `renderHtml` and `renderPlainText`. `auditDesign` takes `blocks`, `mergeTags`, `mergeTagSyntax` and `specialLinks` the same way, and the display conditions as `renderOptions: { displayConditions }`.
 - **Custom blocks:** `defineBlocks` is in this entry too. A block you did not pass is left out of the mail, stays in the design, and is named by `auditDesign`.
 - **Block list:** `getBlockList({ blocks, locale: 'ja' })` returns `{ type, name, custom }` for every usable block, in the order of the editor's palette.
 - **Only what you use:** the editor and the starter templates are never in it, and neither are the blocks of `mailcraft/blocks` that an app built with a bundler does not import.

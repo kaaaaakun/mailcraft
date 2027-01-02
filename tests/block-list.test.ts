@@ -22,6 +22,7 @@ describe('getBlockList', () => {
     expect(names('fr')).toEqual(['Un', 'acme/b']);
     expect(names('ja')).toEqual(['A', 'acme/b']);
     expect(names()).toEqual(['A', 'acme/b']);
+    expect(names(null as never)).toEqual(['A', 'acme/b']); // (from a settings file)
   });
 });
 
