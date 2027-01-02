@@ -84,13 +84,13 @@ const examples: Record<string, (...row: Cell[]) => void> = {
   'TBL-5': (screen, columns, overflows) => {
     meaning(overflows, { はみ出さない: true });
     const url = 'https://example.com/a-very-long-address-without-any-space-in-it';
-    const html = renderHtml(design({ cells: [Array.from({ length: columns as number }, () => url)] }), { blocks });
+    const html = renderHtml(design({ cells: Array.from({ length: 2 }, () => Array.from({ length: columns as number }, () => url)) }), { blocks });
     const page = new DOMParser().parseFromString(html, 'text/html');
     const t = page.querySelector<HTMLTableElement>('table:not([role="presentation"])')!;
     expect([t.getAttribute('width'), t.style.width]).toEqual(['100%', '100%']);
     expect(/table-layout:\s*fixed/.test(t.getAttribute('style')!)).toBe(true);
     expect(/word-break:\s*break-word/.test(t.getAttribute('style')!)).toBe(true);
-    for (const el of [t, ...t.rows]) expect(el.getAttribute('style') ?? '').not.toMatch(/nowrap|min-width/);
+    for (const el of [t, ...t.rows, ...t.rows[1].cells]) expect(el.getAttribute('style') ?? '').not.toMatch(/nowrap|min-width/);
     for (const c of t.rows[0].cells) {
       expect(c.getAttribute('width')).toMatch(/^\d+%$/);
       expect(c.getAttribute('style')).not.toMatch(/nowrap|(?:^|;)\s*(?:min-)?width/);

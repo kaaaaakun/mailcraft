@@ -116,6 +116,13 @@ describe('table field (panel)', () => {
     t.button('Remove row 2')!.click();
     expect(t.saved()).toEqual([['a', 'b'], ['e', 'f']]);
   });
+  it('before a cell is used, the buttons add at the end and Tab goes to the first cell; the hint about the keys is read with the table', () => {
+    const t = mount([['a', 'b'], ['c', 'd']]);
+    expect([...t.el.querySelectorAll<HTMLElement>('.mc-table input')].filter((x) => x.tabIndex >= 0)).toEqual([t.cell(0, 0)]);
+    expect(t.button('Add a row below row 2')).not.toBeNull();
+    const fs = t.el.querySelector('.mc-table')!;
+    expect(document.getElementById(fs.getAttribute('aria-describedby')!)!.textContent).toContain('arrow keys');
+  });
   it('by keyboard: arrow keys and Enter move between the cells, sideways only from the end of the text', () => {
     const t = mount([['ab', 'b'], ['c', 'd']]);
     const key = (k: string, init: KeyboardEventInit = {}) => { const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }); document.activeElement!.dispatchEvent(e); return e.defaultPrevented; };
@@ -124,8 +131,10 @@ describe('table field (panel)', () => {
     t.cell(0, 0).setSelectionRange(1, 1);
     expect([key('ArrowRight'), at()]).toEqual([false, '0:0']);
     t.cell(0, 0).setSelectionRange(2, 2);
-    expect([key('ArrowRight'), at()]).toEqual([true, '0:1']);
+    expect([key('ArrowRight'), at(), t.cell(0, 1).selectionEnd]).toEqual([true, '0:1', 0]);
     expect([key('Enter', { isComposing: true }), at()]).toEqual([false, '0:1']); // the Enter that ends a Japanese input
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- how Safari marks it
+    expect([key('Enter', { keyCode: 229 }), at()]).toEqual([false, '0:1']); // the same in Safari
     expect([key('Enter'), at()]).toEqual([true, '1:1']);
     t.cell(1, 1).setSelectionRange(0, 0);
     expect([key('ArrowLeft'), at()]).toEqual([true, '1:0']);

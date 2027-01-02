@@ -1,6 +1,7 @@
 import type { I18n } from '../i18n/index.js';
 import { h } from './dom.js';
 import { icon, type IconName } from './icons.js';
+import { isImeKeydown } from './shortcuts.js';
 
 // ---------- table field of a custom block's panel (CustomTableField) ----------
 //
@@ -57,6 +58,7 @@ export interface TableFieldOptions {
   announce?: (message: string) => void;
 }
 
+let uid = 0;
 export function tableField(o: TableFieldOptions): HTMLElement {
   const t = o.i18n.t.bind(o.i18n);
   const allColumns = Math.max(1, columnsOf(o.cells));
@@ -104,13 +106,16 @@ export function tableField(o: TableFieldOptions): HTMLElement {
   }
   grid.addEventListener('keydown', (e) => {
     const el = e.target;
-    if (!(el instanceof HTMLInputElement) || e.isComposing || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!(el instanceof HTMLInputElement) || isImeKeydown(e) || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
     // sideways only from the end of the text: the arrow keys move the caret first
     const caret = el.selectionStart === el.selectionEnd ? el.selectionStart : null;
     const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], Enter: [1, 0], ...(caret === 0 ? { ArrowLeft: [0, -1] } : {}), ...(caret === el.value.length ? { ArrowRight: [0, 1] } : {}) }[e.key];
     if (!step) return;
     e.preventDefault();
-    grid.querySelector<HTMLInputElement>(`[data-cell="${cur.row + step[0]}:${cur.column + step[1]}"]`)?.focus();
+    const next = grid.querySelector<HTMLInputElement>(`[data-cell="${cur.row + step[0]}:${cur.column + step[1]}"]`);
+    next?.focus();
+    // sideways, the caret goes on where the text is entered: the next press passes through it
+    if (step[1]) next?.setSelectionRange(...(step[1] > 0 ? [0, 0] as const : [next.value.length, next.value.length] as const));
   });
   const limited = new Set<HTMLElement>();
   /** The cell that the buttons are about: named in their labels, marked in the grid. */
@@ -127,14 +132,18 @@ export function tableField(o: TableFieldOptions): HTMLElement {
       tags.replaceChildren(...[o.tagButton?.(el)].filter((b): b is HTMLElement => !!b));
     }
   }
+  // until a cell is used, the buttons add at the end, while Tab enters the grid at its start
   select(cur.row, cur.column);
+  for (const el of grid.querySelectorAll<HTMLInputElement>('input')) el.tabIndex = el.dataset.cell === '0:0' ? 0 : -1;
 
+  const hint = `mc-table-hint-${++uid}`;
+  fs.setAttribute('aria-describedby', hint);
   const over = allRows > o.maxRows || allColumns > o.maxColumns;
   fs.append(
     h('legend', { class: 'mc-field-label mc-list-legend' }, h('span', {}, o.label), h('span', { class: 'mc-list-count' }, t('tableSize', { rows: allRows, columns: allColumns }))),
     h('div', { class: 'mc-table-tools' }, ...acts.map((a) => a.btn), tags),
     h('div', { class: 'mc-table-scroll' }, grid),
-    h('p', { class: 'mc-hint' }, t(over ? 'tableOver' : 'tableLimits', { rows: o.maxRows, columns: o.maxColumns })),
+    h('p', { class: 'mc-hint', id: hint }, `${t(over ? 'tableOver' : 'tableLimits', { rows: o.maxRows, columns: o.maxColumns })} ${t('tableKeys')}`),
   );
   return fs;
 }
