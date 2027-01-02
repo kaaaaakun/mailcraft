@@ -518,8 +518,8 @@ Blocks built only with the public custom-block API, in a separate, side-effect-f
 globally, and the main / render-only bundles do not grow.
 
 ```ts
-import { listBlock, menuBlock, socialBlock, videoBlock } from 'mailcraft/blocks';
-const blocks = defineBlocks([listBlock, menuBlock, socialBlock, videoBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
+import { listBlock, menuBlock, socialBlock, tableBlock, videoBlock } from 'mailcraft/blocks';
+const blocks = defineBlocks([listBlock, tableBlock, menuBlock, socialBlock, videoBlock]);   // createEditor(el, { blocks }) / renderHtml(design, { blocks })
 ```
 
 - **`mailcraft/list`**: a bullet or numbered list (up to 50 items) whose marks can have their own color.
@@ -527,6 +527,11 @@ const blocks = defineBlocks([listBlock, menuBlock, socialBlock, videoBlock]);   
   - Only the mark is colored: the text keeps the email's color, also in dark mode and in Outlook.
   - The audit warns about a mark color that is hard to see on the light or dark background, and about a list without items.
   - `createListBlock({ items: LIST_TEXT.ja })` sets the items of a new block (e.g. for a Japanese editor).
+- **`mailcraft/table`**: a data table of plain texts (up to 6 columns and 50 rows), e.g. prices or dates.
+  - Options: header row with its own colors, line color, font size, space in the cells. Cells are plain text (merge tags included); a row without any text is left out.
+  - It stays a table on phones: the columns shrink and the texts wrap, with no media queries. Screen readers get real column headers.
+  - What is stored past the limits is not in the email but stays in the design. The audit says so; `createTableBlock({ overLimitNotice: false })` turns only that notice off. It also warns about hard-to-read header colors and an empty table.
+  - `createTableBlock({ cells: TABLE_TEXT.ja })` sets the cells of a new block.
 - **`mailcraft/menu`**: a row of navigation links (up to 12).
   - Options: separator, alignment, size, spacing, bold, uppercase, underline, and optional link / separator colors (empty means the email's defaults, kept readable in dark mode).
   - It wraps between whole items on narrow screens, with no media queries.

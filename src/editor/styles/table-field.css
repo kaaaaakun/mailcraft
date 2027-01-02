@@ -1,0 +1,12 @@
+/* Table field of a plugin block's panel (editor/table-field.ts). */
+.mc-table{border:0;margin:0 0 12px;padding:0;min-width:0}
+.mc-table-tools{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}
+.mc-table-btn{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 8px;font:inherit;font-size:12px;border:1px solid var(--mc-border);border-radius:6px;background:var(--mc-panel);color:var(--mc-text);cursor:pointer}
+.mc-table-btn:hover:not(:disabled){background:var(--mc-hover)}
+.mc-table-btn:disabled{color:var(--mc-disabled-text);background:var(--mc-disabled-bg);cursor:not-allowed}
+.mc-table-btn:focus-visible{outline:2px solid var(--mc-accent-outline);outline-offset:1px}
+.mc-table-scroll{overflow-x:auto;padding:2px}
+.mc-table-grid{display:grid;gap:4px}
+.mc-table-grid input{min-width:0;width:100%;border:1px solid var(--mc-border);border-radius:var(--mc-radius);padding:6px 8px;font:inherit;background:var(--mc-input);color:var(--mc-text)}
+.mc-table-grid .mc-table-cur{border-color:var(--mc-accent)}
+@media (pointer:coarse){.mc-table-btn{height:36px}.mc-table-grid input{min-height:44px}}

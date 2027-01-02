@@ -19,9 +19,10 @@ import { newCtx, type Ctx } from '../core/blocks/fields.js';
 import { keepUnknown } from '../core/keep.js';
 import type { Delims } from '../core/merge-tag-scan.js';
 import { cutText } from '../core/text-cut.js';
-import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField, ListItem } from '../core/blocks/custom.js';
-import { listBounds } from '../core/blocks/list-bounds.js';
+import type { AttributeSpec, Attrs, CustomListField, CustomPanelField, CustomScalarField, CustomTableField, ListItem } from '../core/blocks/custom.js';
+import { listBounds, tableBounds } from '../core/blocks/list-bounds.js';
 import { listField } from './list-field.js';
+import { editTable, setCell, tableField } from './table-field.js';
 import { fixImageUrl, imageUrlIssue, type ImageUrlFix, type ImageUrlIssue } from '../core/image-url.js';
 import { probeImage, rememberDropped, typedDroppedOf } from './image-url.js';
 import { createEditorBlocks, type EditorBlocks } from './blocks.js';
@@ -807,14 +808,14 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
   };
   const list = (f: CustomListField, vals: Attrs = values): Node | null => {
     const spec = def.attributes[f.key] as AttributeSpec | undefined;
-    const items = vals[f.key];
-    if (spec?.type !== 'list' || !Array.isArray(items)) return null; // not a declared list attribute: ignored
+    if (spec?.type !== 'list' || !Array.isArray(vals[f.key])) return null; // not a declared list attribute: ignored
+    const items = vals[f.key] as ListItem[]; // (the spec says so)
     const kind = f.itemLabel ? txt(f.itemLabel) : t('listItem');
     // read from the current design (not this render's snapshot): typing in the title field changes names (PR #128 review)
     const current = (): ListItem[] => {
       const blk = findBlock(ctx.store.design, b.id)?.block;
       const l = blk && 'attrs' in blk ? def.attrs(blk)[f.key] : undefined;
-      return Array.isArray(l) ? l : items;
+      return Array.isArray(l) ? l as ListItem[] : items;
     };
     const titleSelect = f.fields.find((x): x is Extract<CustomScalarField, { kind: 'select' }> => x.kind === 'select' && x.key === f.titleKey);
     const title = (i: number) => {
@@ -828,7 +829,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
     const { min, max } = listBounds(spec);
     // a value of item i: its own coalescing key (typing in one field is one step; the next field / item starts another)
     const setItem = (i: number) => (key: string) => (v: unknown) => write((a) => {
-      const l = a[f.key];
+      const l = a[f.key] as ListItem[];
       if (Array.isArray(l) && l[i]) l[i] = { ...l[i], [key]: v as string };
     }, { render: 'canvas', coalesceKey: `ba:${b.id}:${f.key}:${i}:${key}` });
     return listField({
@@ -837,7 +838,7 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
       body: (i) => f.fields.map((sf) => control(sf, items[i], spec.item, setItem(i))).filter((n): n is Node => !!n),
       // structural changes: one undo step each (no coalescing) and the panel re-rendered (the cards change)
       apply: (op) => write((a) => {
-        const l = a[f.key];
+        const l = a[f.key] as ListItem[];
         if (!Array.isArray(l)) return;
         if (op.op === 'add') l.push({});
         else if (op.op === 'remove') l.splice(op.index, 1);
@@ -845,7 +846,18 @@ function customBlockFields(ctx: PanelContext & { blocks: EditorBlocks }, b: Cust
       }, { render: 'all' }),
     });
   };
-  const fieldOf = (f: CustomPanelField, vals: Attrs = values): Node | null => (f.kind === 'list' ? list(f, vals) : control(f, vals, def.attributes, set));
+  const table = (f: CustomTableField, vals: Attrs): Node | null => {
+    const spec = def.attributes[f.key] as AttributeSpec | undefined;
+    if (spec?.type !== 'table') return null; // not a declared table attribute: ignored
+    return tableField({
+      i18n: ctx.i18n, name: `${b.id}:${f.key}`, label: txt(f.label), cells: vals[f.key] as string[][], ...tableBounds(spec),
+      announce: ctx.announce, tagButton: ctx.mergeTagButton,
+      // typing in one cell is one undo step; the next cell starts another
+      set: (row, column, text) => write((a) => { setCell(a[f.key] as string[][], row, column, text); }, { render: 'canvas', coalesceKey: `ba:${b.id}:${f.key}:${row}:${column}` }),
+      apply: (op) => write((a) => { editTable(a[f.key] as string[][], op); }, { render: 'all' }),
+    });
+  };
+  const fieldOf = (f: CustomPanelField, vals: Attrs = values): Node | null => (f.kind === 'table' ? table(f, vals) : f.kind === 'list' ? list(f, vals) : control(f, vals, def.attributes, set));
   const keep = (f: CustomPanelField): Node | null => {
     const n = fieldOf(f);
     if (n && 'key' in f) nodes.set(f.key, [...(nodes.get(f.key) ?? []), [f, n]]);

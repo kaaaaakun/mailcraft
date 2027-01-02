@@ -456,19 +456,24 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
   // Painted backgrounds, computed exactly as renderHtml does (render/dark.ts).
   const { contentLight, contentDark } = backdrops(d.body);
   const rowBg = (row: Row, dark: boolean): RGBA => rowBackdrop(row, dark ? contentDark : contentLight, dark);
-  /** A plugin color on the row's dark backdrop (null: no dark mode, or dark mode keeps the light backdrop). */
-  const customDarkContrast = (row: Row, color: string): number | null => {
+  /** The backdrop of a plugin color: `on` (the block's own background) over the row's. */
+  const customBg = (row: Row, dark: boolean, on?: string): RGBA => {
+    const own = col(on ?? '');
+    return own ? over(own, rowBg(row, dark)) : rowBg(row, dark);
+  };
+  /** A plugin color on the dark backdrop (null: no dark mode, or dark mode keeps the light backdrop). */
+  const customDarkContrast = (row: Row, color: string, on?: string): number | null => {
     const fg = col(color);
-    const bgD = rowBg(row, true);
-    if (!darkOn || !fg || toHex(bgD) === toHex(rowBg(row, false))) return null;
+    const bgD = customBg(row, true, on);
+    if (!darkOn || !fg || toHex(bgD) === toHex(customBg(row, false, on))) return null;
     // unrounded: a hook compares it with 4.5 (rounding first would let 4.495 pass), and rounds only for display
     return contrastRatio(over(fg, bgD), bgD);
   };
-  /** A plugin color on the row's light backdrop. */
-  const customLightContrast = (row: Row, color: string): number | null => {
+  /** A plugin color on the light backdrop. */
+  const customLightContrast = (row: Row, color: string, on?: string): number | null => {
     const fg = col(color);
     if (!fg) return null;
-    const bg = rowBg(row, false);
+    const bg = customBg(row, false, on);
     return contrastRatio(over(fg, bg), bg);
   };
 
@@ -502,7 +507,7 @@ export function auditDesign(input: Design, opts: AuditOptions = {}): AuditIssue[
           const def = opts.blocks?.get(b.type);
           if (!def) add('block-unknown', path, { type: b.type }, ids);
           else {
-            for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c) => customDarkContrast(row, c), lightContrast: (c) => customLightContrast(row, c) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
+            for (const f of def.audit(b as CustomBlock, lang, { darkContrast: (c, on) => customDarkContrast(row, c, on), lightContrast: (c, on) => customLightContrast(row, c, on) })) add('block-custom', path, { name: pickText(def.title, lang), message: f.message }, ids, f.severity);
             if (unloaded.size) notLoaded(def.html(b as CustomBlock, undefined), path, ids);
           }
           return;

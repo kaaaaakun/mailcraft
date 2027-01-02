@@ -18,7 +18,7 @@
 | ✅ Phase 6 の大半 | 6-1 差し込みタグ UI(#68、ボタンのラベル・リンク URL・タグの検出 #89)/ 6-2 特殊リンク(#125、`sms:` #132)/ 6-3 行の表示条件(#130)/ 6-4 テスト送信(#99、#112) |
 | ✅ Phase 7 の一部 | 7-0 埋め込み SDK(#16、#21)/ 7-1 React ラッパー `mailcraft/react`(#66、#78) |
 | ✅ 品質 | #40 #46 #56 #83 #126(テストの安定化・no-op の移動を履歴に残さない) |
-| ⏳ 未着手 | 0-2 ts-stricter / 0-4 ci-lint-e2e(ワークフローの変更はオーナー作業)/ 3-2〜3-4 / 3-5 の残り(表など)/ 4-3 同期ブロック / 5-4 MinIO E2E の CI ジョブ(#52 待ち)/ 6-5 / 7-2〜7-5 |
+| ⏳ 未着手 | 0-2 ts-stricter / 0-4 ci-lint-e2e(ワークフローの変更はオーナー作業)/ 3-2〜3-4 / 3-5 の残り(`columns-image-text` など)/ 4-3 同期ブロック / 5-4 MinIO E2E の CI ジョブ(#52 待ち)/ 6-5 / 7-2〜7-5 |
 
 > 所有範囲の注意: Phase 2 グループ A(`src/core/render*`)と埋め込み SDK は完了したので、`render*` の「他の PR で触らない」制約は解除済み。2026-12-13 時点でレビュー中の PR は無い。
 
@@ -98,7 +98,7 @@
 
 | 機能 | Unlayer | WordPress | Mailcraft 現状 | 差 | Phase |
 | --- | --- | --- | --- | --- | --- |
-| ブロックの種類 | ✅ 15 種(Button, Carousel, Columns, Divider, Form, Heading, HTML, Image, Menu, Paragraph, Social, Table, Text, Timer, Video)[U2] | コアブロック多数 | 🟨 組み込み 7 種(text, heading, image, button, divider, spacer, html)+ `mailcraft/blocks` のメニュー(#121)・SNS(#144)・動画(#146)。リスト(要件つき)も追加。表は未 | **大** | 3-5 |
+| ブロックの種類 | ✅ 15 種(Button, Carousel, Columns, Divider, Form, Heading, HTML, Image, Menu, Paragraph, Social, Table, Text, Timer, Video)[U2] | コアブロック多数 | 🟨 組み込み 7 種(text, heading, image, button, divider, spacer, html)+ `mailcraft/blocks` のメニュー(#121)・SNS(#144)・動画(#146)。リスト・表(要件つき)も追加 | **大** | 3-5 |
 | 行・列 | ✅ Columns ツール、デバイス別に隠す [U3] | Columns / Group | ✅ 1〜4 列、比率、モバイルで縦積み | 小(デバイス別非表示が無い) | 3-5 / 6-3 |
 | 保存ブロック・同期ブロック | ✅ User Saved Blocks / Synced Blocks / `registerProvider('blocks')` [U15] | ✅ 同期 / 非同期パターン [W7] | 🟨 保存セクション(非同期。ホストの `sections` アダプタ、インサーター / パレット / スラッシュから挿入)と組み込みパターン(`patterns` オプション、スターター 8 種)。同期は未着手 | **大** | 4-2, 4-3 |
 | テンプレート | ✅ テンプレート管理・権限・多言語 [U16] | テーマのテンプレート / パターンディレクトリ | 🟨 組み込みテンプレート 8 種(en / ja、`starterTemplates`)+ ギャラリー UI(#57、ホスト提供の `templates`) | **大** | 4-4 |
@@ -366,7 +366,7 @@ flowchart LR
 | 3-2 | `feat/property-controls` | プロパティ部品を公開: `color` / `number` / `align` / `text` / `url` / `select` / `toggle` / `image` / `padding`。`registerControl(name, factory)` で独自エディタ(Unlayer の custom property editor 相当) | `src/editor/controls/*.ts`(panel.ts から抽出), `src/editor/panel.ts` | 0-7 | 組み込みブロックのパネルもこの部品だけで組まれている | G3-A(3-1 と別ファイル) |
 | 3-3 🔄 #151 | `feat/hooks` | `addFilter` / `addAction`(`@wordpress/hooks` と同じ考え方、依存なしの自作): `render.block`, `render.document`, `editor.blockAdded`, `palette.items`, `audit.checks` など。**実際(第 1 段、#151)**: ブロック定義の `derive(attrs, { key, previous })`(パネルの編集に合わせて自分の属性を埋める。同じ undo、宣言した属性のみ、例外は無視)。グローバルな `addFilter` / `addAction` は未着手 | `src/core/hooks.ts`(新), 呼び出し点(1 行ずつ) | 3-1 | フィルタの例外はエディタを落とさず `onError` へ。優先度順に実行 | G3-B |
 | 3-4 | `feat/plugin-bundle` | `createEditor({ plugins: [ { name, blocks, controls, filters, messages } ] })` でまとめて登録。プラグインの i18n 辞書をマージ | `src/editor/plugins.ts`(新), `src/i18n/index.ts` | 3-1〜3-3 | サンプルプラグイン(例: 「カウントダウン画像」)を `demo/` に同梱し e2e で確認 | 単独 |
-| 3-5 🔄 #121 #144 #146 | `feat/blocks-*` | 新ブロックを **公開 API で** 追加(1 ブロック = 1 PR): `social`(SNS リンク。**実際**: 既定は文字のボタン、アイコンはホストの `iconBaseUrl` のみ。ロゴは同梱しない)、`video`(**実際**: サムネイル + 再生の案内。YouTube のサムネイル URL は監査で案内し、書き出しは保存値のみ。パネルで YouTube のリンクを入れるとサムネイルを `derive` で自動入力(#151)。前のリンクの YouTube サムネイル以外は上書きしない)、`menu`(横並びリンク)、`list`(**実際**: 要件 `docs/requirements/list-block.md` から作った最初のブロック。1 項目 = 1 行の表、マークの色、項目は文字だけ)、`table`、`columns-image-text` 等 | `src/blocks/<name>.ts`(新), `src/editor/icons.ts`(アイコン追加のみ), i18n キー | 3-1, 3-2 | ブロックごとに render の golden テスト・監査ルール・en/ja ラベル | **G3-C: ブロック同士は並列**(icons.ts と i18n は追記のみ、後発が merge) |
+| 3-5 🔄 #121 #144 #146 | `feat/blocks-*` | 新ブロックを **公開 API で** 追加(1 ブロック = 1 PR): `social`(SNS リンク。**実際**: 既定は文字のボタン、アイコンはホストの `iconBaseUrl` のみ。ロゴは同梱しない)、`video`(**実際**: サムネイル + 再生の案内。YouTube のサムネイル URL は監査で案内し、書き出しは保存値のみ。パネルで YouTube のリンクを入れるとサムネイルを `derive` で自動入力(#151)。前のリンクの YouTube サムネイル以外は上書きしない)、`menu`(横並びリンク)、`list`(**実際**: 要件 `docs/requirements/list-block.md` から作った最初のブロック。1 項目 = 1 行の表、マークの色、項目は文字だけ)、`table`(**実際**: 要件 `docs/requirements/table-block.md` から作成。セルは文字だけ、6 列 50 行まで、列は等幅)、`columns-image-text` 等 | `src/blocks/<name>.ts`(新), `src/editor/icons.ts`(アイコン追加のみ), i18n キー | 3-1, 3-2 | ブロックごとに render の golden テスト・監査ルール・en/ja ラベル | **G3-C: ブロック同士は並列**(icons.ts と i18n は追記のみ、後発が merge) |
 
 > **状況(第 1 段階)**: `feat/custom-blocks`(PR #62)で 3-1 の中身を **`defineBlocks` + エディタ / レンダリングごとのレジストリ**
 > として実装(グローバルな `registerBlock` ではない。下の注意点 1・2・3 を反映)。宣言的なパネル部品・未知ブロックの保持・

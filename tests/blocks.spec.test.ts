@@ -38,6 +38,7 @@ const FILL: Record<string, Filling> = {
   spacer: { full: {} },
   html: { full: {}, text: (next) => [{ html: `<p>${next()}</p><p>${next()}</p><img src="${IMG}" alt="${next()}">` }] },
   'mailcraft/list': { full: { markerColor: '#d93025', style: 'number' }, text: (next) => [{ items: [{ text: next() }, { text: next() }, { text: next() }] }, { style: 'number', items: [{ text: next() }] }] },
+  'mailcraft/table': { full: { cells: [['見本', '見本'], ['見本', '']] }, text: (next) => [{ cells: [[next(), next()], [next(), next()]] }, { header: false, cells: [[next()], [next()]] }] },
   'mailcraft/menu': {
     full: { linkColor: '#0000ff', separatorColor: '#cccccc' },
     text: (next) => [{ links: [{ label: next(), url: URL }, { label: next(), url: '#' }, { label: next(), url: URL }] }],
